@@ -54,6 +54,8 @@ vi.mock('@/lib/db', () => ({
     },
     // The join route checks StageBlock; nobody is blocked in this flow.
     stageBlock: { findUnique: vi.fn(async () => null) },
+    // The join route checks StageSpeaker; nobody is on stage in this flow.
+    stageSpeaker: { findUnique: vi.fn(async () => null) },
   },
 }));
 

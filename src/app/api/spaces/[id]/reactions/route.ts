@@ -69,7 +69,7 @@ export async function POST(
       select: { handle: true, displayName: true, avatarUrl: true },
     })
     .catch(() => null);
-  void broadcastRoomData(roomNameForSpace(space.id), {
+  await broadcastRoomData(roomNameForSpace(space.id), {
     type: 'reaction',
     spaceId: space.id,
     emoji,
@@ -77,7 +77,7 @@ export async function POST(
     handle: profile?.handle ?? user.handle,
     displayName: profile?.displayName ?? null,
     avatarUrl: profile?.avatarUrl ?? null,
-  }).catch(() => false);
+  });
 
   return NextResponse.json({ reactionCount }, { status: 200 });
 }

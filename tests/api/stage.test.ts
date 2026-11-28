@@ -10,12 +10,14 @@ const {
   mockGetCurrentUser,
   mockInviteToStage,
   mockAcceptStageInvite,
+  mockDeclineStageInvite,
   mockLeaveStage,
   mockRemoveFromStage,
 } = vi.hoisted(() => ({
   mockGetCurrentUser: vi.fn(),
   mockInviteToStage: vi.fn(),
   mockAcceptStageInvite: vi.fn(),
+  mockDeclineStageInvite: vi.fn(),
   mockLeaveStage: vi.fn(),
   mockRemoveFromStage: vi.fn(),
 }));
@@ -50,6 +52,7 @@ vi.mock('@/lib/stage', () => ({
   listActiveSpeakers: mockListActiveSpeakers,
   inviteToStage: mockInviteToStage,
   acceptStageInvite: mockAcceptStageInvite,
+  declineStageInvite: mockDeclineStageInvite,
   leaveStage: mockLeaveStage,
   removeFromStage: mockRemoveFromStage,
   StageError: class StageError extends Error {
@@ -75,6 +78,7 @@ const LISTENER = {
 beforeEach(() => {
   vi.clearAllMocks();
   mockInviteToStage.mockResolvedValue({ ok: true });
+  mockDeclineStageInvite.mockResolvedValue({ ok: true });
   mockAcceptStageInvite.mockResolvedValue({
     token: 'speaker.jwt',
     wsUrl: 'ws://livekit:7880',
@@ -145,7 +149,6 @@ describe('POST /api/spaces/[id]/stage', () => {
       spaceId: 'sp1',
       hostDid: HOST.did,
       targetIdentity: 'did:plc:listener',
-      origin: 'https://rabble.invalid',
     });
   });
 
@@ -179,6 +182,21 @@ describe('POST /api/spaces/[id]/stage', () => {
       handle: LISTENER.handle,
       profileDisplayName: undefined,
       origin: 'https://rabble.invalid',
+    });
+  });
+
+  it('decline action delegates to declineStageInvite', async () => {
+    mockGetCurrentUser.mockResolvedValueOnce(LISTENER);
+    const { POST } = await import('@/app/api/spaces/[id]/stage/route');
+    const res = await POST(buildRequest({ action: 'decline' }), {
+      params: Promise.resolve({ id: 'sp1' }),
+    });
+    expect(res.status).toBe(200);
+    const body = await res.json();
+    expect(body.ok).toBe(true);
+    expect(mockDeclineStageInvite).toHaveBeenCalledWith({
+      spaceId: 'sp1',
+      userDid: LISTENER.did,
     });
   });
 

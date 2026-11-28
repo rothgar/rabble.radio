@@ -33,6 +33,10 @@ model User {
   /// shows the supporter badge beside this host's name (issue #260). Never
   /// cleared: a host keeps the badge once earned, however long ago.
   firstTipAt  DateTime?
+  /// Last time this user's Bluesky follows were imported into HostFollow
+  /// (issue #240): set on signup and refreshed at most once a day by the
+  /// cron resync (src/lib/follow-import.ts). Null until the first import runs.
+  followsImportedAt DateTime?
   createdAt   DateTime @default(now())
   updatedAt   DateTime @updatedAt
 
@@ -431,6 +435,12 @@ model ShowReminder {
 model HostFollow {
   hostDid    String
   did        String
+  /// "manual" (the follow toggle) or "import" (silently populated from the
+  /// user's Bluesky follows, issue #240). The daily resync only adds and
+  /// removes rows it owns (`source = "import"`); a manual follow for the
+  /// same pair is never touched, even if the user also follows them on
+  /// Bluesky or later unfollows them there.
+  source     String    @default("manual")
   createdAt  DateTime  @default(now())
   notifiedAt DateTime?
 

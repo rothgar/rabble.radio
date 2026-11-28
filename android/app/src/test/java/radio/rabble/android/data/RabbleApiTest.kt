@@ -151,10 +151,11 @@ class RabbleApiTest {
         val request = server.takeRequest()
         assertEquals("POST", request.method)
         assertEquals("/api/admin/users", request.path)
-        assertEquals(
-            """{"did":"did:plc:a","action":"ban","reason":"spam"}""",
-            JSONObject(request.body.readUtf8()).toString()
-        )
+        val body = JSONObject(request.body.readUtf8())
+        assertEquals(3, body.length())
+        assertEquals("did:plc:a", body.getString("did"))
+        assertEquals("ban", body.getString("action"))
+        assertEquals("spam", body.getString("reason"))
     }
 
     @Test

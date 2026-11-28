@@ -175,6 +175,8 @@ sealed interface RoomState {
         val handRaised: Boolean = false,
         /** Audience members the host has already invited this session. */
         val invited: Set<String> = emptySet(),
+        /** A pending invite from the host awaiting our accept/decline (issue #247). */
+        val invitePending: Boolean = false,
     ) : RoomState
     data class Failed(val message: String) : RoomState
 }
@@ -336,9 +338,7 @@ fun ShowScreen(app: RabbleApp, showId: String, sessionVersion: Int, onLogin: () 
                 micOn = r.micOn,
                 members = r.members.size,
                 anonymousListeners = r.anonymousListeners,
-                // No stage invites to accept anymore; always false, kept so the
-                // feedback context key stays stable.
-                invitePending = false,
+                invitePending = r.invitePending,
             )
             is RoomState.Failed -> Diagnostics.event("room_failed", r.message)
             else -> Diagnostics.clearRoom()
@@ -470,6 +470,17 @@ fun ShowScreen(app: RabbleApp, showId: String, sessionVersion: Int, onLogin: () 
                             if (msg.optString("identity") == current.join.identity) {
                                 room = current.copy(notice = "The host moved you back to the audience.")
                             }
+                        "stage_invite" ->
+                            if (msg.optString("identity") == current.join.identity) {
+                                room = current.copy(invitePending = true)
+                            }
+                        "stage_role_changed", "stage_invite_declined" -> {
+                            val identity = msg.optString("identity")
+                            room = current.copy(
+                                invited = current.invited - identity,
+                                invitePending = if (identity == current.join.identity) false else current.invitePending,
+                            )
+                        }
                         "reaction" -> {
                             // Our own reaction already floated when we tapped it.
                             val did = msg.optString("did")
@@ -485,15 +496,16 @@ fun ShowScreen(app: RabbleApp, showId: String, sessionVersion: Int, onLogin: () 
         }
     }
 
-    // Poll the stage status while connected: on-air changes reach listeners
-    // this way even when data messages do not.
+    // Poll the stage status while connected: on-air changes and a pending
+    // stage invite missed on the data channel (a reload right after the
+    // host invites, a dropped connection) reach listeners this way too.
     LaunchedEffect(room is RoomState.Connected) {
         while (room is RoomState.Connected) {
             val current = room as RoomState.Connected
             if (!current.join.anonymous) {
                 runCatching { app.api.stageStatus(showId) }.getOrNull()?.let { status ->
                     val latest = room as? RoomState.Connected ?: return@let
-                    room = latest.copy(onAir = status.onAir)
+                    room = latest.copy(onAir = status.onAir, invitePending = status.pendingInviteFrom != null)
                 }
             }
             delay(STAGE_POLL_MS)
@@ -600,7 +612,11 @@ fun ShowScreen(app: RabbleApp, showId: String, sessionVersion: Int, onLogin: () 
         }
     }
 
-    /** Step down from the stage, reconnecting with an audience token. */
+    /**
+     * `leave`: step down from the stage, reconnecting with an audience
+     * token. `accept`/`decline`: answer a pending stage invite; accept
+     * reconnects on stage, muted, the same as `leave` reconnects off it.
+     */
     fun stage(action: String) {
         val current = room as? RoomState.Connected ?: return
         room = current.copy(stageBusy = true, notice = null)
@@ -612,9 +628,12 @@ fun ShowScreen(app: RabbleApp, showId: String, sessionVersion: Int, onLogin: () 
                 if (token != null && wsUrl != null) {
                     val role = result.role ?: "audience"
                     val goingOnStage = role != "audience"
-                    if (goingOnStage && !hasMicPermission()) micPermission.launch(Manifest.permission.RECORD_AUDIO)
+                    // Accepting an invite joins muted; mic permission is asked for
+                    // only at the moment the speaker chooses to unmute (issue #238).
+                    val autoEnableMic = goingOnStage && action != "accept"
+                    if (autoEnableMic && !hasMicPermission()) micPermission.launch(Manifest.permission.RECORD_AUDIO)
                     lkRoom.disconnect()
-                    connectWith(current.join.copy(token = token, wsUrl = wsUrl, role = role), enableMic = goingOnStage)
+                    connectWith(current.join.copy(token = token, wsUrl = wsUrl, role = role), enableMic = autoEnableMic)
                     (room as? RoomState.Connected)?.let {
                         room = it.copy(
                             stageBusy = false,
@@ -622,11 +641,12 @@ fun ShowScreen(app: RabbleApp, showId: String, sessionVersion: Int, onLogin: () 
                         )
                     }
                 } else {
-                    (room as? RoomState.Connected)?.let { room = it.copy(stageBusy = false) }
+                    // decline: no token comes back; the invite is resolved either way.
+                    (room as? RoomState.Connected)?.let { room = it.copy(stageBusy = false, invitePending = false) }
                 }
             } catch (e: Exception) {
                 (room as? RoomState.Connected)?.let {
-                    room = it.copy(stageBusy = false, notice = e.message ?: "Stage action failed.")
+                    room = it.copy(stageBusy = false, invitePending = false, notice = e.message ?: "Stage action failed.")
                 }
             }
         }
@@ -712,6 +732,22 @@ fun ShowScreen(app: RabbleApp, showId: String, sessionVersion: Int, onLogin: () 
                 TextButton(onClick = { confirmLeave = false; leave(); onBack() }) { Text("Leave", color = RabbleColors.Live) }
             },
             dismissButton = { TextButton(onClick = { confirmLeave = false }) { Text("Stay") } },
+        )
+    }
+
+    if (connectedRoom?.invitePending == true) {
+        val host = (state as? ShowState.Ready)?.show?.host
+        val hostName = host?.displayName?.takeIf { it.isNotBlank() } ?: host?.handle?.let { "@$it" } ?: "The host"
+        AlertDialog(
+            onDismissRequest = {},
+            title = { Text("$hostName invited you to the stage") },
+            text = { Text("Join as a speaker, muted until you choose to unmute.") },
+            confirmButton = {
+                TextButton(onClick = { stage("accept") }, enabled = !connectedRoom.stageBusy) { Text("Join stage") }
+            },
+            dismissButton = {
+                TextButton(onClick = { stage("decline") }, enabled = !connectedRoom.stageBusy) { Text("Not now") }
+            },
         )
     }
 

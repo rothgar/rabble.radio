@@ -688,9 +688,38 @@ code, and mistakes already made there.
   `acceptStageInvite` is what grants the stage. The `mobile-apps` skill's
   wire-contract table documents the "Stage" row; before touching
   `inviteToStage`'s or `acceptStageInvite`'s publish-rights timing again,
-  check that table and both apps' actual behaviour — Android
-  (`ShowScreen.kt`) and iOS (`ShowModel.swift`) still assumed the pre-#238
-  immediate-promotion contract as of this note (`invitePending = false`,
-  "No stage invites to accept anymore") and had no accept/decline UI
-  (mobile parity tracked as issue #247). A client the server contract
-  changed under, silently, is the mistake to avoid repeating here.
+  check that table and both apps' actual behaviour. Android (`ShowScreen.kt`)
+  and iOS (`ShowModel.swift`) now implement the accept/decline prompt
+  (issue #247), reusing the same `stage(action)` reconnect helper that
+  `leave` already used. A client the server contract changed under,
+  silently, is the mistake to avoid repeating here.
+- That reuse nearly reintroduced the exact bug this contract exists to
+  avoid: `stage("accept")`'s reconnect path initially passed the same
+  `enableMic` flag `joinShow()`/`connectWith` use for a direct host/speaker
+  join (true whenever the new role isn't audience), which turned the mic on
+  — and prompted for `RECORD_AUDIO` — the instant "Join stage" was tapped,
+  before the user ever chose to unmute. `acceptStageInvite`'s own doc
+  ("stay muted — the grant only lets them publish if they choose to — so
+  the browser/app only asks for microphone permission when they unmute")
+  and the wire-contract table's Mic row ("Ask for the permission at the
+  moment of unmuting, never on launch") both say this explicitly. When a
+  reconnect helper is shared between "join directly" and "answer a stage
+  invite", `enableMic` must be gated on the action (`action != "accept"`),
+  not just on whether the new role can publish — check this explicitly,
+  not just that a prompt appears, the next time either app's stage-accept
+  path changes.
+
+## android/.../ShowScreen.kt and ios/.../ShowView.swift (stage-invite host name has no web equivalent)
+
+- The stage-invite prompt's host name falls back to a literal `"The host"`
+  (Android `ShowScreen.kt`, iOS `ShowView.swift`) when the show hasn't
+  loaded yet. Web's `SpaceRoom.tsx` has no such fallback — its `host` prop
+  is never optional, so there is nothing to fall back from. The apps can
+  reach this state only because the invite dialog derives the name from
+  `ShowState`/`Show` rather than from room/join data that's guaranteed
+  present once connected (unreachable today: the room can't be connected,
+  and so the dialog can't show, before the show has loaded). A new
+  fallback string with no web counterpart is worth calling out in review
+  explicitly, even when it is unreachable, rather than assuming it is
+  harmless by construction — the next change to how/when this dialog can
+  render might make it reachable.

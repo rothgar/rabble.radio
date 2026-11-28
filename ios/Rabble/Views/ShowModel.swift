@@ -47,6 +47,8 @@ struct ConnectedRoom {
     var handRaised: Bool = false
     /// Listeners the host has invited this session.
     var invited: Set<String> = []
+    /// A pending invite from the host awaiting our accept/decline (issue #247).
+    var invitePending: Bool = false
 
     var isHost: Bool { join.role == "host" }
     var onStage: Bool { join.onStage }
@@ -243,7 +245,9 @@ final class ShowModel: ObservableObject {
         }
     }
 
-    /// Step down from the stage, reconnecting with an audience token.
+    /// `leave`: step down from the stage, reconnecting with an audience
+    /// token. `accept`/`decline`: answer a pending stage invite; accept
+    /// reconnects on stage, muted, the same as `leave` reconnects off it.
     func stage(_ action: String) {
         guard let current = room.connected else { return }
         update { $0.stageBusy = true; $0.notice = nil }
@@ -253,24 +257,28 @@ final class ShowModel: ObservableObject {
                 if let token = result.token, let wsUrl = result.wsUrl {
                     let role = result.role ?? "audience"
                     let goingOnStage = role != "audience"
+                    // Accepting an invite joins muted; mic permission is asked for
+                    // only at the moment the speaker chooses to unmute (issue #238).
+                    let autoEnableMic = goingOnStage && action != "accept"
                     var join = current.join
                     join.token = token
                     join.wsUrl = wsUrl
                     join.role = role
                     reconnecting = true
                     await lkRoom.disconnect()
-                    try await connect(with: join, enableMic: goingOnStage)
+                    try await connect(with: join, enableMic: autoEnableMic)
                     reconnecting = false
                     update {
                         $0.stageBusy = false
                         $0.notice = goingOnStage ? "You're on stage." : nil
                     }
                 } else {
-                    update { $0.stageBusy = false }
+                    // decline: no token comes back; the invite is resolved either way.
+                    update { $0.stageBusy = false; $0.invitePending = false }
                 }
             } catch {
                 reconnecting = false
-                update { $0.stageBusy = false; $0.notice = error.localizedDescription }
+                update { $0.stageBusy = false; $0.invitePending = false; $0.notice = error.localizedDescription }
             }
         }
     }
@@ -421,9 +429,7 @@ final class ShowModel: ObservableObject {
         Diagnostics.setRoom(
             showId: showId, role: current.join.role, connected: true, onAir: current.onAir, micOn: current.micOn,
             members: current.members.count, anonymousListeners: current.anonymousListeners,
-            // No stage invites to accept anymore; always false, kept so the
-            // feedback context key stays stable.
-            invitePending: false
+            invitePending: current.invitePending
         )
     }
 
@@ -499,15 +505,16 @@ final class ShowModel: ObservableObject {
         }
     }
 
-    /// Poll the stage status while connected: on-air changes reach listeners
-    /// this way even when data messages do not.
+    /// Poll the stage status while connected: on-air changes and a pending
+    /// stage invite missed on the data channel (a reload right after the
+    /// host invites, a dropped connection) reach listeners this way too.
     private func startPolling() {
         pollTask?.cancel()
         pollTask = Task { [weak self] in
             while !Task.isCancelled {
                 guard let self, let current = self.room.connected else { return }
                 if !current.join.anonymous, let status = try? await self.env.api.stageStatus(showId: self.showId) {
-                    self.update { $0.onAir = status.onAir }
+                    self.update { $0.onAir = status.onAir; $0.invitePending = status.pendingInviteFrom != nil }
                 }
                 try? await Task.sleep(for: .seconds(stagePollSeconds))
             }
@@ -532,6 +539,17 @@ final class ShowModel: ObservableObject {
         case "stage_removed":
             if msg["identity"] as? String == current.join.identity {
                 update { $0.notice = "The host moved you back to the audience." }
+            }
+        case "stage_invite":
+            if msg["identity"] as? String == current.join.identity {
+                update { $0.invitePending = true }
+            }
+        case "stage_role_changed", "stage_invite_declined":
+            if let identity = msg["identity"] as? String {
+                update {
+                    $0.invited.remove(identity)
+                    if identity == current.join.identity { $0.invitePending = false }
+                }
             }
         case "reaction":
             // Our own reaction already floated when we tapped it.

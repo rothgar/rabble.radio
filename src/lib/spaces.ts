@@ -708,6 +708,44 @@ export async function getSpacesForUser(
 }
 
 /**
+ * Free-text search over the spaces visible to `userDid`: matches a title,
+ * description, host handle/display name or tag that contains `query`
+ * (case-insensitive), matched in JS rather than a SQL `LIKE` so a `%` or `_`
+ * in the query is an ordinary character, not a wildcard. Built on
+ * `getSpacesForUser`, and applies the same blocked-host rule the home page's
+ * "Popular shows" does (`buildHomeSections` in `@/lib/home`): an off-air show
+ * from a host in `blockedDids` is excluded, a live one isn't — so a blocked
+ * host can't be found through search where the home page itself would
+ * already hide them, without hiding them while they're actually on air.
+ */
+export async function searchSpaces(
+  query: string,
+  userDid: string | null,
+  options: { now?: Date; blockedDids?: Set<string> } = {}
+): Promise<SpaceWithHost[]> {
+  const { now = new Date(), blockedDids } = options;
+  const needle = query.trim().toLocaleLowerCase();
+  if (!needle) return [];
+  const rows = await getSpacesForUser(userDid, now);
+  return rows.filter(
+    (space) =>
+      spaceMatchesSearch(space, needle) &&
+      (space.isLive || !blockedDids?.has(space.hostId))
+  );
+}
+
+function spaceMatchesSearch(space: SpaceWithHost, needle: string): boolean {
+  const haystacks = [
+    space.title,
+    space.description ?? '',
+    space.host.handle,
+    space.host.displayName ?? '',
+    ...space.tags,
+  ];
+  return haystacks.some((s) => s.toLocaleLowerCase().includes(needle));
+}
+
+/**
  * Build the Prisma `where` clause used to select spaces that should be
  * visible to a non-host viewer.
  */

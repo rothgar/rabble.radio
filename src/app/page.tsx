@@ -21,6 +21,7 @@ import { SiteHeader } from '@/components/SiteHeader';
 import { Footer } from '@/components/Footer';
 import { StartShowMenu } from '@/components/StartShowMenu';
 import { ShowListCard } from '@/components/ShowListCard';
+import { SearchBox } from '@/components/SearchBox';
 import { Button, PageLayout } from '@/components/ui';
 
 export const dynamic = 'force-dynamic';
@@ -192,6 +193,8 @@ export async function HomeBody(): Promise<ReactElement> {
             </p>
           </header>
         )}
+
+        <SearchBox />
 
         {user && forYou.length > 0 ? (
           <section className="flex flex-col gap-3" data-testid="home-for-you">

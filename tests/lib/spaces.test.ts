@@ -74,6 +74,7 @@ import {
   getSpaceBySlug,
   getSpacesForUser,
   generateSlugSuffix,
+  searchSpaces,
   setCalendarEvent,
   toPublicSpace,
   SPACE_STATUS,
@@ -280,6 +281,73 @@ describe('getSpacesForUser', () => {
       hostId: HOST_DID,
       status: { not: SPACE_STATUS.EXPIRED },
     });
+  });
+});
+
+describe('searchSpaces', () => {
+  it('returns [] for a blank query without querying the database', async () => {
+    const rows = await searchSpaces('   ', null);
+    expect(rows).toEqual([]);
+    expect(mockSpaceFindMany).not.toHaveBeenCalled();
+  });
+
+  it('matches a show title, case-insensitively', async () => {
+    mockSpaceFindMany.mockResolvedValueOnce([
+      makeSpaceRow({ id: 'sp1', title: 'Ship It Friday' }),
+      makeSpaceRow({ id: 'sp2', title: 'Book club' }),
+    ]);
+    const rows = await searchSpaces('friday', null);
+    expect(rows.map((r) => r.id)).toEqual(['sp1']);
+  });
+
+  it('matches the description, host handle, host display name and tags', async () => {
+    mockSpaceFindMany.mockResolvedValueOnce([
+      makeSpaceRow({ id: 'by-description', description: 'a chat about jazz' }),
+      makeSpaceRow({ id: 'by-handle', host: makeHost({ handle: 'jazzhands.bsky.social' }) }),
+      makeSpaceRow({ id: 'by-display-name', host: makeHost({ displayName: 'Jazz Radio' }) }),
+      makeSpaceRow({ id: 'by-tag', tags: [{ tag: 'Jazz' }] }),
+      makeSpaceRow({ id: 'no-match', title: 'Unrelated' }),
+    ]);
+    const rows = await searchSpaces('jazz', null);
+    expect(rows.map((r) => r.id).sort()).toEqual(
+      ['by-description', 'by-display-name', 'by-handle', 'by-tag'].sort()
+    );
+  });
+
+  it('treats % and _ in the query as ordinary characters, not SQL wildcards', async () => {
+    mockSpaceFindMany.mockResolvedValueOnce([
+      makeSpaceRow({ id: 'has-percent', title: '100% live' }),
+      makeSpaceRow({ id: 'no-percent', title: 'Totally live' }),
+    ]);
+    const rows = await searchSpaces('100%', null);
+    expect(rows.map((r) => r.id)).toEqual(['has-percent']);
+  });
+
+  it('passes the viewer through to getSpacesForUser so hidden shows stay hidden', async () => {
+    mockSpaceFindMany.mockResolvedValueOnce([]);
+    await searchSpaces('anything', HOST_DID, { now: new Date('2025-01-02T00:00:00Z') });
+    const where = mockSpaceFindMany.mock.calls[0][0].where;
+    expect(where.OR[0]).toEqual({
+      hostId: HOST_DID,
+      status: { not: SPACE_STATUS.EXPIRED },
+    });
+  });
+
+  it('excludes an off-air show from a blocked host, same as the home page\'s Popular section', async () => {
+    mockSpaceFindMany.mockResolvedValueOnce([
+      makeSpaceRow({ id: 'off-air-blocked', title: 'Friday jazz', isLive: false, hostId: 'did:plc:blocked' }),
+      makeSpaceRow({ id: 'off-air-unblocked', title: 'Friday jazz too', isLive: false, hostId: HOST_DID }),
+    ]);
+    const rows = await searchSpaces('friday', null, { blockedDids: new Set(['did:plc:blocked']) });
+    expect(rows.map((r) => r.id)).toEqual(['off-air-unblocked']);
+  });
+
+  it('still surfaces a blocked host\'s show while it is live', async () => {
+    mockSpaceFindMany.mockResolvedValueOnce([
+      makeSpaceRow({ id: 'live-blocked', title: 'Friday jazz', isLive: true, hostId: 'did:plc:blocked' }),
+    ]);
+    const rows = await searchSpaces('friday', null, { blockedDids: new Set(['did:plc:blocked']) });
+    expect(rows.map((r) => r.id)).toEqual(['live-blocked']);
   });
 });
 

@@ -439,7 +439,11 @@ model HostFollow {
   /// user's Bluesky follows, issue #240). The daily resync only adds and
   /// removes rows it owns (`source = "import"`); a manual follow for the
   /// same pair is never touched, even if the user also follows them on
-  /// Bluesky or later unfollows them there.
+  /// Bluesky or later unfollows them there. An in-app unfollow of an
+  /// *imported* row deletes it outright (setHostFollow), so the next
+  /// resync can't tell it apart from "never imported": if the user still
+  /// follows that host on Bluesky, it comes back. That's intentional
+  /// (owner's call, issue #240) — resync mirrors the Bluesky graph.
   source     String    @default("manual")
   createdAt  DateTime  @default(now())
   notifiedAt DateTime?

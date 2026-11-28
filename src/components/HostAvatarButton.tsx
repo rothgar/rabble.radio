@@ -73,7 +73,7 @@ export function HostAvatarButton({
       aria-pressed={active}
       aria-label={active ? `Following ${hostName}. Tap to unfollow.` : `Follow ${hostName}`}
       title={active ? `Following ${hostName}` : `Follow ${hostName}`}
-      className={`relative min-h-touch min-w-touch shrink-0 overflow-hidden rounded-full bg-[var(--color-surface-raised)] ring-2 disabled:opacity-70 ${
+      className={`relative min-h-touch min-w-touch shrink-0 overflow-hidden rounded-full bg-[var(--color-surface-raised)] ring-2 disabled:opacity-50 ${
         active ? 'ring-[var(--color-accent)]' : 'ring-[var(--color-border)]'
       }`}
       style={{ width: Math.max(size, 44), height: Math.max(size, 44) }}

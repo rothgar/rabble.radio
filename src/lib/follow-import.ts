@@ -37,6 +37,11 @@ export async function importHostFollows(
   });
   const existingDids = new Set(existing.map((r) => r.hostDid));
 
+  // An in-app unfollow of an imported host deletes its row outright
+  // (setHostFollow), so it looks identical here to a host never imported:
+  // if the user still follows them on Bluesky, this re-creates it on the
+  // next resync. That's the owner's call (issue #240) — resync mirrors the
+  // Bluesky graph; to stop it for good, unfollow the host on Bluesky too.
   const toCreate = [...wanted].filter((hostDid) => !existingDids.has(hostDid));
   const toRemove = existing
     .filter((r) => r.source === 'import' && !wanted.has(r.hostDid))

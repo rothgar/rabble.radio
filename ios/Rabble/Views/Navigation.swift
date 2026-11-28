@@ -5,6 +5,7 @@ enum Route: Hashable {
     case show(id: String, autoJoin: Bool)
     case me
     case admin
+    case search
 }
 
 /// The navigation stack's path, shared so pushed screens can push further

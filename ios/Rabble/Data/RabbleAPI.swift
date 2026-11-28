@@ -187,6 +187,14 @@ final class RabbleAPI {
         return baseURL.appending(path: path)
     }
 
+    /// Free-text search against GET /api/search: shows whose title,
+    /// description, host handle/display name or tags match the query.
+    func search(query: String) async throws -> [Show] {
+        var comps = URLComponents(url: baseURL.appending(path: "/api/search"), resolvingAgainstBaseURL: false)!
+        comps.queryItems = [URLQueryItem(name: "q", value: query)]
+        return try await request(SpacesResponse.self, url: comps.url!).spaces
+    }
+
     /// Resolve DIDs to handles and avatars for the people in a room.
     func users(identities: [String]) async throws -> [UserSummary] {
         if identities.isEmpty { return [] }

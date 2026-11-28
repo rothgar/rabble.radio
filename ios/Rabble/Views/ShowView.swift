@@ -27,6 +27,15 @@ struct ShowView: View {
         model.room.connected?.onAir ?? model.show?.isLive ?? false
     }
 
+    /// Host name for the stage-invite prompt; only the host can invite, so
+    /// this is always who sent it.
+    private var stageInviteHostName: String {
+        guard let host = model.show?.host else { return "The host" }
+        let display = host.displayName?.trimmingCharacters(in: .whitespacesAndNewlines)
+        if let display, !display.isEmpty { return display }
+        return "@\(host.handle)"
+    }
+
     /// Copy for the leave-confirmation alert: audience leaves quietly, stage
     /// members are warned when they are the last one and leaving ends the show.
     private var leaveMessage: String {
@@ -86,6 +95,15 @@ struct ShowView: View {
             }
         } message: {
             Text(leaveMessage)
+        }
+        .alert(
+            "\(stageInviteHostName) invited you to the stage",
+            isPresented: Binding(get: { model.room.connected?.invitePending ?? false }, set: { _ in })
+        ) {
+            Button("Join stage") { model.stage("accept") }
+            Button("Not now", role: .cancel) { model.stage("decline") }
+        } message: {
+            Text("Join as a speaker, muted until you choose to unmute.")
         }
         .sheet(isPresented: $model.editing) {
             if let show = model.show {

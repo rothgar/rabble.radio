@@ -723,3 +723,40 @@ code, and mistakes already made there.
   explicitly, even when it is unreachable, rather than assuming it is
   harmless by construction — the next change to how/when this dialog can
   render might make it reachable.
+
+## android/.../ui/HomeScreen.kt (editable text fields get `label`, not a raw `contentDescription`)
+
+- Every `OutlinedTextField` elsewhere in the app exposes itself to screen
+  readers through `label = { Text(...) }` (`FeedbackDialog.kt`'s "Details",
+  `AdminScreen.kt`'s "Reason (optional)", `ShowScreen.kt`'s "Title" and
+  "What's the show about?"), which Compose merges into the field's own
+  semantics alongside its live typed value. Issue #253's search field first
+  used `Modifier.semantics { contentDescription = "..." }` on the
+  `OutlinedTextField` itself instead — that adds a second, separate semantics
+  node above the field's own (it does not set `mergeDescendants = true`, so
+  it does not fold into the field the way a `label` does), risking a
+  confusing double stop under TalkBack rather than one announcement that
+  includes the live value. Caught in #253's design-system review before
+  shipping. Give an editable field a `label` for this; reserve a raw
+  `contentDescription` override for non-editable, icon-only controls (the
+  "Pick a recent show to start" button a few lines below it in this file).
+
+## android/.../ui/HomeScreen.kt (debounced search: don't swallow CancellationException)
+
+- The search `LaunchedEffect(searchQuery)` relies on Compose cancelling the
+  previous coroutine when `searchQuery` changes, so a stale in-flight search
+  never overwrites a newer one's state — the web `SearchBox.tsx` gets the
+  same guarantee from aborting the previous `fetch`. That only holds if the
+  suspend call the effect awaits is allowed to actually stay cancelled:
+  wrapping it in `runCatching { api.search(q) }.getOrDefault(...)` catches
+  `CancellationException` along with every real failure, so a cancelled
+  effect keeps running past the await and writes `searchResults`/`searching`
+  from the old, irrelevant query — caught in issue #253's review (round 1).
+  Fixed by catching `CancellationException` first and rethrowing it before
+  the broader `catch (e: Exception)`. Any future `try`/`runCatching` around a
+  suspend call inside a `LaunchedEffect` whose correctness depends on
+  cancellation actually stopping it (a debounce, a race against a newer
+  effect) needs the same rethrow — this file's `reload`/`sessionVersion`
+  effect a few lines above already has the identical `catch (e: Exception)`
+  shape and was not touched here; check it too before relying on either as a
+  template.

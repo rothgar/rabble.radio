@@ -273,6 +273,62 @@ export async function pushHostFollowersOnAir(
 }
 
 /**
+ * A host just scheduled a new show (issue #240): push to everyone
+ * following that host so they can save it to their calendar or simply know
+ * it's coming. Independent of the on-air `notifiedAt` cycle — never reads
+ * or writes it, so it can never consume or duplicate the on-air alert.
+ * Fires once, at creation time, so there is no dedup state to persist.
+ * Best-effort; never throws.
+ */
+export async function pushHostFollowersOnScheduled(
+  space: {
+    id: string;
+    title: string;
+    scheduledAt: Date;
+    host: { did: string; handle: string; displayName?: string | null };
+  },
+  origin: string,
+  env: Record<string, string | undefined> = process.env,
+  fetchImpl: typeof fetch = fetch
+): Promise<{ users: number; delivered: number }> {
+  try {
+    const follows = await prisma.hostFollow.findMany({
+      where: { hostDid: space.host.did },
+      select: { did: true },
+    });
+    if (follows.length === 0) return { users: 0, delivered: 0 };
+    const hostName = space.host.displayName?.trim() || `@${space.host.handle}`;
+    const when = space.scheduledAt.toLocaleString(undefined, {
+      weekday: 'short',
+      month: 'short',
+      day: 'numeric',
+      hour: 'numeric',
+      minute: '2-digit',
+    });
+    const payload: PushPayload = {
+      title: `${hostName} scheduled a show`,
+      body: `${space.title} — ${when}`,
+      url: `${origin}/show/${encodeURIComponent(space.id)}`,
+      tag: `rabble-scheduled-${space.id}`,
+    };
+    const counts = await Promise.all(follows.map((f) => sendPushToUser(f.did, payload, env, fetchImpl)));
+    const delivered = counts.reduce((a, b) => a + b, 0);
+    logger.info('push.host_followers_scheduled_sent', {
+      hostDid: space.host.did,
+      users: follows.length,
+      delivered,
+    });
+    return { users: follows.length, delivered };
+  } catch (err) {
+    logger.error('push.host_followers_scheduled_failed', {
+      hostDid: space.host.did,
+      error: err instanceof Error ? err.message : String(err),
+    });
+    return { users: 0, delivered: 0 };
+  }
+}
+
+/**
  * A show went on air: push to everyone following that exact show (not the
  * host's other shows) and mark those follows notified. Clears the show's
  * notified flag first so the same follow fires again for this session.

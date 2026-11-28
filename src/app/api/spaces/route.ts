@@ -39,6 +39,7 @@ import {
   updateCalendarEventStatus,
 } from '@/lib/atproto';
 import { createHostToken } from '@/lib/livekit';
+import { pushHostFollowersOnScheduled } from '@/lib/push';
 import { getCurrentUser } from '@/lib/session';
 import { jsonError, readJson, requireUser } from '@/lib/api';
 import { decoratePublicSpaces } from '@/lib/space-extras';
@@ -272,6 +273,13 @@ export async function POST(request: NextRequest): Promise<NextResponse> {
         error: result.error,
       });
     }
+    // Tell the host's followers right away so they can save it to their
+    // calendar (issue #240); best-effort, same tolerance as the calendar
+    // publish above.
+    await pushHostFollowersOnScheduled(
+      { id: space.id, title: space.title, scheduledAt, host: space.host },
+      origin
+    );
   }
 
   // ---- Start-now flow ---------------------------------------------------

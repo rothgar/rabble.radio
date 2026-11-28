@@ -138,4 +138,18 @@ describe('getTopHosts', () => {
     const hosts = await getTopHosts(10, NOW, { blockedDids: new Set(['did:plc:hostA']) });
     expect(hosts.map((h) => h.host.did)).toEqual(['did:plc:hostB']);
   });
+
+  it('flags a host as a supporter once they have a verified tip, not before', async () => {
+    mockSpaceFindMany.mockResolvedValueOnce([
+      space({
+        id: 'a1',
+        hostId: 'did:plc:hostA',
+        host: { ...host('did:plc:hostA', 'alice.bsky.social'), firstTipAt: new Date('2026-11-01T00:00:00Z') },
+      }),
+      space({ id: 'b1', hostId: 'did:plc:hostB', host: host('did:plc:hostB', 'bob.bsky.social') }),
+    ]);
+    const hosts = await getTopHosts(10, NOW);
+    expect(hosts.find((h) => h.host.did === 'did:plc:hostA')?.host.isSupporter).toBe(true);
+    expect(hosts.find((h) => h.host.did === 'did:plc:hostB')?.host.isSupporter).toBe(false);
+  });
 });

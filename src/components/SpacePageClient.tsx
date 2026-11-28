@@ -18,6 +18,7 @@ import type { PublicReplay } from '@/types';
 import { NotifyMeButton } from '@/components/NotifyMeButton';
 import { FollowHostButton } from '@/components/FollowHostButton';
 import { ShowFollowButton } from '@/components/ShowFollowButton';
+import { TipHostButton } from '@/components/TipHostButton';
 import { ReplayPlayer } from '@/components/ReplayPlayer';
 import { AddToCalendar } from '@/components/AddToCalendar';
 import { postJson } from '@/lib/post-json';
@@ -241,6 +242,24 @@ export function SpacePageClient({
     if (params.get('listen') === '1' && !isHost && isLive) setAutoListen(true);
   }, [isHost, isLive]);
 
+  // Stripe Checkout redirects back here with ?tip=success|cancelled
+  // (src/app/api/hosts/[did]/tip/route.ts). A cancelled tip gets no banner —
+  // the listener chose to back out, nothing to confirm. The supporter badge
+  // itself shows once the webhook confirms the payment, which can take a
+  // moment, so this is just an immediate "thanks" — not proof it's verified.
+  const [tipSucceeded, setTipSucceeded] = useState(false);
+  useEffect(() => {
+    if (typeof window === 'undefined') return;
+    const params = new URLSearchParams(window.location.search);
+    const tip = params.get('tip');
+    if (tip === 'success' || tip === 'cancelled') {
+      if (tip === 'success') setTipSucceeded(true);
+      params.delete('tip');
+      const query = params.toString();
+      window.history.replaceState(null, '', `${window.location.pathname}${query ? `?${query}` : ''}`);
+    }
+  }, []);
+
   const postStage = useCallback(
     async (action: string, targetIdentity: string, label: string) => {
       try {
@@ -415,6 +434,14 @@ export function SpacePageClient({
             {error}
           </p>
         ) : null}
+        {tipSucceeded ? (
+          <p
+            className="rounded-md border border-[var(--color-success)] bg-[var(--color-success-muted)] px-3 py-2 text-sm text-[var(--color-success-text)]"
+            data-testid="tip-success"
+          >
+            Thanks for the tip! It can take a moment to show up as verified.
+          </p>
+        ) : null}
         <div>
           <NotifyMeButton
             spaceId={spaceId}
@@ -435,13 +462,20 @@ export function SpacePageClient({
           </div>
         ) : null}
         {host.did ? (
-          <div>
+          <div className="flex flex-wrap items-center gap-2">
             <FollowHostButton
               hostDid={host.did}
               hostName={host.displayName?.trim() || `@${host.handle}`}
               isAuthenticated={isAuthenticated}
               following={hostSubscribed}
               loginNext={`/show/${spaceId}`}
+            />
+            <TipHostButton
+              hostDid={host.did}
+              hostName={host.displayName?.trim() || `@${host.handle}`}
+              returnPath={`/show/${spaceId}`}
+              spaceId={spaceId}
+              size="md"
             />
           </div>
         ) : null}

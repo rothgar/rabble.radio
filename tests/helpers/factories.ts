@@ -15,6 +15,7 @@ export function makeUser(overrides: Partial<User> = {}): User {
     avatarUrl: null,
     bannedAt: null,
     banReason: null,
+    firstTipAt: null,
     createdAt: new Date('2025-01-01T00:00:00Z'),
     updatedAt: new Date('2025-01-01T00:00:00Z'),
     ...overrides,

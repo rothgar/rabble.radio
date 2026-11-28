@@ -28,6 +28,11 @@ model User {
   /// signed out: they cannot log in, join a space while identified, or host.
   bannedAt    DateTime?
   banReason   String?
+  /// Set the first time any Stripe Checkout tip to this host is confirmed
+  /// paid (src/lib/tips.ts#markTipPaid); null until then. Non-null is what
+  /// shows the supporter badge beside this host's name (issue #260). Never
+  /// cleared: a host keeps the badge once earned, however long ago.
+  firstTipAt  DateTime?
   createdAt   DateTime @default(now())
   updatedAt   DateTime @updatedAt
 
@@ -363,6 +368,27 @@ model Feedback {
 
   @@index([createdAt])
   @@index([did])
+}
+
+/// A listener's Stripe Checkout tip to a host (issue #260). `status` moves
+/// from "pending" (Checkout session created) to "paid" once the webhook
+/// confirms payment, or to "expired"/"failed" otherwise. Outlives the show
+/// it was given from, so no relation/cascade to Space (like Report).
+model Tip {
+  id                      String    @id @default(cuid())
+  hostDid                 String
+  spaceId                 String?
+  amountCents             Int
+  currency                String    @default("usd")
+  /// One of "pending", "paid", "expired", "failed".
+  status                  String    @default("pending")
+  stripeCheckoutSessionId String    @unique
+  stripePaymentIntentId   String?
+  createdAt               DateTime  @default(now())
+  paidAt                  DateTime?
+
+  @@index([hostDid])
+  @@index([status])
 }
 
 /// A report filed by a show's host against one of their speakers, naming

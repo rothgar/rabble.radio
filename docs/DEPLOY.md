@@ -198,6 +198,8 @@ dry run. Before the first real deploy:
    | `FEEDBACK_READ_TOKEN` | `openssl rand -hex 32`. The daily feedback intake reads rabble.rodeo only; give the QA box a second discobox secret routed to `GET rabble.radio/api/feedback` when production feedback should be triaged too. |
    | `CRASH_REPORT_SECRET` | `openssl rand -hex 32`. `POST /api/crashes` (issue #184) checks it against the `X-Rabble-App-Secret` header; until it is set the check is a no-op. The Android and iOS builds need the same value (`-PrabbleCrashSecret=` for Gradle, `RABBLE_CRASH_SECRET` for the Xcode build) or their crash reports get a 401. |
    | `ATPROTO_APP_PROFILE_PASSWORD` | An app password (**Settings → App passwords** on Bluesky, not the account password) for the `rabble.radio` account (`docs/APP_PROFILE.md`). The popular-show watcher (issue #175, every five minutes) is a no-op until this is set — set it only on `rabble-prod`; leaving `rabble-dev`'s unset keeps a test show on rabble.rodeo from ever posting to the real account. |
+   | `STRIPE_SECRET_KEY` | The Stripe account's secret key (**Developers → API keys**). Until it is set, `POST /api/hosts/[did]/tip` 503s and everything else works (issue #260). |
+   | `STRIPE_WEBHOOK_SECRET` | The signing secret for the webhook endpoint added in step 4 below (**Developers → Webhooks**, the endpoint's own page). |
 
    `wrangler secret list --env production` shows what is set.
 
@@ -213,6 +215,14 @@ dry run. Before the first real deploy:
    its last speaker leaves. Without it a show the host walks out of only
    ends when the five-minute sweep has seen the room empty for ten minutes.
    The dev project needs the same with `https://rabble.rodeo/api/livekit/webhook`.
+   Add a second endpoint in the Stripe dashboard (**Developers → Webhooks**)
+   for `https://rabble.radio/api/tips/webhook`, listening for
+   `checkout.session.completed`, `checkout.session.async_payment_succeeded`,
+   `checkout.session.async_payment_failed` and `checkout.session.expired`;
+   its signing secret is `STRIPE_WEBHOOK_SECRET` above. The dev project needs
+   the same with `https://rabble.rodeo/api/tips/webhook` and its own
+   `STRIPE_SECRET_KEY`/`STRIPE_WEBHOOK_SECRET` (a Stripe test-mode key, so a
+   dev tip can never move real money).
 5. **Music.** The production bucket starts empty. Upload the pre-show tracks
    with `RECORDING_BUCKET=rabble-prod-recordings node scripts/upload-music.mjs
    <dir>`; the R2 token in `.env` must cover the production bucket.

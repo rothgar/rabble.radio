@@ -9,6 +9,8 @@ import { defaultPublicOrigin } from '@/lib/spaces';
 import type { TopHost } from '@/lib/hosts';
 import { AddToCalendar } from '@/components/AddToCalendar';
 import { FollowHostButton } from '@/components/FollowHostButton';
+import { SupporterBadge } from '@/components/SupporterBadge';
+import { TipHostButton } from '@/components/TipHostButton';
 
 interface HostCardProps {
   host: TopHost;
@@ -66,10 +68,13 @@ export function HostCard({ host, rank, isAuthenticated, following }: HostCardPro
           )}
         </div>
         <div className="min-w-0 flex-1">
-          <p className="truncate text-sm font-semibold text-[var(--color-text)]">
-            {name}
-          </p>
+          <p className="truncate text-sm font-semibold text-[var(--color-text)]">{name}</p>
           <p className="truncate text-xs text-[var(--color-text-secondary)]">@{host.host.handle}</p>
+          {host.host.isSupporter ? (
+            <div className="mt-1">
+              <SupporterBadge />
+            </div>
+          ) : null}
         </div>
         <a
           href={profileUrl}
@@ -86,14 +91,17 @@ export function HostCard({ host, rank, isAuthenticated, following }: HostCardPro
         <span title="On-air audience">👂 {host.popularity}</span>
       </div>
 
-      <FollowHostButton
-        hostDid={host.host.did}
-        hostName={name}
-        isAuthenticated={isAuthenticated}
-        following={following}
-        size="sm"
-        loginNext="/hosts"
-      />
+      <div className="flex flex-wrap items-center gap-2">
+        <FollowHostButton
+          hostDid={host.host.did}
+          hostName={name}
+          isAuthenticated={isAuthenticated}
+          following={following}
+          size="sm"
+          loginNext="/hosts"
+        />
+        <TipHostButton hostDid={host.host.did} hostName={name} returnPath="/hosts" size="sm" />
+      </div>
 
       {host.upcoming.length > 0 ? (
         <div className="flex flex-col gap-2 border-t border-[var(--color-border)] pt-3">

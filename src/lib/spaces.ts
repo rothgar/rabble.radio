@@ -57,6 +57,8 @@ export interface HostUser {
   handle: string;
   displayName: string | null;
   avatarUrl: string | null;
+  /** Set on this host's first verified Stripe tip (issue #260); null until then. */
+  firstTipAt?: Date | null;
   createdAt: Date;
   updatedAt: Date;
 }
@@ -817,6 +819,7 @@ export function toPublicHost(host: SpaceWithHost['host']): PublicHost {
     handle: host.handle,
     displayName: host.displayName ?? null,
     avatarUrl: host.avatarUrl ?? null,
+    isSupporter: Boolean(host.firstTipAt),
   };
 }
 

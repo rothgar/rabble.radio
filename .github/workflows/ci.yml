@@ -15,6 +15,24 @@ permissions:
   contents: read
 
 jobs:
+  changes:
+    name: What changed
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      pull-requests: read
+    outputs:
+      android: ${{ steps.filter.outputs.android }}
+    steps:
+      - uses: actions/checkout@v7
+      - uses: dorny/paths-filter@v4
+        id: filter
+        with:
+          filters: |
+            android:
+              - 'android/**'
+              - '.github/workflows/ci.yml'
+
   checks:
     name: Typecheck, lint, test
     runs-on: ubuntu-latest
@@ -30,3 +48,27 @@ jobs:
       - run: pnpm typecheck
       - run: pnpm lint
       - run: pnpm test
+
+  android:
+    name: Android
+    needs: changes
+    if: needs.changes.outputs.android == 'true'
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-java@v6
+        with:
+          distribution: temurin
+          java-version: 17
+      - uses: gradle/actions/setup-gradle@v6
+      - name: Refresh the SDK command-line tools
+        # The runner's bundled sdkmanager predates API 37, so AGP's own SDK
+        # download (licenses are pre-accepted on GitHub runners) fetches the
+        # platform and build-tools; a current cmdline-tools keeps that path
+        # working.
+        run: |
+          "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" --update >/dev/null 2>&1 || true
+          "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" "cmdline-tools;latest" >/dev/null 2>&1 || true
+      - name: Build and test
+        working-directory: android
+        run: ./gradlew --no-daemon assembleDebug testDebugUnitTest

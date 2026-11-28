@@ -709,6 +709,24 @@ code, and mistakes already made there.
   not just that a prompt appears, the next time either app's stage-accept
   path changes.
 
+## .github/workflows/ci.yml (dorny/paths-filter on pull_request needs pull-requests: read)
+
+- `dorny/paths-filter` on a `pull_request`-triggered workflow fetches the
+  changed-file list through the GitHub REST API by default (its own README:
+  "Uses GitHub REST API to fetch a list of modified files … Requires
+  pull-requests: read permission"), not a local `git diff` — unlike
+  `deploy.yml`'s own `changes` job, which sidesteps this by diffing
+  `github.event.before`/`GITHUB_SHA` itself. Once a workflow declares an
+  explicit top-level `permissions:` block (this one has `contents: read`),
+  every unlisted scope becomes `none`, not the repo default, so the step
+  403s on every PR without its own `pull-requests: read`. Caught in issue
+  #255's review before merge, since nothing in this repo runs `.github/`
+  workflows in CI to catch it otherwise. Any future job that adds
+  `dorny/paths-filter` (or another action reading PR metadata through the
+  API) on a `pull_request` trigger needs its own scoped `permissions:` for
+  the read it actually performs — check the action's docs for which scope,
+  don't assume `contents: read` covers it.
+
 ## android/.../ShowScreen.kt and ios/.../ShowView.swift (stage-invite host name has no web equivalent)
 
 - The stage-invite prompt's host name falls back to a literal `"The host"`

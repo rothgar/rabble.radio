@@ -234,9 +234,14 @@ posting, anything needing a *real* Bluesky identity) are still verified by:
 
 `pnpm typecheck && pnpm lint && pnpm test` must be green before a PR opens;
 run them yourself (the hook declarations in `.discobox/hooks/` need a hook
-runner this box may not have). There is no GitHub Actions CI on this repository
-today: a PR with no checks is green once those three pass in the box, and the
-PR's Evidence says so.
+runner this box may not have). `.github/workflows/ci.yml` runs these three on
+every PR (`checks` job) plus, since issue #255, a conditional `android` job
+(`./gradlew assembleDebug testDebugUnitTest`) gated on `android/**` changes —
+a box can't dispatch GitHub Actions itself, so a PR editing `ci.yml` is
+verified by running the exact job steps locally instead (the Android section
+below has the `nix-shell`/proxy recipe for `assembleDebug`/`testDebugUnitTest`;
+breaking a file under `app/src/main` or `app/src/test` and re-running is how
+to confirm the job would actually fail the way the workflow intends).
 
 ## Out of reach in a box
 

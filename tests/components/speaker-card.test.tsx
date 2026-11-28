@@ -66,4 +66,13 @@ describe('<SpeakerCard /> report action', () => {
     expect(screen.queryByTestId('report-dialog-did:plc:guest')).not.toBeInTheDocument();
     expect(onReport).not.toHaveBeenCalled();
   });
+
+  it('gives the name/handle wrapper a full width instead of centering by content, so truncate can clip (issue #213)', () => {
+    render(<SpeakerCard {...baseProps()} />);
+    const nameSpan = screen.getByTestId('speaker-name-did:plc:guest');
+    const wrapper = nameSpan.parentElement!.parentElement!;
+    expect(wrapper.className).toContain('w-full');
+    expect(wrapper.className).not.toContain('items-center');
+    expect(nameSpan.className).toContain('min-w-0');
+  });
 });

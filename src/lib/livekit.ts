@@ -16,6 +16,7 @@
 
 import {
   AccessToken,
+  DataPacket_Kind,
   EgressClient,
   EncodedFileOutput,
   EncodedFileType,
@@ -418,12 +419,18 @@ export async function removeParticipant(
  * Best-effort LiveKit helper: set the microphone mute state for a
  * participant. We delegate to `updateParticipant` with the matching
  * `permission.canPublish` flag, which the LiveKit server treats as a
- * publish gate. Returns true on success, false otherwise.
+ * publish gate. `canSubscribe` defaults to `true` (muting a current
+ * speaker never changes whether they can hear the room); stage.ts passes
+ * it explicitly when revoking stage membership entirely, so a speaker who
+ * steps down or is removed during the pre-show hold doesn't keep hearing
+ * host-only audio a regular off-air audience member can't. Returns true on
+ * success, false otherwise.
  */
 export async function muteParticipant(
   roomName: string,
   identity: string,
-  muted: boolean
+  muted: boolean,
+  canSubscribe = true
 ): Promise<boolean> {
   try {
     const client = getLiveKitClient() as unknown as {
@@ -432,7 +439,7 @@ export async function muteParticipant(
     try {
       await client.updateParticipant(roomName, identity, undefined, {
         canPublish: !muted,
-        canSubscribe: true,
+        canSubscribe,
         canPublishData: !muted,
       });
     } catch {
@@ -441,7 +448,7 @@ export async function muteParticipant(
         roomName,
         identity,
         undefined,
-        { canPublish: !muted, canSubscribe: true, canPublishData: !muted } as unknown as undefined
+        { canPublish: !muted, canSubscribe, canPublishData: !muted } as unknown as undefined
       );
     }
     return true;
@@ -505,21 +512,11 @@ export async function broadcastRoomData(
   targetIdentities?: string[]
 ): Promise<boolean> {
   try {
-    const client = getLiveKitClient() as unknown as {
-      sendData: (...args: unknown[]) => Promise<unknown>;
-    };
+    const client = getLiveKitClient();
     const data = new TextEncoder().encode(JSON.stringify(payload));
-    try {
-      await client.sendData(roomName, data, {
-        reliable: true,
-        destinationIdentities: targetIdentities,
-      });
-    } catch {
-      await client.sendData(roomName, data, 1, {
-        reliable: true,
-        destinationIdentities: targetIdentities,
-      });
-    }
+    await client.sendData(roomName, data, DataPacket_Kind.RELIABLE, {
+      destinationIdentities: targetIdentities,
+    });
     return true;
   } catch {
     return false;

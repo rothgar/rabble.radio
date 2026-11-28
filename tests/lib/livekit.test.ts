@@ -82,6 +82,7 @@ vi.mock('livekit-server-sdk', () => {
       apiKey?: string,
       apiSecret?: string
     ) => FakeRoomServiceClient,
+    DataPacket_Kind: { RELIABLE: 0, LOSSY: 1 },
   };
 });
 
@@ -92,6 +93,7 @@ import {
   createRoom,
   generateToken,
   getRoomParticipantSummary,
+  muteParticipant,
   setAudienceSubscriptions,
   getLiveKitClient,
   getLiveKitConfig,
@@ -468,19 +470,69 @@ describe('setAudienceSubscriptions', () => {
   });
 });
 
-describe('broadcastRoomData', () => {
-  it('sends a reliable JSON payload to the room', async () => {
+describe('muteParticipant', () => {
+  it('defaults canSubscribe to true (muting a speaker never deafens them)', async () => {
     getLiveKitClient();
     const client = lastRoomClient();
-    const ok = await broadcastRoomData('space-x', { type: 'on_air_changed', onAir: true });
+    const ok = await muteParticipant('space-x', 'did:plc:a', true);
     expect(ok).toBe(true);
-    const [room, data, opts] = client.sendData.mock.calls[0];
-    expect(room).toBe('space-x');
-    expect(JSON.parse(new TextDecoder().decode(data as Uint8Array))).toEqual({
-      type: 'on_air_changed',
-      onAir: true,
+    expect(client.updateParticipant).toHaveBeenCalledWith('space-x', 'did:plc:a', undefined, {
+      canPublish: false,
+      canSubscribe: true,
+      canPublishData: false,
     });
-    expect(opts).toMatchObject({ reliable: true });
+  });
+
+  it('honours an explicit canSubscribe override when revoking stage membership', async () => {
+    getLiveKitClient();
+    const client = lastRoomClient();
+    // A speaker demoted to audience during the pre-show hold must not keep
+    // hearing host-only audio a regular off-air listener can't.
+    await muteParticipant('space-x', 'did:plc:a', true, false);
+    expect(client.updateParticipant).toHaveBeenCalledWith('space-x', 'did:plc:a', undefined, {
+      canPublish: false,
+      canSubscribe: false,
+      canPublishData: false,
+    });
+  });
+});
+
+describe('broadcastRoomData', () => {
+  it('publishes a packet the room can actually decode', async () => {
+    getLiveKitClient();
+    const client = lastRoomClient();
+    // livekit-server-sdk serialises its third argument as
+    // livekit.SendDataRequest.kind: anything but the packet kind there is a
+    // publish that never leaves the server.
+    client.sendData.mockImplementation(async (_room, _data, kind) => {
+      if (typeof kind !== 'number') {
+        throw new Error('cannot encode field livekit.SendDataRequest.kind to JSON');
+      }
+    });
+
+    const ok = await broadcastRoomData(
+      'space-x',
+      { type: 'reaction', spaceId: 'sp1', did: 'did:plc:a', emoji: '🎧' },
+      ['did:plc:b']
+    );
+
+    const [room, data, kind] = client.sendData.mock.calls[0] as unknown as [
+      string,
+      Uint8Array,
+      unknown,
+    ];
+    expect(typeof kind).toBe('number');
+    expect(room).toBe('space-x');
+    expect(JSON.parse(new TextDecoder().decode(data))).toMatchObject({
+      type: 'reaction',
+      did: 'did:plc:a',
+    });
+    // One publish, addressed to the target identity alone.
+    expect(client.sendData).toHaveBeenCalledTimes(1);
+    expect(client.sendData.mock.calls[0][3]).toMatchObject({
+      destinationIdentities: ['did:plc:b'],
+    });
+    expect(ok).toBe(true);
   });
 
   it('returns false when the SDK call fails', async () => {

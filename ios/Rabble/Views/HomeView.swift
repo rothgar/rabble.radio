@@ -33,6 +33,12 @@ struct HomeView: View {
             .toolbar {
                 ToolbarItem(placement: .principal) { Wordmark() }
                 ToolbarItemGroup(placement: .topBarTrailing) {
+                    Button {
+                        nav.push(.search)
+                    } label: {
+                        Image(systemName: "magnifyingglass")
+                    }
+                    .accessibilityLabel("Search shows, topics and hosts")
                     appearanceButton
                     FeedbackButton(showId: nil)
                     if let me {
@@ -55,6 +61,7 @@ struct HomeView: View {
                 case .show(let id, let autoJoin): ShowView(env: env, showId: id, autoJoin: autoJoin)
                 case .me: MeView()
                 case .admin: AdminView()
+                case .search: SearchView()
                 }
             }
             .sheet(isPresented: $showLogin) {

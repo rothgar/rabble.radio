@@ -1,7 +1,7 @@
 // tests/components/host-card.test.tsx
 
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { cleanup, render, screen } from '@testing-library/react';
+import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { HostCard } from '@/components/HostCard';
 import type { TopHost } from '@/lib/hosts';
 
@@ -48,5 +48,43 @@ describe('HostCard', () => {
     );
     expect(screen.getByTestId('supporter-badge')).toBeTruthy();
     expect(screen.getByTestId('tip-host-button')).toBeTruthy();
+  });
+
+  it('is not clickable to follow for a signed-out visitor', () => {
+    render(<HostCard host={topHost()} rank={1} isAuthenticated={false} following={false} />);
+    expect(screen.queryByTestId('host-avatar-follow')).toBeNull();
+  });
+
+  it('follows and unfollows through the avatar, kept in sync with the button below it', async () => {
+    fetchMock
+      .mockResolvedValueOnce({ ok: true, status: 200, json: async () => ({ following: true }) })
+      .mockResolvedValueOnce({ ok: true, status: 200, json: async () => ({ following: false }) });
+    render(<HostCard host={topHost()} rank={1} isAuthenticated following={false} />);
+
+    const avatar = screen.getByTestId('host-avatar-follow');
+    expect(avatar.getAttribute('aria-pressed')).toBe('false');
+    fireEvent.click(avatar);
+
+    await waitFor(() => expect(avatar.getAttribute('aria-pressed')).toBe('true'));
+    expect(screen.getByTestId('follow-host-button').textContent).toMatch(/following host/i);
+    expect(fetchMock).toHaveBeenCalledWith(
+      '/api/hosts/did%3Ah/follow',
+      expect.objectContaining({ method: 'POST', body: JSON.stringify({ on: true }) })
+    );
+
+    fireEvent.click(avatar);
+    await waitFor(() => expect(avatar.getAttribute('aria-pressed')).toBe('false'));
+    expect(screen.getByTestId('follow-host-button').textContent).toMatch(/follow host/i);
+  });
+
+  it('syncs the avatar when the follow is toggled through the button instead', async () => {
+    fetchMock.mockResolvedValueOnce({ ok: true, status: 200, json: async () => ({ following: true }) });
+    render(<HostCard host={topHost()} rank={1} isAuthenticated following={false} />);
+
+    fireEvent.click(screen.getByTestId('follow-host-button'));
+
+    await waitFor(() =>
+      expect(screen.getByTestId('host-avatar-follow').getAttribute('aria-pressed')).toBe('true')
+    );
   });
 });

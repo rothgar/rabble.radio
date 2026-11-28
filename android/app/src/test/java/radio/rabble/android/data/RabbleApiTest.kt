@@ -80,6 +80,27 @@ class RabbleApiTest {
         assertEquals("not_found", error?.code)
     }
 
+    // search
+
+    @Test
+    fun `search asks the search route with the encoded query and parses its spaces`() = runBlocking {
+        server.enqueue(MockResponse().setBody("""{"query":"ship","spaces":[$minimalShowJson]}"""))
+
+        val shows = api.search("ship it")
+
+        val request = server.takeRequest()
+        assertEquals("GET", request.method)
+        assertEquals("/api/search?q=ship+it", request.path)
+        assertEquals("bs_spaces_session=abc", request.getHeader("Cookie"))
+        assertEquals("Ship It Friday", shows.single().title)
+    }
+
+    @Test
+    fun `search with a blank query asks nothing and returns nothing`() = runBlocking {
+        assertEquals(emptyList<Show>(), api.search("   "))
+        assertEquals(0, server.requestCount)
+    }
+
     // stageAction
 
     @Test
@@ -183,5 +204,9 @@ class RabbleApiTest {
 
     companion object {
         private const val minimalJoinResponseJson = """{"token":"tok","wsUrl":"wss://live.rabble.radio"}"""
+
+        /** Only the fields Show.fromJson requires (ModelsTest's fullShowJson has the rest). */
+        private const val minimalShowJson =
+            """{"id":"show-1","title":"Ship It Friday","host":{"did":"did:plc:host","handle":"host.bsky.social"}}"""
     }
 }

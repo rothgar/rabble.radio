@@ -24,6 +24,7 @@ import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
+import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
@@ -50,9 +51,13 @@ import androidx.compose.material.icons.outlined.LightMode
 import androidx.compose.material.icons.outlined.DarkMode
 import androidx.compose.material.icons.outlined.BrightnessAuto
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.Close
+import androidx.compose.material.icons.filled.Search
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.async
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import radio.rabble.android.Tags
 import radio.rabble.android.data.Diagnostics
@@ -93,8 +98,32 @@ fun HomeScreen(
     var starting by remember { mutableStateOf(false) }
     var startError by remember { mutableStateOf<String?>(null) }
     var isRefreshing by remember { mutableStateOf(false) }
+    var searchQuery by remember { mutableStateOf("") }
+    var searchResults by remember { mutableStateOf<List<Show>?>(null) }
+    var searching by remember { mutableStateOf(false) }
 
     LaunchedEffect(Unit) { Diagnostics.screen = "home" }
+    LaunchedEffect(searchQuery) {
+        val q = searchQuery.trim()
+        if (q.isEmpty()) {
+            searchResults = null
+            searching = false
+            return@LaunchedEffect
+        }
+        // A new query cancels this coroutine; CancellationException must keep
+        // propagating (not be swallowed below) or a cancelled search would
+        // still overwrite fresher state with its own stale result.
+        searching = true
+        delay(SEARCH_DEBOUNCE_MS)
+        searchResults = try {
+            api.search(q)
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            emptyList()
+        }
+        searching = false
+    }
     LaunchedEffect(reload, sessionVersion) {
         // Keep the current list on screen while it refreshes (after sign-in,
         // or a pull to refresh); only the very first load shows the spinner.
@@ -167,6 +196,10 @@ fun HomeScreen(
                 onOpenStation = onOpenStation,
                 onStartShow = ::startShow,
                 onLogin = onLogin,
+                searchQuery = searchQuery,
+                onSearchQueryChange = { searchQuery = it },
+                searchResults = searchResults,
+                searching = searching,
             )
         }
     }
@@ -187,6 +220,10 @@ private fun HomeContent(
     onOpenStation: (String) -> Unit,
     onStartShow: (String?) -> Unit,
     onLogin: () -> Unit,
+    searchQuery: String,
+    onSearchQueryChange: (String) -> Unit,
+    searchResults: List<Show>?,
+    searching: Boolean,
 ) {
     val forYou = shows.filter { it.forYou }.sortedWith(compareByDescending<Show> { it.isLive }.thenByDescending { it.listenerCount })
     val onAir = shows.filter { it.isLive }.sortedByDescending { it.listenerCount * 3 + it.speakerCount * 5 + it.reactionCount }
@@ -230,6 +267,27 @@ private fun HomeContent(
             Column {
                 Text("Shows", style = MaterialTheme.typography.headlineMedium, fontWeight = FontWeight.Bold)
                 Text("On-air and upcoming shows from Bluesky hosts.", color = RabbleColors.TextSecondary)
+            }
+        }
+        item(span = { GridItemSpan(maxLineSpan) }) {
+            SearchField(searchQuery, onSearchQueryChange)
+        }
+        val trimmedSearch = searchQuery.trim()
+        if (trimmedSearch.isNotEmpty()) {
+            if (searching && searchResults == null) {
+                item(span = { GridItemSpan(maxLineSpan) }) {
+                    Text("Searching…", color = RabbleColors.TextSecondary, style = MaterialTheme.typography.bodySmall)
+                }
+            } else if ((searchResults ?: emptyList()).isEmpty()) {
+                item(span = { GridItemSpan(maxLineSpan) }) {
+                    Text(
+                        "No shows, topics or hosts match “$trimmedSearch”.",
+                        color = RabbleColors.TextSecondary,
+                        modifier = Modifier.padding(vertical = 8.dp),
+                    )
+                }
+            } else {
+                items(searchResults ?: emptyList(), key = { "search-" + it.id }) { ShowCard(it, onOpenShow) }
             }
         }
         item(span = { GridItemSpan(maxLineSpan) }) {
@@ -288,6 +346,29 @@ private fun HomeContent(
 
 /** How many recent shows the picker lists. */
 private const val MAX_RECENT_SHOWS = 8
+
+/** Matches the web SearchBox's debounce (src/components/SearchBox.tsx). */
+private const val SEARCH_DEBOUNCE_MS = 250L
+
+@Composable
+private fun SearchField(query: String, onQueryChange: (String) -> Unit) {
+    OutlinedTextField(
+        value = query,
+        onValueChange = onQueryChange,
+        label = { Text("Search shows, topics and hosts") },
+        placeholder = { Text("Search shows, topics, hosts…") },
+        singleLine = true,
+        leadingIcon = { Icon(Icons.Filled.Search, contentDescription = null, tint = RabbleColors.TextTertiary) },
+        trailingIcon = {
+            if (query.isNotEmpty()) {
+                IconButton(onClick = { onQueryChange("") }) {
+                    Icon(Icons.Filled.Close, contentDescription = "Clear search", tint = RabbleColors.TextTertiary)
+                }
+            }
+        },
+        modifier = Modifier.fillMaxWidth(),
+    )
+}
 
 @Composable
 private fun StartShowCard(

@@ -28,6 +28,18 @@ class RabbleApi(
     suspend fun listShows(): List<Show> =
         Show.listFromJson(request(get("/api/spaces")).getJSONArray("spaces"))
 
+    /**
+     * Free-text search against a show's title, description, host handle/
+     * display name or tags. A blank query asks nothing, matching the web
+     * SearchBox falling back to the home page's normal sections.
+     */
+    suspend fun search(query: String): List<Show> {
+        val q = query.trim()
+        if (q.isEmpty()) return emptyList()
+        val encoded = java.net.URLEncoder.encode(q, "UTF-8")
+        return Show.listFromJson(request(get("/api/search?q=$encoded")).getJSONArray("spaces"))
+    }
+
     suspend fun stations(): List<Station> {
         val shows = listShows()
         return Tags.CATEGORIES.mapNotNull { tag ->

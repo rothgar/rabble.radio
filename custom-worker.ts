@@ -1,7 +1,8 @@
 // Worker entrypoint: the OpenNext fetch handler plus a cron trigger that runs
-// the expire sweep (stale shows and old recordings) and the popular-show
-// watcher (issue #175) through the app's own routes, so they share the
-// app's database and LiveKit configuration.
+// the expire sweep (stale shows and old recordings), the popular-show
+// watcher (issue #175) and the daily Bluesky-follow resync (issue #240)
+// through the app's own routes, so they share the app's database and
+// LiveKit configuration.
 // @ts-expect-error generated at build time by `opennextjs-cloudflare build`
 import { default as handler } from './.open-next/worker.js';
 import { withSecurityHeaders } from './src/lib/security-headers';
@@ -54,6 +55,7 @@ export default {
       '/api/spaces/expire',
       '/api/spaces/recording/expire',
       '/api/spaces/announce-popular',
+      '/api/users/resync-follows',
     ]) {
       const request = new Request(`${base}${path}`, { method: 'POST', headers });
       ctx.waitUntil(handler.fetch(request, env, ctx));

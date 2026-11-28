@@ -200,9 +200,9 @@ export function MusicCard({ spaceId, moodId, active, isHost, onMoodChange, isLiv
       data-mood={mood?.id ?? ''}
     >
       <audio ref={audioRef} preload="none" onEnded={next} data-testid="music-audio" />
-      <div className="flex flex-col items-center gap-2" data-testid="music-card-body">
+      <div className="flex w-full flex-col items-center gap-2" data-testid="music-card-body">
         {avatar}
-        <div className="flex min-w-0 max-w-full flex-col items-center text-center">
+        <div className="flex w-full min-w-0 max-w-full flex-col text-center">
           <span className="truncate text-sm font-medium text-[var(--color-text)]" data-testid="music-name">
             {track ? guestName(track) : 'Music'}
           </span>

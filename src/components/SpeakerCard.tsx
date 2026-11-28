@@ -152,14 +152,14 @@ export function SpeakerCard({
       data-muted={isMuted ? 'true' : 'false'}
     >
       <div
-        className="flex flex-col items-center gap-2"
+        className="flex w-full flex-col items-center gap-2"
         data-testid={`speaker-card-body-${identity}`}
       >
         {avatar}
-        <div className="flex min-w-0 max-w-full flex-col items-center text-center">
-          <div className="flex max-w-full items-center gap-1.5">
+        <div className="flex w-full min-w-0 max-w-full flex-col text-center">
+          <div className="flex max-w-full items-center justify-center gap-1.5">
             <span
-              className="truncate text-sm font-medium text-[var(--color-text)]"
+              className="min-w-0 truncate text-sm font-medium text-[var(--color-text)]"
               data-testid={`speaker-name-${identity}`}
               title={name}
             >

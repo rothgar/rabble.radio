@@ -111,4 +111,11 @@ describe('MusicCard', () => {
     expect(screen.getByTestId('music-menu-panel').textContent).toContain('Plays for everyone in the room.');
     expect(screen.getByTestId('music-menu-panel').textContent).not.toContain('until you go on air');
   });
+
+  it('gives the name/mood wrapper a full width instead of centering by content, so truncate can clip (issue #213)', () => {
+    render(<MusicCard spaceId="sp1" moodId="lounge" active isHost={false} />);
+    const wrapper = screen.getByTestId('music-name').parentElement!;
+    expect(wrapper.className).toContain('w-full');
+    expect(wrapper.className).not.toContain('items-center');
+  });
 });

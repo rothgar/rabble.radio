@@ -361,6 +361,37 @@ jobs:
           echo "dev server did not answer /api/health after 150s" >&2
           cat /tmp/next-dev.log
           exit 1
+      - name: Warm the show and join routes before the simulator boots
+        # /api/health is a static 200 and says nothing about the routes the
+        # suite actually drives: Next's dev server compiles each route on
+        # its first request, and createRoom() (src/lib/livekit.ts) pays for
+        # routing through to the LiveKit dev server above the first time
+        # it's called too. Whichever suite XCTest happens to run first was
+        # eating both inside its own waitForExistence budget (#212) — pay
+        # them here instead, before any suite boots the simulator. Retries
+        # with the same shape as the dev-server poll above it: these two
+        # routes pull in a much heavier dependency graph (Prisma,
+        # livekit-server-sdk, atproto, stage/metrics) than /api/health, so a
+        # single slow cold compile shouldn't hard-fail the job on one shot —
+        # a retry hits the route already-compiled from the failed attempt.
+        run: |
+          warm() {
+            for i in $(seq 1 3); do
+              curl -fsS --max-time 60 "$@" > /dev/null && return 0
+              sleep 5
+            done
+            return 1
+          }
+          if ! warm http://localhost:3000/api/spaces/demo_space_1; then
+            echo "warm-up GET /api/spaces/demo_space_1 failed after 3 attempts" >&2
+            cat /tmp/next-dev.log
+            exit 1
+          fi
+          if ! warm -X POST http://localhost:3000/api/spaces/demo_space_1/join; then
+            echo "warm-up POST /api/spaces/demo_space_1/join failed after 3 attempts" >&2
+            cat /tmp/next-dev.log
+            exit 1
+          fi
       - name: Run the XCUITest suite
         working-directory: ios
         run: scripts/run-ui-tests.sh

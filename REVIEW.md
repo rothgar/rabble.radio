@@ -442,6 +442,16 @@ code, and mistakes already made there.
   `connected` room needs this step to still run before it; don't trust a
   green `RabbleUITests`/`ShowRoomUITests` run alone as proof LiveKit is
   reachable here.
+- The "Warm the show and join routes" step (issue #212) calls
+  `POST /api/spaces/demo_space_1/join` with plain `curl`, which only mints a
+  token and never actually connects — safe today only because
+  `recordJoin()` (`src/lib/metrics.ts`) no-ops when `getOpenSession` finds
+  no open `ShowSession`, and `scripts/seed-demo.mjs` never opens one for any
+  demo space. If a future change makes this job open a `ShowSession` for
+  `demo_space_1` (e.g. to exercise go-live metrics), this warm-up call would
+  start silently inflating `peakListeners`/`ShowParticipation` before the
+  real suite runs. Check that invariant still holds before seeding an open
+  session here.
 
 ## src/app/.well-known/security.txt/route.ts (EXPIRES staleness)
 

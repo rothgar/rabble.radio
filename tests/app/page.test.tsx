@@ -25,6 +25,9 @@ vi.mock('@/components/SiteHeader', () => ({ SiteHeader: () => <header data-testi
 vi.mock('@/components/StartShowMenu', () => ({
   StartShowMenu: () => <button data-testid="start-show-button">Start a show</button>,
 }));
+vi.mock('@/components/SearchBox', () => ({
+  SearchBox: () => <div data-testid="home-search" />,
+}));
 
 import HomePage, { HomeBody, HomeSkeleton } from '@/app/page';
 import { Footer } from '@/components/Footer';

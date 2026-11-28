@@ -23,6 +23,8 @@ const {
   mockGetLiveKitClient,
   mockGetIceServers,
   mockIsBlocked,
+  mockIsSpeaker,
+  mockListActiveSpeakers,
 } = vi.hoisted(() => ({
   mockGetSpaceById: vi.fn(),
   mockGetSpaceBySlug: vi.fn(),
@@ -31,10 +33,14 @@ const {
   mockGetLiveKitClient: vi.fn(),
   mockGetIceServers: vi.fn(),
   mockIsBlocked: vi.fn(async () => false),
+  mockIsSpeaker: vi.fn(async () => false),
+  mockListActiveSpeakers: vi.fn(async (): Promise<string[]> => []),
 }));
 
 vi.mock('@/lib/stage', () => ({
   isBlocked: mockIsBlocked,
+  isSpeaker: mockIsSpeaker,
+  listActiveSpeakers: mockListActiveSpeakers,
 }));
 
 vi.mock('@/lib/metrics', () => ({
@@ -308,6 +314,30 @@ describe('POST /api/spaces/[id]/join', () => {
       canSubscribe: false,
     });
     expect(body.onAir).toBe(false);
+  });
+
+  it('issues a speaker token to an active stage speaker who rejoins', async () => {
+    mockGetCurrentUser.mockResolvedValueOnce({
+      did: 'did:plc:guest',
+      handle: 'carol.bsky.social',
+    });
+    mockGetSpaceById.mockResolvedValueOnce(makeSpace());
+    mockListActiveSpeakers.mockResolvedValueOnce(['did:plc:guest']);
+    mockIsSpeaker.mockResolvedValueOnce(true);
+
+    const { POST } = await import('@/app/api/spaces/[id]/join/route');
+    const res = await POST(jsonRequest('POST', 'http://localhost/api/spaces/sp1/join'), {
+      params: Promise.resolve({ id: 'sp1' }),
+    });
+    expect(res.status).toBe(200);
+    const body = await res.json();
+    // The room renders the stage from canPublish, which follows the token's
+    // role: an audience token leaves a server-side speaker sitting in the
+    // audience list while the roster still counts them on stage.
+    expect(body.role).toBe('speaker');
+    expect(mockGenerateToken).toHaveBeenCalledWith(
+      expect.objectContaining({ identity: 'did:plc:guest', role: 'speaker' })
+    );
   });
 
   it('lets the audience subscribe once the show is on air', async () => {

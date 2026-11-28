@@ -51,6 +51,11 @@ const boundary = vi.hoisted(() => {
       return this;
     }
 
+    /** Fire every handler registered for `event`, as the real Room would. */
+    emit(event: string, ...args: unknown[]): void {
+      for (const handler of this.handlers.get(event) ?? []) handler(...args);
+    }
+
     disconnect(): void {
       /* test double */
     }
@@ -205,6 +210,266 @@ describe('<SpaceRoom /> microphone on join', () => {
     });
 
     expect(boundary.micCalls).not.toContain(true);
+  });
+});
+
+describe('<SpaceRoom /> a speaker stepping down', () => {
+  /** Every request the room makes, as `[url, body]`. */
+  let requests: Array<[string, string | undefined]> = [];
+
+  function stubFetch(): void {
+    requests = [];
+    vi.stubGlobal(
+      'fetch',
+      vi.fn(async (input: unknown, init?: { body?: unknown }) => {
+        requests.push([String(input), typeof init?.body === 'string' ? init.body : undefined]);
+        return { ok: true, status: 200, json: async () => ({}) };
+      }) as unknown as typeof fetch
+    );
+  }
+
+  /** The local participant as the room sees it after an invite: publish rights. */
+  function localOnStage(): void {
+    if (!activeFakeRoom) throw new Error('No room provided in this test.');
+    (activeFakeRoom.localParticipant as unknown as { permissions: { canPublish: boolean } }).permissions = {
+      canPublish: true,
+    };
+  }
+
+  it('asks the server to move the speaker back to the audience', async () => {
+    stubFetch();
+    localOnStage();
+
+    const { getByTestId } = render(<SpaceRoom {...baseProps({ role: 'audience' })} />);
+
+    fireEvent.click(getByTestId('bottom-bar-step-down'));
+
+    await waitFor(() => {
+      const call = requests.find(([url, body]) => url.includes('/api/spaces/sp1/stage') && body);
+      expect(call).toBeDefined();
+      expect(JSON.parse(call?.[1] ?? '{}')).toMatchObject({ action: 'leave' });
+    });
+  });
+});
+
+describe('<SpaceRoom /> avatars for everyone in the room', () => {
+  it('resolves the other participants, not only the viewer', async () => {
+    const asked: string[] = [];
+    vi.stubGlobal(
+      'fetch',
+      vi.fn(async (input: unknown) => {
+        const url = String(input);
+        asked.push(url);
+        if (url.startsWith('/api/users')) {
+          return {
+            ok: true,
+            status: 200,
+            json: async () => ({
+              users: [
+                { did: 'did:plc:host1', handle: 'host.bsky.social', displayName: 'Host', avatarUrl: 'https://cdn.example/host1.png' },
+                { did: 'did:plc:peer', handle: 'peer.bsky.social', displayName: 'Peer', avatarUrl: 'https://cdn.example/peer.png' },
+              ],
+            }),
+          };
+        }
+        return { ok: true, status: 200, json: async () => ({}) };
+      }) as unknown as typeof fetch
+    );
+
+    activeParticipants = [
+      { identity: 'did:plc:host1', isLocal: false, name: 'host.bsky.social', permissions: { canPublish: true } },
+      { identity: 'did:plc:peer', isLocal: false, name: 'peer.bsky.social', permissions: { canPublish: false } },
+    ];
+
+    const { container } = render(<SpaceRoom {...baseProps({ role: 'audience' })} />);
+
+    // The host tile and the audience row both need the profile the room
+    // never asks for: /api/users is called for the local DID only.
+    await waitFor(() => {
+      expect(container.querySelector('img[src="https://cdn.example/host1.png"]')).toBeInTheDocument();
+    });
+    expect(container.querySelector('img[src="https://cdn.example/peer.png"]')).toBeInTheDocument();
+    // The identities list is URL-encoded (`:` and `,` become %3A/%2C).
+    expect(
+      asked.some((u) => {
+        const decoded = decodeURIComponent(u);
+        return decoded.includes('did:plc:host1') && decoded.includes('did:plc:peer');
+      })
+    ).toBe(true);
+  });
+});
+
+describe('<SpaceRoom /> stage invite accept/decline (issue #238)', () => {
+  /** Every request the room makes, as `[url, body]`. */
+  let requests: Array<[string, string | undefined]> = [];
+
+  function stubFetch(): void {
+    requests = [];
+    vi.stubGlobal(
+      'fetch',
+      vi.fn(async (input: unknown, init?: { body?: unknown }) => {
+        requests.push([String(input), typeof init?.body === 'string' ? init.body : undefined]);
+        return { ok: true, status: 200, json: async () => ({}) };
+      }) as unknown as typeof fetch
+    );
+  }
+
+  function emitData(payload: Record<string, unknown>): void {
+    if (!activeFakeRoom) throw new Error('No room provided in this test.');
+    activeFakeRoom.emit('dataReceived', new TextEncoder().encode(JSON.stringify(payload)));
+  }
+
+  it('shows a prompt on a stage_invite addressed to us, and posts accept', async () => {
+    stubFetch();
+    const { getByTestId, queryByTestId } = render(
+      <SpaceRoom {...baseProps({ role: 'audience', identity: 'did:plc:listener1' })} />
+    );
+
+    expect(queryByTestId('stage-invite-prompt')).not.toBeInTheDocument();
+
+    act(() => {
+      emitData({ type: 'stage_invite', spaceId: 'sp1', identity: 'did:plc:listener1' });
+    });
+
+    expect(getByTestId('stage-invite-prompt')).toHaveTextContent('invited you to the stage');
+
+    fireEvent.click(getByTestId('stage-invite-accept'));
+
+    await waitFor(() => {
+      const call = requests.find(([url, body]) => url.includes('/api/spaces/sp1/stage') && body);
+      expect(call).toBeDefined();
+      expect(JSON.parse(call?.[1] ?? '{}')).toMatchObject({ action: 'accept' });
+    });
+    await waitFor(() => {
+      expect(queryByTestId('stage-invite-prompt')).not.toBeInTheDocument();
+    });
+  });
+
+  it('ignores a stage_invite addressed to someone else', async () => {
+    stubFetch();
+    const { queryByTestId } = render(
+      <SpaceRoom {...baseProps({ role: 'audience', identity: 'did:plc:listener1' })} />
+    );
+
+    act(() => {
+      emitData({ type: 'stage_invite', spaceId: 'sp1', identity: 'did:plc:someone-else' });
+    });
+
+    expect(queryByTestId('stage-invite-prompt')).not.toBeInTheDocument();
+  });
+
+  it('posts decline and dismisses the prompt', async () => {
+    stubFetch();
+    const { getByTestId, queryByTestId } = render(
+      <SpaceRoom {...baseProps({ role: 'audience', identity: 'did:plc:listener1' })} />
+    );
+
+    act(() => {
+      emitData({ type: 'stage_invite', spaceId: 'sp1', identity: 'did:plc:listener1' });
+    });
+    fireEvent.click(getByTestId('stage-invite-decline'));
+
+    await waitFor(() => {
+      const call = requests.find(([url, body]) => url.includes('/api/spaces/sp1/stage') && body);
+      expect(call).toBeDefined();
+      expect(JSON.parse(call?.[1] ?? '{}')).toMatchObject({ action: 'decline' });
+    });
+    expect(queryByTestId('stage-invite-prompt')).not.toBeInTheDocument();
+  });
+
+  it("clears the host's Invited tag once the invite resolves", async () => {
+    stubFetch();
+    activeParticipants = [
+      { identity: 'did:plc:guest1', isLocal: false, name: 'guest1', permissions: { canPublish: false } },
+    ];
+
+    const { getByTestId, queryByTestId } = render(
+      <SpaceRoom
+        {...baseProps({
+          role: 'host',
+          isHost: true,
+          hostActions: { onInvite: () => Promise.resolve() },
+        })}
+      />
+    );
+
+    fireEvent.click(getByTestId('audience-invite-did:plc:guest1'));
+    await waitFor(() => {
+      expect(getByTestId('audience-invited-did:plc:guest1')).toBeInTheDocument();
+    });
+
+    act(() => {
+      emitData({ type: 'stage_invite_declined', spaceId: 'sp1', identity: 'did:plc:guest1' });
+    });
+
+    await waitFor(() => {
+      expect(queryByTestId('audience-invited-did:plc:guest1')).not.toBeInTheDocument();
+    });
+  });
+
+  it('shows the prompt from the polling fallback if the data message was missed', async () => {
+    vi.stubGlobal(
+      'fetch',
+      vi.fn(async (input: unknown) => {
+        const url = String(input);
+        if (url.includes('/api/spaces/sp1/stage')) {
+          return {
+            ok: true,
+            status: 200,
+            json: async () => ({ pendingInvite: { hostDid: 'did:plc:host1', createdAt: 1 } }),
+          };
+        }
+        return { ok: true, status: 200, json: async () => ({}) };
+      }) as unknown as typeof fetch
+    );
+
+    const { findByTestId } = render(
+      <SpaceRoom {...baseProps({ role: 'audience', identity: 'did:plc:listener1' })} />
+    );
+
+    // No stage_invite data message was ever emitted: the prompt came only
+    // from polling GET /api/spaces/sp1/stage's pendingInvite.
+    expect(await findByTestId('stage-invite-prompt')).toBeInTheDocument();
+  });
+
+  it('does not poll the stage endpoint for the host', async () => {
+    const asked: string[] = [];
+    vi.stubGlobal(
+      'fetch',
+      vi.fn(async (input: unknown) => {
+        asked.push(String(input));
+        return { ok: true, status: 200, json: async () => ({}) };
+      }) as unknown as typeof fetch
+    );
+
+    render(<SpaceRoom {...baseProps({ role: 'host', isHost: true })} />);
+
+    await act(async () => {
+      await new Promise((resolve) => setTimeout(resolve, 20));
+    });
+    expect(asked.some((u) => u.includes('/api/spaces/sp1/stage'))).toBe(false);
+  });
+
+  it('does not poll the stage endpoint once the local participant is on stage', async () => {
+    const asked: string[] = [];
+    vi.stubGlobal(
+      'fetch',
+      vi.fn(async (input: unknown) => {
+        asked.push(String(input));
+        return { ok: true, status: 200, json: async () => ({}) };
+      }) as unknown as typeof fetch
+    );
+    if (!activeFakeRoom) throw new Error('No room provided in this test.');
+    (activeFakeRoom.localParticipant as unknown as { permissions: { canPublish: boolean } }).permissions = {
+      canPublish: true,
+    };
+
+    render(<SpaceRoom {...baseProps({ role: 'audience', identity: 'did:plc:listener1' })} />);
+
+    await act(async () => {
+      await new Promise((resolve) => setTimeout(resolve, 20));
+    });
+    expect(asked.some((u) => u.includes('/api/spaces/sp1/stage'))).toBe(false);
   });
 });
 

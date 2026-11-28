@@ -4,24 +4,23 @@
 // can focus on permission checks, in-memory state, and token re-issuance.
 
 import { describe, it, expect, vi, beforeEach } from 'vitest';
-import type { UserSummary } from '@/lib/users';
 
 const {
   mockGetLiveKitClient,
   mockGenerateToken,
   mockMuteParticipant,
+  mockBroadcastRoomData,
   mockGetSpaceById,
   mockGetSpaceBySlug,
   mockPushHostFollowersOnAir,
-  mockGetUserByDid,
 } = vi.hoisted(() => ({
   mockGetLiveKitClient: vi.fn(),
   mockGenerateToken: vi.fn(),
   mockMuteParticipant: vi.fn(async () => true),
+  mockBroadcastRoomData: vi.fn(async () => true),
   mockGetSpaceById: vi.fn(),
   mockGetSpaceBySlug: vi.fn(),
   mockPushHostFollowersOnAir: vi.fn(async () => ({ users: 0, delivered: 0 })),
-  mockGetUserByDid: vi.fn(async (): Promise<UserSummary | null> => null),
 }));
 
 vi.mock('@/lib/metrics', () => ({
@@ -35,11 +34,6 @@ vi.mock('@/lib/metrics', () => ({
 vi.mock('@/lib/push', () => ({
   pushHostFollowersOnAir: mockPushHostFollowersOnAir,
 }));
-
-vi.mock('@/lib/users', () => ({
-  getUserByDid: mockGetUserByDid,
-}));
-
 
 // In-memory stand-in for the D1 tables that hold stage state.
 const fakeDb = vi.hoisted(() => {
@@ -88,6 +82,7 @@ vi.mock('@/lib/livekit', () => ({
   getLiveKitClient: mockGetLiveKitClient,
   generateToken: mockGenerateToken,
   muteParticipant: mockMuteParticipant,
+  broadcastRoomData: mockBroadcastRoomData,
   removeParticipant: vi.fn(async () => undefined),
   roomNameForSpace: (id: string) => `space-${id}`,
 }));
@@ -133,7 +128,7 @@ beforeEach(() => {
 });
 
 describe('inviteToStage', () => {
-  it('puts the target on stage immediately, muted, when the caller is the host', async () => {
+  it('records a pending invite and notifies only the target, without promoting them', async () => {
     const stage = await import('@/lib/stage');
     fakeDb.reset();
 
@@ -143,16 +138,16 @@ describe('inviteToStage', () => {
       targetIdentity: 'did:plc:listener',
     });
     expect(result.ok).toBe(true);
-    // No accept step: they're a speaker right away, with no pending invite.
-    expect(await stage.listActiveSpeakers('sp1')).toContain('did:plc:listener');
-    expect(await stage.getPendingInvite('sp1', 'did:plc:listener')).toBeNull();
-    // Granted publish rights live so their already-connected client can
-    // unmute without a new token; muted=false here only lifts the gate —
-    // it does not turn their microphone on.
-    expect(mockMuteParticipant).toHaveBeenCalledWith('space-sp1', 'did:plc:listener', false);
-    // No origin given, so the best-effort push to the new speaker's own
-    // followers is skipped, same as the equivalent acceptStageInvite tests.
-    expect(mockPushHostFollowersOnAir).not.toHaveBeenCalled();
+    // Nothing changes for them until they accept or decline.
+    expect(await stage.listActiveSpeakers('sp1')).not.toContain('did:plc:listener');
+    expect(mockMuteParticipant).not.toHaveBeenCalled();
+    const invite = await stage.getPendingInvite('sp1', 'did:plc:listener');
+    expect(invite).toMatchObject({ hostDid: 'did:plc:host123', targetIdentity: 'did:plc:listener' });
+    expect(mockBroadcastRoomData).toHaveBeenCalledWith(
+      'space-sp1',
+      expect.objectContaining({ type: 'stage_invite', identity: 'did:plc:listener' }),
+      ['did:plc:listener']
+    );
   });
 
   it('refuses to invite an identity the host has blocked', async () => {
@@ -170,69 +165,7 @@ describe('inviteToStage', () => {
         targetIdentity: 'did:plc:listener',
       })
     ).rejects.toMatchObject({ code: 'blocked', status: 403 });
-    expect(await stage.listActiveSpeakers('sp1')).not.toContain('did:plc:listener');
-  });
-
-  it("notifies the invited guest's own followers that they are on air, not just the host's", async () => {
-    const stage = await import('@/lib/stage');
-    fakeDb.reset();
-    mockGetSpaceById.mockImplementation(async (id: string) => makeSpace({ id, isLive: true }));
-    mockGetUserByDid.mockResolvedValueOnce({
-      did: 'did:plc:listener',
-      handle: 'listener.bsky.social',
-      displayName: 'Listener',
-      avatarUrl: null,
-    });
-
-    await stage.inviteToStage({
-      spaceId: 'sp1',
-      hostDid: 'did:plc:host123',
-      targetIdentity: 'did:plc:listener',
-      origin: 'https://rabble.rodeo',
-    });
-
-    expect(mockGetUserByDid).toHaveBeenCalledWith('did:plc:listener');
-    expect(mockPushHostFollowersOnAir).toHaveBeenCalledWith(
-      {
-        id: 'sp1',
-        title: 'My room',
-        host: { did: 'did:plc:listener', handle: 'listener.bsky.social', displayName: 'Listener' },
-      },
-      'https://rabble.rodeo'
-    );
-  });
-
-  it('does not push when the guest is invited before the show is live (pre-show hold)', async () => {
-    const stage = await import('@/lib/stage');
-    fakeDb.reset();
-    // Default makeSpace() fixture is isLive: false — a host can bring a
-    // guest on stage during the pre-show hold, before going live. isLive
-    // gates the lookup itself, so getUserByDid should not even be called.
-    await stage.inviteToStage({
-      spaceId: 'sp1',
-      hostDid: 'did:plc:host123',
-      targetIdentity: 'did:plc:listener',
-      origin: 'https://rabble.rodeo',
-    });
-
-    expect(mockGetUserByDid).not.toHaveBeenCalled();
-    expect(mockPushHostFollowersOnAir).not.toHaveBeenCalled();
-  });
-
-  it('does not push when the target has never signed into Rabble', async () => {
-    const stage = await import('@/lib/stage');
-    fakeDb.reset();
-    mockGetSpaceById.mockImplementation(async (id: string) => makeSpace({ id, isLive: true }));
-    mockGetUserByDid.mockResolvedValueOnce(null);
-
-    await stage.inviteToStage({
-      spaceId: 'sp1',
-      hostDid: 'did:plc:host123',
-      targetIdentity: 'did:plc:listener',
-      origin: 'https://rabble.rodeo',
-    });
-
-    expect(mockPushHostFollowersOnAir).not.toHaveBeenCalled();
+    expect(await stage.getPendingInvite('sp1', 'did:plc:listener')).toBeNull();
   });
 
   it('throws 403 when the caller is not the host', async () => {
@@ -277,11 +210,9 @@ describe('inviteToStage', () => {
   });
 });
 
-// acceptStageInvite is dormant now that inviteToStage puts the target on
-// stage directly: nothing in this codebase creates a pending invite
-// anymore. These tests seed one straight into the fake D1 table (bypassing
-// inviteToStage) to cover the back-compat path an unupdated client might
-// still hit.
+// Most acceptStageInvite/declineStageInvite tests seed a pending invite
+// straight into the fake D1 table (bypassing inviteToStage) to isolate the
+// behaviour under test.
 async function seedPendingInvite(overrides: Record<string, unknown> = {}): Promise<void> {
   const row = {
     spaceId: 'sp1',
@@ -318,6 +249,10 @@ describe('acceptStageInvite', () => {
     expect(await stage.getPendingInvite('sp1', 'did:plc:listener')).toBeNull();
     // Speaker tracked.
     expect(await stage.listActiveSpeakers('sp1')).toContain('did:plc:listener');
+    // Granted publish rights live so their already-connected client can
+    // unmute without a new token; muted=false here only lifts the gate —
+    // it does not turn their microphone on.
+    expect(mockMuteParticipant).toHaveBeenCalledWith('space-sp1', 'did:plc:listener', false);
     // No handle/origin given, so the best-effort push to the new speaker's
     // own followers (issue #37) is skipped, same as tests above it.
     expect(mockPushHostFollowersOnAir).not.toHaveBeenCalled();
@@ -379,16 +314,46 @@ describe('acceptStageInvite', () => {
   });
 });
 
-describe('leaveStage', () => {
-  it('returns an audience token for the speaker', async () => {
+describe('declineStageInvite', () => {
+  it('deletes the invite and tells the host', async () => {
     const stage = await import('@/lib/stage');
     fakeDb.reset();
-    await stage.inviteToStage({
+    await seedPendingInvite();
+
+    const result = await stage.declineStageInvite({
       spaceId: 'sp1',
-      hostDid: 'did:plc:host123',
-      targetIdentity: 'did:plc:listener',
+      userDid: 'did:plc:listener',
     });
+    expect(result.ok).toBe(true);
+    expect(await stage.getPendingInvite('sp1', 'did:plc:listener')).toBeNull();
+    expect(mockBroadcastRoomData).toHaveBeenCalledWith(
+      'space-sp1',
+      expect.objectContaining({ type: 'stage_invite_declined', identity: 'did:plc:listener' }),
+      ['did:plc:host123']
+    );
+  });
+
+  it('is a no-op when there is no pending invite', async () => {
+    const stage = await import('@/lib/stage');
+    fakeDb.reset();
+
+    const result = await stage.declineStageInvite({
+      spaceId: 'sp1',
+      userDid: 'did:plc:nobody',
+    });
+    expect(result.ok).toBe(true);
+    expect(mockBroadcastRoomData).not.toHaveBeenCalled();
+  });
+});
+
+describe('leaveStage', () => {
+  it('returns an audience token for the speaker and revokes publish rights', async () => {
+    const stage = await import('@/lib/stage');
+    fakeDb.reset();
+    await seedPendingInvite();
+    await stage.acceptStageInvite({ spaceId: 'sp1', userDid: 'did:plc:listener' });
     mockGenerateToken.mockClear();
+    mockMuteParticipant.mockClear();
 
     const result = await stage.leaveStage({
       spaceId: 'sp1',
@@ -400,6 +365,23 @@ describe('leaveStage', () => {
       expect.objectContaining({ role: 'audience', identity: 'did:plc:listener' })
     );
     expect(await stage.listActiveSpeakers('sp1')).not.toContain('did:plc:listener');
+    // The room, not just the roster, has to change: a speaker who keeps
+    // canPublish still renders on stage for everyone in the room. The
+    // fixture space is off air, so canSubscribe follows the audience rule
+    // (false here) rather than muteParticipant's speaker-mute default.
+    expect(mockMuteParticipant).toHaveBeenCalledWith('space-sp1', 'did:plc:listener', true, false);
+  });
+
+  it('lets a demoted speaker keep subscribing when the show is on air', async () => {
+    const stage = await import('@/lib/stage');
+    fakeDb.reset();
+    mockGetSpaceById.mockImplementation(async (id: string) => makeSpace({ id, isLive: true }));
+    await seedPendingInvite();
+    await stage.acceptStageInvite({ spaceId: 'sp1', userDid: 'did:plc:listener' });
+    mockMuteParticipant.mockClear();
+
+    await stage.leaveStage({ spaceId: 'sp1', userDid: 'did:plc:listener' });
+    expect(mockMuteParticipant).toHaveBeenCalledWith('space-sp1', 'did:plc:listener', true, true);
   });
 
   it('mints an audience token even if the caller was never on stage', async () => {
@@ -415,15 +397,13 @@ describe('leaveStage', () => {
 });
 
 describe('removeFromStage', () => {
-  it('mints an audience token when the host removes a speaker', async () => {
+  it('mints an audience token when the host removes a speaker and revokes publish rights', async () => {
     const stage = await import('@/lib/stage');
     fakeDb.reset();
-    await stage.inviteToStage({
-      spaceId: 'sp1',
-      hostDid: 'did:plc:host123',
-      targetIdentity: 'did:plc:listener',
-    });
+    await seedPendingInvite();
+    await stage.acceptStageInvite({ spaceId: 'sp1', userDid: 'did:plc:listener' });
     mockGenerateToken.mockClear();
+    mockMuteParticipant.mockClear();
 
     const result = await stage.removeFromStage({
       spaceId: 'sp1',
@@ -436,6 +416,9 @@ describe('removeFromStage', () => {
       expect.objectContaining({ role: 'audience', identity: 'did:plc:listener' })
     );
     expect(await stage.listActiveSpeakers('sp1')).not.toContain('did:plc:listener');
+    // Revokes the removed speaker's publish rights so the room sees it. The
+    // fixture space is off air, so canSubscribe follows the audience rule.
+    expect(mockMuteParticipant).toHaveBeenCalledWith('space-sp1', 'did:plc:listener', true, false);
   });
 
   it('throws 403 when the caller is not the host', async () => {

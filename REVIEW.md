@@ -167,22 +167,22 @@ code, and mistakes already made there.
   Space selection is now ordered (`createdAt` ascending) so which one wins
   is at least deterministic; the second-room gap itself is still open if a
   multi-show host going live twice at once turns out to be reachable.
-- `inviteToStage` (src/lib/stage.ts) is a second call site into the same
-  `pushHostFollowersOnAir` read-then-write race described above: it now
-  fires when the host brings a guest on stage while the show is already live
-  (`space.isLive` gates it — not during the pre-show hold), for a guest
-  going on-air as a speaker, not only on a host's own go-live. The same
-  `GET /api/me/reminders?due=1` poll can land between `markSpeaker` and the
-  push path's `resetHostFollowNotifications`/query/`updateMany` cycle and
-  double-notify the guest's own follower. Any future caller of
-  `pushHostFollowersOnAir` (host-live or guest-promoted-to-stage) shares this
-  window — don't assume the push and poll paths for `HostFollow` are
-  mutually exclusive from either call site. `acceptStageInvite` carries the
-  identical call (issue #37) but is now dormant: issue #55 moved stage
-  promotion to `inviteToStage` (immediate, no accept step), and nothing in
-  this codebase creates a pending invite for `acceptStageInvite` to consume
-  anymore — it's kept only for a client that still calls `accept` on its
-  own. If that path is ever exercised again, it hits this same race.
+- `acceptStageInvite` (src/lib/stage.ts) is a second call site into the same
+  `pushHostFollowersOnAir` read-then-write race described above, for a guest
+  accepting a stage invite while the show is already live (`space.isLive`
+  gates it — not during the pre-show hold), going on-air as a speaker, not
+  only on a host's own go-live. The same `GET /api/me/reminders?due=1` poll
+  can land between `markSpeaker` and the push path's
+  `resetHostFollowNotifications`/query/`updateMany` cycle and double-notify
+  the guest's own follower. Any future caller of `pushHostFollowersOnAir`
+  (host-live or guest-accepted-to-stage) shares this window — don't assume
+  the push and poll paths for `HostFollow` are mutually exclusive from
+  either call site. History: issue #55 moved this call into `inviteToStage`
+  (immediate promotion, no accept step); issue #238 moved it back to
+  `acceptStageInvite` once the accept/decline step was restored for human
+  guests (`inviteToStage` itself no longer calls it — it only records a
+  pending invite). Whichever function grants the stage, it inherits this
+  race.
 
 ## src/lib/atproto-runtime.ts (resolveDidMigrationTarget)
 
@@ -677,3 +677,20 @@ code, and mistakes already made there.
   late-settling validation or constraint error here could otherwise leak
   another caller's DID or filter value through this route alone, even
   though `db.ts`'s own telemetry already keeps it out of the query logs.
+
+## src/lib/stage.ts (inviteToStage's publish-rights timing is a shared-flow contract, not web-only)
+
+- `inviteToStage` no longer grants LiveKit `canPublish` itself (issue #238
+  restored the accept/decline step for human guests after #55/#83's
+  immediate-promotion decision turned out to apply only to the non-human
+  music guest, which never goes through this module): it now only records
+  a pending `StageInvite` and sends a `stage_invite` data message, and
+  `acceptStageInvite` is what grants the stage. The `mobile-apps` skill's
+  wire-contract table documents the "Stage" row; before touching
+  `inviteToStage`'s or `acceptStageInvite`'s publish-rights timing again,
+  check that table and both apps' actual behaviour — Android
+  (`ShowScreen.kt`) and iOS (`ShowModel.swift`) still assumed the pre-#238
+  immediate-promotion contract as of this note (`invitePending = false`,
+  "No stage invites to accept anymore") and had no accept/decline UI
+  (mobile parity tracked as issue #247). A client the server contract
+  changed under, silently, is the mistake to avoid repeating here.

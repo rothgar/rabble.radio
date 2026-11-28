@@ -47,6 +47,7 @@ import { FloatingReaction } from '@/components/FloatingReaction';
 import { FeedbackButton } from '@/components/FeedbackButton';
 import { setRoomSnapshot } from '@/lib/diagnostics';
 import { ShowEndedFollowPopup } from '@/components/ShowEndedFollowPopup';
+import { StageInvitePrompt } from '@/components/StageInvitePrompt';
 import type { ShowDetails } from '@/components/ShowDetailsForm';
 import { isAnonymousIdentity } from '@/lib/anonymous';
 
@@ -264,31 +265,43 @@ function HostAutoUnmute({
  *    flip the on-air flag for everyone without a reload.
  *  - `space_updated` data messages (PATCH /api/spaces/[id]) carry the new
  *    title / description / tags.
+ *  - `stage_invite` tells the local listener the host invited them to the
+ *    stage; `stage_role_changed` and `stage_invite_declined` tell whoever
+ *    was tracking a pending invite (the host's own "Invited" tag) that it
+ *    is resolved.
  *  - As a fallback for listeners, a local permission change that grants
  *    `canSubscribe` means the host went on air (and vice versa).
  */
 function RoomSync({
   spaceId,
   isHost,
+  localIdentity,
   onLiveChange,
   onSpaceUpdated,
   onRemoteReaction,
   onAttributesChanged,
+  onStageInvite,
+  onInviteResolved,
 }: {
   spaceId: string;
   isHost: boolean;
+  localIdentity: string;
   onLiveChange: (next: boolean) => void;
   onSpaceUpdated?: (details: ShowDetails) => void;
   onRemoteReaction?: (reaction: RemoteReaction) => void;
   /** A participant changed attributes (raised or lowered a hand). */
   onAttributesChanged?: () => void;
+  /** The host invited the local listener to the stage. */
+  onStageInvite?: () => void;
+  /** A pending invite for `identity` is resolved (accepted, declined, or removed). */
+  onInviteResolved?: (identity: string) => void;
 }): null {
   const room = useRoomContext();
 
   useEffect(() => {
     if (!room) return;
     const onData = (payload: Uint8Array): void => {
-      let parsed: { type?: string; spaceId?: string; onAir?: boolean; musicOnStage?: boolean } & Partial<ShowDetails> &
+      let parsed: { type?: string; spaceId?: string; onAir?: boolean; musicOnStage?: boolean; identity?: string } & Partial<ShowDetails> &
         Partial<RemoteReaction>;
       try {
         parsed = JSON.parse(new TextDecoder().decode(payload));
@@ -319,6 +332,13 @@ function RoomSync({
           displayName: parsed.displayName ?? null,
           avatarUrl: parsed.avatarUrl ?? null,
         });
+      } else if (parsed.type === 'stage_invite' && parsed.identity === localIdentity) {
+        onStageInvite?.();
+      } else if (
+        (parsed.type === 'stage_role_changed' || parsed.type === 'stage_invite_declined') &&
+        typeof parsed.identity === 'string'
+      ) {
+        onInviteResolved?.(parsed.identity);
       }
     };
     const onPermissions = (
@@ -339,7 +359,18 @@ function RoomSync({
       room.off(RoomEvent.ParticipantPermissionsChanged, onPermissions);
       room.off(RoomEvent.ParticipantAttributesChanged, onAttributes);
     };
-  }, [isHost, onAttributesChanged, onLiveChange, onRemoteReaction, onSpaceUpdated, room, spaceId]);
+  }, [
+    isHost,
+    localIdentity,
+    onAttributesChanged,
+    onInviteResolved,
+    onLiveChange,
+    onRemoteReaction,
+    onSpaceUpdated,
+    onStageInvite,
+    room,
+    spaceId,
+  ]);
 
   return null;
 }
@@ -469,6 +500,17 @@ function Inner({
     Boolean(localParticipant?.isMicrophoneEnabled)
   );
   const [invitedSet, setInvitedSet] = useState<Set<string>>(new Set());
+  const clearInvited = useCallback((target: string) => {
+    setInvitedSet((prev) => {
+      if (!prev.has(target)) return prev;
+      const next = new Set(prev);
+      next.delete(target);
+      return next;
+    });
+  }, []);
+  // True while the host's invite to join the stage is awaiting our answer.
+  const [stageInvitePending, setStageInvitePending] = useState(false);
+  const onStageInvite = useCallback(() => setStageInvitePending(true), []);
   // Bumped when any participant's attributes change so raised hands show
   // up without waiting for another participant event.
   const [, setAttributesVersion] = useState(0);
@@ -506,7 +548,37 @@ function Inner({
   const onStepDown = useCallback(() => {
     if (!localParticipant) return;
     void localParticipant.setMicrophoneEnabled(false).catch(() => {});
-  }, [localParticipant]);
+    // Revokes publish rights server-side; the room sees it live, with no
+    // reconnect, via the LiveKit permission push.
+    void fetch(`/api/spaces/${encodeURIComponent(spaceId)}/stage`, {
+      method: 'POST',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({ action: 'leave' }),
+    }).catch(() => undefined);
+  }, [localParticipant, spaceId]);
+
+  const postStageAction = useCallback(
+    async (action: 'accept' | 'decline') => {
+      try {
+        await fetch(`/api/spaces/${encodeURIComponent(spaceId)}/stage`, {
+          method: 'POST',
+          headers: { 'content-type': 'application/json' },
+          body: JSON.stringify({ action }),
+        });
+      } catch {
+        /* best-effort: the toast clears either way */
+      } finally {
+        setStageInvitePending(false);
+      }
+    },
+    [spaceId]
+  );
+  const onAcceptStageInvite = useCallback(() => {
+    void postStageAction('accept');
+  }, [postStageAction]);
+  const onDeclineStageInvite = useCallback(() => {
+    void postStageAction('decline');
+  }, [postStageAction]);
 
   // Partition participants into speakers / audience using permissions.
   // The local participant is handled separately so we never render it in
@@ -540,6 +612,35 @@ function Inner({
     if (localOnStage) return 'speaker';
     return 'audience';
   }, [isHost, localOnStage]);
+
+  // Fallback for a `stage_invite` data message missed on the wire (a reload
+  // right after the host invites, a dropped data channel): poll the status
+  // endpoint GET /api/spaces/[id]/stage, same as the mobile apps do, so a
+  // pending invite doesn't go unseen. Not for the host, anonymous listeners
+  // (unauthenticated, nothing to poll) or anyone already on stage.
+  useEffect(() => {
+    if (isHost || anonymous || localOnStage) return;
+    let cancelled = false;
+    const poll = async (): Promise<void> => {
+      try {
+        const res = await fetch(`/api/spaces/${encodeURIComponent(spaceId)}/stage`, {
+          headers: { accept: 'application/json' },
+        });
+        if (!res.ok || cancelled) return;
+        const body = (await res.json().catch(() => null)) as { pendingInvite?: unknown } | null;
+        if (cancelled) return;
+        setStageInvitePending(Boolean(body?.pendingInvite));
+      } catch {
+        /* best-effort */
+      }
+    };
+    void poll();
+    const timer = window.setInterval(() => void poll(), 20_000);
+    return () => {
+      cancelled = true;
+      window.clearInterval(timer);
+    };
+  }, [anonymous, isHost, localOnStage, spaceId]);
 
   // Offer to follow the host the moment the show goes off air, to a
   // listener who was in the room when it happened (not someone who shows
@@ -714,7 +815,13 @@ function Inner({
                 }
                 onRemoveFromStage={
                   hostActions?.onRemoveFromStage
-                    ? () => hostActions.onRemoveFromStage!(id)
+                    ? async () => {
+                        await hostActions.onRemoveFromStage!(id);
+                        // A returning audience member isn't still "invited";
+                        // this is the host's own action, so clear it here
+                        // rather than waiting on a targeted broadcast.
+                        clearInvited(id);
+                      }
                     : undefined
                 }
                 onBlock={
@@ -848,10 +955,13 @@ function Inner({
       <RoomSync
         spaceId={spaceId}
         isHost={isHost}
+        localIdentity={localIdentityKey}
         onLiveChange={onLiveChange}
         onSpaceUpdated={onSpaceUpdated}
         onRemoteReaction={onRemoteReaction}
         onAttributesChanged={onAttributesChanged}
+        onStageInvite={onStageInvite}
+        onInviteResolved={clearInvited}
       />
       {stageSlot}
       <NocturneShell
@@ -930,6 +1040,13 @@ function Inner({
           following={hostSubscribed}
           loginNext={`/show/${spaceId}`}
           onClose={() => setShowFollowPopup(false)}
+        />
+      ) : null}
+      {stageInvitePending ? (
+        <StageInvitePrompt
+          hostName={host.displayName?.trim() || `@${host.handle}`}
+          onAccept={onAcceptStageInvite}
+          onDecline={onDeclineStageInvite}
         />
       ) : null}
     </>
@@ -1039,7 +1156,14 @@ export function SpaceRoom({
     };
   }, [avatarUrl, displayName, handle, identity]);
 
-  const profiles = useResolvedProfiles([identity]);
+  // Everyone currently in the room, not just the viewer: the speaker grid
+  // and audience list render every participant's avatar, not only our own.
+  const roomParticipants = useParticipants();
+  const profileIdentities = useMemo(
+    () => [identity, ...roomParticipants.map((p) => p.identity)],
+    [identity, roomParticipants]
+  );
+  const profiles = useResolvedProfiles(profileIdentities);
 
   const mergedProfiles = useMemo<ResolvedProfileMap>(() => {
     const next: ResolvedProfileMap = { ...profiles, ...seededProfiles };

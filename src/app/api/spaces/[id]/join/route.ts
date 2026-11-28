@@ -33,7 +33,7 @@ import {
 import { resolveSpace } from '@/lib/spaces';
 import { getCurrentUser } from '@/lib/session';
 import { jsonError } from '@/lib/api';
-import { isBlocked } from '@/lib/stage';
+import { isBlocked, isSpeaker } from '@/lib/stage';
 import { prisma } from '@/lib/db';
 import { createLogger, correlationIdFromRequest } from '@/lib/logger';
 import { newAnonymousIdentity } from '@/lib/anonymous';
@@ -102,8 +102,16 @@ export async function POST(
     return jsonError(403, 'blocked', 'You have been removed from this show.');
   }
 
+  // A speaker who reloads (or opens the room link again) must rejoin with
+  // publish rights: the room derives stage membership from the token's
+  // role, so an audience token here would leave them sitting in the
+  // audience while the roster still counts them on stage (issue #238).
   const role: SpaceRole =
-    !anonymous && user.did === space.hostId ? 'host' : 'audience';
+    !anonymous && user.did === space.hostId
+      ? 'host'
+      : !anonymous && (await isSpeaker(space.id, user.did))
+        ? 'speaker'
+        : 'audience';
   const roomName = roomNameForSpace(space.id);
 
   try {
@@ -155,12 +163,14 @@ export async function POST(
       identity: user.did,
       role,
       name: anonymous ? 'Listener' : user.handle,
-      canSubscribe: role === 'host' ? true : space.isLive,
+      // Host and speakers hear each other during the pre-show hold; only
+      // the audience's subscribe grant waits for on-air.
+      canSubscribe: role === 'audience' ? space.isLive : true,
     });
     await recordJoin({
       spaceId: space.id,
       identity: user.did,
-      role: role === 'host' ? 'host' : 'listener',
+      role: role === 'audience' ? 'listener' : role,
     });
     log.info('livekit.join.token_minted', {
       spaceId: space.id,

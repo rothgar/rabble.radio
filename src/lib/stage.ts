@@ -2,28 +2,27 @@
 //
 // Stage management for the Bluesky Spaces MVP.
 //
-// The host of a space brings an audience member on stage immediately —
-// there is no pending invite for them to accept. `inviteToStage` marks them
-// a speaker and grants LiveKit publish rights there and then, live, via
-// RoomServiceClient.updateParticipant (the same mechanism `muteSpeaker` and
-// `setAudienceSubscriptions` already use), so their already-connected
-// client needs no new token or reconnect. They stay muted — nothing enables
-// their microphone for them — until they choose to unmute, which is the
-// only moment the browser or app asks for microphone permission.
+// The host invites an audience member to the stage; the invite is pending
+// until the target accepts or declines (issue #238 — the immediate,
+// un-promptable promotion landed in #55/#83 turned out to be wanted only
+// for the non-human music guest, which never goes through this module at
+// all). `acceptStageInvite` marks them a speaker and grants LiveKit publish
+// rights live, via RoomServiceClient.updateParticipant (the same mechanism
+// `muteSpeaker` and `setAudienceSubscriptions` already use), so their
+// already-connected client needs no new token or reconnect; they stay muted
+// until they choose to unmute, which is the only moment the browser or app
+// asks for microphone permission. The minted token is kept for API
+// back-compat with clients that reconnect on it instead of relying on the
+// live permission push.
 //
-// `acceptStageInvite` and the pending-invite table are kept for API
-// back-compat (older mobile clients may still call `accept`) but nothing in
-// this codebase creates a pending invite anymore, so that path is dormant.
-//
-// Real-time signalling: we also publish a LiveKit data message via
-// RoomServiceClient.sendData when possible so connected clients can show a
+// Real-time signalling: we also publish a LiveKit data message
+// (broadcastRoomData, src/lib/livekit.ts) so connected clients can show a
 // toast or refresh their participant list. Data messages are best-effort.
 
-import { getLiveKitClient, generateToken, roomNameForSpace, muteParticipant, removeParticipant, type SpaceRole } from '@/lib/livekit';
+import { getLiveKitClient, generateToken, roomNameForSpace, muteParticipant, removeParticipant, broadcastRoomData, type SpaceRole } from '@/lib/livekit';
 import { getSpaceById, getSpaceBySlug } from '@/lib/spaces';
 import { recordLeave, recordStageChange } from '@/lib/metrics';
 import { pushHostFollowersOnAir } from '@/lib/push';
-import { getUserByDid } from '@/lib/users';
 import { prisma } from '@/lib/db';
 
 export interface StageParticipantSummary {
@@ -79,6 +78,21 @@ export async function isBlocked(spaceId: string, identity: string): Promise<bool
   return row !== null;
 }
 
+/**
+ * Whether an identity currently holds a speaker slot in a space, per the
+ * server's own roster — not the LiveKit grant a stale token may still
+ * carry. Used by the join route so a speaker who reloads rejoins with a
+ * speaker token instead of sitting in the audience while the roster still
+ * counts them on stage.
+ */
+export async function isSpeaker(spaceId: string, identity: string): Promise<boolean> {
+  const row = await prisma.stageSpeaker.findUnique({
+    where: { spaceId_identity: { spaceId, identity } },
+    select: { spaceId: true },
+  });
+  return row !== null;
+}
+
 export class StageError extends Error {
   status: number;
   code: string;
@@ -94,14 +108,6 @@ export interface InviteToStageInput {
   spaceId: string;
   hostDid: string;
   targetIdentity: string;
-  /**
-   * The request origin. When given and the show is already live, the
-   * target's own followers are notified they're on air
-   * (src/lib/push.ts#pushHostFollowersOnAir), same as when a host goes live
-   * or a guest used to accept a stage invite. Omitted in tests that don't
-   * exercise that best-effort path.
-   */
-  origin?: string;
   /** Override for the LiveKit room service (used by tests). */
   liveKitClient?: ReturnType<typeof getLiveKitClient>;
 }
@@ -216,43 +222,6 @@ async function listAudienceParticipants(
 }
 
 /**
- * Best-effort LiveKit data message so the audience client can surface a
- * toast. Failures are swallowed because the in-memory invite is the source
- * of truth.
- *
- * NOTE: The RoomServiceClient.sendData signature has changed across SDK
- * versions. We call it through a loose proxy so typecheck stays green
- * regardless of which overload the installed SDK exposes.
- */
-async function broadcastData(
-  roomName: string,
-  payload: Record<string, unknown>,
-  targetIdentities?: string[]
-): Promise<void> {
-  try {
-    const client = getLiveKitClient() as unknown as {
-      sendData: (...args: unknown[]) => Promise<unknown>;
-    };
-    const data = new TextEncoder().encode(JSON.stringify(payload));
-    // Try the (room, data, options) shape first, fall back to the legacy
-    // signature. Either way failures are swallowed.
-    try {
-      await client.sendData(roomName, data, {
-        reliable: true,
-        destinationIdentities: targetIdentities,
-      });
-    } catch {
-      await client.sendData(roomName, data, 1, {
-        reliable: true,
-        destinationIdentities: targetIdentities,
-      });
-    }
-  } catch {
-    /* swallow — data messages are best-effort */
-  }
-}
-
-/**
  * Add or remove an identity from the active speakers set for a space.
  */
 async function markSpeaker(spaceId: string, identity: string): Promise<void> {
@@ -268,12 +237,11 @@ async function unmarkSpeaker(spaceId: string, identity: string): Promise<void> {
 }
 
 /**
- * Bring an audience member on stage. The host must own the space. The
+ * Invite an audience member to the stage. The host must own the space. The
  * target must currently be in the room as audience (best-effort check via
- * LiveKit). Takes effect immediately: the target is marked a speaker and
- * granted LiveKit publish rights live, with no invite for them to accept.
- * They stay muted — the grant only lets them publish if they choose to —
- * so the browser/app only asks for microphone permission when they unmute.
+ * LiveKit). Records a pending invite and notifies the target over the
+ * LiveKit data channel; nothing about their publish rights changes until
+ * they `acceptStageInvite` or `declineStageInvite`.
  */
 export async function inviteToStage(
   input: InviteToStageInput
@@ -306,53 +274,40 @@ export async function inviteToStage(
     }
   }
 
-  await markSpeaker(space.id, input.targetIdentity);
-  await recordStageChange({ spaceId: space.id, identity: input.targetIdentity, onStage: true });
-
-  // Grant publish rights live (same RoomServiceClient.updateParticipant path
-  // as muteSpeaker/setAudienceSubscriptions) so the already-connected
-  // client needs no new token. Passing muted=false here only lifts the
-  // publish gate; their microphone stays off until they turn it on.
-  await muteParticipant(space.roomName, input.targetIdentity, false);
-
-  await broadcastData(space.roomName, {
-    type: 'stage_role_changed',
-    spaceId: space.id,
-    identity: input.targetIdentity,
-    role: 'speaker',
+  await prisma.stageInvite.upsert({
+    where: { spaceId_targetIdentity: { spaceId: space.id, targetIdentity: input.targetIdentity } },
+    create: {
+      spaceId: space.id,
+      targetIdentity: input.targetIdentity,
+      hostDid: input.hostDid,
+      roomName: space.roomName,
+    },
+    update: { hostDid: input.hostDid },
   });
 
-  // Push to this new speaker's own followers, the same as when a host goes
-  // live: "follow the host" should notify whenever the followed person is
-  // on-air at all, not only when they're that show's Space.hostId. Gated on
-  // isLive: being brought on stage during the pre-show hold, before the host
-  // has gone live, should not notify followers yet.
-  if (input.origin && space.isLive) {
-    const targetUser = await getUserByDid(input.targetIdentity);
-    if (targetUser) {
-      await pushHostFollowersOnAir(
-        {
-          id: space.id,
-          title: space.title,
-          host: { did: input.targetIdentity, handle: targetUser.handle, displayName: targetUser.displayName },
-        },
-        input.origin
-      );
-    }
-  }
+  await broadcastRoomData(
+    space.roomName,
+    {
+      type: 'stage_invite',
+      spaceId: space.id,
+      identity: input.targetIdentity,
+      hostDid: input.hostDid,
+    },
+    [input.targetIdentity]
+  );
 
   return { ok: true };
 }
 
 /**
  * Accept a pending stage invite. The caller must have a pending invite
- * keyed by their DID. On success a speaker token is issued and the caller
- * is added to the active speakers set.
- *
- * Dormant in practice: `inviteToStage` puts the target on stage directly
- * and no longer creates a pending invite, so this only fires for a client
- * (e.g. an unupdated mobile build) that still calls `accept` on its own —
- * kept for that API back-compat.
+ * keyed by their DID. On success they are marked a speaker and granted
+ * LiveKit publish rights live (same RoomServiceClient.updateParticipant
+ * path as muteSpeaker/setAudienceSubscriptions), so their already-connected
+ * client needs no reconnect; the minted token is kept for a client that
+ * reconnects on it instead. They stay muted — the grant only lets them
+ * publish if they choose to — so the browser/app only asks for microphone
+ * permission when they unmute.
  */
 export async function acceptStageInvite(
   input: AcceptStageInviteInput
@@ -370,6 +325,7 @@ export async function acceptStageInvite(
   await deleteInvite(space.id, input.userDid);
   await markSpeaker(space.id, input.userDid);
   await recordStageChange({ spaceId: space.id, identity: input.userDid, onStage: true });
+  await muteParticipant(space.roomName, input.userDid, false);
 
   // Push to this speaker's own followers, the same as when a host goes
   // live: "follow the host" should notify whenever the followed person is
@@ -395,7 +351,7 @@ export async function acceptStageInvite(
     name: input.displayName,
   });
 
-  await broadcastData(space.roomName, {
+  await broadcastRoomData(space.roomName, {
     type: 'stage_role_changed',
     spaceId: space.id,
     identity: input.userDid,
@@ -412,8 +368,34 @@ export async function acceptStageInvite(
 }
 
 /**
+ * Decline a pending stage invite. Deletes it and tells the host so their UI
+ * can stop showing the target as invited.
+ */
+export async function declineStageInvite(
+  input: { spaceId: string; userDid: string }
+): Promise<{ ok: true }> {
+  const space = await resolveSpace(input.spaceId);
+  const invite = await getPendingInvite(space.id, input.userDid);
+  await deleteInvite(space.id, input.userDid);
+
+  if (invite) {
+    await broadcastRoomData(
+      space.roomName,
+      {
+        type: 'stage_invite_declined',
+        spaceId: space.id,
+        identity: input.userDid,
+      },
+      [invite.hostDid]
+    );
+  }
+
+  return { ok: true };
+}
+
+/**
  * Leave stage and re-join as audience. Anyone currently on stage can call
- * this. Returns an audience token.
+ * this. Revokes LiveKit publish rights live and returns an audience token.
  */
 export async function leaveStage(
   input: LeaveStageInput
@@ -421,6 +403,10 @@ export async function leaveStage(
   const space = await resolveSpace(input.spaceId);
   await unmarkSpeaker(space.id, input.userDid);
   await recordStageChange({ spaceId: space.id, identity: input.userDid, onStage: false });
+  // canSubscribe follows the audience rule (space.isLive), not
+  // muteParticipant's speaker-mute default of true: otherwise a speaker who
+  // steps down during the pre-show hold would keep hearing host-only audio.
+  await muteParticipant(space.roomName, input.userDid, true, space.isLive);
 
   const { token, wsUrl } = await generateToken({
     room: space.roomName,
@@ -430,7 +416,7 @@ export async function leaveStage(
     canSubscribe: space.isLive,
   });
 
-  await broadcastData(space.roomName, {
+  await broadcastRoomData(space.roomName, {
     type: 'stage_role_changed',
     spaceId: space.id,
     identity: input.userDid,
@@ -447,9 +433,9 @@ export async function leaveStage(
 }
 
 /**
- * Host removes a speaker from stage. The host must own the space. Returns
- * an audience token for the removed user (the host is expected to send it
- * to the removed user via LiveKit data message so they can reconnect).
+ * Host removes a speaker from stage. The host must own the space. Revokes
+ * LiveKit publish rights live (the room sees it immediately, with no
+ * reconnect) and returns an audience token for the removed user.
  */
 export async function removeFromStage(
   input: RemoveFromStageInput
@@ -468,6 +454,8 @@ export async function removeFromStage(
   // Clear any pending invite just in case.
   await deleteInvite(space.id, input.targetIdentity);
   await recordStageChange({ spaceId: space.id, identity: input.targetIdentity, onStage: false });
+  // canSubscribe follows the audience rule (space.isLive); see leaveStage.
+  await muteParticipant(space.roomName, input.targetIdentity, true, space.isLive);
 
   const { token, wsUrl } = await generateToken({
     room: space.roomName,
@@ -476,15 +464,13 @@ export async function removeFromStage(
     canSubscribe: space.isLive,
   });
 
-  await broadcastData(
+  await broadcastRoomData(
     space.roomName,
     {
       type: 'stage_removed',
       spaceId: space.id,
       identity: input.targetIdentity,
       role: 'audience',
-      token,
-      wsUrl,
     },
     [input.targetIdentity]
   );
@@ -523,7 +509,7 @@ export async function kickFromSpace(
   await deleteInvite(space.id, input.targetIdentity);
   await removeParticipant(space.roomName, input.targetIdentity);
   await recordLeave({ spaceId: space.id, identity: input.targetIdentity });
-  await broadcastData(
+  await broadcastRoomData(
     space.roomName,
     {
       type: 'stage_removed',

@@ -3,29 +3,29 @@
 // POST /api/spaces/[id]/stage
 //
 // Stage management endpoint. Accepts the following actions:
-//   - invite:   host brings an audience member on stage immediately, muted
-//               (body.targetIdentity)
-//   - accept:   dormant back-compat for a client that still calls it after
-//               a prior pending invite (there is no accept step anymore)
+//   - invite:   host invites an audience member to the stage; pending until
+//               they accept or decline (body.targetIdentity)
+//   - accept:   target accepts a pending invite, muted (returns speaker token)
+//   - decline:  target declines a pending invite
 //   - leave:    speaker leaves stage (returns audience token)
 //   - remove:   host removes a speaker (body.targetIdentity, returns audience token)
 //
 // Requires authentication. Returns:
 //   { token, wsUrl, role, roomName, identity } on accept/leave/remove
-//   { ok: true } on invite
+//   { ok: true } on invite/decline
 //
 // GET /api/spaces/[id]/stage
 //
 // The caller's own stage status: whether they currently hold a speaker
-// slot, whether the show is on air, and (always null in practice now —
-// kept for API back-compat) a stage invite waiting for them. Clients that
-// cannot rely on LiveKit data messages (the mobile apps, and the web room
-// as a fallback) poll this while in the room.
+// slot, whether the show is on air, and a pending stage invite waiting for
+// them. Clients that cannot rely on LiveKit data messages (the mobile apps,
+// and the web room as a fallback) poll this while in the room.
 
 import { NextResponse, type NextRequest } from 'next/server';
 import {
   acceptStageInvite,
   blockFromSpace,
+  declineStageInvite,
   getPendingInvite,
   inviteToStage,
   kickFromSpace,
@@ -112,7 +112,6 @@ const ACTIONS: Record<string, ActionDef> = {
         spaceId: id,
         hostDid: user.did,
         targetIdentity: targetIdentity as string,
-        origin: defaultPublicOrigin(),
       });
       return { ok: true };
     },
@@ -128,6 +127,13 @@ const ACTIONS: Record<string, ActionDef> = {
         profileDisplayName: user.displayName,
         origin: defaultPublicOrigin(),
       }),
+  },
+  decline: {
+    needsTarget: false,
+    run: async ({ user, id }) => {
+      await declineStageInvite({ spaceId: id, userDid: user.did });
+      return { ok: true };
+    },
   },
   leave: {
     needsTarget: false,
@@ -195,7 +201,7 @@ export async function POST(
     return jsonError(
       400,
       'validation_error',
-      "action must be one of 'invite', 'accept', 'leave', 'remove', 'kick', 'block', 'mute', or 'unmute'."
+      "action must be one of 'invite', 'accept', 'decline', 'leave', 'remove', 'kick', 'block', 'mute', or 'unmute'."
     );
   }
 

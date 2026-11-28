@@ -298,7 +298,14 @@ export async function pushHostFollowersOnScheduled(
     });
     if (follows.length === 0) return { users: 0, delivered: 0 };
     const hostName = space.host.displayName?.trim() || `@${space.host.handle}`;
-    const when = space.scheduledAt.toLocaleString(undefined, {
+    // This formats once, server-side, into a payload shared by every
+    // follower (unlike the client-side scheduledAt renders elsewhere in the
+    // app, which pick up each viewer's own locale and zone): pin the locale
+    // and zone and spell the zone out so it reads the same, unambiguous way
+    // for everyone instead of silently taking on the server runtime's zone.
+    const when = space.scheduledAt.toLocaleString('en-US', {
+      timeZone: 'UTC',
+      timeZoneName: 'short',
       weekday: 'short',
       month: 'short',
       day: 'numeric',
@@ -307,7 +314,7 @@ export async function pushHostFollowersOnScheduled(
     });
     const payload: PushPayload = {
       title: `${hostName} scheduled a show`,
-      body: `${space.title} — ${when}`,
+      body: `${space.title}, ${when}`,
       url: `${origin}/show/${encodeURIComponent(space.id)}`,
       tag: `rabble-scheduled-${space.id}`,
     };

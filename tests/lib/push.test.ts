@@ -243,7 +243,14 @@ describe('pushHostFollowersOnScheduled', () => {
     expect(m.hostFollowUpdateMany).not.toHaveBeenCalled();
     expect(m.buildPushPayload).toHaveBeenCalledWith(
       expect.objectContaining({
-        data: expect.objectContaining({ title: 'Host scheduled a show', tag: 'rabble-scheduled-sp1' }),
+        data: expect.objectContaining({
+          title: 'Host scheduled a show',
+          // Pinned to UTC and spelled out, since this is formatted once
+          // server-side for every follower, regardless of the server
+          // runtime's own timezone or locale (issue #240 review).
+          body: 'Weekend jam, Sat, Dec 5, 5:00 PM UTC',
+          tag: 'rabble-scheduled-sp1',
+        }),
       }),
       expect.anything(),
       expect.anything()

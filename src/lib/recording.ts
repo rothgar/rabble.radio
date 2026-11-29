@@ -9,8 +9,10 @@
 //
 // Podcast publishing: a host can publish an "available" recording as an
 // episode. Published recordings are listed in the host's RSS feed
-// (/podcast/[handle]/feed.xml), are fetchable by anyone through
-// /api/recordings/[id]/audio, and are skipped by the expiry sweep.
+// (/podcast/[handle]/feed.xml), the listener's aggregated "shows I follow"
+// feed (/podcast/following/[token]/feed.xml, issue #241), are fetchable by
+// anyone through /api/recordings/[id]/audio, and are skipped by the expiry
+// sweep.
 
 import { prisma } from '@/lib/db';
 import {
@@ -219,6 +221,23 @@ export async function getPublishedEpisodesForSpace(
     where: { spaceId, published: true, status: 'available' },
     orderBy: { startedAt: 'desc' },
     include: publishedEpisodeInclude,
+  });
+  return rows.map((r) => rowToPublishedEpisode(r as unknown as Parameters<typeof rowToPublishedEpisode>[0]));
+}
+
+/** Caps the aggregated "shows I follow" feed (issue #241): a listener can follow thousands of hosts. */
+const FOLLOWING_FEED_EPISODE_LIMIT = 300;
+
+/** Published, playable recordings across every host in `hostDids`, newest first. */
+export async function getPublishedEpisodesForFollowedHosts(
+  hostDids: string[]
+): Promise<PublishedEpisode[]> {
+  if (hostDids.length === 0) return [];
+  const rows = await prisma.recording.findMany({
+    where: { hostDid: { in: hostDids }, published: true, status: 'available' },
+    orderBy: { startedAt: 'desc' },
+    include: publishedEpisodeInclude,
+    take: FOLLOWING_FEED_EPISODE_LIMIT,
   });
   return rows.map((r) => rowToPublishedEpisode(r as unknown as Parameters<typeof rowToPublishedEpisode>[0]));
 }

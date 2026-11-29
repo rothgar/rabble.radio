@@ -10,11 +10,12 @@ import { getUserByDid } from '@/lib/users';
 import { defaultPublicOrigin, getHostedSpaces, toPublicSpace } from '@/lib/spaces';
 import { getJoinedShows } from '@/lib/metrics';
 import { getRecordingsForHost, toPublicRecording } from '@/lib/recording';
+import { getOrCreateFollowingFeedToken } from '@/lib/feed-token';
 import { SiteHeader } from '@/components/SiteHeader';
 import { StartShowButton } from '@/components/StartShowButton';
 import { HostedShowCard, type HostedRecording } from '@/components/HostedShowCard';
 import { JoinedShowCard, type JoinedShowView } from '@/components/JoinedShowCard';
-import { PageLayout } from '@/components/ui';
+import { Card, PageLayout } from '@/components/ui';
 
 export const dynamic = 'force-dynamic';
 
@@ -24,11 +25,12 @@ export default async function MePage(): Promise<ReactElement> {
     redirect(`/login?next=${encodeURIComponent('/me')}`);
   }
 
-  const [profile, hostedRows, joinedRows, recordingRows] = await Promise.all([
+  const [profile, hostedRows, joinedRows, recordingRows, followingFeedToken] = await Promise.all([
     getUserByDid(user.did),
     getHostedSpaces(user.did),
     getJoinedShows(user.did),
     getRecordingsForHost(user.did),
+    getOrCreateFollowingFeedToken(user.did),
   ]);
 
   const origin = defaultPublicOrigin();
@@ -65,6 +67,7 @@ export default async function MePage(): Promise<ReactElement> {
   const handle = profile?.handle ?? user.handle;
   const name = profile?.displayName?.trim() || `@${handle}`;
   const feedUrl = `${origin}/podcast/${encodeURIComponent(handle)}/feed.xml`;
+  const followingFeedUrl = `${origin}/podcast/following/${encodeURIComponent(followingFeedToken)}/feed.xml`;
   const publishedCount = recordingRows.filter((r) => r.published).length;
 
   return (
@@ -132,6 +135,24 @@ export default async function MePage(): Promise<ReactElement> {
               ))}
             </div>
           )}
+        </section>
+
+        <section className="flex flex-col gap-3" data-testid="me-following-feed-section">
+          <h2 className="text-title font-semibold">Shows you follow</h2>
+          <Card className="flex flex-col gap-1" data-testid="me-following-feed">
+            <p className="text-label font-semibold text-[var(--color-text)]">Your following feed</p>
+            <p className="text-caption text-[var(--color-text-secondary)]">
+              Every published episode from a host you follow, in one feed. Keep this link to
+              yourself — anyone who has it can read it.
+            </p>
+            <a
+              href={followingFeedUrl}
+              className="break-all text-caption text-[var(--color-accent-2-700)] hover:underline"
+              data-testid="me-following-feed-url"
+            >
+              {followingFeedUrl}
+            </a>
+          </Card>
         </section>
 
         <section className="flex flex-col gap-3" data-testid="me-joined">

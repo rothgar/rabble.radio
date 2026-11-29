@@ -37,6 +37,13 @@ model User {
   /// (issue #240): set on signup and refreshed at most once a day by the
   /// cron resync (src/lib/follow-import.ts). Null until the first import runs.
   followsImportedAt DateTime?
+  /// Capability token for this listener's aggregated podcast feed (issue
+  /// #241): /podcast/following/[token]/feed.xml lists every published
+  /// episode from a host in HostFollow, manual or imported. Minted lazily
+  /// on first use (getOrCreateFollowingFeedToken) rather than at signup,
+  /// since most users never visit /me. Unguessable, not a password — a
+  /// long random value is enough (owner's call, issue #241).
+  followingFeedToken String? @unique
   createdAt   DateTime @default(now())
   updatedAt   DateTime @updatedAt
 

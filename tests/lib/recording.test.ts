@@ -41,6 +41,7 @@ import {
   buildRecordingKey,
   createRecording,
   expireOldRecordings,
+  getPublishedEpisodesForFollowedHosts,
   getPublishedEpisodesForHost,
   getPublishedEpisodesForSpace,
   getRecordingById,
@@ -192,6 +193,31 @@ describe('getPublishedEpisodesForSpace', () => {
         where: { spaceId: 'sp1', published: true, status: 'available' },
       })
     );
+  });
+});
+
+describe('getPublishedEpisodesForFollowedHosts', () => {
+  it('unions published episodes across every followed host', async () => {
+    m.findMany.mockResolvedValueOnce([
+      {
+        ...row({ published: 1, hostDid: 'did:plc:h1' }),
+        space: { id: 'sp1', title: 'Friday jams', description: null, tags: [{ tag: 'Music' }] },
+      },
+    ]);
+    const episodes = await getPublishedEpisodesForFollowedHosts(['did:plc:h1', 'did:plc:h2']);
+    expect(episodes).toHaveLength(1);
+    expect(m.findMany).toHaveBeenCalledWith(
+      expect.objectContaining({
+        where: { hostDid: { in: ['did:plc:h1', 'did:plc:h2'] }, published: true, status: 'available' },
+        take: 300,
+      })
+    );
+  });
+
+  it('skips the query entirely when the listener follows no one', async () => {
+    const episodes = await getPublishedEpisodesForFollowedHosts([]);
+    expect(episodes).toEqual([]);
+    expect(m.findMany).not.toHaveBeenCalled();
   });
 });
 

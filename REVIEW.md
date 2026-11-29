@@ -811,3 +811,18 @@ code, and mistakes already made there.
   `viewerDid == show.host.did`). Any further avatar or host-affordance
   added to this same generic list card needs the same `viewerDid`
   comparison, not just a signed-in boolean.
+
+## src/lib/feed-token.ts (token mint race)
+
+- `getOrCreateFollowingFeedToken` mints a listener's feed-capability token
+  on first use rather than at signup. D1 has no real transactions (see the
+  `src/lib/host-follows.ts` note above), so the mint can't be a plain
+  read-then-write: two concurrent first-visits (a double-nav, two tabs)
+  would each see no token, each generate their own, and whichever `update`
+  landed second would silently overwrite the first — handing out a feed URL
+  that 404s as soon as the second write lands. The fix is an atomic claim,
+  `prisma.user.updateMany({ where: { did, followingFeedToken: null }, ... })`:
+  only the first writer's statement matches any rows, and a loser re-reads
+  the winner's token instead of returning its own. Any other lazily-minted,
+  per-user secret column needs the same claim-not-overwrite shape, not a
+  `findUnique` followed by an `update`.

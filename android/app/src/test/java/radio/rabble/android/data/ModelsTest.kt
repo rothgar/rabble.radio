@@ -307,7 +307,7 @@ class ModelsTest {
         "sessionId":"sess-1","role":"speaker","joinedAt":"2025-12-01T00:00:00Z","stageSeconds":120,
         "space":{
             "id":"show-1","title":"Friday Jam","status":"live","isLive":true,"tags":["music"],
-            "host":{"did":"did:plc:host","handle":"host.bsky.social"}
+            "host":{"did":"did:plc:host","handle":"host.bsky.social"},"hostSubscribed":true
         }
     }"""
 
@@ -330,6 +330,7 @@ class ModelsTest {
         assertTrue(joined.isLive)
         assertEquals(listOf("music"), joined.tags)
         assertEquals("did:plc:host", joined.host.did)
+        assertTrue(joined.hostSubscribed)
     }
 
     @Test
@@ -360,6 +361,11 @@ class ModelsTest {
     @Test
     fun `JoinedShow defaults missing space tags to an empty list`() {
         assertEquals(emptyList<String>(), JoinedShow.fromJson(joinedShowJsonWithout("tags")).tags)
+    }
+
+    @Test
+    fun `JoinedShow defaults a missing hostSubscribed to false`() {
+        assertFalse(JoinedShow.fromJson(joinedShowJsonWithout("hostSubscribed")).hostSubscribed)
     }
 
     // MyShows

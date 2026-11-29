@@ -149,7 +149,7 @@ fun MeScreen(
         when (val s = state) {
             MeState.Loading -> Loading()
             is MeState.Failed -> ErrorPanel(s.message) { reload++ }
-            is MeState.Ready -> MeContent(s, isRefreshing, { reload++ }, padding, onOpenShow, startingId, startError, ::start, ::share, onOpenAdmin, onLogout)
+            is MeState.Ready -> MeContent(s, api, isRefreshing, { reload++ }, padding, onOpenShow, startingId, startError, ::start, ::share, onOpenAdmin, onLogout)
         }
     }
 }
@@ -158,6 +158,7 @@ fun MeScreen(
 @Composable
 private fun MeContent(
     s: MeState.Ready,
+    api: RabbleApi,
     isRefreshing: Boolean,
     onRefresh: () -> Unit,
     padding: PaddingValues,
@@ -238,7 +239,7 @@ private fun MeContent(
                 }
             }
             items(s.shows.joined, key = { "joined-" + it.sessionId }) { joined ->
-                JoinedShowCard(joined) { onOpenShow(joined.showId) }
+                JoinedShowCard(joined, api) { onOpenShow(joined.showId) }
             }
             if (s.me.isAdmin) {
                 item(span = { GridItemSpan(maxLineSpan) }) {
@@ -350,10 +351,11 @@ private fun HostedShowCard(show: Show, starting: Boolean, onOpen: () -> Unit, on
 }
 
 @Composable
-private fun JoinedShowCard(joined: JoinedShow, onOpen: () -> Unit) {
+private fun JoinedShowCard(joined: JoinedShow, api: RabbleApi, onOpen: () -> Unit) {
+    val (following, busy, toggle) = rememberHostFollowToggle(api, joined.host.did, joined.hostSubscribed)
     Card {
         Row(verticalAlignment = Alignment.CenterVertically) {
-            HostAvatar(joined.host)
+            HostAvatarButton(joined.host, signedIn = true, following = following, busy = busy, onToggle = toggle)
             Spacer(Modifier.width(12.dp))
             Column(Modifier.weight(1f)) {
                 Text(joined.title, style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold, maxLines = 1)

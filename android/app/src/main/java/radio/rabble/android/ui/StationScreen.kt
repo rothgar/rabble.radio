@@ -34,7 +34,9 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
+import radio.rabble.android.data.Me
 import radio.rabble.android.data.RabbleApi
+import radio.rabble.android.data.SessionStore
 import radio.rabble.android.data.Show
 
 sealed interface StationState {
@@ -45,11 +47,13 @@ sealed interface StationState {
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-fun StationScreen(api: RabbleApi, tag: String, onOpenShow: (String) -> Unit, onBack: () -> Unit) {
+fun StationScreen(api: RabbleApi, session: SessionStore, tag: String, onOpenShow: (String) -> Unit, onBack: () -> Unit) {
     var state by remember { mutableStateOf<StationState>(StationState.Loading) }
     var reload by remember { mutableStateOf(0) }
     var isRefreshing by remember { mutableStateOf(false) }
+    var me by remember { mutableStateOf<Me?>(null) }
 
+    LaunchedEffect(Unit) { me = if (session.hasSession()) runCatching { api.me() }.getOrNull() else null }
     LaunchedEffect(tag) { radio.rabble.android.data.Diagnostics.screen = "station/$tag" }
     LaunchedEffect(tag, reload) {
         // Keep the current list on screen for a pull to refresh; only the
@@ -80,7 +84,7 @@ fun StationScreen(api: RabbleApi, tag: String, onOpenShow: (String) -> Unit, onB
         when (val s = state) {
             StationState.Loading -> Loading()
             is StationState.Failed -> ErrorPanel(s.message) { reload++ }
-            is StationState.Ready -> ShowList(s.shows, tag, padding, isRefreshing, { reload++ }, onOpenShow)
+            is StationState.Ready -> ShowList(s.shows, api, session.hasSession(), me?.did, tag, padding, isRefreshing, { reload++ }, onOpenShow)
         }
     }
 }
@@ -89,6 +93,9 @@ fun StationScreen(api: RabbleApi, tag: String, onOpenShow: (String) -> Unit, onB
 @Composable
 private fun ShowList(
     shows: List<Show>,
+    api: RabbleApi,
+    signedIn: Boolean,
+    viewerDid: String?,
     tag: String,
     padding: PaddingValues,
     isRefreshing: Boolean,
@@ -134,7 +141,7 @@ private fun ShowList(
             horizontalArrangement = Arrangement.spacedBy(16.dp),
             modifier = Modifier.fillMaxSize().widthIn(max = ContentMaxWidth),
         ) {
-            items(shows, key = { it.id }) { show -> ShowCard(show, onOpen) }
+            items(shows, key = { it.id }) { show -> ShowCard(show, api, signedIn, viewerDid, onOpen) }
         }
     }
     }

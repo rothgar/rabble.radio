@@ -802,6 +802,10 @@ fun ShowScreen(app: RabbleApp, showId: String, sessionVersion: Int, onLogin: () 
                             isHost = isHostOfShow,
                             moodBusy = moodBusy || musicStageBusy,
                             onMusicPick = ::pickMusicMood,
+                            signedIn = signedIn,
+                            hostFollowing = hostFollowing,
+                            hostFollowBusy = hostFollowBusy,
+                            onToggleHostFollow = { toggleHostFollow(s.show.host.did) },
                         )
                         if (showReplay && replay != null) {
                             // Off air with a recording: play it instead of opening an empty stage.
@@ -906,6 +910,10 @@ private fun ShowHeader(
     isHost: Boolean,
     moodBusy: Boolean,
     onMusicPick: (String?) -> Unit,
+    signedIn: Boolean,
+    hostFollowing: Boolean,
+    hostFollowBusy: Boolean,
+    onToggleHostFollow: () -> Unit,
 ) {
     Card {
         Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
@@ -916,7 +924,7 @@ private fun ShowHeader(
             }
             Text(show.title, style = MaterialTheme.typography.headlineSmall, fontWeight = FontWeight.SemiBold)
             Row(verticalAlignment = Alignment.CenterVertically) {
-                HostAvatar(show.host, 28)
+                HostAvatarButton(show.host, signedIn && !isHost, hostFollowing, hostFollowBusy, onToggleHostFollow, 28)
                 Spacer(Modifier.width(8.dp))
                 Text(show.host.displayName ?: "@${show.host.handle}", color = RabbleColors.TextSecondary)
             }

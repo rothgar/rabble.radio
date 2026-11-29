@@ -11,6 +11,7 @@ import { requireUser } from '@/lib/api';
 import { getHostedSpaces, originFromRequest, toPublicSpace } from '@/lib/spaces';
 import { getJoinedShows } from '@/lib/metrics';
 import { decoratePublicSpaces } from '@/lib/space-extras';
+import { getFollowedHostDids } from '@/lib/host-follows';
 
 export const dynamic = 'force-dynamic';
 export const runtime = 'nodejs';
@@ -27,6 +28,8 @@ export interface JoinedShowSummary {
     isLive: boolean;
     tags: string[];
     host: { did: string; handle: string; displayName: string | null; avatarUrl: string | null };
+    /** Whether the viewer gets notified whenever this host goes live, on any show. */
+    hostSubscribed: boolean;
   };
 }
 
@@ -42,6 +45,11 @@ export async function GET(request: NextRequest): Promise<NextResponse> {
     hostedRows.map((s) => toPublicSpace(s, origin)),
     user.did
   );
+  // A lookup, like every one in decoratePublicSpaces: if it fails the
+  // listing still renders, just without the avatar's follow ring.
+  const subscribed = await Promise.resolve()
+    .then(() => getFollowedHostDids(user.did, joinedRows.map((j) => j.space.host.did)))
+    .catch(() => new Set<string>());
   const joined: JoinedShowSummary[] = joinedRows.map((j) => ({
     sessionId: j.sessionId,
     role: j.role,
@@ -54,6 +62,7 @@ export async function GET(request: NextRequest): Promise<NextResponse> {
       isLive: j.space.isLive,
       tags: j.space.tags,
       host: j.space.host,
+      hostSubscribed: subscribed.has(j.space.host.did),
     },
   }));
   return NextResponse.json({ hosted, joined }, { status: 200 });

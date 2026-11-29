@@ -299,6 +299,78 @@ struct HostAvatar: View {
     }
 }
 
+/// [Avatar] doubling as a "follow this host" quick toggle (issue #246,
+/// mirroring the web avatar from #240): ring-highlighted while followed, tap
+/// posts through `RabbleAPI.followHost`. Falls back to a plain [Avatar]
+/// signed out, and grows to the 44pt touch target while interactive.
+struct HostAvatarButton: View {
+    let host: PublicHost
+    let signedIn: Bool
+    let following: Bool
+    let busy: Bool
+    let onToggle: () -> Void
+    var size: CGFloat = 36
+
+    var body: some View {
+        if signedIn {
+            // A plain Button's tap can be swallowed by an ancestor
+            // NavigationLink/Button (ShowCard sits inside one in every show
+            // list); highPriorityGesture always wins the tap regardless of
+            // nesting, with or without one.
+            Avatar(name: host.label, avatarUrl: host.avatarUrl, size: max(size, 44), ring: following ? RabbleColors.accent : nil)
+                .opacity(busy ? 0.6 : 1)
+                .contentShape(Circle())
+                .highPriorityGesture(TapGesture().onEnded { if !busy { onToggle() } })
+                .accessibilityAddTraits(.isButton)
+                .accessibilityLabel(following ? "Following \(host.label). Tap to unfollow." : "Follow \(host.label)")
+        } else {
+            Avatar(name: host.label, avatarUrl: host.avatarUrl, size: size)
+        }
+    }
+}
+
+/// A [HostAvatarButton] with its own local follow state, posting through
+/// `env.api.followHost`: for a list row (`ShowCard`, the joined-show row)
+/// that has no view model of its own to hang shared state on, unlike the
+/// show screen's `model.hostFollowing`/`model.toggleHostFollow`.
+struct HostFollowAvatar: View {
+    @EnvironmentObject private var env: AppEnvironment
+    let host: PublicHost
+    var isHost: Bool = false
+    var size: CGFloat = 36
+    @State private var following: Bool
+    @State private var busy = false
+
+    init(host: PublicHost, following: Bool, isHost: Bool = false, size: CGFloat = 36) {
+        self.host = host
+        self.isHost = isHost
+        self.size = size
+        _following = State(initialValue: following)
+    }
+
+    var body: some View {
+        HostAvatarButton(host: host, signedIn: env.session.hasSession && !isHost, following: following, busy: busy, onToggle: toggle, size: size)
+    }
+
+    private func toggle() {
+        if busy { return }
+        busy = true
+        let next = !following
+        Task {
+            do {
+                following = try await env.api.followHost(hostDid: host.did, on: next)
+                if following {
+                    if !(await Reminders.canPost()) { _ = await Reminders.requestPermission() }
+                    Reminders.schedule()
+                }
+            } catch {
+                Diagnostics.event("host_follow_failed", error.localizedDescription)
+            }
+            busy = false
+        }
+    }
+}
+
 struct Loading: View {
     var body: some View {
         ProgressView().tint(RabbleColors.accent).frame(maxWidth: .infinity, maxHeight: .infinity)
@@ -367,11 +439,12 @@ struct FlowLayout: Layout {
 /// One show in a list: host avatar, title, on-air badge, counts and tags.
 struct ShowCard: View {
     let show: Show
+    var viewerDid: String? = nil
 
     var body: some View {
         VStack(alignment: .leading, spacing: 10) {
             HStack(spacing: 12) {
-                HostAvatar(host: show.host)
+                HostFollowAvatar(host: show.host, following: show.hostSubscribed, isHost: viewerDid == show.host.did)
                 VStack(alignment: .leading, spacing: 2) {
                     Text(show.title).font(RabbleFont.style(.headline)).lineLimit(1).foregroundStyle(RabbleColors.text)
                     Text("@\(show.host.handle)").font(RabbleFont.style(.caption)).foregroundStyle(RabbleColors.textTertiary).lineLimit(1)

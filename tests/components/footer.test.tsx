@@ -13,8 +13,14 @@ describe('<Footer />', () => {
     expect(screen.getByTestId('footer-privacy-link').getAttribute('href')).toBe('/privacy');
   });
 
-  it('keeps the privacy link at a 44px touch target', () => {
+  it('links to the about page', () => {
+    render(<Footer />);
+    expect(screen.getByTestId('footer-about-link').getAttribute('href')).toBe('/about');
+  });
+
+  it('keeps the privacy and about links at a 44px touch target', () => {
     render(<Footer />);
     expect(screen.getByTestId('footer-privacy-link').className).toContain('min-h-touch');
+    expect(screen.getByTestId('footer-about-link').className).toContain('min-h-touch');
   });
 });

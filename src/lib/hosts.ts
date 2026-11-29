@@ -14,6 +14,8 @@ export interface TopHost {
     handle: string;
     displayName: string | null;
     avatarUrl: string | null;
+    /** True once this host has received at least one verified Stripe tip. */
+    isSupporter: boolean;
   };
   /** Sum of listener + speaker + reaction counts across the host's visible spaces. */
   popularity: number;
@@ -55,6 +57,7 @@ export async function getTopHosts(
           handle: s.host.handle,
           displayName: s.host.displayName,
           avatarUrl: s.host.avatarUrl,
+          isSupporter: Boolean(s.host.firstTipAt),
         },
         popularity: 0,
         upcoming: [],

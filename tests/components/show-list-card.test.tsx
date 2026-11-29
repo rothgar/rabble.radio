@@ -58,6 +58,17 @@ describe('ShowListCard', () => {
     expect(screen.queryByTestId('show-list-live-meta')).toBeNull();
   });
 
+  it('shows the supporter badge beside a tipped host, not an untipped one', () => {
+    const { rerender } = render(
+      <ShowListCard
+        space={show({ host: { did: 'did:h', handle: 'host.test', displayName: 'Host', avatarUrl: null, isSupporter: true } })}
+      />
+    );
+    expect(screen.getByTestId('supporter-badge')).toBeTruthy();
+    rerender(<ShowListCard space={show({})} />);
+    expect(screen.queryByTestId('supporter-badge')).toBeNull();
+  });
+
   it('shows who you follow in the room and that you follow the host', () => {
     render(
       <ShowListCard

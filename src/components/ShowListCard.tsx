@@ -10,6 +10,7 @@ import type { ReactElement } from 'react';
 import Link from 'next/link';
 import type { PublicSpace } from '@/types';
 import { TagChip } from '@/components/TagChip';
+import { SupporterBadge } from '@/components/SupporterBadge';
 
 export interface ShowListCardProps {
   space: PublicSpace;
@@ -101,6 +102,7 @@ export function ShowListCard({ space, rank }: ShowListCardProps): ReactElement {
               You follow the host
             </span>
           ) : null}
+          {space.host.isSupporter ? <SupporterBadge /> : null}
         </div>
         <p className="truncate text-caption text-[var(--color-text-secondary)]">
           {hostName}

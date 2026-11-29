@@ -309,6 +309,13 @@ describe('SpacePageClient scheduled and replay branches', () => {
     expect(screen.queryByTestId('join-button')).toBeNull();
   });
 
+  it('offers a Tip button alongside Follow on an off-air show', () => {
+    renderPage(
+      <SpacePageClient {...baseProps()} isHost={false} isLive={false} status="active" reminded={false} />
+    );
+    expect(screen.getByTestId('tip-host-button')).toHaveTextContent('Tip');
+  });
+
   it('offers a follow-show button for a named show, not for the host default title', () => {
     const { unmount } = renderPage(
       <SpacePageClient {...baseProps()} isHost={false} isLive={false} status="active" reminded={false} isNamedShow />
@@ -386,6 +393,28 @@ describe('SpacePageClient scheduled and replay branches', () => {
     );
     expect(screen.getByTestId('replay-player')).toBeTruthy();
     expect(screen.getByTestId('join-button').textContent).toMatch(/open the studio/i);
+  });
+});
+
+describe('SpacePageClient tip redirect', () => {
+  it('shows a thank-you banner once and strips ?tip=success from the URL', () => {
+    window.history.replaceState({}, '', '/show/sp-auto-join?tip=success');
+    renderPage(
+      <SpacePageClient {...baseProps()} isHost={false} isLive={false} status="active" reminded={false} />
+    );
+    expect(screen.getByTestId('tip-success')).toHaveTextContent(/thanks for the tip/i);
+    expect(window.location.search).toBe('');
+    window.history.replaceState({}, '', '/');
+  });
+
+  it('shows no banner for ?tip=cancelled, but still strips it from the URL', () => {
+    window.history.replaceState({}, '', '/show/sp-auto-join?tip=cancelled');
+    renderPage(
+      <SpacePageClient {...baseProps()} isHost={false} isLive={false} status="active" reminded={false} />
+    );
+    expect(screen.queryByTestId('tip-success')).toBeNull();
+    expect(window.location.search).toBe('');
+    window.history.replaceState({}, '', '/');
   });
 });
 

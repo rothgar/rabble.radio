@@ -18,7 +18,7 @@ afterEach(() => {
 
 function topHost(overrides: Partial<TopHost> = {}): TopHost {
   return {
-    host: { did: 'did:h', handle: 'host.test', displayName: 'Host', avatarUrl: null },
+    host: { did: 'did:h', handle: 'host.test', displayName: 'Host', avatarUrl: null, isSupporter: false },
     popularity: 5,
     upcoming: [],
     ...overrides,
@@ -35,5 +35,18 @@ describe('HostCard', () => {
   it('shows the current follow state for signed-in viewers', () => {
     render(<HostCard host={topHost()} rank={1} isAuthenticated following />);
     expect(screen.getByTestId('follow-host-button').textContent).toMatch(/following host/i);
+  });
+
+  it('shows the supporter badge and a Tip button once the host has a verified tip', () => {
+    render(
+      <HostCard
+        host={topHost({ host: { did: 'did:h', handle: 'host.test', displayName: 'Host', avatarUrl: null, isSupporter: true } })}
+        rank={1}
+        isAuthenticated={false}
+        following={false}
+      />
+    );
+    expect(screen.getByTestId('supporter-badge')).toBeTruthy();
+    expect(screen.getByTestId('tip-host-button')).toBeTruthy();
   });
 });

@@ -126,7 +126,9 @@ describe('decoratePublicSpaces', () => {
     expect(out[0].hostFollowed).toBe(true);
     expect(out[0].followedInRoom).toEqual([]);
     expect(out[1].hostFollowed).toBe(false);
-    expect(out[1].followedInRoom).toEqual([{ did: 'did:friend', handle: 'friend.test', displayName: 'Friend', avatarUrl: null }]);
+    expect(out[1].followedInRoom).toEqual([
+      { did: 'did:friend', handle: 'friend.test', displayName: 'Friend', avatarUrl: null, isSupporter: false },
+    ]);
   });
 
   it('marks hosts the viewer is subscribed to (notify on any show)', async () => {
@@ -205,9 +207,9 @@ describe('decoratePublicSpaces', () => {
     expect(m.getUsersByDid).toHaveBeenCalledWith(expect.arrayContaining(['did:a', 'did:b', 'did:c', 'did:d']));
     expect(out[0].onStageHosts).toEqual([
       { did: 'did:h', handle: 'h', displayName: null, avatarUrl: null },
-      { did: 'did:a', handle: 'a', displayName: 'A', avatarUrl: null },
-      { did: 'did:b', handle: 'b', displayName: 'B', avatarUrl: null },
-      { did: 'did:c', handle: 'c', displayName: 'C', avatarUrl: null },
+      { did: 'did:a', handle: 'a', displayName: 'A', avatarUrl: null, isSupporter: false },
+      { did: 'did:b', handle: 'b', displayName: 'B', avatarUrl: null, isSupporter: false },
+      { did: 'did:c', handle: 'c', displayName: 'C', avatarUrl: null, isSupporter: false },
     ]);
   });
 });

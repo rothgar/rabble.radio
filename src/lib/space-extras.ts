@@ -90,7 +90,16 @@ export async function decoratePublicSpaces(
       .then(() => getUsersByDid([...needProfiles]))
       .catch(() => []);
     for (const u of rows) {
-      profiles.set(u.did, { did: u.did, handle: u.handle, displayName: u.displayName ?? null, avatarUrl: u.avatarUrl ?? null });
+      // These are on-stage speakers and followed people in the room, not
+      // "the host" (Space.hostId) — their own supporter status, if any, is
+      // shown on their own card/profile, not borrowed here.
+      profiles.set(u.did, {
+        did: u.did,
+        handle: u.handle,
+        displayName: u.displayName ?? null,
+        avatarUrl: u.avatarUrl ?? null,
+        isSupporter: false,
+      });
     }
   }
 

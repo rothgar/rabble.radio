@@ -577,6 +577,17 @@ describe('toPublicSpace', () => {
     const space = toPublicSpace(makeSpaceRow({ tags: [] }) as never, 'https://rabble.example');
     expect(space.musicOnStage).toBe(true);
   });
+
+  it('flags the host as a supporter once they have a verified tip, not before', () => {
+    const untipped = toPublicSpace(makeSpaceRow({ tags: [] }) as never, 'https://rabble.example');
+    expect(untipped.host.isSupporter).toBe(false);
+
+    const tipped = toPublicSpace(
+      makeSpaceRow({ tags: [], host: makeHost({ firstTipAt: new Date('2026-11-01T00:00:00Z') }) }) as never,
+      'https://rabble.example'
+    );
+    expect(tipped.host.isSupporter).toBe(true);
+  });
 });
 
 describe('getHostedSpaces', () => {

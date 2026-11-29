@@ -305,6 +305,45 @@ issues) aren't available in a box, so this `--input`/`--dry-run` path is as
 far as a box can verify; the real telemetry wire format and actual issue
 filing are unverified here.
 
+## Stripe tips (src/lib/payments.ts, issue #260)
+
+No real Stripe test key exists in a box, but the whole pipeline except the
+outbound Checkout-session-creation call is verifiable without one:
+
+- **503 without a key**: `curl -X POST localhost:3000/api/hosts/<did>/tip -d
+  '{"amountCents":500}'` → `tips_disabled`, confirming the feature is off by
+  default.
+- **Webhook, fully, with a fake secret**: put any `STRIPE_SECRET_KEY` and
+  `STRIPE_WEBHOOK_SECRET` in `.env.local` (restart `next dev` to pick them
+  up — it doesn't hot-reload env vars), insert a `pending` `Tip` row with
+  `wrangler d1 execute rabble-dev --local --command "INSERT INTO Tip (...)
+  VALUES (...)"`, then hand-sign a `checkout.session.completed` body
+  yourself (Stripe's scheme is just HMAC-SHA256, no network needed):
+  `sig = hex(hmac_sha256(secret, "${timestamp}.${rawBody}"))`, header
+  `stripe-signature: t=${timestamp},v1=${sig}`. POST that to
+  `/api/tips/webhook` and read the `Tip`/`User.firstTipAt` rows back from D1
+  to confirm it flipped. A bad signature 401s; redelivering the same event
+  leaves `paidAt` unchanged (idempotent). Delete the test `Tip` row and null
+  the `User.firstTipAt` you set afterwards — they're shared seed data.
+- **Checkout-session creation itself can't be driven in a box with a proxy
+  configured** (`HTTP_PROXY`/`HTTPS_PROXY` set, printed as "Proxy
+  environment variables detected" when `next dev` starts): `next dev`'s own
+  fetch instrumentation combined with `Stripe.createFetchHttpClient()`'s
+  manual `content-length` header produces `UND_ERR_INVALID_ARG: invalid
+  content-length header` purely as an artifact of that combination — the
+  identical `new Stripe(key, {httpClient:
+  Stripe.createFetchHttpClient()}).checkout.sessions.create(...)` call made
+  from a plain `node -e` script (same shell, same proxy) reaches Stripe
+  fine and gets a clean `StripeAuthenticationError`. Unsetting the proxy
+  vars for the `next dev` process instead gets `ENETUNREACH` (the box has
+  no direct route out), confirming the proxy is required and the
+  Next-dev-plus-proxy combination is the actual culprit, not the library
+  code. Cloudflare Workers' production fetch has neither Next's dev
+  instrumentation nor this box's proxy, so this is a box-only artifact —
+  don't chase it in the route/lib code. The dialog's own error path (a 500
+  with a body) is still verifiable and renders a legible "Could not start
+  the tip (HTTP 500)." message.
+
 ## Gotchas
 
 - `.env.local` is gitignored and dev-only. Never commit it, and never put a

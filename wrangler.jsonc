@@ -24,8 +24,8 @@
   "triggers": { "crons": ["*/5 * * * *"] },
   "routes": [{ "pattern": "rabble.rodeo", "custom_domain": true }],
   "observability": { "enabled": true },
-  // Plain config. Secrets (SESSION_SECRET, JWKS_PRIVATE_KEY, LIVEKIT_*, S3_*)
-  // are set with `wrangler secret put`.
+  // Plain config. Secrets (SESSION_SECRET, JWKS_PRIVATE_KEY, LIVEKIT_*, S3_*,
+  // STRIPE_SECRET_KEY, STRIPE_WEBHOOK_SECRET) are set with `wrangler secret put`.
   "vars": {
     "APP_NAME": "Rabble",
     "PUBLIC_URL": "https://rabble.rodeo",

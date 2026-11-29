@@ -23,6 +23,8 @@ export interface PublicHost {
   handle: string;
   displayName: string | null;
   avatarUrl: string | null;
+  /** True once this host has received at least one verified Stripe tip. */
+  isSupporter?: boolean;
 }
 
 /** A finished show's recording, playable without joining the room. */

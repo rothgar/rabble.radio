@@ -119,4 +119,14 @@ describe('GET /podcast/[handle]/show/[id]/feed.xml', () => {
     );
     expect(res.status).toBe(404);
   });
+
+  it('404s on a malformed percent-sequence in the show id', async () => {
+    const res = await GET(
+      new NextRequest('http://localhost/podcast/alice.bsky.social/show/100%25/feed.xml'),
+      { params: Promise.resolve({ handle: 'alice.bsky.social', id: '100%' }) }
+    );
+    expect(res.status).toBe(404);
+    expect(await res.json()).toEqual({ error: 'not_found' });
+    expect(m.getSpaceById).not.toHaveBeenCalled();
+  });
 });

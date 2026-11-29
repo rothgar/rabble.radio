@@ -17,6 +17,19 @@ export const runtime = 'nodejs';
 
 export type { FeedHost };
 
+/**
+ * `decodeURIComponent` throws a `URIError` on a malformed percent sequence
+ * instead of returning an invalid string, so decode through this instead of
+ * calling it directly — an unparseable handle is just another not-found one.
+ */
+function safeDecode(value: string | undefined): string {
+  try {
+    return decodeURIComponent(value ?? '').trim();
+  } catch {
+    return '';
+  }
+}
+
 /** Render the feed document. Exported so tests can check it without Prisma. */
 export function renderPodcastFeed(
   host: FeedHost,
@@ -43,7 +56,7 @@ export async function GET(
   context: { params: Promise<{ handle: string }> }
 ): Promise<NextResponse> {
   const { handle } = await context.params;
-  const key = decodeURIComponent(handle ?? '').trim();
+  const key = safeDecode(handle);
   if (!key) {
     return NextResponse.json({ error: 'not_found' }, { status: 404 });
   }

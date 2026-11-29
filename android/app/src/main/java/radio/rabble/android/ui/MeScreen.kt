@@ -1,5 +1,7 @@
 package radio.rabble.android.ui
 
+import android.content.ClipData
+import android.content.ClipboardManager
 import android.content.Intent
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -19,6 +21,7 @@ import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
 import androidx.compose.foundation.lazy.grid.items
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
+import androidx.compose.material.icons.filled.ContentCopy
 import androidx.compose.material.icons.filled.Share
 import androidx.compose.material3.Button
 import androidx.compose.material3.ExperimentalMaterial3Api
@@ -47,9 +50,11 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import kotlinx.coroutines.async
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import radio.rabble.android.BuildConfig
 import radio.rabble.android.data.Diagnostics
+import radio.rabble.android.data.FollowingFeedEpisode
 import radio.rabble.android.data.JoinedShow
 import radio.rabble.android.data.Me
 import radio.rabble.android.data.MyShows
@@ -130,6 +135,20 @@ fun MeScreen(
         context.startActivity(Intent.createChooser(send, "Share show"))
     }
 
+    fun shareFeedUrl(url: String) {
+        val send = Intent(Intent.ACTION_SEND).apply {
+            type = "text/plain"
+            putExtra(Intent.EXTRA_SUBJECT, "Your following feed")
+            putExtra(Intent.EXTRA_TEXT, url)
+        }
+        context.startActivity(Intent.createChooser(send, "Share following feed"))
+    }
+
+    fun copyFeedUrl(url: String) {
+        val clipboard = context.getSystemService(ClipboardManager::class.java)
+        clipboard?.setPrimaryClip(ClipData.newPlainText("Following feed URL", url))
+    }
+
     Scaffold(
         containerColor = RabbleColors.Bg,
         topBar = {
@@ -149,7 +168,10 @@ fun MeScreen(
         when (val s = state) {
             MeState.Loading -> Loading()
             is MeState.Failed -> ErrorPanel(s.message) { reload++ }
-            is MeState.Ready -> MeContent(s, api, isRefreshing, { reload++ }, padding, onOpenShow, startingId, startError, ::start, ::share, onOpenAdmin, onLogout)
+            is MeState.Ready -> MeContent(
+                s, api, isRefreshing, { reload++ }, padding, onOpenShow, startingId, startError,
+                ::start, ::share, ::shareFeedUrl, ::copyFeedUrl, onOpenAdmin, onLogout,
+            )
         }
     }
 }
@@ -167,6 +189,8 @@ private fun MeContent(
     startError: String?,
     onStart: (String?) -> Unit,
     onShare: (Show) -> Unit,
+    onShareFeedUrl: (String) -> Unit,
+    onCopyFeedUrl: (String) -> Unit,
     onOpenAdmin: () -> Unit,
     onLogout: () -> Unit,
 ) {
@@ -223,6 +247,36 @@ private fun MeContent(
                     onStart = { onStart(show.id) },
                     onShare = { onShare(show) },
                 )
+            }
+            item(span = { GridItemSpan(maxLineSpan) }) {
+                SectionLabel("SHOWS YOU FOLLOW")
+            }
+            item(span = { GridItemSpan(maxLineSpan) }) {
+                FollowingFeedCard(
+                    feedUrl = s.me.followingFeedUrl,
+                    onShare = { onShareFeedUrl(s.me.followingFeedUrl) },
+                    onCopy = { onCopyFeedUrl(s.me.followingFeedUrl) },
+                )
+            }
+            if (s.me.episodes.isEmpty()) {
+                item(span = { GridItemSpan(maxLineSpan) }) {
+                    Card {
+                        Text(
+                            "Published episodes from hosts you follow will show up here.",
+                            color = RabbleColors.TextSecondary,
+                            style = MaterialTheme.typography.bodySmall,
+                        )
+                    }
+                }
+            } else {
+                items(s.me.episodes, key = { "episode-" + it.replay.recordingId }) { episode ->
+                    ReplayPanel(
+                        title = episode.showTitle,
+                        subtitle = null,
+                        replay = episode.replay,
+                        audioUrl = api.absolute(episode.replay.audioUrl),
+                    )
+                }
             }
             item(span = { GridItemSpan(maxLineSpan) }) {
                 SectionLabel("SHOWS YOU JOINED · ${s.shows.joined.size}")
@@ -294,6 +348,51 @@ private fun ProfileHeader(me: Me, starting: Boolean, error: String?, onStart: ()
                 Text(if (starting) "Starting…" else "Start a show")
             }
             error?.let { Text(it, color = RabbleColors.Live, style = MaterialTheme.typography.bodySmall) }
+        }
+    }
+}
+
+/**
+ * The listener's "shows I follow" podcast feed: every published episode from
+ * a host they follow, in one feed, importable into the device's podcatcher
+ * via the share sheet (which lists any installed podcatcher that registers
+ * for the URL) or a copied link (issue #268). Mirrors iOS's FollowingFeedCard
+ * action-for-action: Share, then Copy link.
+ */
+@Composable
+private fun FollowingFeedCard(feedUrl: String, onShare: () -> Unit, onCopy: () -> Unit) {
+    var copied by remember { mutableStateOf(false) }
+    LaunchedEffect(copied) {
+        if (copied) {
+            delay(2000)
+            copied = false
+        }
+    }
+    Card {
+        Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            Text("Your following feed", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold)
+            Text(
+                "Every published episode from a host you follow, in one feed. Keep this link to yourself — " +
+                    "anyone who has it can read it.",
+                color = RabbleColors.TextSecondary,
+                style = MaterialTheme.typography.bodySmall,
+            )
+            Text(feedUrl, color = RabbleColors.Accent, style = MaterialTheme.typography.labelSmall, maxLines = 1)
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                OutlinedButton(onClick = onShare, modifier = Modifier.weight(1f).height(44.dp)) {
+                    Icon(Icons.Default.Share, contentDescription = null, modifier = Modifier.width(18.dp))
+                    Spacer(Modifier.width(8.dp))
+                    Text("Share")
+                }
+                OutlinedButton(
+                    onClick = { onCopy(); copied = true },
+                    modifier = Modifier.weight(1f).height(44.dp),
+                ) {
+                    Icon(Icons.Default.ContentCopy, contentDescription = null, modifier = Modifier.width(18.dp))
+                    Spacer(Modifier.width(8.dp))
+                    Text(if (copied) "Copied!" else "Copy link")
+                }
+            }
         }
     }
 }

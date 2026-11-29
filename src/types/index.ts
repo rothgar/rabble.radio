@@ -18,6 +18,23 @@ export interface PublicUser {
   isAdmin: boolean;
 }
 
+/** A published episode in a listener's "shows I follow" feed (issue #268). */
+export interface FollowingFeedEpisode {
+  replay: PublicReplay;
+  showId: string;
+  showTitle: string;
+}
+
+/**
+ * GET /api/me's body: PublicUser plus the listener's following-feed link
+ * and episode list, for the Android/iOS podcatcher-import flow. The feed
+ * token itself stays off PublicUser; only this route's body carries it.
+ */
+export interface MeResponse extends PublicUser {
+  followingFeedUrl: string;
+  episodes: FollowingFeedEpisode[];
+}
+
 export interface PublicHost {
   did: string;
   handle: string;

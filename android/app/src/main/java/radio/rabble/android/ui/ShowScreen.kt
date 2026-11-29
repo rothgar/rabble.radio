@@ -809,7 +809,12 @@ fun ShowScreen(app: RabbleApp, showId: String, sessionVersion: Int, onLogin: () 
                         )
                         if (showReplay && replay != null) {
                             // Off air with a recording: play it instead of opening an empty stage.
-                            ReplayPanel(show = s.show, replay = replay, audioUrl = app.api.absolute(replay.audioUrl))
+                            ReplayPanel(
+                                title = s.show.title,
+                                subtitle = "This show is off air.",
+                                replay = replay,
+                                audioUrl = app.api.absolute(replay.audioUrl),
+                            )
                             if (room is RoomState.Failed) Text((room as RoomState.Failed).message, color = RabbleColors.Live)
                             if (isHostOfShow) {
                                 OutlinedButton(onClick = ::joinShow, enabled = room != RoomState.Joining, modifier = Modifier.fillMaxWidth().height(48.dp)) {
@@ -1660,8 +1665,14 @@ private fun MusicTile(
     }
 }
 
+/**
+ * Plays one finished recording. Shared by the show screen (off air, with a
+ * [subtitle] saying so) and the Me screen's following-feed episode list
+ * (issue #268, no subtitle: these episodes aren't necessarily off air right
+ * now, just published).
+ */
 @Composable
-private fun ReplayPanel(show: Show, replay: Replay, audioUrl: String) {
+internal fun ReplayPanel(title: String, subtitle: String?, replay: Replay, audioUrl: String) {
     val player = remember(audioUrl) { MediaPlayer() }
     var prepared by remember(audioUrl) { mutableStateOf(false) }
     var playing by remember(audioUrl) { mutableStateOf(false) }
@@ -1716,10 +1727,12 @@ private fun ReplayPanel(show: Show, replay: Replay, audioUrl: String) {
         Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
             Row(verticalAlignment = Alignment.CenterVertically) {
                 Pill("Replay")
-                Spacer(Modifier.width(8.dp))
-                Text("This show is off air.", color = RabbleColors.TextSecondary, style = MaterialTheme.typography.bodySmall)
+                if (subtitle != null) {
+                    Spacer(Modifier.width(8.dp))
+                    Text(subtitle, color = RabbleColors.TextSecondary, style = MaterialTheme.typography.bodySmall)
+                }
             }
-            Text("Listen to the recording of ${show.title}.", color = RabbleColors.Text)
+            Text("Listen to the recording of $title.", color = RabbleColors.Text)
             Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
                 Button(onClick = ::toggle, modifier = Modifier.size(56.dp), contentPadding = androidx.compose.foundation.layout.PaddingValues(0.dp)) {
                     Icon(if (playing) Icons.Filled.Pause else Icons.Filled.PlayArrow, contentDescription = if (playing) "Pause" else "Play")

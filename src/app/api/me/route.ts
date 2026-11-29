@@ -5,17 +5,28 @@
 // session, or if the session's DID is now banned (src/lib/admin.ts) — reads
 // the User row itself rather than going through getCurrentUser
 // (src/lib/session.ts) since it already needs the full row.
+//
+// Also carries the listener's "shows I follow" following-feed link and
+// episode list (issue #268: neither mobile app has an RSS reader, so they
+// play replays from this JSON instead of parsing the feed's XML). The feed
+// token (src/lib/feed-token.ts) stays off the shared PublicUser type; only
+// this route's body exposes it, as `followingFeedUrl`.
 
 import { NextResponse } from 'next/server';
 import { prisma } from '@/lib/db';
 import { getSession } from '@/lib/session';
 import { isAdmin } from '@/lib/admin';
-import type { PublicUser } from '@/types';
+import { getOrCreateFollowingFeedToken } from '@/lib/feed-token';
+import { getAllFollowedHostDids } from '@/lib/host-follows';
+import { getPublishedEpisodesForFollowedHosts } from '@/lib/recording';
+import { toPublicReplay } from '@/lib/space-extras';
+import { defaultPublicOrigin } from '@/lib/spaces';
+import type { FollowingFeedEpisode, MeResponse } from '@/types';
 
 export const dynamic = 'force-dynamic';
 export const runtime = 'nodejs';
 
-export async function GET(): Promise<NextResponse<PublicUser | { error: string }>> {
+export async function GET(): Promise<NextResponse<MeResponse | { error: string }>> {
   const session = await getSession();
   const did = session.bluesky?.did;
   if (!did) {
@@ -30,13 +41,27 @@ export async function GET(): Promise<NextResponse<PublicUser | { error: string }
     return NextResponse.json({ error: 'unauthorized' }, { status: 401 });
   }
 
-  const body: PublicUser = {
+  const [followingFeedToken, hostDids] = await Promise.all([
+    getOrCreateFollowingFeedToken(did),
+    getAllFollowedHostDids(did),
+  ]);
+  const publishedEpisodes = await getPublishedEpisodesForFollowedHosts(hostDids);
+  const episodes: FollowingFeedEpisode[] = publishedEpisodes.map((e) => ({
+    replay: toPublicReplay(e.recording),
+    showId: e.space.id,
+    showTitle: e.space.title,
+  }));
+
+  const origin = defaultPublicOrigin();
+  const body: MeResponse = {
     id: user.id,
     did: user.did,
     handle: user.handle,
     displayName: user.displayName,
     avatarUrl: user.avatarUrl,
     isAdmin: isAdmin(user),
+    followingFeedUrl: `${origin}/podcast/following/${encodeURIComponent(followingFeedToken)}/feed.xml`,
+    episodes,
   };
   return NextResponse.json(body, { status: 200 });
 }

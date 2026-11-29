@@ -144,7 +144,12 @@ struct ShowView: View {
                     )
                     if showReplay, let replay = show.replay {
                         // Off air with a recording: play it instead of opening an empty stage.
-                        ReplayPanel(show: show, replay: replay, audioUrl: env.api.absolute(replay.audioUrl))
+                        ReplayPanel(
+                            title: show.title,
+                            subtitle: "This show is off air.",
+                            replay: replay,
+                            audioUrl: env.api.absolute(replay.audioUrl)
+                        )
                         if case .failed(let message) = model.room {
                             Text(message).foregroundStyle(RabbleColors.live)
                         }
@@ -804,13 +809,19 @@ private struct MusicTile: View {
     }
 }
 
-private struct ReplayPanel: View {
-    let show: Show
+/// Plays one finished recording. Shared by the show screen (off air, with a
+/// `subtitle` saying so) and the Me screen's following-feed episode list
+/// (issue #268, no subtitle: these episodes aren't necessarily off air right
+/// now, just published).
+struct ReplayPanel: View {
+    let title: String
+    let subtitle: String?
     let replay: Replay
     @StateObject private var player: ReplayPlayer
 
-    init(show: Show, replay: Replay, audioUrl: URL) {
-        self.show = show
+    init(title: String, subtitle: String?, replay: Replay, audioUrl: URL) {
+        self.title = title
+        self.subtitle = subtitle
         self.replay = replay
         _player = StateObject(wrappedValue: ReplayPlayer(url: audioUrl, durationSeconds: replay.durationSeconds))
     }
@@ -819,9 +830,11 @@ private struct ReplayPanel: View {
         VStack(alignment: .leading, spacing: 12) {
             HStack(spacing: 8) {
                 Pill(text: "Replay")
-                Text("This show is off air.").font(RabbleFont.style(.caption)).foregroundStyle(RabbleColors.textSecondary)
+                if let subtitle {
+                    Text(subtitle).font(RabbleFont.style(.caption)).foregroundStyle(RabbleColors.textSecondary)
+                }
             }
-            Text("Listen to the recording of \(show.title).")
+            Text("Listen to the recording of \(title).")
             HStack(spacing: 12) {
                 Button {
                     player.toggle()

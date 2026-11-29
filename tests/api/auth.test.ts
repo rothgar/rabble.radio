@@ -40,6 +40,9 @@ const {
 
 vi.mock('@/lib/follows', () => ({ warmFollowCache: vi.fn() }));
 vi.mock('@/lib/follow-import', () => ({ importFollowsOnSignup: mockImportFollowsOnSignup }));
+vi.mock('@/lib/feed-token', () => ({ getOrCreateFollowingFeedToken: vi.fn().mockResolvedValue('tok') }));
+vi.mock('@/lib/host-follows', () => ({ getAllFollowedHostDids: vi.fn().mockResolvedValue([]) }));
+vi.mock('@/lib/recording', () => ({ getPublishedEpisodesForFollowedHosts: vi.fn().mockResolvedValue([]) }));
 vi.mock('@/lib/auth', () => {
   return {
     getOAuthClient: () => ({

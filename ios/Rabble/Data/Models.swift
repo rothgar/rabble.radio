@@ -70,6 +70,23 @@ struct Replay: Codable, Hashable {
     }
 }
 
+/// One episode of the listener's "shows I follow" following feed (GET /api/me).
+struct FollowingFeedEpisode: Codable, Hashable, Identifiable {
+    let replay: Replay
+    var showId: String = ""
+    var showTitle: String = ""
+    var id: String { replay.recordingId }
+
+    enum CodingKeys: String, CodingKey { case replay, showId, showTitle }
+
+    init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        replay = try c.decode(Replay.self, forKey: .replay)
+        showId = c.opt(.showId, "")
+        showTitle = c.opt(.showTitle, "")
+    }
+}
+
 /// One due reminder from GET /api/me/reminders?due=1.
 struct DueReminder: Decodable {
     let spaceId: String
@@ -237,13 +254,17 @@ struct Me: Decodable, Hashable {
     var avatarUrl: String?
     /// Whether this DID is in the platform's ADMIN_DIDS allowlist.
     var isAdmin: Bool = false
+    /// The listener's "shows I follow" podcast feed URL, for import into a podcatcher.
+    var followingFeedUrl: String = ""
+    /// Published episodes from hosts this listener follows, newest first.
+    var episodes: [FollowingFeedEpisode] = []
 
     var label: String {
         if let displayName, !displayName.trimmingCharacters(in: .whitespaces).isEmpty { return displayName }
         return "@\(handle)"
     }
 
-    enum CodingKeys: String, CodingKey { case id, did, handle, displayName, avatarUrl, isAdmin }
+    enum CodingKeys: String, CodingKey { case id, did, handle, displayName, avatarUrl, isAdmin, followingFeedUrl, episodes }
 
     init(from decoder: Decoder) throws {
         let c = try decoder.container(keyedBy: CodingKeys.self)
@@ -253,6 +274,8 @@ struct Me: Decodable, Hashable {
         displayName = c.optional(.displayName)
         avatarUrl = c.optional(.avatarUrl)
         isAdmin = c.opt(.isAdmin, false)
+        followingFeedUrl = c.opt(.followingFeedUrl, "")
+        episodes = c.opt(.episodes, [])
     }
 }
 

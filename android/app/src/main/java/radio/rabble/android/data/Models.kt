@@ -49,6 +49,24 @@ data class Replay(
     }
 }
 
+/** One episode of the listener's "shows I follow" following feed (GET /api/me). */
+data class FollowingFeedEpisode(
+    val replay: Replay,
+    val showId: String,
+    val showTitle: String,
+) {
+    companion object {
+        fun fromJson(o: JSONObject) = FollowingFeedEpisode(
+            replay = Replay.fromJson(o.getJSONObject("replay")),
+            showId = o.optString("showId", ""),
+            showTitle = o.optString("showTitle", ""),
+        )
+
+        fun listFromJson(arr: JSONArray): List<FollowingFeedEpisode> =
+            (0 until arr.length()).map { fromJson(arr.getJSONObject(it)) }
+    }
+}
+
 /** One due reminder from GET /api/me/reminders?due=1. */
 data class DueReminder(val spaceId: String, val title: String, val hostName: String) {
     companion object {
@@ -197,6 +215,10 @@ data class Me(
     val avatarUrl: String? = null,
     /** Whether this DID is in the platform's ADMIN_DIDS allowlist. */
     val isAdmin: Boolean = false,
+    /** The listener's "shows I follow" podcast feed URL, for import into a podcatcher. */
+    val followingFeedUrl: String = "",
+    /** Published episodes from hosts this listener follows, newest first. */
+    val episodes: List<FollowingFeedEpisode> = emptyList(),
 ) {
     companion object {
         fun fromJson(o: JSONObject) = Me(
@@ -206,6 +228,8 @@ data class Me(
             displayName = o.optNullableString("displayName"),
             avatarUrl = o.optNullableString("avatarUrl"),
             isAdmin = o.optBoolean("isAdmin", false),
+            followingFeedUrl = o.optString("followingFeedUrl", ""),
+            episodes = o.optJSONArray("episodes")?.let { FollowingFeedEpisode.listFromJson(it) } ?: emptyList(),
         )
     }
 }

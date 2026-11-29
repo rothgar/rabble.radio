@@ -1,4 +1,5 @@
 import SwiftUI
+import UIKit
 
 /// The account screen behind the username in the home top bar. Mirrors /me
 /// on the web: profile, start a show, every show the user hosts (each with
@@ -12,6 +13,7 @@ struct MeView: View {
     @State private var error: String?
     @State private var startingId: String?
     @State private var startError: String?
+    @State private var copiedFeedUrl = false
     @AppStorage(Appearance.storageKey) private var appearance: String = Appearance.system.rawValue
 
     var body: some View {
@@ -89,6 +91,21 @@ struct MeView: View {
                         .font(RabbleFont.style(.caption)).foregroundStyle(RabbleColors.textSecondary).card()
                 }
                 ForEach(shows.hosted) { show in hostedCard(show) }
+                SectionLabel(text: "SHOWS YOU FOLLOW")
+                followingFeedCard(me)
+                if me.episodes.isEmpty {
+                    Text("Published episodes from hosts you follow will show up here.")
+                        .font(RabbleFont.style(.caption)).foregroundStyle(RabbleColors.textSecondary).card()
+                } else {
+                    ForEach(me.episodes) { episode in
+                        ReplayPanel(
+                            title: episode.showTitle,
+                            subtitle: nil,
+                            replay: episode.replay,
+                            audioUrl: env.api.absolute(episode.replay.audioUrl)
+                        )
+                    }
+                }
                 SectionLabel(text: "SHOWS YOU JOINED · \(shows.joined.count)")
                 if shows.joined.isEmpty {
                     Text("Shows you listen to or speak on will show up here.")
@@ -138,6 +155,47 @@ struct MeView: View {
             }
         }
         .card()
+    }
+
+    /// The listener's "shows I follow" podcast feed: every published episode
+    /// from a host they follow, in one feed, importable into the device's
+    /// podcatcher via the share sheet (which lists any installed podcatcher
+    /// that registers for the URL) or a copied link (issue #268). Mirrors
+    /// Android's FollowingFeedCard action-for-action: Share, then Copy link
+    /// — not a direct `UIApplication.shared.open(url)`, which only opens the
+    /// feed's raw XML in Safari with nothing installed to hand it to.
+    private func followingFeedCard(_ me: Me) -> some View {
+        VStack(alignment: .leading, spacing: 8) {
+            Text("Your following feed").font(RabbleFont.style(.headline))
+            Text("Every published episode from a host you follow, in one feed. Keep this link to yourself — anyone who has it can read it.")
+                .font(RabbleFont.style(.caption)).foregroundStyle(RabbleColors.textSecondary)
+            Text(me.followingFeedUrl).font(RabbleFont.style(.caption)).foregroundStyle(RabbleColors.accent).lineLimit(1)
+            if let url = URL(string: me.followingFeedUrl) {
+                HStack(spacing: 8) {
+                    ShareLink(
+                        item: url,
+                        subject: Text("Your following feed"),
+                        message: Text("Every published episode from a host I follow on Rabble Radio.")
+                    ) {
+                        Label("Share", systemImage: "square.and.arrow.up")
+                    }
+                    .buttonStyle(.bordered).wideButton(height: 44)
+                    Button {
+                        UIPasteboard.general.string = me.followingFeedUrl
+                        copiedFeedUrl = true
+                    } label: {
+                        Label(copiedFeedUrl ? "Copied!" : "Copy link", systemImage: "doc.on.doc")
+                    }
+                    .buttonStyle(.bordered).wideButton(height: 44)
+                }
+            }
+        }
+        .card()
+        .task(id: copiedFeedUrl) {
+            guard copiedFeedUrl else { return }
+            try? await Task.sleep(for: .seconds(2))
+            copiedFeedUrl = false
+        }
     }
 
     /// One hosted show: status, lifetime numbers, share link, new session.

@@ -398,7 +398,9 @@ class ModelsTest {
 
     // Me
 
-    private val fullMeJson = """{"id":"user-1","did":"did:plc:abc","handle":"alice.bsky.social","displayName":"Alice","avatarUrl":"https://example.com/a.png","isAdmin":true}"""
+    private val fullMeJson = """{"id":"user-1","did":"did:plc:abc","handle":"alice.bsky.social","displayName":"Alice","avatarUrl":"https://example.com/a.png","isAdmin":true,
+        "followingFeedUrl":"https://rabble.radio/podcast/following/tok123/feed.xml",
+        "episodes":[{"replay":{"recordingId":"rec-1","audioUrl":"/replays/rec-1.m4a"},"showId":"space-1","showTitle":"The Daily Show"}]}"""
 
     @Test
     fun `Me parses a full payload`() {
@@ -409,6 +411,11 @@ class ModelsTest {
         assertEquals("Alice", me.displayName)
         assertEquals("https://example.com/a.png", me.avatarUrl)
         assertEquals(true, me.isAdmin)
+        assertEquals("https://rabble.radio/podcast/following/tok123/feed.xml", me.followingFeedUrl)
+        assertEquals(1, me.episodes.size)
+        assertEquals("rec-1", me.episodes[0].replay.recordingId)
+        assertEquals("space-1", me.episodes[0].showId)
+        assertEquals("The Daily Show", me.episodes[0].showTitle)
     }
 
     @Test
@@ -433,6 +440,44 @@ class ModelsTest {
     fun `Me defaults a missing isAdmin to false`() {
         val o = JSONObject(fullMeJson).apply { remove("isAdmin") }
         assertEquals(false, Me.fromJson(o).isAdmin)
+    }
+
+    @Test
+    fun `Me defaults a missing followingFeedUrl to empty string`() {
+        val o = JSONObject(fullMeJson).apply { remove("followingFeedUrl") }
+        assertEquals("", Me.fromJson(o).followingFeedUrl)
+    }
+
+    @Test
+    fun `Me defaults a missing episodes to an empty list`() {
+        val o = JSONObject(fullMeJson).apply { remove("episodes") }
+        assertTrue(Me.fromJson(o).episodes.isEmpty())
+    }
+
+    // FollowingFeedEpisode
+
+    @Test
+    fun `FollowingFeedEpisode parses a full payload`() {
+        val episode = FollowingFeedEpisode.fromJson(
+            JSONObject(
+                """{"replay":{"recordingId":"rec-1","audioUrl":"/replays/rec-1.m4a","contentType":"audio/aac",
+                   "startedAt":"2025-12-01T00:00:00Z","endedAt":"2025-12-01T01:00:00Z",
+                   "durationSeconds":3600,"sizeBytes":123456},"showId":"space-1","showTitle":"The Daily Show"}"""
+            )
+        )
+        assertEquals("rec-1", episode.replay.recordingId)
+        assertEquals("/replays/rec-1.m4a", episode.replay.audioUrl)
+        assertEquals(3600, episode.replay.durationSeconds)
+        assertEquals("space-1", episode.showId)
+        assertEquals("The Daily Show", episode.showTitle)
+    }
+
+    @Test
+    fun `FollowingFeedEpisode defaults a missing showTitle to empty string`() {
+        val o = JSONObject(
+            """{"replay":{"recordingId":"rec-1","audioUrl":"/replays/rec-1.m4a"},"showId":"space-1"}"""
+        )
+        assertEquals("", FollowingFeedEpisode.fromJson(o).showTitle)
     }
 
     // IceServer

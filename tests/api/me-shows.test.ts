@@ -8,6 +8,7 @@ const m = vi.hoisted(() => ({
   getHostedSpaces: vi.fn(),
   getJoinedShows: vi.fn(),
   decoratePublicSpaces: vi.fn(),
+  getFollowedHostDids: vi.fn(),
 }));
 
 vi.mock('@/lib/session', () => ({ getCurrentUser: m.getCurrentUser }));
@@ -23,6 +24,7 @@ vi.mock('@/lib/spaces', () => ({
 }));
 vi.mock('@/lib/metrics', () => ({ getJoinedShows: m.getJoinedShows }));
 vi.mock('@/lib/space-extras', () => ({ decoratePublicSpaces: m.decoratePublicSpaces }));
+vi.mock('@/lib/host-follows', () => ({ getFollowedHostDids: m.getFollowedHostDids }));
 
 import { GET } from '@/app/api/me/shows/route';
 
@@ -33,6 +35,7 @@ beforeEach(() => {
   m.decoratePublicSpaces.mockImplementation(async (spaces: unknown[]) =>
     spaces.map((s) => ({ ...(s as object), replay: null, reminded: false }))
   );
+  m.getFollowedHostDids.mockResolvedValue(new Set());
 });
 
 describe('GET /api/me/shows', () => {
@@ -71,6 +74,7 @@ describe('GET /api/me/shows', () => {
       { id: 'sp1', title: 'Friday jams', shareableUrl: 'https://rabble.rodeo/show/sp1', replay: null, reminded: false },
     ]);
     expect(m.decoratePublicSpaces).toHaveBeenCalledWith(expect.any(Array), 'did:plc:me');
+    expect(m.getFollowedHostDids).toHaveBeenCalledWith('did:plc:me', ['did:plc:h']);
     expect(body.joined).toEqual([
       {
         sessionId: 'sess1',
@@ -84,8 +88,64 @@ describe('GET /api/me/shows', () => {
           isLive: true,
           tags: ['Music'],
           host: { did: 'did:plc:h', handle: 'h.test', displayName: null, avatarUrl: null },
+          hostSubscribed: false,
         },
       },
     ]);
+  });
+
+  it('marks a joined show hostSubscribed when the viewer follows that host', async () => {
+    m.getCurrentUser.mockResolvedValue({ did: 'did:plc:me', handle: 'me.test' });
+    m.getHostedSpaces.mockResolvedValue([]);
+    m.getJoinedShows.mockResolvedValue([
+      {
+        sessionId: 'sess1',
+        role: 'audience',
+        joinedAt: new Date('2026-11-01T10:00:00Z'),
+        leftAt: null,
+        stageSeconds: 0,
+        session: { startedAt: new Date(), endedAt: null, durationSeconds: 0, uniqueListeners: 1 },
+        space: {
+          id: 'sp9',
+          title: 'Other',
+          status: 'live',
+          isLive: true,
+          tags: ['Music'],
+          host: { did: 'did:plc:h', handle: 'h.test', displayName: null, avatarUrl: null },
+        },
+      },
+    ]);
+    m.getFollowedHostDids.mockResolvedValue(new Set(['did:plc:h']));
+    const res = await GET(req());
+    const body = (await res.json()) as { joined: Array<{ space: { hostSubscribed: boolean } }> };
+    expect(body.joined[0].space.hostSubscribed).toBe(true);
+  });
+
+  it('keeps joined shows even when the follow lookup fails', async () => {
+    m.getCurrentUser.mockResolvedValue({ did: 'did:plc:me', handle: 'me.test' });
+    m.getHostedSpaces.mockResolvedValue([]);
+    m.getJoinedShows.mockResolvedValue([
+      {
+        sessionId: 'sess1',
+        role: 'audience',
+        joinedAt: new Date('2026-11-01T10:00:00Z'),
+        leftAt: null,
+        stageSeconds: 0,
+        session: { startedAt: new Date(), endedAt: null, durationSeconds: 0, uniqueListeners: 1 },
+        space: {
+          id: 'sp9',
+          title: 'Other',
+          status: 'live',
+          isLive: true,
+          tags: ['Music'],
+          host: { did: 'did:plc:h', handle: 'h.test', displayName: null, avatarUrl: null },
+        },
+      },
+    ]);
+    m.getFollowedHostDids.mockRejectedValue(new Error('db down'));
+    const res = await GET(req());
+    expect(res.status).toBe(200);
+    const body = (await res.json()) as { joined: Array<{ space: { hostSubscribed: boolean } }> };
+    expect(body.joined[0].space.hostSubscribed).toBe(false);
   });
 });

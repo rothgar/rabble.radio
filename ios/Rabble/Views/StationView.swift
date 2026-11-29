@@ -5,6 +5,7 @@ struct StationView: View {
     let tag: String
     @State private var shows: [Show]?
     @State private var error: String?
+    @State private var me: Me?
 
     var body: some View {
         Group {
@@ -30,7 +31,7 @@ struct StationView: View {
                                 )
                             }
                             ForEach(shows) { show in
-                                NavigationLink(value: Route.show(id: show.id, autoJoin: false)) { ShowCard(show: show) }
+                                NavigationLink(value: Route.show(id: show.id, autoJoin: false)) { ShowCard(show: show, viewerDid: me?.did) }
                                     .buttonStyle(.plain)
                             }
                         }
@@ -56,11 +57,13 @@ struct StationView: View {
     }
 
     private func load() async {
+        async let profile: Me? = env.session.hasSession ? (try? await env.api.me()) : nil
         do {
             shows = try await env.api.shows(forStation: tag)
             error = nil
         } catch {
             if shows == nil { self.error = error.localizedDescription }
         }
+        me = await profile
     }
 }

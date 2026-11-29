@@ -10,6 +10,7 @@ struct SearchView: View {
     @State private var loading = false
     @State private var error: String?
     @State private var searchTask: Task<Void, Never>?
+    @State private var me: Me?
 
     var body: some View {
         VStack(spacing: 0) {
@@ -22,6 +23,10 @@ struct SearchView: View {
         .navigationBarTitleDisplayMode(.inline)
         .onAppear { Diagnostics.screen = "search" }
         .onDisappear { searchTask?.cancel() }
+        .task {
+            guard env.session.hasSession else { return }
+            me = try? await env.api.me()
+        }
     }
 
     private var trimmedQuery: String { query.trimmingCharacters(in: .whitespacesAndNewlines) }
@@ -77,7 +82,7 @@ struct SearchView: View {
             ScrollView {
                 LazyVStack(spacing: 12) {
                     ForEach(shows) { show in
-                        NavigationLink(value: Route.show(id: show.id, autoJoin: false)) { ShowCard(show: show) }
+                        NavigationLink(value: Route.show(id: show.id, autoJoin: false)) { ShowCard(show: show, viewerDid: me?.did) }
                             .buttonStyle(.plain)
                     }
                 }

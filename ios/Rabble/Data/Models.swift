@@ -186,10 +186,12 @@ struct JoinedShow: Decodable, Identifiable, Hashable {
     var isLive: Bool = false
     var tags: [String] = []
     let host: PublicHost
+    /// Signed-in viewers: whether they get notified whenever this host goes live, on any show.
+    var hostSubscribed: Bool = false
     var id: String { sessionId }
 
     enum CodingKeys: String, CodingKey { case sessionId, role, joinedAt, stageSeconds, space }
-    enum SpaceKeys: String, CodingKey { case id, title, status, isLive, tags, host }
+    enum SpaceKeys: String, CodingKey { case id, title, status, isLive, tags, host, hostSubscribed }
 
     init(from decoder: Decoder) throws {
         let c = try decoder.container(keyedBy: CodingKeys.self)
@@ -204,6 +206,7 @@ struct JoinedShow: Decodable, Identifiable, Hashable {
         isLive = sp.opt(.isLive, false)
         tags = sp.opt(.tags, [])
         host = try sp.decode(PublicHost.self, forKey: .host)
+        hostSubscribed = sp.opt(.hostSubscribed, false)
     }
 }
 

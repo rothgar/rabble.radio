@@ -193,7 +193,7 @@ struct MeView: View {
 
     private func joinedCard(_ joined: JoinedShow) -> some View {
         HStack(spacing: 12) {
-            HostAvatar(host: joined.host)
+            HostFollowAvatar(host: joined.host, following: joined.hostSubscribed)
             VStack(alignment: .leading, spacing: 2) {
                 Text(joined.title).font(RabbleFont.style(.headline)).lineLimit(1)
                 Text("@\(joined.host.handle) · \(joined.role == "audience" ? "listened" : "on stage")")

@@ -1,5 +1,8 @@
 package radio.rabble.android.ui
 
+import android.Manifest
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -23,6 +26,11 @@ import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -37,14 +45,20 @@ import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.StrokeJoin
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.drawscope.scale
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.unit.Dp
+import kotlinx.coroutines.launch
+import radio.rabble.android.Reminders
+import radio.rabble.android.data.Diagnostics
 import radio.rabble.android.data.PublicHost
+import radio.rabble.android.data.RabbleApi
 import radio.rabble.android.data.Show
 
 @Composable
@@ -128,9 +142,15 @@ fun Wordmark(monogramSize: Dp = 36.dp) {
 
 /** Round avatar: the Bluesky picture when there is one, initials otherwise. */
 @Composable
-fun Avatar(name: String, avatarUrl: String?, size: Int = 36, ring: androidx.compose.ui.graphics.Color? = null) {
+fun Avatar(
+    name: String,
+    avatarUrl: String?,
+    size: Int = 36,
+    ring: androidx.compose.ui.graphics.Color? = null,
+    modifier: Modifier = Modifier,
+) {
     val initials = name.trim().removePrefix("@").take(2).uppercase()
-    var base = Modifier
+    var base = modifier
         .size(size.dp)
         .clip(CircleShape)
         .background(RabbleColors.SurfaceRaised)
@@ -152,6 +172,73 @@ fun Avatar(name: String, avatarUrl: String?, size: Int = 36, ring: androidx.comp
 @Composable
 fun HostAvatar(host: PublicHost, size: Int = 36) {
     Avatar(host.displayName ?: host.handle, host.avatarUrl, size)
+}
+
+/**
+ * [Avatar] doubling as a "follow this host" quick-toggle (issue #246,
+ * mirroring the web avatar from #240): ring-highlighted while followed,
+ * tap posts through [RabbleApi.followHost]. Falls back to a plain [Avatar]
+ * signed out, and grows to the 44dp touch target while interactive.
+ */
+@Composable
+fun HostAvatarButton(
+    host: PublicHost,
+    signedIn: Boolean,
+    following: Boolean,
+    busy: Boolean,
+    onToggle: () -> Unit,
+    size: Int = 36,
+) {
+    if (!signedIn) {
+        Avatar(host.displayName ?: host.handle, host.avatarUrl, size)
+        return
+    }
+    val name = host.displayName ?: "@${host.handle}"
+    Avatar(
+        name = host.displayName ?: host.handle,
+        avatarUrl = host.avatarUrl,
+        size = maxOf(size, 44),
+        ring = if (following) RabbleColors.Accent else null,
+        modifier = Modifier
+            .clickable(enabled = !busy, onClick = onToggle)
+            .semantics {
+                contentDescription = if (following) "Following $name. Tap to unfollow." else "Follow $name"
+            },
+    )
+}
+
+/**
+ * Follow state and toggle for one host avatar in a list row: posts through
+ * [RabbleApi.followHost] and keeps its own local state, since a list row
+ * has no view-model of its own to hang it on (unlike the show screen's
+ * `hostFollowing`/`toggleHostFollow`, which this mirrors).
+ */
+@Composable
+fun rememberHostFollowToggle(api: RabbleApi, hostDid: String, initial: Boolean): Triple<Boolean, Boolean, () -> Unit> {
+    val context = LocalContext.current
+    val scope = rememberCoroutineScope()
+    var following by remember(hostDid) { mutableStateOf(initial) }
+    var busy by remember(hostDid) { mutableStateOf(false) }
+    val notifPermission = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { }
+    val toggle: () -> Unit = toggle@{
+        if (busy) return@toggle
+        busy = true
+        val next = !following
+        scope.launch {
+            try {
+                following = api.followHost(hostDid, next)
+                if (following && !Reminders.canPost(context)) {
+                    notifPermission.launch(Manifest.permission.POST_NOTIFICATIONS)
+                }
+                if (following) Reminders.schedule(context.applicationContext)
+            } catch (e: Exception) {
+                Diagnostics.event("host_follow_failed", e.message ?: "")
+            } finally {
+                busy = false
+            }
+        }
+    }
+    return Triple(following, busy, toggle)
 }
 
 @Composable
@@ -205,11 +292,12 @@ fun HostRow(hosts: List<PublicHost>) {
 
 /** One show in a list: host avatar, title, on-air badge, counts and tags. */
 @Composable
-fun ShowCard(show: Show, onOpen: (String) -> Unit) {
+fun ShowCard(show: Show, api: RabbleApi, signedIn: Boolean, viewerDid: String?, onOpen: (String) -> Unit) {
+    val (following, busy, toggle) = rememberHostFollowToggle(api, show.host.did, show.hostSubscribed)
     Card(Modifier.clickable { onOpen(show.id) }) {
         Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
             Row(verticalAlignment = Alignment.CenterVertically) {
-                HostAvatar(show.host)
+                HostAvatarButton(show.host, signedIn && show.host.did != viewerDid, following, busy, toggle)
                 Spacer(Modifier.width(12.dp))
                 Column(Modifier.weight(1f)) {
                     Text(show.title, style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold, maxLines = 1)

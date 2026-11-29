@@ -788,3 +788,26 @@ code, and mistakes already made there.
   effect a few lines above already has the identical `catch (e: Exception)`
   shape and was not touched here; check it too before relying on either as a
   template.
+
+## android/.../ui/Common.kt and ios/Rabble/Theme.swift (ShowCard's host-follow avatar needs the viewer's did, not just signedIn)
+
+- A reusable host-avatar follow toggle on a generic list card (`ShowCard`,
+  shared by Home, Station and Search on both platforms) needs the viewer's
+  own did threaded down, not just a `signedIn`/`hasSession` flag:
+  `getSpacesForUser` (`src/lib/spaces.ts`) deliberately includes a
+  signed-in host's own hosted shows in that same general listing (`OR
+  hostId: userDid`), so a host's own live or upcoming show is reachable
+  there, not hypothetical. Tapping their own avatar posted a self-follow
+  the server correctly 400s ("You cannot follow yourself"), but the client
+  only logged it to `Diagnostics` and silently no-op'd — no feedback, a
+  dead-looking tap. The per-show screen's own avatar (`ShowHeader` on both
+  platforms) already derives `isHost` from the loaded `Show` and gates on
+  `signedIn && !isHost`; a list card has no such flag unless the screen
+  also loads the viewer's own profile and passes a `viewerDid` down to
+  compare against `show.host.did`. Issue #246's review caught this missing
+  on `ShowCard`'s Home/Station/Search call sites on both platforms (fixed
+  by fetching `me`/`Me` on `StationScreen`/`StationView`/`SearchView`,
+  mirroring the pattern `HomeScreen`/`HomeView` already used, and comparing
+  `viewerDid == show.host.did`). Any further avatar or host-affordance
+  added to this same generic list card needs the same `viewerDid`
+  comparison, not just a signed-in boolean.

@@ -185,7 +185,9 @@ fun HomeScreen(
             is HomeState.Failed -> ErrorPanel(s.message) { reload++ }
             is HomeState.Ready -> HomeContent(
                 shows = s.shows,
+                api = api,
                 signedIn = me != null,
+                viewerDid = me?.did,
                 hostedShows = hostedShows,
                 starting = starting,
                 startError = startError,
@@ -209,7 +211,9 @@ fun HomeScreen(
 @Composable
 private fun HomeContent(
     shows: List<Show>,
+    api: RabbleApi,
     signedIn: Boolean,
+    viewerDid: String?,
     hostedShows: List<Show>,
     starting: Boolean,
     startError: String?,
@@ -287,7 +291,7 @@ private fun HomeContent(
                     )
                 }
             } else {
-                items(searchResults ?: emptyList(), key = { "search-" + it.id }) { ShowCard(it, onOpenShow) }
+                items(searchResults ?: emptyList(), key = { "search-" + it.id }) { ShowCard(it, api, signedIn, viewerDid, onOpenShow) }
             }
         }
         item(span = { GridItemSpan(maxLineSpan) }) {
@@ -315,15 +319,15 @@ private fun HomeContent(
                     Text("Hosts you follow on Bluesky, and rooms your follows are in.", color = RabbleColors.TextSecondary, style = MaterialTheme.typography.bodySmall)
                 }
             }
-            items(forYou, key = { "fy-" + it.id }) { ShowCard(it, onOpenShow) }
+            items(forYou, key = { "fy-" + it.id }) { ShowCard(it, api, signedIn, viewerDid, onOpenShow) }
         }
         if (onAir.isNotEmpty()) {
             item(span = { GridItemSpan(maxLineSpan) }) { SectionLabel("ON AIR NOW") }
-            items(onAir, key = { "live-" + it.id }) { ShowCard(it, onOpenShow) }
+            items(onAir, key = { "live-" + it.id }) { ShowCard(it, api, signedIn, viewerDid, onOpenShow) }
         }
         if (offAir.isNotEmpty()) {
             item(span = { GridItemSpan(maxLineSpan) }) { SectionLabel(if (onAir.isEmpty()) "POPULAR SHOWS" else "POPULAR · OFF AIR & UPCOMING") }
-            items(offAir, key = { it.id }) { ShowCard(it, onOpenShow) }
+            items(offAir, key = { it.id }) { ShowCard(it, api, signedIn, viewerDid, onOpenShow) }
         }
         if (stations.isNotEmpty()) {
             item(span = { GridItemSpan(maxLineSpan) }) {

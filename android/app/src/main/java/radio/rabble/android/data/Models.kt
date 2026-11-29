@@ -153,6 +153,8 @@ data class JoinedShow(
     val isLive: Boolean,
     val tags: List<String>,
     val host: PublicHost,
+    /** Signed-in viewers: whether they get notified whenever this host goes live, on any show. */
+    val hostSubscribed: Boolean = false,
 ) {
     companion object {
         fun fromJson(o: JSONObject): JoinedShow {
@@ -168,6 +170,7 @@ data class JoinedShow(
                 isLive = sp.optBoolean("isLive", false),
                 tags = sp.optJSONArray("tags")?.toStringList() ?: emptyList(),
                 host = PublicHost.fromJson(sp.getJSONObject("host")),
+                hostSubscribed = sp.optBoolean("hostSubscribed", false),
             )
         }
     }

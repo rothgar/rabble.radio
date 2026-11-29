@@ -175,7 +175,7 @@ struct HomeView: View {
     }
 
     private func showLink(_ show: Show) -> some View {
-        NavigationLink(value: Route.show(id: show.id, autoJoin: false)) { ShowCard(show: show) }
+        NavigationLink(value: Route.show(id: show.id, autoJoin: false)) { ShowCard(show: show, viewerDid: me?.did) }
             .buttonStyle(.plain)
     }
 

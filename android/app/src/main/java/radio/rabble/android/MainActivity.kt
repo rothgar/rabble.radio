@@ -120,6 +120,7 @@ fun RabbleNav(app: RabbleApp, pendingShowId: androidx.compose.runtime.MutableSta
             val tag = URLDecoder.decode(entry.arguments?.getString("tag") ?: "", "UTF-8")
             StationScreen(
                 api = app.api,
+                session = app.session,
                 tag = tag,
                 onOpenShow = { nav.navigate(Routes.show(it)) },
                 onBack = { nav.popBackStack() },

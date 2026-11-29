@@ -136,7 +136,11 @@ struct ShowView: View {
                         baseURL: env.baseURL,
                         isHost: model.isHostOfShow,
                         moodBusy: model.moodBusy || model.musicStageBusy,
-                        onMusicPick: { model.pickMusicMood($0) }
+                        onMusicPick: { model.pickMusicMood($0) },
+                        signedIn: model.signedIn,
+                        hostFollowing: model.hostFollowing,
+                        hostFollowBusy: model.hostFollowBusy,
+                        onToggleHostFollow: { model.toggleHostFollow() }
                     )
                     if showReplay, let replay = show.replay {
                         // Off air with a recording: play it instead of opening an empty stage.
@@ -198,6 +202,10 @@ private struct ShowHeader: View {
     let isHost: Bool
     let moodBusy: Bool
     let onMusicPick: (String?) -> Void
+    let signedIn: Bool
+    let hostFollowing: Bool
+    let hostFollowBusy: Bool
+    let onToggleHostFollow: () -> Void
 
     var body: some View {
         VStack(alignment: .leading, spacing: 10) {
@@ -213,7 +221,14 @@ private struct ShowHeader: View {
             }
             Text(show.title).font(RabbleFont.style(.title2, .semibold))
             HStack(spacing: 8) {
-                HostAvatar(host: show.host, size: 28)
+                HostAvatarButton(
+                    host: show.host,
+                    signedIn: signedIn && !isHost,
+                    following: hostFollowing,
+                    busy: hostFollowBusy,
+                    onToggle: onToggleHostFollow,
+                    size: 28
+                )
                 Text(show.host.label).foregroundStyle(RabbleColors.textSecondary)
             }
             if let description = show.description, !description.trimmingCharacters(in: .whitespaces).isEmpty {

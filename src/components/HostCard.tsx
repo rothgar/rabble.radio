@@ -1,9 +1,14 @@
+'use client';
+
 // src/components/HostCard.tsx
 //
 // Renders a single ranked host on the /hosts page: profile, Bluesky link,
-// popularity, and any upcoming scheduled spaces with calendar options.
+// popularity, and any upcoming scheduled spaces with calendar options. The
+// avatar is itself a follow/unfollow quick-toggle (issue #240), sharing
+// `following` state with the FollowHostButton below it so the two never
+// disagree.
 
-import type { ReactElement } from 'react';
+import { useState, type ReactElement } from 'react';
 import Link from 'next/link';
 import { defaultPublicOrigin } from '@/lib/spaces';
 import type { TopHost } from '@/lib/hosts';
@@ -11,18 +16,13 @@ import { AddToCalendar } from '@/components/AddToCalendar';
 import { FollowHostButton } from '@/components/FollowHostButton';
 import { SupporterBadge } from '@/components/SupporterBadge';
 import { TipHostButton } from '@/components/TipHostButton';
+import { HostAvatarButton } from '@/components/HostAvatarButton';
 
 interface HostCardProps {
   host: TopHost;
   rank: number;
   isAuthenticated: boolean;
   following: boolean;
-}
-
-function initialsFor(name: string): string {
-  const trimmed = (name || '').trim();
-  if (!trimmed) return '??';
-  return trimmed.slice(0, 2).toUpperCase();
 }
 
 function formatWhen(iso: string): string {
@@ -35,10 +35,11 @@ function formatWhen(iso: string): string {
   });
 }
 
-export function HostCard({ host, rank, isAuthenticated, following }: HostCardProps): ReactElement {
+export function HostCard({ host, rank, isAuthenticated, following: initialFollowing }: HostCardProps): ReactElement {
   const profileUrl = `https://bsky.app/profile/${encodeURIComponent(host.host.handle)}`;
   const origin = defaultPublicOrigin();
   const name = host.host.displayName?.trim() || host.host.handle;
+  const [following, setFollowing] = useState(initialFollowing);
 
   return (
     <article
@@ -53,20 +54,14 @@ export function HostCard({ host, rank, isAuthenticated, following }: HostCardPro
         >
           {rank}
         </span>
-        <div className="relative h-12 w-12 shrink-0 overflow-hidden rounded-full bg-[var(--color-surface-raised)] ring-1 ring-[var(--color-border)]">
-          {host.host.avatarUrl ? (
-            // eslint-disable-next-line @next/next/no-img-element
-            <img
-              src={host.host.avatarUrl}
-              alt=""
-              className="h-full w-full object-cover"
-            />
-          ) : (
-            <span className="flex h-full w-full items-center justify-center text-sm font-medium text-[var(--color-text-secondary)]">
-              {initialsFor(name)}
-            </span>
-          )}
-        </div>
+        <HostAvatarButton
+          hostDid={host.host.did}
+          hostName={name}
+          avatarUrl={host.host.avatarUrl}
+          isAuthenticated={isAuthenticated}
+          following={following}
+          onChange={setFollowing}
+        />
         <div className="min-w-0 flex-1">
           <p className="truncate text-sm font-semibold text-[var(--color-text)]">{name}</p>
           <p className="truncate text-xs text-[var(--color-text-secondary)]">@{host.host.handle}</p>
@@ -97,6 +92,7 @@ export function HostCard({ host, rank, isAuthenticated, following }: HostCardPro
           hostName={name}
           isAuthenticated={isAuthenticated}
           following={following}
+          onChange={setFollowing}
           size="sm"
           loginNext="/hosts"
         />

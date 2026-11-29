@@ -31,6 +31,7 @@ const {
   mockFindActiveRecordingForSpace,
   mockBuildRecordingKey,
   mockLogger,
+  mockPushHostFollowersOnScheduled,
 } = vi.hoisted(() => ({
   mockCreateSpace: vi.fn(),
   mockGetSpaces: vi.fn(),
@@ -62,6 +63,7 @@ const {
     debug: vi.fn(),
     child: vi.fn(),
   },
+  mockPushHostFollowersOnScheduled: vi.fn(),
 }));
 
 vi.mock('@/lib/spaces', () => ({
@@ -123,6 +125,10 @@ vi.mock('@/lib/livekit', () => ({
 
 vi.mock('@/lib/logger', () => ({
   logger: mockLogger,
+}));
+
+vi.mock('@/lib/push', () => ({
+  pushHostFollowersOnScheduled: mockPushHostFollowersOnScheduled,
 }));
 
 function makeSpaceRow(overrides: Record<string, unknown> = {}) {
@@ -484,6 +490,16 @@ describe('POST /api/spaces', () => {
       uri: 'at://did:plc:host123/community.lexicon.calendar.event/sp_sched',
       cid: 'bafyreie1',
     });
+    // Tell the host's followers right away (issue #240).
+    expect(mockPushHostFollowersOnScheduled).toHaveBeenCalledWith(
+      {
+        id: 'sp_sched',
+        title: 'Later',
+        scheduledAt: scheduled,
+        host: { id: 'u1', did: 'did:plc:host123', handle: 'alice.bsky.social', displayName: 'Alice', avatarUrl: null },
+      },
+      'http://localhost'
+    );
   });
 
   it('still creates the scheduled space when the calendar event publish fails', async () => {
@@ -571,6 +587,8 @@ describe('POST /api/spaces', () => {
       did: 'did:plc:host123',
       handle: 'alice.bsky.social',
     });
+    // startNow never schedules a show, so no "scheduled" push either.
+    expect(mockPushHostFollowersOnScheduled).not.toHaveBeenCalled();
     expect(mockFindUserByDid).toHaveBeenCalledWith({
       where: { did: 'did:plc:host123' },
       select: { avatarUrl: true },

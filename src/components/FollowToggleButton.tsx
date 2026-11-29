@@ -9,11 +9,10 @@
 // the endpoint, the response key, the icon pair, the copy and the
 // data-testid prefix, passed in here.
 
-import { useCallback, useState, type ReactElement, type ReactNode } from 'react';
+import type { ReactElement, ReactNode } from 'react';
 import type { Icon } from '@phosphor-icons/react';
 import { Button } from '@/components/ui';
-import { postJson } from '@/lib/post-json';
-import { ensurePushSubscription, type PushStatus } from '@/lib/push-client';
+import { useFollowToggle } from '@/lib/use-follow-toggle';
 
 export interface FollowToggleButtonLabels {
   signIn: ReactNode;
@@ -51,31 +50,13 @@ export function FollowToggleButton({
   size = 'md',
   onChange,
 }: FollowToggleButtonProps): ReactElement {
-  const [active, setActive] = useState(initial);
-  const [busy, setBusy] = useState(false);
-  const [error, setError] = useState<string | null>(null);
-  const [push, setPush] = useState<PushStatus | null>(null);
-
-  const toggle = useCallback(async () => {
-    if (busy) return;
-    setBusy(true);
-    setError(null);
-    const next = !active;
-    try {
-      const body = await postJson<Record<string, unknown>>(endpoint, { on: next }, labels.errorFallback);
-      const value = Boolean(body[responseKey]);
-      setActive(value);
-      onChange?.(value);
-      if (value) {
-        // Register this browser for push so the alert arrives with the site closed.
-        setPush(await ensurePushSubscription(true));
-      }
-    } catch (err) {
-      setError(err instanceof Error ? err.message : `${labels.errorFallback}.`);
-    } finally {
-      setBusy(false);
-    }
-  }, [active, busy, endpoint, labels.errorFallback, onChange, responseKey]);
+  const { active, busy, error, push, toggle } = useFollowToggle({
+    endpoint,
+    responseKey,
+    initial,
+    errorFallback: labels.errorFallback,
+    onChange,
+  });
 
   const OffIcon = icons.off;
   const OnIcon = icons.on;

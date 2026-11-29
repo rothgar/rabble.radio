@@ -13,6 +13,7 @@ import { createLogger, correlationIdFromRequest } from '@/lib/logger';
 import { warmFollowCache } from '@/lib/follows';
 import { warmBlockCache } from '@/lib/blocks';
 import { findMigratedHostDid, reassignHostIdentity } from '@/lib/users';
+import { importFollowsOnSignup } from '@/lib/follow-import';
 
 export const dynamic = 'force-dynamic';
 export const runtime = 'nodejs';
@@ -70,9 +71,11 @@ export async function GET(request: NextRequest): Promise<NextResponse> {
     handle = did;
   }
 
+  let isNewUser = false;
   if (handle) {
     try {
       const existing = await prisma.user.findUnique({ where: { did } });
+      isNewUser = !existing;
       if (!existing) {
         const migratedFromDid = await findMigratedHostDid(did, handle);
         if (migratedFromDid) {
@@ -136,6 +139,10 @@ export async function GET(request: NextRequest): Promise<NextResponse> {
   // redirect, so the home and hosts pages are ready on the first load.
   warmFollowCache(did);
   warmBlockCache(did);
+  // A brand-new account silently imports every Bluesky follow as a
+  // HostFollow row (issue #240); re-logins are covered by the daily cron
+  // resync instead (src/lib/follow-import.ts).
+  if (isNewUser) importFollowsOnSignup(did);
 
   const loginRedirect = await getAndClearLoginRedirect();
   await setSession({ did, handle });

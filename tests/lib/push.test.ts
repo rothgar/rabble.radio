@@ -42,6 +42,7 @@ vi.mock('@block65/webcrypto-web-push', () => ({ buildPushPayload: m.buildPushPay
 import {
   parseSubscription,
   pushHostFollowersOnAir,
+  pushHostFollowersOnScheduled,
   pushRemindersOnAir,
   pushShowFollowersOnAir,
   PushValidationError,
@@ -214,6 +215,67 @@ describe('pushHostFollowersOnAir', () => {
     m.resetHostFollowNotifications.mockRejectedValueOnce(new Error('d1 down'));
     expect(
       await pushHostFollowersOnAir({ id: 'sp1', title: 'T', host: { did: 'did:host', handle: 'h' } }, 'o', ENV)
+    ).toEqual({ users: 0, delivered: 0 });
+  });
+});
+
+describe('pushHostFollowersOnScheduled', () => {
+  it('pushes to every current follower, without touching notifiedAt or resetting it', async () => {
+    m.hostFollowFindMany.mockResolvedValue([{ did: 'did:a' }, { did: 'did:b' }]);
+    m.findMany.mockImplementation(async ({ where }: { where: { did: string } }) =>
+      where.did === 'did:a' ? [SUB] : []
+    );
+    const fetchImpl = vi.fn(async () => new Response(null, { status: 201 })) as unknown as typeof fetch;
+    const out = await pushHostFollowersOnScheduled(
+      {
+        id: 'sp1',
+        title: 'Weekend jam',
+        scheduledAt: new Date('2026-12-05T17:00:00Z'),
+        host: { did: 'did:host', handle: 'h.test', displayName: 'Host' },
+      },
+      'https://rabble.rodeo',
+      ENV,
+      fetchImpl
+    );
+    expect(out).toEqual({ users: 2, delivered: 1 });
+    expect(m.hostFollowFindMany).toHaveBeenCalledWith({ where: { hostDid: 'did:host' }, select: { did: true } });
+    expect(m.resetHostFollowNotifications).not.toHaveBeenCalled();
+    expect(m.hostFollowUpdateMany).not.toHaveBeenCalled();
+    expect(m.buildPushPayload).toHaveBeenCalledWith(
+      expect.objectContaining({
+        data: expect.objectContaining({
+          title: 'Host scheduled a show',
+          // Pinned to UTC and spelled out, since this is formatted once
+          // server-side for every follower, regardless of the server
+          // runtime's own timezone or locale (issue #240 review).
+          body: 'Weekend jam, Sat, Dec 5, 5:00 PM UTC',
+          tag: 'rabble-scheduled-sp1',
+        }),
+      }),
+      expect.anything(),
+      expect.anything()
+    );
+  });
+
+  it('does nothing when the host has no followers', async () => {
+    m.hostFollowFindMany.mockResolvedValue([]);
+    const out = await pushHostFollowersOnScheduled(
+      { id: 'sp1', title: 'T', scheduledAt: new Date(), host: { did: 'did:host', handle: 'h' } },
+      'o',
+      ENV
+    );
+    expect(out).toEqual({ users: 0, delivered: 0 });
+    expect(m.buildPushPayload).not.toHaveBeenCalled();
+  });
+
+  it('never throws', async () => {
+    m.hostFollowFindMany.mockRejectedValueOnce(new Error('d1 down'));
+    expect(
+      await pushHostFollowersOnScheduled(
+        { id: 'sp1', title: 'T', scheduledAt: new Date(), host: { did: 'did:host', handle: 'h' } },
+        'o',
+        ENV
+      )
     ).toEqual({ users: 0, delivered: 0 });
   });
 });

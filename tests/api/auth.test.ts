@@ -21,6 +21,7 @@ const {
   mockExecuteRaw,
   mockGetProfile,
   mockResolveDidMigrationTarget,
+  mockImportFollowsOnSignup,
 } = vi.hoisted(() => {
   return {
     mockAuthorize: vi.fn(),
@@ -33,10 +34,12 @@ const {
     mockExecuteRaw: vi.fn(),
     mockGetProfile: vi.fn(),
     mockResolveDidMigrationTarget: vi.fn(),
+    mockImportFollowsOnSignup: vi.fn(),
   };
 });
 
 vi.mock('@/lib/follows', () => ({ warmFollowCache: vi.fn() }));
+vi.mock('@/lib/follow-import', () => ({ importFollowsOnSignup: mockImportFollowsOnSignup }));
 vi.mock('@/lib/auth', () => {
   return {
     getOAuthClient: () => ({
@@ -272,6 +275,36 @@ describe('GET /api/auth/bluesky/callback', () => {
     expect(res.status).toBe(302);
     expect(res.headers.get('location')).toBe('https://rabble.invalid/');
     expect(cookieJar.get('bs_spaces_session')).toBeTruthy();
+    // Brand-new account: silently imports their Bluesky follows (issue #240).
+    expect(mockImportFollowsOnSignup).toHaveBeenCalledWith('did:plc:abc');
+  });
+
+  it('does not re-import follows for an ordinary re-login', async () => {
+    mockCallback.mockResolvedValueOnce({
+      session: { sub: 'did:plc:abc', did: () => 'did:plc:abc' },
+      state: null,
+    });
+    mockGetProfile.mockResolvedValueOnce({
+      data: { did: 'did:plc:abc', handle: 'alice.bsky.social', displayName: 'Alice' },
+    });
+    // A User row already exists under this DID.
+    mockFindUnique.mockResolvedValueOnce({ did: 'did:plc:abc', handle: 'alice.bsky.social' });
+    mockUpsert.mockResolvedValueOnce({
+      id: 'u1',
+      did: 'did:plc:abc',
+      handle: 'alice.bsky.social',
+      displayName: 'Alice',
+      avatarUrl: null,
+    });
+
+    const { GET } = await import('@/app/api/auth/bluesky/callback/route');
+    const req = new NextRequest(
+      'http://localhost/api/auth/bluesky/callback?code=abc&state=s1'
+    );
+    const res = await GET(req);
+
+    expect(res.status).toBe(302);
+    expect(mockImportFollowsOnSignup).not.toHaveBeenCalled();
   });
 
   it('refuses to start a session for a banned account', async () => {

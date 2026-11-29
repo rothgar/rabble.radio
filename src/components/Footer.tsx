@@ -1,10 +1,10 @@
 // src/components/Footer.tsx
 //
 // Site-wide footer for the top-level browsing pages (home, stations,
-// station, show, hosts, privacy). Carries the privacy policy link required
-// by Play Console's Data safety form and an App Store Connect listing
-// (#95). The live room (NocturneShell) has its own sticky bottom bar and
-// does not use this footer.
+// station, show, hosts, about, privacy). Carries the privacy policy link
+// required by Play Console's Data safety form and an App Store Connect
+// listing (#95). The live room (NocturneShell) has its own sticky bottom bar
+// and does not use this footer.
 //
 // Renders as the last child of a `flex min-h-screen flex-col` wrapper, with
 // `PageLayout`'s `flex-1` main as its sibling before it — that's what pins
@@ -21,6 +21,13 @@ export function Footer(): ReactElement {
       data-testid="site-footer"
     >
       <span>rabble radio</span>
+      <Link
+        href="/about"
+        className="inline-flex min-h-touch items-center hover:text-[var(--color-text)]"
+        data-testid="footer-about-link"
+      >
+        About
+      </Link>
       <Link
         href="/privacy"
         className="inline-flex min-h-touch items-center hover:text-[var(--color-text)]"

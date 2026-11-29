@@ -43,6 +43,15 @@ export async function getFollowedHostDids(did: string | null, hostDids: string[]
   return new Set(rows.map((r) => r.hostDid));
 }
 
+/** Every host this listener follows, manual or imported (the "shows I follow" feed, issue #241). */
+export async function getAllFollowedHostDids(did: string): Promise<string[]> {
+  const rows = await prisma.hostFollow.findMany({
+    where: { did },
+    select: { hostDid: true },
+  });
+  return rows.map((r) => r.hostDid);
+}
+
 /**
  * A host is about to go live: clear their followers' notified flag so this
  * new session is due again, even for people notified during a past one.

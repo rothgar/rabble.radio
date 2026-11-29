@@ -12,6 +12,7 @@ const m = vi.hoisted(() => ({
   getHostedSpaces: vi.fn(),
   getJoinedShows: vi.fn(),
   getRecordingsForHost: vi.fn(),
+  getOrCreateFollowingFeedToken: vi.fn(),
   redirect: vi.fn((url: string) => {
     throw new Error(`REDIRECT:${url}`);
   }),
@@ -44,6 +45,9 @@ vi.mock('@/lib/recording', () => ({
     expiresAt: '2026-12-01T10:00:00.000Z',
     publishedAt: null,
   }),
+}));
+vi.mock('@/lib/feed-token', () => ({
+  getOrCreateFollowingFeedToken: m.getOrCreateFollowingFeedToken,
 }));
 vi.mock('@/components/SiteHeader', () => ({
   SiteHeader: () => <header data-testid="site-header" />,
@@ -85,6 +89,7 @@ beforeEach(() => {
   m.getHostedSpaces.mockResolvedValue([]);
   m.getJoinedShows.mockResolvedValue([]);
   m.getRecordingsForHost.mockResolvedValue([]);
+  m.getOrCreateFollowingFeedToken.mockResolvedValue('feedtoken123');
 });
 
 describe('/me', () => {
@@ -101,6 +106,9 @@ describe('/me', () => {
     expect(screen.getByTestId('me-joined-empty')).toBeInTheDocument();
     expect(screen.getByTestId('me-podcast-feed-url')).toHaveTextContent(
       'https://rabble.rodeo/podcast/me.bsky.social/feed.xml'
+    );
+    expect(screen.getByTestId('me-following-feed-url')).toHaveTextContent(
+      'https://rabble.rodeo/podcast/following/feedtoken123/feed.xml'
     );
     expect(screen.getAllByTestId('start-show-button').length).toBeGreaterThan(0);
   });

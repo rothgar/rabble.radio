@@ -21,6 +21,7 @@ vi.mock('@/lib/db', () => ({
 }));
 
 import {
+  getAllFollowedHostDids,
   getFollowedHostDids,
   hasHostFollow,
   resetHostFollowNotifications,
@@ -61,6 +62,19 @@ describe('getFollowedHostDids', () => {
   it('returns the subset of hosts followed', async () => {
     m.findMany.mockResolvedValueOnce([{ hostDid: 'did:h2' }]);
     expect(await getFollowedHostDids('did:a', ['did:h1', 'did:h2'])).toEqual(new Set(['did:h2']));
+  });
+});
+
+describe('getAllFollowedHostDids', () => {
+  it('returns every host the listener follows, manual or imported', async () => {
+    m.findMany.mockResolvedValueOnce([{ hostDid: 'did:h1' }, { hostDid: 'did:h2' }]);
+    expect(await getAllFollowedHostDids('did:a')).toEqual(['did:h1', 'did:h2']);
+    expect(m.findMany).toHaveBeenCalledWith({ where: { did: 'did:a' }, select: { hostDid: true } });
+  });
+
+  it('returns an empty array when nothing is followed', async () => {
+    m.findMany.mockResolvedValueOnce([]);
+    expect(await getAllFollowedHostDids('did:a')).toEqual([]);
   });
 });
 

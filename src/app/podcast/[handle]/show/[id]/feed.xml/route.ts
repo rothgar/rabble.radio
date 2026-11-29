@@ -23,6 +23,19 @@ export interface FeedShow {
   description: string | null;
 }
 
+/**
+ * `decodeURIComponent` throws a `URIError` on a malformed percent sequence
+ * instead of returning an invalid string, so decode through this instead of
+ * calling it directly — an unparseable id is just another not-found one.
+ */
+function safeDecode(value: string | undefined): string {
+  try {
+    return decodeURIComponent(value ?? '').trim();
+  } catch {
+    return '';
+  }
+}
+
 /** Render the feed document. Exported so tests can check it without Prisma. */
 export function renderShowPodcastFeed(
   host: FeedHost,
@@ -50,7 +63,7 @@ export async function GET(
   context: { params: Promise<{ handle: string; id: string }> }
 ): Promise<NextResponse> {
   const { id } = await context.params;
-  const key = decodeURIComponent(id ?? '').trim();
+  const key = safeDecode(id);
   if (!key) {
     return NextResponse.json({ error: 'not_found' }, { status: 404 });
   }

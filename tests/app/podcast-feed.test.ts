@@ -113,4 +113,14 @@ describe('GET /podcast/[handle]/feed.xml', () => {
     });
     expect(res.status).toBe(404);
   });
+
+  it('404s on a malformed percent-sequence in the handle', async () => {
+    const res = await GET(new NextRequest('http://localhost/podcast/100%25/feed.xml'), {
+      params: Promise.resolve({ handle: '100%' }),
+    });
+    expect(res.status).toBe(404);
+    expect(await res.json()).toEqual({ error: 'not_found' });
+    expect(m.userFindFirst).not.toHaveBeenCalled();
+    expect(m.userFindUnique).not.toHaveBeenCalled();
+  });
 });

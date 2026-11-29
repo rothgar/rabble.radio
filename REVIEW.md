@@ -371,6 +371,19 @@ code, and mistakes already made there.
   needs the same guard; `decodeURIComponent` is never safe to call directly
   on a value that came from the URL.
 
+## src/app/podcast/[handle]/feed.xml/route.ts and src/app/podcast/[handle]/show/[id]/feed.xml/route.ts (decoding the `handle`/`id` param)
+
+- Same `decodeURIComponent` guard as the `station/[tag]` note above (issue
+  #267): each file now has its own private `safeDecode`, byte-for-byte
+  identical between the two, even though both already import the shared
+  `src/lib/podcast-feed.ts`. That's deliberate for now — issue #267's triage
+  found the same helper mid-review in the still-open `following/[token]`
+  feed route (issue #269), so lifting it into `podcast-feed.ts` was left
+  for whichever of the two merges second, to avoid a conflict over code
+  neither PR owns yet. Once a third copy exists (or #269 merges), move the
+  one helper into `podcast-feed.ts` and have all three decode through it
+  instead of adding a fourth copy.
+
 ## src/components/AddToCalendar.tsx (trigger touch target)
 
 - The "Add to calendar" trigger button had no `min-h-touch`/`min-w-touch`,

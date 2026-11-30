@@ -47,6 +47,7 @@ struct FeedbackSheet: View {
                                     .buttonStyle(.bordered)
                                     .tint(category == value ? RabbleColors.accent : RabbleColors.textSecondary)
                                     .frame(minHeight: 44)
+                                    .accessibilityAddTraits(category == value ? .isSelected : [])
                             }
                         }
                         TextEditor(text: $message)
@@ -55,12 +56,14 @@ struct FeedbackSheet: View {
                             .padding(8)
                             .background(RabbleColors.surfaceRaised)
                             .clipShape(RoundedRectangle(cornerRadius: 8))
+                            .accessibilityLabel("What did you expect, and what happened instead?")
                             .overlay(alignment: .topLeading) {
                                 if message.isEmpty {
                                     Text("What did you expect, and what happened instead?")
                                         .foregroundStyle(RabbleColors.textTertiary)
                                         .padding(16)
                                         .allowsHitTesting(false)
+                                        .accessibilityHidden(true)
                                 }
                             }
                         if let error {

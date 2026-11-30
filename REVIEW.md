@@ -960,3 +960,30 @@ to edge.
   `Views/`/`Theme.swift`/`Reminders.swift` — `MusicTrack.title`/`guestName` in
   the same file are proper nouns (real song titles) and correctly stay
   verbatim; `MusicMood.label` is UI copy that happens to live in `Data/`.
+
+## src/app/globals.css and docs/brand.md (a web contrast audit isn't complete until the mirrored mobile Theme files are checked too)
+
+- Issue #277's WCAG AA audit of `src/app/globals.css`/`DESIGN.md` is a web-only
+  change, but `docs/brand.md` says the same tokens are mirrored in
+  `android/.../ui/Theme.kt` and `ios/Rabble/Theme.swift` "so the visual
+  language stays consistent across platforms" — and both files still hardcode
+  the pre-audit hex values #277 changed, and both apps already have the exact
+  bug class #277 fixed on web (a fill colour, `RabbleColors.Live`/`RabbleColors.live`,
+  reused directly as the on-air badge/pill's text colour and as inline error-message
+  colour). Caught in #277's design-system review, filed as issue #312 rather than
+  fixed there. Any future change to a brand colour token in `globals.css` needs to
+  say whether `Theme.kt`/`Theme.swift` need the same value, not just update the web
+  side and `docs/brand.md`'s table.
+
+## tests/design/contrast.test.ts (translucent-background text needs its own pairing)
+
+- This file's pairing list only covers text on an opaque `background`/
+  `surface`/`surface-raised`, because that's what issue #277 started from.
+  Real text also renders on the translucent tokens (`--color-surface-translucent`:
+  `AudienceRows.tsx`'s empty state, `SpaceRoom.tsx`'s; `--color-bg-translucent`:
+  the sticky bars in `SiteHeader.tsx`, `PersistentShowBar.tsx`, `NocturneShell.tsx`),
+  and composited contrast there is not automatically the same as the opaque case —
+  it depends on what's actually behind the translucent layer (`base` in this
+  file's pairing tuples). Caught in #277's review (round 1 missed these entirely).
+  Any new text on a `*-translucent` background needs its own pairing added here
+  with the right `base`, not an assumption that the opaque row already covers it.

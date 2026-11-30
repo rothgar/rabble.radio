@@ -11,22 +11,29 @@ implementation lives in `src/app/globals.css` (web),
 
 | Name            | Hex       | Role                                                  | Token |
 |-----------------|-----------|-------------------------------------------------------|-------|
-| Rebel Red       | `#E63946` | Primary accent, live badges, key buttons              | `--color-accent`, `--color-live` |
+| Rebel Red       | `#E32231` | Primary accent, live/error dot and border, key buttons | `--color-accent`, `--color-live`, `--color-error` |
 | Vintage Orange  | `#FF7F00` | Secondary accent, highlights, active tabs             | `--color-accent-2` |
 | Retro Teal      | `#073B4C` | Primary text, borders, header fill                    | `--color-text`, `--color-border`, `--color-ink` |
 | Mustard Yellow  | `#F9C74F` | Card backdrops, secondary badges, warnings            | `--color-highlight`, `--color-warning` |
 | Cream White     | `#F1FAEE` | Page background; cards use the lighter `#F8FCF5`      | `--color-bg`, `--color-surface` |
 
-Derived: secondary text `#3D6472`, tertiary `#7A9AA4`, success `#2A9D8F`,
-quiet dividers `rgba(7,59,76,0.18)`.
+Derived: secondary text `#3D6472`, tertiary `#537079`, success `#2A9D8F`,
+quiet dividers `rgba(7,59,76,0.18)`. Rebel Red is for fills (buttons, the
+live/error dot and border) only: copy on a muted red background (the on-air
+badge, error alerts) uses the darker `#A32731` (`--color-live-text`,
+`--color-error-text`), which clears WCAG AA where the raw accent doesn't.
+Link and badge text that would otherwise be Rebel Red on a page or card
+background uses `#9E4E00`, Vintage Orange darkened for contrast
+(`--color-accent-2-700`), per DESIGN.md's Colors > Contrast section.
 
 ### Dark appearance
 
 The same palette inverted: deep teal paper, cream ink, the red / orange /
 mustard accents unchanged. Page `#062B38`, cards `#0B3A4A`, raised `#114757`,
-text `#F1FAEE`, secondary `#B9D1D8`, tertiary `#7FA3AE`, outlines `#E9F4EC`,
-teal fills become cream with teal text, red lifts to `#F0515D` for live /
-error text, links use `#FFB266`. Each platform offers System / Light / Dark:
+text `#F1FAEE`, secondary `#B9D1D8`, tertiary `#98B5BE`, outlines `#E9F4EC`,
+teal fills become cream with teal text, red lifts to `#F0515D` for the
+live/error dot and border, `#F5A6AD` for live/error copy, links use
+`#FFC185`. Each platform offers System / Light / Dark:
 web `ThemeToggle` (localStorage `rabble-theme`, `data-theme` on `<html>`),
 Android the appearance action on the home bar (SharedPreferences `theme`),
 iOS the home toolbar button and the Appearance picker on the account screen

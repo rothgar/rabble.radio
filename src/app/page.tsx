@@ -34,7 +34,7 @@ function SectionHeading({ title, hint, href, hrefLabel }: { title: string; hint?
         {hint ? <p className="text-caption text-[var(--color-text-secondary)]">{hint}</p> : null}
       </div>
       {href ? (
-        <Link href={href} className="text-label text-[var(--color-accent)] hover:underline">
+        <Link href={href} className="text-label text-[var(--color-accent-2-700)] hover:underline">
           {hrefLabel ?? 'See all'}
         </Link>
       ) : null}

@@ -272,7 +272,7 @@ export function MusicCard({ spaceId, moodId, active, isHost, onMoodChange, isLiv
             </button>
           ) : null}
           {error ? (
-            <p role="alert" className="px-2 pt-1 text-xs text-[var(--color-live)]" data-testid="music-error">
+            <p role="alert" className="px-2 pt-1 text-xs text-[var(--color-live-text)]" data-testid="music-error">
               {error}
             </p>
           ) : null}

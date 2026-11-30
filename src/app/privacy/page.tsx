@@ -109,7 +109,7 @@ export default function PrivacyPage(): ReactElement {
               your data: email{' '}
               <a
                 href={`mailto:${CONTACT_EMAIL}`}
-                className="text-[var(--color-accent)] hover:underline"
+                className="text-[var(--color-accent-2-700)] hover:underline"
                 data-testid="privacy-contact-email"
               >
                 {CONTACT_EMAIL}

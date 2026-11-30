@@ -17,7 +17,7 @@
   color-scheme: light;
 
   /* ── Brand palette (docs/brand.md) ───────────────────────────────────── */
-  --brand-red:     #e63946;  /* Rebel Red      — primary accent, live, key buttons */
+  --brand-red:     #e32231;  /* Rebel Red      — primary accent, live, key buttons (WCAG AA: see DESIGN.md) */
   --brand-orange:  #ff7f00;  /* Vintage Orange — secondary accent, active tabs    */
   --brand-teal:    #073b4c;  /* Retro Teal     — text, borders, header fill       */
   --brand-mustard: #f9c74f;  /* Mustard Yellow — card backdrops, secondary badges */
@@ -38,12 +38,13 @@
   /* ── Text ────────────────────────────────────────────────────────────── */
   --color-text:           var(--brand-teal);  /* Primary label */
   --color-text-secondary: #3d6472;  /* Secondary label */
-  --color-text-tertiary:  #7a9aa4;  /* Placeholder / disabled */
+  --color-text-tertiary:  #537079;  /* Placeholder / disabled */
   --color-text-on-ink:    var(--brand-cream);  /* Text on a teal fill */
+  --color-text-on-accent-2: var(--brand-teal);  /* Text on the orange accent button; stays teal, doesn't flip with theme */
 
   /* ── Accent (Rebel Red) ──────────────────────────────────────────────── */
   --color-accent:         var(--brand-red);
-  --color-accent-hover:   #cf2e3b;
+  --color-accent-hover:   #ba2935;
   --color-accent-muted:   rgba(230, 57, 70, 0.12);
   --color-accent-100:     #fdecee;
   --color-accent-200:     #fad0d4;
@@ -65,7 +66,7 @@
   --color-accent-2-400:   #ff9e38;
   --color-accent-2-500:   #ff7f00;
   --color-accent-2-600:   #d96c00;
-  --color-accent-2-700:   #ad5600;
+  --color-accent-2-700:   #9e4e00;
   --color-accent-2-800:   #803f00;
   --color-accent-2-900:   #5c2e00;
 
@@ -92,8 +93,9 @@
      apply an opacity modifier to a var() color, so these are explicit. */
   --color-live-muted:     rgba(230, 57, 70, 0.12);
   --color-live-border:    var(--brand-red);
+  --color-live-text:      #a32731;  /* On-air badge label; --color-live itself is for the dot/border only */
   --color-success-muted:  rgba(42, 157, 143, 0.15);
-  --color-success-text:   #1f7a6f;
+  --color-success-text:   #1c6e64;
   --color-warning-muted:  rgba(249, 199, 79, 0.35);
   --color-warning-text:   #8a5a00;
   --color-error-muted:    rgba(230, 57, 70, 0.12);
@@ -193,7 +195,7 @@
 
   --color-text:           var(--brand-cream);
   --color-text-secondary: #b9d1d8;
-  --color-text-tertiary:  #7fa3ae;
+  --color-text-tertiary:  #98b5be;
   --color-text-on-ink:    var(--brand-teal);
 
   --color-accent-hover:   #f0515d;
@@ -204,7 +206,7 @@
   --color-accent-2-hover: #ff9e38;
   --color-accent-2-muted: rgba(255, 127, 0, 0.18);
   --color-accent-2-100:   rgba(255, 127, 0, 0.16);
-  --color-accent-2-700:   #ffb266;
+  --color-accent-2-700:   #ffc185;
   --color-highlight-muted: rgba(249, 199, 79, 0.22);
 
   --color-border:         #e9f4ec;
@@ -216,6 +218,7 @@
   --color-error:   #f0515d;
   --color-live-muted:     rgba(240, 81, 93, 0.18);
   --color-live-border:    #f0515d;
+  --color-live-text:      #f5a6ad;  /* On-air badge label; --color-live itself is for the dot/border only */
   --color-success-muted:  rgba(61, 185, 169, 0.18);
   --color-success-text:   #7fe0d2;
   --color-warning-muted:  rgba(249, 199, 79, 0.22);
@@ -254,7 +257,7 @@
 
     --color-text:           var(--brand-cream);
     --color-text-secondary: #b9d1d8;
-    --color-text-tertiary:  #7fa3ae;
+    --color-text-tertiary:  #98b5be;
     --color-text-on-ink:    var(--brand-teal);
 
     --color-accent-hover:   #f0515d;
@@ -265,7 +268,7 @@
     --color-accent-2-hover: #ff9e38;
     --color-accent-2-muted: rgba(255, 127, 0, 0.18);
     --color-accent-2-100:   rgba(255, 127, 0, 0.16);
-    --color-accent-2-700:   #ffb266;
+    --color-accent-2-700:   #ffc185;
     --color-highlight-muted: rgba(249, 199, 79, 0.22);
 
     --color-border:         #e9f4ec;
@@ -277,6 +280,7 @@
     --color-error:   #f0515d;
     --color-live-muted:     rgba(240, 81, 93, 0.18);
     --color-live-border:    #f0515d;
+    --color-live-text:      #f5a6ad;
     --color-success-muted:  rgba(61, 185, 169, 0.18);
     --color-success-text:   #7fe0d2;
     --color-warning-muted:  rgba(249, 199, 79, 0.22);

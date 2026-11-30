@@ -51,7 +51,7 @@ export function StartShowButton({
       {error ? (
         <p
           role="alert"
-          className="rounded-sm border border-[var(--color-live-border)] bg-[var(--color-live-muted)] px-3 py-2 text-label text-[var(--color-live)]"
+          className="rounded-sm border border-[var(--color-live-border)] bg-[var(--color-live-muted)] px-3 py-2 text-label text-[var(--color-live-text)]"
           data-testid="start-show-error"
         >
           {error}

@@ -27,7 +27,7 @@ type Props = ButtonProps | LinkProps;
    Orange with teal text, secondary is a cream card. */
 const variantClasses: Record<Variant, string> = {
   primary:   'border border-[var(--color-border)] bg-[var(--color-accent)] text-white hover:bg-[var(--color-accent-hover)] active:opacity-80',
-  accent:    'border border-[var(--color-border)] bg-[var(--color-accent-2)] text-[var(--color-text)] hover:bg-[var(--color-accent-2-hover)] active:opacity-80',
+  accent:    'border border-[var(--color-border)] bg-[var(--color-accent-2)] text-[var(--color-text-on-accent-2)] hover:bg-[var(--color-accent-2-hover)] active:opacity-80',
   secondary: 'border border-[var(--color-border)] bg-[var(--color-surface)] text-[var(--color-text)] hover:bg-[var(--color-highlight-muted)] active:opacity-80',
   ghost:     'text-[var(--color-text-secondary)] hover:text-[var(--color-text)] hover:bg-[var(--color-ink-muted)] active:opacity-80',
   danger:    'border border-[var(--color-error)] bg-[var(--color-error-muted)] text-[var(--color-error-text)] hover:bg-[var(--color-accent-200)] active:opacity-80',

@@ -47,7 +47,7 @@ export function JoinedShowCard({ show }: { show: JoinedShowView }): ReactElement
       </span>
       <span className="flex shrink-0 flex-col items-end gap-1">
         {show.space.isLive ? (
-          <span className="rounded-full bg-[var(--color-live-muted)] px-2 py-0.5 text-caption font-medium text-[var(--color-live)]">
+          <span className="rounded-full bg-[var(--color-live-muted)] px-2 py-0.5 text-caption font-medium text-[var(--color-live-text)]">
             On air
           </span>
         ) : null}

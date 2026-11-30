@@ -38,13 +38,13 @@ export function formatHosted(seconds: number): string {
 
 function statusLabel(space: PublicSpace): { label: string; className: string } {
   if (space.isLive || space.status === 'live') {
-    return { label: 'On air', className: 'bg-[var(--color-live-muted)] text-[var(--color-live)]' };
+    return { label: 'On air', className: 'bg-[var(--color-live-muted)] text-[var(--color-live-text)]' };
   }
   switch (space.status) {
     case 'scheduled':
       return { label: 'Scheduled', className: 'bg-[var(--color-accent-muted)] text-[var(--color-accent-2-700)]' };
     case 'active':
-      return { label: 'Off air', className: 'bg-[var(--color-success-muted)] text-[var(--color-success)]' };
+      return { label: 'Off air', className: 'bg-[var(--color-success-muted)] text-[var(--color-success-text)]' };
     case 'expired':
     case 'ended':
       return { label: 'Ended', className: 'bg-[var(--color-surface-raised)] text-[var(--color-text-secondary)]' };
@@ -110,7 +110,7 @@ function RecordingRow({ recording: initial }: { recording: HostedRecording }): R
                 : 'Expired'}
         </span>
         {error ? (
-          <span role="alert" className="text-caption text-[var(--color-live)]" data-testid="recording-error">
+          <span role="alert" className="text-caption text-[var(--color-live-text)]" data-testid="recording-error">
             {error}
           </span>
         ) : null}
@@ -252,7 +252,7 @@ function PodcastFeedToggle({ spaceId, enabled: initialEnabled, feedUrl: initialF
         </Button>
       </div>
       {error ? (
-        <span role="alert" className="text-caption text-[var(--color-live)]" data-testid="hosted-show-podcast-feed-error">
+        <span role="alert" className="text-caption text-[var(--color-live-text)]" data-testid="hosted-show-podcast-feed-error">
           {error}
         </span>
       ) : null}

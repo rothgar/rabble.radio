@@ -255,7 +255,7 @@ jobs:
     # Off until the IOS_TESTFLIGHT repository variable is "true" and the
     # App Store Connect secrets exist; see docs/DEPLOY.md.
     if: needs.changes.outputs.ios == 'true' && vars.IOS_TESTFLIGHT == 'true'
-    runs-on: ${{ vars.IOS_RUNNER || 'macos-latest' }}
+    runs-on: ${{ vars.IOS_RUNNER || 'xcode-27' }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - name: Pick the newest Xcode on a GitHub-hosted runner
@@ -290,7 +290,7 @@ jobs:
     # upload is turned on. Only gates pushes to main, like every other job
     # here (see docs/DEPLOY.md) — the repository has no pull_request CI.
     if: needs.changes.outputs.ios == 'true'
-    runs-on: ${{ vars.IOS_RUNNER || 'macos-latest' }}
+    runs-on: ${{ vars.IOS_RUNNER || 'xcode-27' }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - name: Pick the newest Xcode on a GitHub-hosted runner

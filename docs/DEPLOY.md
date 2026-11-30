@@ -53,7 +53,7 @@ Repository variables:
 | Variable | Meaning |
 |----------|---------|
 | `IOS_TESTFLIGHT` | `true` turns the iOS job on. Leave unset until the three ASC secrets exist. |
-| `IOS_RUNNER` | Runner label for the iOS job. Unset means `macos-latest` (GitHub-hosted, newest Xcode it ships). Set it to `self-hosted` after registering the Mac mini as a runner to build with its Xcode 27 and its warm SPM cache. |
+| `IOS_RUNNER` | Runner label for the iOS jobs. Unset means `xcode-27`, GitHub's hosted Xcode 27 image (`macos-latest` still ships Xcode 26, and from April 2027 App Store Connect refuses builds made with an SDK older than iOS 27, ITMS-90725). Set it to `self-hosted` after registering the Mac mini as a runner to build with its Xcode and its warm SPM cache. |
 
 Setting the secrets from this machine:
 

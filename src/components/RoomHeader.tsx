@@ -39,8 +39,7 @@ export function RoomHeader({
           >
             <span
               aria-hidden
-              className="h-2 w-2 rounded-full bg-[var(--color-live)]"
-              style={{ animation: 'pulse-live 1.6s ease-in-out infinite' }}
+              className="h-2 w-2 rounded-full bg-[var(--color-live)] animate-pulse-live"
             />
             On air
           </span>

@@ -17,12 +17,27 @@ RESULT_BUNDLE="$OUT/ui-tests.xcresult"
 rm -rf "$RESULT_BUNDLE"
 mkdir -p "$OUT"
 
-echo "==> running RabbleUITests against $RABBLE_BASE_URL"
+# Which simulator: RABBLE_SIMULATOR, else the first of these that this
+# Xcode has. The Mac mini has the iPhone 17 line; GitHub's xcode-27 image
+# ships iPhone 17, 17e, 18 Pro, Air and no "iPhone 17 Pro".
+if [[ -z "${RABBLE_SIMULATOR:-}" ]]; then
+  available=$(xcrun simctl list devices available)
+  for name in "iPhone 17 Pro" "iPhone 17" "iPhone 18 Pro" "iPhone 17e" "iPhone Air"; do
+    if printf '%s\n' "$available" | grep -q "^    $name ("; then
+      RABBLE_SIMULATOR=$name; break
+    fi
+  done
+fi
+if [[ -z "${RABBLE_SIMULATOR:-}" ]]; then
+  RABBLE_SIMULATOR=$(printf '%s\n' "$available" | grep -oE '^    iPhone [^(]+' | head -1 | sed 's/^ *//; s/ *$//')
+fi
+[[ -n "$RABBLE_SIMULATOR" ]] || { echo "no iPhone simulator available (xcrun simctl list devices available)" >&2; exit 1; }
+echo "==> running RabbleUITests against $RABBLE_BASE_URL on $RABBLE_SIMULATOR"
 xcodebuild test -project Rabble.xcodeproj -scheme Rabble \
-  -destination 'platform=iOS Simulator,name=iPhone 17 Pro' \
+  -destination "platform=iOS Simulator,name=$RABBLE_SIMULATOR" \
   -derivedDataPath "$OUT" -resultBundlePath "$RESULT_BUNDLE" \
   RABBLE_BASE_URL="$RABBLE_BASE_URL" \
-  2>&1 | tee "$OUT/ui-tests.log" | grep -E '^(\*\*|error|Test Suite|==>)'
+  2>&1 | tee "$OUT/ui-tests.log" | grep -E '^(\*\*|error|xcodebuild: error|Test Suite|==>)'
 STATUS=$pipestatus[1]
 
 if [[ -d "$RESULT_BUNDLE" ]]; then

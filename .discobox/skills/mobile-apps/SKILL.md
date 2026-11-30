@@ -155,7 +155,7 @@ two theme files mirror them.
   discobox the SDK is usually absent: a compile may work with the `nix`
   feature and is slow; there is no emulator. Say in the PR what was built.
 - **iOS**: macOS only (`ios/README.md`: sync to the Mac mini, `xcodebuild`
-  against the iPhone 17 Pro simulator, `simctl` screenshots, the
+  against an iPhone simulator (`RABBLE_SIMULATOR` picks which), `simctl` screenshots, the
   `-showId … -autoJoin` launch arguments). Unverifiable from a box or from
   Linux; say so rather than guessing. New Swift files under `ios/Rabble/`
   are picked up by the synchronized project; no project edit is needed.

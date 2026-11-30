@@ -19,7 +19,7 @@ import { getBlockedDids } from '@/lib/blocks';
 import { primaryTagOf, YOUTUBE_CATEGORIES } from '@/lib/tags';
 import { SiteHeader } from '@/components/SiteHeader';
 import { Footer } from '@/components/Footer';
-import { StartShowMenu } from '@/components/StartShowMenu';
+import { StartShowButton } from '@/components/StartShowButton';
 import { ShowListCard } from '@/components/ShowListCard';
 import { SearchBox } from '@/components/SearchBox';
 import { Button, PageLayout } from '@/components/ui';
@@ -158,7 +158,7 @@ export async function HomeBody(): Promise<ReactElement> {
                 Live audio from people on Bluesky. Tap Listen to join a room.
               </p>
             </div>
-            <StartShowMenu size="lg" />
+            <StartShowButton size="lg" />
           </header>
         ) : (
           <header

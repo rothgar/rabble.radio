@@ -5,8 +5,7 @@
 // Shared "start a show" call: creates (or reopens, with a spaceId) an
 // off-air show, hands the host token to the show page through
 // sessionStorage exactly like CreateSpaceForm's "Start now", and navigates
-// there. Used by StartShowButton (fixed spaceId) and StartShowMenu (a
-// spaceId picked at click time).
+// there. Used by StartShowButton.
 
 import { useCallback, useState } from 'react';
 import { useRouter } from 'next/navigation';

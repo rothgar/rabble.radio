@@ -87,10 +87,12 @@ code, and mistakes already made there.
   the next pass. `src/app/api/livekit/webhook/route.ts`'s auto-end-show path
   (issue #21) is a caller that cannot tolerate that: acting on a false
   zero-speakers reading ends the show, deletes the host's live bsky status,
-  and stops recording for a host who never left. It re-checks once after
-  `SPEAKER_RECHECK_DELAY_MS` and only acts if both readings agree. Any new
-  caller of this function must decide for itself whether a brief undercount
-  is tolerable, not assume the sweep's tolerance carries over.
+  and stops recording for a host who never left. It confirms over several
+  rechecks (`SPEAKER_RECHECK_CONFIRMATIONS`, `SPEAKER_RECHECK_INTERVAL_MS`
+  apart, issue #272) in the background and only acts if every reading agrees
+  the stage stayed empty. Any new caller of this function must decide for
+  itself whether a brief undercount is tolerable, not assume the sweep's
+  tolerance carries over.
 
 ## src/app/api/livekit/webhook/route.ts (participant_left ordering)
 
@@ -108,6 +110,20 @@ code, and mistakes already made there.
   Any future code reacting to a `*_left`/`*_disconnected` webhook with an
   immediate room-state query can rely on this; it does not need to
   re-verify it.
+- The auto-end-show confirmation (issue #272) runs in the background for up
+  to `SPEAKER_RECHECK_CONFIRMATIONS * SPEAKER_RECHECK_INTERVAL_MS` (~10s)
+  before calling `endLiveShow`. `roomNameForSpace(space.id)` is derived from
+  the stable space id, not from any particular show, so a host can end this
+  show and start a new one on the same space inside that window; the new
+  show briefly reading zero speakers (host joined but not yet synced
+  `canPublish`) would otherwise let a stale confirmation end a show it never
+  observed. The fix is to capture the currently-open `ShowSession` id
+  (`getOpenSession`, `src/lib/metrics.ts`) before waiting, and re-check it is
+  still the same session right before acting — `space.isLive` alone is not
+  enough, since a new show also has `isLive: true`. Any future change that
+  widens this (or any other) confirmation window on a space-keyed resource
+  must re-derive its target's identity at the end of the wait, not just
+  reuse what it resolved at the start.
 
 ## src/lib/spaces.ts (findDefaultHostedSpace)
 

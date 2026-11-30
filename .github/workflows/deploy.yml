@@ -111,12 +111,13 @@ jobs:
         id: smoke
         run: |
           for i in 1 2 3 4 5 6; do
-            if curl -fsS --max-time 20 https://rabble.rodeo/api/health; then exit 0; fi
+            body=$(curl -fsS --max-time 20 https://rabble.rodeo/api/health || true)
+            if [ -n "$body" ] && [ "$(echo "$body" | jq -r '.status')" = "ok" ]; then exit 0; fi
             sleep 10
           done
-          echo "rabble.rodeo did not answer /api/health after the deploy" >&2
+          echo "rabble.rodeo's /api/health did not report ok after the deploy (degraded/down counts as failed here, unlike uptime.yml): ${body:-no response}" >&2
           exit 1
-      # The new version is live but not answering: put the previous one back.
+      # The new version is live but not healthy: put the previous one back.
       # Migrations are not undone (they are additive by convention), and main
       # keeps the commit, so the fix is forward: fix-ci / the QA issue.
       - name: Roll back to the previous version

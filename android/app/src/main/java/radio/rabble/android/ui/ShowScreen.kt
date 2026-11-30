@@ -104,11 +104,13 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextDecoration
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.withLink
 import androidx.compose.ui.text.withStyle
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.core.content.ContextCompat
+import radio.rabble.android.R
 import io.livekit.android.AudioOptions
 import io.livekit.android.AudioType
 import io.livekit.android.ConnectOptions
@@ -366,7 +368,7 @@ fun ShowScreen(app: RabbleApp, showId: String, sessionVersion: Int, onLogin: () 
             showFollowing = show.showFollowed
             ShowState.Ready(show)
         } catch (e: Exception) {
-            ShowState.Failed(e.message ?: "Could not load this show.")
+            ShowState.Failed(e.message ?: context.getString(R.string.show_error_load))
         }
     }
 
@@ -398,7 +400,7 @@ fun ShowScreen(app: RabbleApp, showId: String, sessionVersion: Int, onLogin: () 
             val name = profile?.displayName?.takeIf { it.isNotBlank() }
                 ?: profile?.handle?.let { "@$it" }
                 ?: (if (isLocal) current.join.displayName ?: "@${current.join.handle}" else p.name?.takeIf { it.isNotBlank() })
-                ?: "Listener"
+                ?: context.getString(R.string.member_fallback_listener)
             val canPublish = p.permissions?.canPublish ?: (isLocal && current.join.role != "audience")
             RoomMember(
                 identity = id,
@@ -473,7 +475,7 @@ fun ShowScreen(app: RabbleApp, showId: String, sessionVersion: Int, onLogin: () 
                         }
                         "stage_removed" ->
                             if (msg.optString("identity") == current.join.identity) {
-                                room = current.copy(notice = "The host moved you back to the audience.")
+                                room = current.copy(notice = context.getString(R.string.show_notice_moved_to_audience))
                             }
                         "stage_invite" ->
                             if (msg.optString("identity") == current.join.identity) {
@@ -570,7 +572,7 @@ fun ShowScreen(app: RabbleApp, showId: String, sessionVersion: Int, onLogin: () 
             } catch (e: ApiException) {
                 room = RoomState.Failed(e.message ?: e.code)
             } catch (e: Exception) {
-                room = RoomState.Failed(e.message ?: "Could not connect to the room.")
+                room = RoomState.Failed(e.message ?: context.getString(R.string.show_error_connect))
             }
         }
     }
@@ -611,7 +613,7 @@ fun ShowScreen(app: RabbleApp, showId: String, sessionVersion: Int, onLogin: () 
                 app.api.inviteToStage(showId, identity)
             } catch (e: Exception) {
                 (room as? RoomState.Connected)?.let {
-                    room = it.copy(invited = it.invited - identity, notice = e.message ?: "Could not send the invite.")
+                    room = it.copy(invited = it.invited - identity, notice = e.message ?: context.getString(R.string.show_error_invite))
                 }
             }
         }
@@ -642,7 +644,7 @@ fun ShowScreen(app: RabbleApp, showId: String, sessionVersion: Int, onLogin: () 
                     (room as? RoomState.Connected)?.let {
                         room = it.copy(
                             stageBusy = false,
-                            notice = if (goingOnStage) "You're on stage." else null,
+                            notice = if (goingOnStage) context.getString(R.string.show_notice_on_stage) else null,
                         )
                     }
                 } else {
@@ -651,7 +653,7 @@ fun ShowScreen(app: RabbleApp, showId: String, sessionVersion: Int, onLogin: () 
                 }
             } catch (e: Exception) {
                 (room as? RoomState.Connected)?.let {
-                    room = it.copy(stageBusy = false, invitePending = false, notice = e.message ?: "Stage action failed.")
+                    room = it.copy(stageBusy = false, invitePending = false, notice = e.message ?: context.getString(R.string.show_error_stage_action))
                 }
             }
         }
@@ -666,10 +668,10 @@ fun ShowScreen(app: RabbleApp, showId: String, sessionVersion: Int, onLogin: () 
                 val updated = app.api.setOnAir(showId, onAir)
                 state = ShowState.Ready(updated)
                 (room as? RoomState.Connected)?.let {
-                    room = it.copy(onAir = updated.isLive, stageBusy = false, notice = if (updated.isLive) "You're on air. Listeners can hear the stage now." else "Off air. The recording has stopped.")
+                    room = it.copy(onAir = updated.isLive, stageBusy = false, notice = if (updated.isLive) context.getString(R.string.show_notice_on_air) else context.getString(R.string.show_notice_off_air_stopped))
                 }
             } catch (e: Exception) {
-                (room as? RoomState.Connected)?.let { room = it.copy(stageBusy = false, notice = e.message ?: "Could not change on-air state.") }
+                (room as? RoomState.Connected)?.let { room = it.copy(stageBusy = false, notice = e.message ?: context.getString(R.string.show_error_on_air_state)) }
             }
         }
     }
@@ -681,7 +683,7 @@ fun ShowScreen(app: RabbleApp, showId: String, sessionVersion: Int, onLogin: () 
                 state = ShowState.Ready(app.api.updateShow(showId, title = title.trim(), description = description.trim()))
                 editing = false
             } catch (e: Exception) {
-                (room as? RoomState.Connected)?.let { room = it.copy(notice = e.message ?: "Could not save show details.") }
+                (room as? RoomState.Connected)?.let { room = it.copy(notice = e.message ?: context.getString(R.string.show_error_save_details)) }
                 editing = false
             }
         }
@@ -723,35 +725,35 @@ fun ShowScreen(app: RabbleApp, showId: String, sessionVersion: Int, onLogin: () 
     if (confirmLeave) {
         AlertDialog(
             onDismissRequest = { confirmLeave = false },
-            title = { Text("Leave the show?") },
+            title = { Text(stringResource(R.string.show_leave_title)) },
             text = {
                 Text(
                     when {
-                        !selfOnStage -> "You'll stop listening and leave the room."
-                        lastOnStage -> "You're the last one on stage. Leaving will take the show off air."
-                        else -> "You'll leave the studio. The show stays open and you can come back from your shows list."
+                        !selfOnStage -> stringResource(R.string.show_leave_body_listener)
+                        lastOnStage -> stringResource(R.string.show_leave_body_last_on_stage)
+                        else -> stringResource(R.string.show_leave_body_stage)
                     }
                 )
             },
             confirmButton = {
-                TextButton(onClick = { confirmLeave = false; leave(); onBack() }) { Text("Leave", color = RabbleColors.Live) }
+                TextButton(onClick = { confirmLeave = false; leave(); onBack() }, modifier = Modifier.height(44.dp)) { Text(stringResource(R.string.action_leave), color = RabbleColors.Live) }
             },
-            dismissButton = { TextButton(onClick = { confirmLeave = false }) { Text("Stay") } },
+            dismissButton = { TextButton(onClick = { confirmLeave = false }, modifier = Modifier.height(44.dp)) { Text(stringResource(R.string.action_stay)) } },
         )
     }
 
     if (connectedRoom?.invitePending == true) {
         val host = (state as? ShowState.Ready)?.show?.host
-        val hostName = host?.displayName?.takeIf { it.isNotBlank() } ?: host?.handle?.let { "@$it" } ?: "The host"
+        val hostName = host?.displayName?.takeIf { it.isNotBlank() } ?: host?.handle?.let { "@$it" } ?: stringResource(R.string.show_host_fallback)
         AlertDialog(
             onDismissRequest = {},
-            title = { Text("$hostName invited you to the stage") },
-            text = { Text("Join as a speaker, muted until you choose to unmute.") },
+            title = { Text(stringResource(R.string.show_invite_title, hostName)) },
+            text = { Text(stringResource(R.string.show_invite_body)) },
             confirmButton = {
-                TextButton(onClick = { stage("accept") }, enabled = !connectedRoom.stageBusy) { Text("Join stage") }
+                TextButton(onClick = { stage("accept") }, enabled = !connectedRoom.stageBusy, modifier = Modifier.height(44.dp)) { Text(stringResource(R.string.show_join_stage)) }
             },
             dismissButton = {
-                TextButton(onClick = { stage("decline") }, enabled = !connectedRoom.stageBusy) { Text("Not now") }
+                TextButton(onClick = { stage("decline") }, enabled = !connectedRoom.stageBusy, modifier = Modifier.height(44.dp)) { Text(stringResource(R.string.action_not_now)) }
             },
         )
     }
@@ -762,15 +764,15 @@ fun ShowScreen(app: RabbleApp, showId: String, sessionVersion: Int, onLogin: () 
             TopAppBar(
                 colors = TopAppBarDefaults.topAppBarColors(containerColor = RabbleColors.Bg),
                 actions = {
-                    if (isHost && connectedRoom?.onAir != true) TextButton(onClick = { editing = true }) { Text("Edit") }
+                    if (isHost && connectedRoom?.onAir != true) TextButton(onClick = { editing = true }, modifier = Modifier.height(44.dp)) { Text(stringResource(R.string.action_edit)) }
                     FeedbackAction(app.api, showId)
                 },
                 navigationIcon = {
                     IconButton(onClick = { if (room is RoomState.Connected) confirmLeave = true else onBack() }) {
-                        Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = "Back")
+                        Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = stringResource(R.string.back))
                     }
                 },
-                title = { Text((state as? ShowState.Ready)?.show?.title ?: "Show", maxLines = 1, overflow = TextOverflow.Ellipsis) },
+                title = { Text((state as? ShowState.Ready)?.show?.title ?: stringResource(R.string.show_title_fallback), maxLines = 1, overflow = TextOverflow.Ellipsis) },
             )
         },
         bottomBar = {
@@ -816,14 +818,14 @@ fun ShowScreen(app: RabbleApp, showId: String, sessionVersion: Int, onLogin: () 
                             // Off air with a recording: play it instead of opening an empty stage.
                             ReplayPanel(
                                 title = s.show.title,
-                                subtitle = "This show is off air.",
+                                subtitle = stringResource(R.string.show_replay_subtitle),
                                 replay = replay,
                                 audioUrl = app.api.absolute(replay.audioUrl),
                             )
                             if (room is RoomState.Failed) Text((room as RoomState.Failed).message, color = RabbleColors.Live)
                             if (isHostOfShow) {
                                 OutlinedButton(onClick = ::joinShow, enabled = room != RoomState.Joining, modifier = Modifier.fillMaxWidth().height(48.dp)) {
-                                    Text(if (room == RoomState.Joining) "Opening…" else "Open the studio")
+                                    Text(if (room == RoomState.Joining) stringResource(R.string.action_opening_ellipsis) else stringResource(R.string.show_open_studio))
                                 }
                             }
                         }
@@ -862,9 +864,9 @@ fun ShowScreen(app: RabbleApp, showId: String, sessionVersion: Int, onLogin: () 
                         } else if (isWideScreen() && !showReplay) {
                             Card {
                                 Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                                    Text("THE ROOM", style = MaterialTheme.typography.labelSmall, color = RabbleColors.TextSecondary, fontWeight = FontWeight.SemiBold)
+                                    Text(stringResource(R.string.show_section_the_room), style = MaterialTheme.typography.labelSmall, color = RabbleColors.TextSecondary, fontWeight = FontWeight.SemiBold)
                                     Text(
-                                        if (room is RoomState.Joining) "Connecting…" else "Join to see who's on stage and in the audience, and to send reactions.",
+                                        if (room is RoomState.Joining) stringResource(R.string.status_connecting_ellipsis) else stringResource(R.string.show_room_preview_body),
                                         color = RabbleColors.TextSecondary,
                                     )
                                 }
@@ -929,9 +931,9 @@ private fun ShowHeader(
     Card {
         Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
             Row(verticalAlignment = Alignment.CenterVertically) {
-                if (onAir) LiveBadge() else Pill(if (show.status == "active" || show.status == "live") "Off air" else show.status.replaceFirstChar { it.uppercase() })
+                if (onAir) LiveBadge() else Pill(if (show.status == "active" || show.status == "live") stringResource(R.string.pill_off_air) else show.status.replaceFirstChar { it.uppercase() })
                 Spacer(Modifier.weight(1f))
-                Text("${room?.let { it.members.count { m -> !m.onStage } + it.anonymousListeners } ?: show.listenerCount} listening", color = RabbleColors.TextSecondary, style = MaterialTheme.typography.labelSmall)
+                Text(stringResource(R.string.count_listening, room?.let { it.members.count { m -> !m.onStage } + it.anonymousListeners } ?: show.listenerCount), color = RabbleColors.TextSecondary, style = MaterialTheme.typography.labelSmall)
             }
             Text(show.title, style = MaterialTheme.typography.headlineSmall, fontWeight = FontWeight.SemiBold)
             Row(verticalAlignment = Alignment.CenterVertically) {
@@ -948,7 +950,7 @@ private fun ShowHeader(
             // Music shows up on stage like any other guest: visible to everyone once
             // a mood is set, and to the host beforehand too so there's a tile to tap
             // to pick one.
-            Text("ON STAGE", style = MaterialTheme.typography.labelSmall, color = RabbleColors.TextSecondary, fontWeight = FontWeight.SemiBold)
+            Text(stringResource(R.string.show_section_on_stage), style = MaterialTheme.typography.labelSmall, color = RabbleColors.TextSecondary, fontWeight = FontWeight.SemiBold)
             val stage = room?.members?.filter { it.onStage } ?: emptyList()
             val musicTile: (@Composable () -> Unit)? = room?.let { r ->
                 // musicOnStage only matters while live: off air, music is always on
@@ -975,7 +977,7 @@ private fun ShowHeader(
                     repeat(3) { PlaceholderSeat() }
                 }
                 Text(
-                    if (room == null) "Join to see who's on stage." else "No one on stage yet.",
+                    if (room == null) stringResource(R.string.show_stage_empty_guest) else stringResource(R.string.show_stage_empty_member),
                     color = RabbleColors.TextTertiary,
                     style = MaterialTheme.typography.labelSmall,
                 )
@@ -1002,7 +1004,7 @@ private fun PlaceholderSeat() {
             contentAlignment = Alignment.Center,
         ) { Text("👤", fontSize = 22.sp, modifier = Modifier.alpha(0.35f)) }
         Spacer(Modifier.height(4.dp))
-        Text("Open seat", style = MaterialTheme.typography.labelSmall, color = RabbleColors.TextTertiary)
+        Text(stringResource(R.string.show_open_seat), style = MaterialTheme.typography.labelSmall, color = RabbleColors.TextTertiary)
     }
 }
 
@@ -1027,6 +1029,8 @@ private fun RoomPanel(
     onToggleOnAir: () -> Unit,
     onLogin: () -> Unit,
 ) {
+    val onDescription = stringResource(R.string.state_on)
+    val offDescription = stringResource(R.string.state_off)
     Card {
         Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
             when (room) {
@@ -1038,8 +1042,9 @@ private fun RoomPanel(
                         // Scheduled or just off air: nothing to listen to yet, offer a reminder.
                         val scheduled = show.status == "scheduled"
                         Text(
-                            if (scheduled) "This show hasn't started yet" + (show.scheduledAt?.let { " — planned for ${formatWhen(it)}" } ?: "") + "."
-                            else "The host is off air right now. Get notified the moment they go live.",
+                            if (scheduled) {
+                                show.scheduledAt?.let { stringResource(R.string.show_not_started_scheduled, formatWhen(it)) } ?: stringResource(R.string.show_not_started)
+                            } else stringResource(R.string.show_off_air_notify_prompt),
                             color = RabbleColors.TextSecondary,
                         )
                         if (signedIn) {
@@ -1047,20 +1052,20 @@ private fun RoomPanel(
                                 onClick = onToggleRemind,
                                 enabled = !remindBusy,
                                 modifier = Modifier.fillMaxWidth().height(48.dp)
-                                    .semantics { stateDescription = if (reminded) "On" else "Off" },
+                                    .semantics { stateDescription = if (reminded) onDescription else offDescription },
                             ) {
                                 Icon(if (reminded) Icons.Filled.NotificationsActive else Icons.Outlined.Notifications, contentDescription = null)
                                 Spacer(Modifier.width(8.dp))
-                                Text(if (remindBusy) "Saving…" else if (reminded) "You'll be notified" else "Notify me")
+                                Text(if (remindBusy) stringResource(R.string.action_saving_ellipsis) else if (reminded) stringResource(R.string.show_notified_on) else stringResource(R.string.show_notify_me))
                             }
                             Text(
-                                if (reminded) "We'll notify you when the host goes on air. Tap again to cancel. Checks run about every 15 minutes."
-                                else "Get a notification on this phone when the host goes on air.",
+                                if (reminded) stringResource(R.string.show_notify_on_body)
+                                else stringResource(R.string.show_notify_off_body),
                                 color = RabbleColors.TextTertiary,
                                 style = MaterialTheme.typography.bodySmall,
                             )
                         } else {
-                            OutlinedButton(onClick = onLogin, modifier = Modifier.fillMaxWidth().height(48.dp)) { Text("Sign in to get notified") }
+                            OutlinedButton(onClick = onLogin, modifier = Modifier.fillMaxWidth().height(48.dp)) { Text(stringResource(R.string.show_sign_in_notify)) }
                         }
                         if (signedIn) {
                             val hostName = show.host.displayName ?: "@${show.host.handle}"
@@ -1068,15 +1073,15 @@ private fun RoomPanel(
                                 onClick = onToggleHostFollow,
                                 enabled = !hostFollowBusy,
                                 modifier = Modifier.fillMaxWidth().height(48.dp)
-                                    .semantics { stateDescription = if (hostFollowing) "On" else "Off" },
+                                    .semantics { stateDescription = if (hostFollowing) onDescription else offDescription },
                             ) {
                                 Icon(if (hostFollowing) Icons.Filled.NotificationsActive else Icons.Outlined.Notifications, contentDescription = null)
                                 Spacer(Modifier.width(8.dp))
-                                Text(if (hostFollowBusy) "Saving…" else if (hostFollowing) "Following $hostName" else "Follow $hostName")
+                                Text(if (hostFollowBusy) stringResource(R.string.action_saving_ellipsis) else if (hostFollowing) stringResource(R.string.show_following_host, hostName) else stringResource(R.string.show_follow_host, hostName))
                             }
                             Text(
-                                if (hostFollowing) "We'll tell you whenever $hostName goes on air, on any show. Tap again to stop."
-                                else "Get notified whenever $hostName goes on air, on any show, not just this one.",
+                                if (hostFollowing) stringResource(R.string.show_host_follow_on_body, hostName)
+                                else stringResource(R.string.show_host_follow_off_body, hostName),
                                 color = RabbleColors.TextTertiary,
                                 style = MaterialTheme.typography.bodySmall,
                             )
@@ -1086,24 +1091,24 @@ private fun RoomPanel(
                                 onClick = onToggleShowFollow,
                                 enabled = !showFollowBusy,
                                 modifier = Modifier.fillMaxWidth().height(48.dp)
-                                    .semantics { stateDescription = if (showFollowing) "On" else "Off" },
+                                    .semantics { stateDescription = if (showFollowing) onDescription else offDescription },
                             ) {
                                 Icon(if (showFollowing) Icons.Filled.NotificationsActive else Icons.Outlined.Notifications, contentDescription = null)
                                 Spacer(Modifier.width(8.dp))
-                                Text(if (showFollowBusy) "Saving…" else if (showFollowing) "Following ${show.title}" else "Follow ${show.title}")
+                                Text(if (showFollowBusy) stringResource(R.string.action_saving_ellipsis) else if (showFollowing) stringResource(R.string.show_following_host, show.title) else stringResource(R.string.show_follow_host, show.title))
                             }
                             Text(
-                                if (showFollowing) "We'll tell you whenever ${show.title} goes on air. Tap again to stop."
-                                else "Get notified whenever ${show.title} goes on air.",
+                                if (showFollowing) stringResource(R.string.show_follow_on_body, show.title)
+                                else stringResource(R.string.show_follow_off_body, show.title),
                                 color = RabbleColors.TextTertiary,
                                 style = MaterialTheme.typography.bodySmall,
                             )
                         }
                         if (signedIn && !scheduled) {
                             // Guests the host wants on stage before air can still get in.
-                            TextButton(onClick = onJoin, enabled = room != RoomState.Joining) {
+                            TextButton(onClick = onJoin, enabled = room != RoomState.Joining, modifier = Modifier.height(44.dp)) {
                                 Text(
-                                    if (room == RoomState.Joining) "Opening…" else "Invited to the stage? Enter the studio",
+                                    if (room == RoomState.Joining) stringResource(R.string.action_opening_ellipsis) else stringResource(R.string.show_enter_studio),
                                     color = RabbleColors.TextTertiary,
                                     style = MaterialTheme.typography.bodySmall,
                                 )
@@ -1111,38 +1116,37 @@ private fun RoomPanel(
                         }
                     } else if (!signedIn) {
                         Text(
-                            "Listen without an account. You count toward the listener total but " +
-                                "stay invisible; sign in with Bluesky to take the stage.",
+                            stringResource(R.string.show_anon_listen_body),
                             color = RabbleColors.TextSecondary,
                         )
                         Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                            Button(onClick = onJoin, modifier = Modifier.weight(1f).height(48.dp)) { Text("Listen") }
-                            OutlinedButton(onClick = onLogin, modifier = Modifier.weight(1f).height(48.dp)) { Text("Sign in") }
+                            Button(onClick = onJoin, modifier = Modifier.weight(1f).height(48.dp)) { Text(stringResource(R.string.action_listen)) }
+                            OutlinedButton(onClick = onLogin, modifier = Modifier.weight(1f).height(48.dp)) { Text(stringResource(R.string.action_sign_in)) }
                         }
                     } else {
                         Text(
-                            if (show.isLive) "The show is on air. Joining puts you in the audience." else "The host is off air. You can join and wait in the studio; audio starts when they go on air.",
+                            if (show.isLive) stringResource(R.string.show_join_live_body) else stringResource(R.string.show_join_offair_body),
                             color = RabbleColors.TextSecondary,
                         )
-                        Button(onClick = onJoin, modifier = Modifier.fillMaxWidth().height(48.dp)) { Text("Join") }
+                        Button(onClick = onJoin, modifier = Modifier.fillMaxWidth().height(48.dp)) { Text(stringResource(R.string.action_join)) }
                     }
                 }
-                RoomState.Joining -> Text("Connecting…", color = RabbleColors.TextSecondary)
+                RoomState.Joining -> Text(stringResource(R.string.status_connecting_ellipsis), color = RabbleColors.TextSecondary)
                 is RoomState.Connected -> {
                     val onStage = room.join.role != "audience"
                     val status = when {
-                        room.join.anonymous -> "Listening anonymously"
-                        room.join.role == "host" -> "You're hosting"
-                        onStage -> "You're on stage"
-                        else -> "You're in the audience"
+                        room.join.anonymous -> stringResource(R.string.show_status_anonymous)
+                        room.join.role == "host" -> stringResource(R.string.show_status_hosting)
+                        onStage -> stringResource(R.string.show_status_on_stage)
+                        else -> stringResource(R.string.show_status_audience)
                     }
                     Text(status, color = RabbleColors.Success, fontWeight = FontWeight.SemiBold)
                     if (!room.onAir) {
                         Text(
                             when {
-                                room.join.role == "host" -> "Off air: only the stage can hear each other. Invite co-hosts from the web, name the show with Edit, then go on air to broadcast and record."
-                                onStage -> "Off air: only the stage can hear each other right now."
-                                else -> "Off air: you'll hear audio as soon as the host goes on air."
+                                room.join.role == "host" -> stringResource(R.string.show_offair_host_body)
+                                onStage -> stringResource(R.string.show_offair_stage_body)
+                                else -> stringResource(R.string.show_offair_audience_body)
                             },
                             color = RabbleColors.TextSecondary,
                             style = MaterialTheme.typography.bodySmall,
@@ -1161,9 +1165,9 @@ private fun RoomPanel(
                         ) {
                             Text(
                                 when {
-                                    room.stageBusy -> "Working…"
-                                    room.onAir -> "Go off air"
-                                    else -> "Go on air"
+                                    room.stageBusy -> stringResource(R.string.action_working_ellipsis)
+                                    room.onAir -> stringResource(R.string.show_go_off_air)
+                                    else -> stringResource(R.string.show_go_on_air)
                                 },
                                 fontWeight = FontWeight.SemiBold,
                             )
@@ -1172,11 +1176,11 @@ private fun RoomPanel(
                     if (onStage) {
                         Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                             OutlinedButton(onClick = onToggleMic, modifier = Modifier.weight(1f).height(48.dp)) {
-                                Text(if (room.micOn) "Mute mic" else "Unmute mic")
+                                Text(if (room.micOn) stringResource(R.string.show_mute_mic) else stringResource(R.string.show_unmute_mic))
                             }
                             if (room.join.role == "speaker") {
                                 OutlinedButton(onClick = onStepDown, enabled = !room.stageBusy, modifier = Modifier.weight(1f).height(48.dp)) {
-                                    Text("Step down")
+                                    Text(stringResource(R.string.show_step_down))
                                 }
                             }
                         }
@@ -1194,7 +1198,7 @@ private fun RaisedHandsPanel(room: RoomState.Connected, onInvite: (String) -> Un
     if (hands.isEmpty()) return
     Card {
         Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
-            Text("RAISED HANDS · ${hands.size}", style = MaterialTheme.typography.labelSmall, color = RabbleColors.Accent2Dark, fontWeight = FontWeight.SemiBold)
+            Text(stringResource(R.string.show_raised_hands_section, hands.size), style = MaterialTheme.typography.labelSmall, color = RabbleColors.Accent2Dark, fontWeight = FontWeight.SemiBold)
             hands.forEach { m ->
                 Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
                     Avatar(name = m.name, avatarUrl = m.avatarUrl, size = 36)
@@ -1208,9 +1212,9 @@ private fun RaisedHandsPanel(room: RoomState.Connected, onInvite: (String) -> Un
                         modifier = Modifier.weight(1f),
                     )
                     if (m.identity in room.invited) {
-                        Text("Invited", color = RabbleColors.TextSecondary, style = MaterialTheme.typography.labelMedium)
+                        Text(stringResource(R.string.show_invited_status), color = RabbleColors.TextSecondary, style = MaterialTheme.typography.labelMedium)
                     } else {
-                        Button(onClick = { onInvite(m.identity) }, modifier = Modifier.height(40.dp)) { Text("Invite") }
+                        Button(onClick = { onInvite(m.identity) }, modifier = Modifier.height(44.dp)) { Text(stringResource(R.string.action_invite)) }
                     }
                 }
             }
@@ -1232,10 +1236,10 @@ private fun AudiencePanel(
     val listening = audience.size + room.anonymousListeners
     Card {
         Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
-            Text("LISTENING · $listening", style = MaterialTheme.typography.labelSmall, color = RabbleColors.TextSecondary, fontWeight = FontWeight.SemiBold)
+            Text(stringResource(R.string.show_listening_section, listening), style = MaterialTheme.typography.labelSmall, color = RabbleColors.TextSecondary, fontWeight = FontWeight.SemiBold)
             if (audience.isEmpty() && !musicGuest) {
                 Text(
-                    if (room.anonymousListeners > 0) "${room.anonymousListeners} listening without an account." else "Nobody in the audience yet.",
+                    if (room.anonymousListeners > 0) stringResource(R.string.show_anon_listening_count, room.anonymousListeners) else stringResource(R.string.show_audience_empty),
                     color = RabbleColors.TextSecondary,
                 )
             } else {
@@ -1244,7 +1248,7 @@ private fun AudiencePanel(
                     if (musicGuest) MusicListenerTile(isHost = isHost, onInvite = onInviteMusic)
                 }
                 if (room.anonymousListeners > 0) {
-                    Text("+${room.anonymousListeners} listening without an account", color = RabbleColors.TextSecondary, style = MaterialTheme.typography.labelSmall)
+                    Text(stringResource(R.string.show_anon_listening_suffix, room.anonymousListeners), color = RabbleColors.TextSecondary, style = MaterialTheme.typography.labelSmall)
                 }
             }
         }
@@ -1259,13 +1263,14 @@ private fun AudiencePanel(
  */
 @Composable
 private fun MusicListenerTile(isHost: Boolean, onInvite: () -> Unit) {
+    val description = if (isHost) stringResource(R.string.show_music_invite_desc) else stringResource(R.string.music_label)
     Column(
         horizontalAlignment = Alignment.CenterHorizontally,
         modifier = Modifier
             .width(60.dp)
             .then(if (isHost) Modifier.clickable(role = Role.Button, onClick = onInvite) else Modifier)
             .clearAndSetSemantics {
-                contentDescription = if (isHost) "Invite music back to the stage" else "Music"
+                contentDescription = description
             },
     ) {
         Box(
@@ -1276,7 +1281,7 @@ private fun MusicListenerTile(isHost: Boolean, onInvite: () -> Unit) {
         }
         Spacer(Modifier.height(4.dp))
         Text(
-            if (isHost) "Invite" else "Music",
+            if (isHost) stringResource(R.string.action_invite) else stringResource(R.string.music_label),
             style = MaterialTheme.typography.labelSmall,
             color = if (isHost) RabbleColors.Accent else RabbleColors.Text,
             fontWeight = if (isHost) FontWeight.SemiBold else FontWeight.Normal,
@@ -1290,11 +1295,15 @@ private fun MusicListenerTile(isHost: Boolean, onInvite: () -> Unit) {
 @Composable
 private fun MemberTile(member: RoomMember, large: Boolean, onAvatarCentre: (Offset) -> Unit) {
     val size = if (large) 64 else 44
+    val you = stringResource(R.string.member_you)
+    val suffixHost = stringResource(R.string.member_suffix_host)
+    val suffixHandRaised = stringResource(R.string.member_suffix_hand_raised)
+    val suffixMuted = stringResource(R.string.member_suffix_muted)
     val description = buildString {
-        append(if (member.isLocal) "You" else member.name)
-        if (member.isHost) append(", host")
-        if (member.handRaised) append(", hand raised")
-        if (member.onStage && !member.micOn) append(", muted")
+        append(if (member.isLocal) you else member.name)
+        if (member.isHost) append(suffixHost)
+        if (member.handRaised) append(suffixHandRaised)
+        if (member.onStage && !member.micOn) append(suffixMuted)
     }
     Column(
         horizontalAlignment = Alignment.CenterHorizontally,
@@ -1335,7 +1344,7 @@ private fun MemberTile(member: RoomMember, large: Boolean, onAvatarCentre: (Offs
         }
         Spacer(Modifier.height(4.dp))
         Text(
-            if (member.isLocal) "You" else member.name,
+            if (member.isLocal) you else member.name,
             style = MaterialTheme.typography.labelSmall,
             color = RabbleColors.Text,
             maxLines = 1,
@@ -1343,7 +1352,7 @@ private fun MemberTile(member: RoomMember, large: Boolean, onAvatarCentre: (Offs
             textAlign = TextAlign.Center,
         )
         if (member.isHost) {
-            Text("Host", style = MaterialTheme.typography.labelSmall, color = RabbleColors.Accent)
+            Text(stringResource(R.string.member_host_label), style = MaterialTheme.typography.labelSmall, color = RabbleColors.Accent)
         }
     }
 }
@@ -1366,20 +1375,24 @@ private fun ReactionBar(
             horizontalArrangement = Arrangement.SpaceEvenly,
             verticalAlignment = Alignment.CenterVertically,
         ) {
+            val onDescription = stringResource(R.string.state_on)
+            val offDescription = stringResource(R.string.state_off)
             REACTIONS.forEach { emoji ->
+                val reactDescription = stringResource(R.string.show_react_with, emoji)
                 Box(
                     Modifier
                         .size(52.dp)
                         .clip(CircleShape)
                         .background(RabbleColors.SurfaceRaised)
                         .clickable(role = Role.Button) { onReact(emoji) }
-                        .clearAndSetSemantics { contentDescription = "React with $emoji" },
+                        .clearAndSetSemantics { contentDescription = reactDescription },
                     contentAlignment = Alignment.Center,
                 ) {
                     Text(emoji, fontSize = 26.sp, color = RabbleColors.Text)
                 }
             }
             if (handRaised != null) {
+                val handDescription = if (handRaised) stringResource(R.string.show_lower_hand) else stringResource(R.string.show_raise_hand)
                 Box(
                     Modifier
                         .size(52.dp)
@@ -1388,8 +1401,8 @@ private fun ReactionBar(
                         .border(if (handRaised) 2.dp else 0.dp, if (handRaised) RabbleColors.Border else RabbleColors.SurfaceRaised, CircleShape)
                         .clickable(role = Role.Button, onClick = onToggleHand)
                         .clearAndSetSemantics {
-                            contentDescription = if (handRaised) "Lower hand" else "Raise hand to speak"
-                            stateDescription = if (handRaised) "On" else "Off"
+                            contentDescription = handDescription
+                            stateDescription = if (handRaised) onDescription else offDescription
                         },
                     contentAlignment = Alignment.Center,
                 ) {
@@ -1404,7 +1417,7 @@ private fun ReactionBar(
                     .clickable(role = Role.Button, onClick = onLeave),
                 contentAlignment = Alignment.Center,
             ) {
-                Icon(Icons.AutoMirrored.Filled.ExitToApp, contentDescription = "Leave the show", tint = RabbleColors.Live)
+                Icon(Icons.AutoMirrored.Filled.ExitToApp, contentDescription = stringResource(R.string.show_leave_desc), tint = RabbleColors.Live)
             }
         }
     }
@@ -1507,30 +1520,30 @@ private fun ShowDetailsDialog(title: String, description: String, onSave: (Strin
     AlertDialog(
         onDismissRequest = onDismiss,
         containerColor = RabbleColors.Surface,
-        title = { Text("Show details", color = RabbleColors.Text) },
+        title = { Text(stringResource(R.string.show_details_title), color = RabbleColors.Text) },
         text = {
             Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
                 OutlinedTextField(
                     value = newTitle,
                     onValueChange = { newTitle = it.take(200) },
-                    label = { Text("Title") },
+                    label = { Text(stringResource(R.string.show_details_title_label)) },
                     singleLine = true,
                     modifier = Modifier.fillMaxWidth(),
                 )
                 OutlinedTextField(
                     value = newDescription,
                     onValueChange = { newDescription = it.take(2000) },
-                    label = { Text("What's the show about?") },
+                    label = { Text(stringResource(R.string.show_details_description_label)) },
                     minLines = 2,
                     modifier = Modifier.fillMaxWidth(),
                 )
-                Text("Topics (stations) can be set from the web for now.", color = RabbleColors.TextTertiary, style = MaterialTheme.typography.bodySmall)
+                Text(stringResource(R.string.show_details_topics_note), color = RabbleColors.TextTertiary, style = MaterialTheme.typography.bodySmall)
             }
         },
         confirmButton = {
-            Button(onClick = { onSave(newTitle, newDescription) }, enabled = newTitle.isNotBlank()) { Text("Save") }
+            Button(onClick = { onSave(newTitle, newDescription) }, enabled = newTitle.isNotBlank()) { Text(stringResource(R.string.action_save)) }
         },
-        dismissButton = { TextButton(onClick = onDismiss) { Text("Cancel") } },
+        dismissButton = { TextButton(onClick = onDismiss, modifier = Modifier.height(44.dp)) { Text(stringResource(R.string.action_cancel)) } },
     )
 }
 
@@ -1583,6 +1596,7 @@ private fun MusicTile(
     onPick: (String?) -> Unit,
     isLive: Boolean = false,
 ) {
+    val context = LocalContext.current
     val mood = Music.mood(moodId)
     val playlist = remember(moodId, spaceId) { mood?.let { Music.playlist(it, spaceId) } ?: emptyList() }
     var index by remember(moodId) { mutableStateOf(0) }
@@ -1619,7 +1633,7 @@ private fun MusicTile(
             }
             player.setOnCompletionListener { if (playlist.isNotEmpty()) index = (index + 1) % playlist.size }
             player.setOnErrorListener { _, what, extra ->
-                error = "Could not play music ($what/$extra)."
+                error = context.getString(R.string.show_music_error, what, extra)
                 true
             }
             player.setDataSource(url)
@@ -1627,6 +1641,8 @@ private fun MusicTile(
         }.onFailure { error = it.message }
     }
 
+    val musicActionsDescription = (if (canPick) stringResource(R.string.show_music_actions_desc) else stringResource(R.string.music_label)) +
+        if (!playing) stringResource(R.string.member_suffix_muted) else ""
     Column(horizontalAlignment = Alignment.CenterHorizontally, modifier = Modifier.width(80.dp)) {
         Box(contentAlignment = Alignment.BottomEnd) {
             Box(
@@ -1636,7 +1652,7 @@ private fun MusicTile(
                     .background(RabbleColors.Ink)
                     .then(if (canPick) Modifier.clickable(role = Role.Button) { menuOpen = true } else Modifier)
                     .semantics {
-                        contentDescription = (if (canPick) "Music actions" else "Music") + if (!playing) ", muted" else ""
+                        contentDescription = musicActionsDescription
                     },
                 contentAlignment = Alignment.Center,
             ) {
@@ -1659,7 +1675,7 @@ private fun MusicTile(
             if (canPick) {
                 DropdownMenu(expanded = menuOpen, onDismissRequest = { menuOpen = false }) {
                     Text(
-                        if (isLive) "Plays for everyone in the room. It is not recorded." else "Plays for everyone waiting in the room until you go on air. It is not recorded.",
+                        if (isLive) stringResource(R.string.show_music_live_note) else stringResource(R.string.show_music_preshow_note),
                         modifier = Modifier.padding(horizontal = 12.dp, vertical = 4.dp).width(220.dp),
                         style = MaterialTheme.typography.labelSmall,
                         color = RabbleColors.TextTertiary,
@@ -1675,7 +1691,7 @@ private fun MusicTile(
                     }
                     if (mood != null) {
                         DropdownMenuItem(
-                            text = { Text("Remove from stage", color = RabbleColors.Warning) },
+                            text = { Text(stringResource(R.string.show_music_remove), color = RabbleColors.Warning) },
                             enabled = !busy,
                             onClick = { onPick(null); menuOpen = false },
                         )
@@ -1685,7 +1701,7 @@ private fun MusicTile(
         }
         Spacer(Modifier.height(4.dp))
         Text(
-            track?.guestName ?: "Music",
+            track?.guestName ?: stringResource(R.string.music_label),
             style = MaterialTheme.typography.labelSmall,
             color = RabbleColors.Text,
             maxLines = 1,
@@ -1693,7 +1709,7 @@ private fun MusicTile(
             textAlign = TextAlign.Center,
         )
         Text(
-            mood?.label ?: "No music",
+            mood?.label ?: stringResource(R.string.show_music_none),
             style = MaterialTheme.typography.labelSmall,
             color = RabbleColors.TextSecondary,
             maxLines = 1,
@@ -1701,9 +1717,11 @@ private fun MusicTile(
             textAlign = TextAlign.Center,
         )
         if (track != null) {
+            val nowPlayingPrefix = stringResource(R.string.show_now_playing_prefix)
+            val nextUpPrefix = stringResource(R.string.show_next_up_prefix)
             Text(
                 buildAnnotatedString {
-                    append(if (playing) "Now playing — " else "Next up — ")
+                    append(if (playing) nowPlayingPrefix else nextUpPrefix)
                     withLink(LinkAnnotation.Url(track.licenseUrl)) {
                         withStyle(SpanStyle(textDecoration = TextDecoration.Underline)) {
                             append(track.license)
@@ -1731,6 +1749,8 @@ private fun MusicTile(
  */
 @Composable
 internal fun ReplayPanel(title: String, subtitle: String?, replay: Replay, audioUrl: String) {
+    val context = LocalContext.current
+    val openRecordingError = stringResource(R.string.show_replay_error_open)
     val player = remember(audioUrl) { MediaPlayer() }
     var prepared by remember(audioUrl) { mutableStateOf(false) }
     var playing by remember(audioUrl) { mutableStateOf(false) }
@@ -1753,7 +1773,7 @@ internal fun ReplayPanel(title: String, subtitle: String?, replay: Replay, audio
         player.setOnCompletionListener { playing = false; positionMs = durationMs }
         player.setOnErrorListener { _, what, extra ->
             loading = false
-            error = "Could not play the recording ($what/$extra)."
+            error = context.getString(R.string.show_replay_error, what, extra)
             true
         }
         onDispose { runCatching { player.release() } }
@@ -1775,7 +1795,7 @@ internal fun ReplayPanel(title: String, subtitle: String?, replay: Replay, audio
                 player.reset()
                 player.setDataSource(audioUrl)
                 player.prepareAsync()
-            }.onFailure { loading = false; error = it.message ?: "Could not open the recording." }
+            }.onFailure { loading = false; error = it.message ?: openRecordingError }
             return
         }
         if (playing) { player.pause(); playing = false } else { player.start(); playing = true }
@@ -1783,17 +1803,18 @@ internal fun ReplayPanel(title: String, subtitle: String?, replay: Replay, audio
 
     Card {
         Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+            val playbackPositionDescription = stringResource(R.string.show_playback_position_desc)
             Row(verticalAlignment = Alignment.CenterVertically) {
-                Pill("Replay")
+                Pill(stringResource(R.string.pill_replay))
                 if (subtitle != null) {
                     Spacer(Modifier.width(8.dp))
                     Text(subtitle, color = RabbleColors.TextSecondary, style = MaterialTheme.typography.bodySmall)
                 }
             }
-            Text("Listen to the recording of $title.", color = RabbleColors.Text)
+            Text(stringResource(R.string.show_replay_listen_to, title), color = RabbleColors.Text)
             Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
                 Button(onClick = ::toggle, modifier = Modifier.size(56.dp), contentPadding = androidx.compose.foundation.layout.PaddingValues(0.dp)) {
-                    Icon(if (playing) Icons.Filled.Pause else Icons.Filled.PlayArrow, contentDescription = if (playing) "Pause" else "Play")
+                    Icon(if (playing) Icons.Filled.Pause else Icons.Filled.PlayArrow, contentDescription = if (playing) stringResource(R.string.action_pause) else stringResource(R.string.action_play))
                 }
                 Column(Modifier.weight(1f)) {
                     Slider(
@@ -1806,18 +1827,18 @@ internal fun ReplayPanel(title: String, subtitle: String?, replay: Replay, audio
                         },
                         enabled = prepared && durationMs > 0,
                         modifier = Modifier.semantics {
-                            contentDescription = "Playback position"
+                            contentDescription = playbackPositionDescription
                             stateDescription = "${formatClock(positionMs)} of ${formatClock(durationMs)}"
                         },
                     )
                     Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
                         Text(formatClock(positionMs), color = RabbleColors.TextSecondary, style = MaterialTheme.typography.labelSmall)
-                        Text(if (loading) "Loading…" else formatClock(durationMs), color = RabbleColors.TextSecondary, style = MaterialTheme.typography.labelSmall)
+                        Text(if (loading) stringResource(R.string.status_loading_ellipsis) else formatClock(durationMs), color = RabbleColors.TextSecondary, style = MaterialTheme.typography.labelSmall)
                     }
                 }
             }
             val meta = listOfNotNull(
-                replay.startedAt.takeIf { it.isNotBlank() }?.let { "Recorded ${formatWhen(it)}" },
+                replay.startedAt.takeIf { it.isNotBlank() }?.let { stringResource(R.string.show_recorded_at, formatWhen(it)) },
                 replay.sizeBytes?.let { "%.1f MB".format(it / 1048576.0) },
             ).joinToString(" · ")
             if (meta.isNotEmpty()) Text(meta, color = RabbleColors.TextTertiary, style = MaterialTheme.typography.labelSmall)

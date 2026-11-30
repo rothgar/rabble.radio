@@ -24,7 +24,9 @@ import androidx.compose.material3.TopAppBar
 import androidx.compose.material3.TopAppBarDefaults
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.viewinterop.AndroidView
+import radio.rabble.android.R
 import radio.rabble.android.data.SessionStore
 
 /**
@@ -43,9 +45,9 @@ fun LoginScreen(baseUrl: String, session: SessionStore, onDone: () -> Unit) {
         topBar = {
             TopAppBar(
                 colors = TopAppBarDefaults.topAppBarColors(containerColor = RabbleColors.Bg),
-                title = { Text("Sign in with Bluesky") },
+                title = { Text(stringResource(R.string.login_title)) },
                 navigationIcon = {
-                    IconButton(onClick = onDone) { Icon(Icons.Default.Close, contentDescription = "Close") }
+                    IconButton(onClick = onDone) { Icon(Icons.Default.Close, contentDescription = stringResource(R.string.action_close)) }
                 },
             )
         },

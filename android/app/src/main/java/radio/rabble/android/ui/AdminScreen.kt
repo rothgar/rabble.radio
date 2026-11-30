@@ -39,9 +39,12 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import kotlinx.coroutines.launch
+import radio.rabble.android.R
 import radio.rabble.android.data.AdminOverviewResponse
 import radio.rabble.android.data.AdminUser
 import radio.rabble.android.data.Diagnostics
@@ -62,6 +65,7 @@ sealed interface AdminState {
 @Composable
 fun AdminScreen(api: RabbleApi, onBack: () -> Unit) {
     val scope = rememberCoroutineScope()
+    val context = LocalContext.current
     var state by remember { mutableStateOf<AdminState>(AdminState.Loading) }
     var reload by remember { mutableStateOf(0) }
     var pendingDid by remember { mutableStateOf<String?>(null) }
@@ -74,7 +78,7 @@ fun AdminScreen(api: RabbleApi, onBack: () -> Unit) {
         state = try {
             AdminState.Ready(api.adminOverview())
         } catch (e: Exception) {
-            AdminState.Failed(e.message ?: "Could not load the admin overview.")
+            AdminState.Failed(e.message ?: context.getString(R.string.admin_error_load))
         }
     }
 
@@ -87,7 +91,7 @@ fun AdminScreen(api: RabbleApi, onBack: () -> Unit) {
                 api.adminAction(did, action, reason)
                 reload++
             } catch (e: Exception) {
-                actionError = e.message ?: "Could not complete that action."
+                actionError = e.message ?: context.getString(R.string.admin_error_action)
             } finally {
                 pendingDid = null
             }
@@ -99,9 +103,9 @@ fun AdminScreen(api: RabbleApi, onBack: () -> Unit) {
         topBar = {
             TopAppBar(
                 colors = TopAppBarDefaults.topAppBarColors(containerColor = RabbleColors.Bg),
-                title = { Text("Admin", fontWeight = FontWeight.SemiBold) },
+                title = { Text(stringResource(R.string.admin), fontWeight = FontWeight.SemiBold) },
                 navigationIcon = {
-                    IconButton(onClick = onBack) { Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = "Back") }
+                    IconButton(onClick = onBack) { Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = stringResource(R.string.back)) }
                 },
                 actions = { FeedbackAction(api) },
             )
@@ -125,22 +129,25 @@ fun AdminScreen(api: RabbleApi, onBack: () -> Unit) {
     confirmBanDid?.let { did ->
         AlertDialog(
             onDismissRequest = { confirmBanDid = null },
-            title = { Text("Ban this account from the platform?") },
+            title = { Text(stringResource(R.string.admin_ban_confirm_title)) },
             text = {
                 OutlinedTextField(
                     value = banReason,
                     onValueChange = { banReason = it },
-                    label = { Text("Reason (optional)") },
+                    label = { Text(stringResource(R.string.admin_ban_reason_label)) },
                     modifier = Modifier.fillMaxWidth(),
                 )
             },
             confirmButton = {
-                TextButton(onClick = {
-                    confirmBanDid = null
-                    act(did, "ban", banReason.trim().ifBlank { null })
-                }) { Text("Ban", color = RabbleColors.Live) }
+                TextButton(
+                    onClick = {
+                        confirmBanDid = null
+                        act(did, "ban", banReason.trim().ifBlank { null })
+                    },
+                    modifier = Modifier.height(44.dp),
+                ) { Text(stringResource(R.string.admin_ban), color = RabbleColors.Live) }
             },
-            dismissButton = { TextButton(onClick = { confirmBanDid = null }) { Text("Cancel") } },
+            dismissButton = { TextButton(onClick = { confirmBanDid = null }, modifier = Modifier.height(44.dp)) { Text(stringResource(R.string.action_cancel)) } },
         )
     }
 }
@@ -165,22 +172,22 @@ private fun AdminContent(
         ) {
             item(span = { GridItemSpan(maxLineSpan) }) {
                 Text(
-                    "Running build ${data.overview.buildId ?: "unknown"}.",
+                    stringResource(R.string.admin_build_running, data.overview.buildId ?: stringResource(R.string.admin_build_unknown)),
                     color = RabbleColors.TextSecondary,
                     style = MaterialTheme.typography.labelSmall,
                 )
             }
-            item { OverviewStat("Users", data.overview.totalUsers) }
-            item { OverviewStat("Banned", data.overview.bannedUsers) }
-            item { OverviewStat("Shows", data.overview.totalShows) }
-            item { OverviewStat("Live now", data.overview.liveNow) }
-            item { OverviewStat("Live shows run", data.overview.totalSessions) }
+            item { OverviewStat(stringResource(R.string.admin_stat_users), data.overview.totalUsers) }
+            item { OverviewStat(stringResource(R.string.admin_stat_banned), data.overview.bannedUsers) }
+            item { OverviewStat(stringResource(R.string.admin_stat_shows), data.overview.totalShows) }
+            item { OverviewStat(stringResource(R.string.admin_stat_live_now), data.overview.liveNow) }
+            item { OverviewStat(stringResource(R.string.admin_stat_live_shows_run), data.overview.totalSessions) }
             item(span = { GridItemSpan(maxLineSpan) }) {
-                SectionLabel("USERS · ${data.users.size}")
+                SectionLabel(stringResource(R.string.admin_users_section, data.users.size))
             }
             if (data.users.isEmpty()) {
                 item(span = { GridItemSpan(maxLineSpan) }) {
-                    Card { Text("No users yet.", color = RabbleColors.TextSecondary, style = MaterialTheme.typography.bodySmall) }
+                    Card { Text(stringResource(R.string.admin_no_users), color = RabbleColors.TextSecondary, style = MaterialTheme.typography.bodySmall) }
                 }
             }
             if (actionError != null) {
@@ -230,25 +237,25 @@ private fun AdminUserRow(
                     )
                     if (row.bannedAt != null) {
                         Spacer(Modifier.width(8.dp))
-                        Pill("banned")
+                        Pill(stringResource(R.string.admin_banned_pill))
                     }
                 }
                 Text(row.did, color = RabbleColors.TextTertiary, style = MaterialTheme.typography.labelSmall)
                 if (row.bannedAt != null && row.banReason != null) {
-                    Text("reason: ${row.banReason}", color = RabbleColors.TextSecondary, style = MaterialTheme.typography.labelSmall)
+                    Text(stringResource(R.string.admin_ban_reason_display, row.banReason), color = RabbleColors.TextSecondary, style = MaterialTheme.typography.labelSmall)
                 }
             }
             Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 OutlinedButton(onClick = onKick, enabled = !pending, modifier = Modifier.weight(1f).height(44.dp)) {
-                    Text(if (pending) "…" else "Kick")
+                    Text(if (pending) stringResource(R.string.status_pending_ellipsis) else stringResource(R.string.admin_kick))
                 }
                 if (row.bannedAt != null) {
                     OutlinedButton(onClick = onUnban, enabled = !pending, modifier = Modifier.weight(1f).height(44.dp)) {
-                        Text(if (pending) "…" else "Unban")
+                        Text(if (pending) stringResource(R.string.status_pending_ellipsis) else stringResource(R.string.admin_unban))
                     }
                 } else {
                     OutlinedButton(onClick = onRequestBan, enabled = !pending, modifier = Modifier.weight(1f).height(44.dp)) {
-                        Text(if (pending) "…" else "Ban", color = RabbleColors.Live)
+                        Text(if (pending) stringResource(R.string.status_pending_ellipsis) else stringResource(R.string.admin_ban), color = RabbleColors.Live)
                     }
                 }
             }

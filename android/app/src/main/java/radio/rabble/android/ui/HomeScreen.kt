@@ -41,6 +41,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.Icon
@@ -56,6 +57,7 @@ import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.async
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
+import radio.rabble.android.R
 import radio.rabble.android.Tags
 import radio.rabble.android.data.Diagnostics
 import radio.rabble.android.data.Me
@@ -88,6 +90,7 @@ fun HomeScreen(
     onOpenMe: () -> Unit,
 ) {
     val scope = rememberCoroutineScope()
+    val context = LocalContext.current
     var state by remember { mutableStateOf<HomeState>(HomeState.Loading) }
     var me by remember { mutableStateOf<Me?>(null) }
     var reload by remember { mutableStateOf(0) }
@@ -129,7 +132,7 @@ fun HomeScreen(
         state = try {
             HomeState.Ready(api.listShows())
         } catch (e: Exception) {
-            if (state is HomeState.Ready) state else HomeState.Failed(e.message ?: "Could not load shows.")
+            if (state is HomeState.Ready) state else HomeState.Failed(e.message ?: context.getString(R.string.home_error_load))
         }
         me = meDeferred.await()
         isRefreshing = false
@@ -144,7 +147,7 @@ fun HomeScreen(
                 val show = api.startShow(showId)
                 onStartedShow(show.id)
             } catch (e: Exception) {
-                startError = e.message ?: "Could not start a show."
+                startError = e.message ?: context.getString(R.string.home_error_start)
             } finally {
                 starting = false
             }
@@ -162,13 +165,13 @@ fun HomeScreen(
                     FeedbackAction(api)
                     val user = me
                     if (user != null) {
-                        TextButton(onClick = onOpenMe) {
+                        TextButton(onClick = onOpenMe, modifier = Modifier.height(44.dp)) {
                             Avatar(user.displayName ?: user.handle, user.avatarUrl, 24)
                             Spacer(Modifier.width(8.dp))
                             Text("@${user.handle}")
                         }
                     } else {
-                        TextButton(onClick = onLogin) { Text("Sign in") }
+                        TextButton(onClick = onLogin, modifier = Modifier.height(44.dp)) { Text(stringResource(R.string.action_sign_in)) }
                     }
                 },
             )
@@ -261,8 +264,8 @@ private fun HomeContent(
     ) {
         item(span = { GridItemSpan(maxLineSpan) }) {
             Column {
-                Text("Shows", style = MaterialTheme.typography.headlineMedium, fontWeight = FontWeight.Bold)
-                Text("On-air and upcoming shows from Bluesky hosts.", color = RabbleColors.TextSecondary)
+                Text(stringResource(R.string.home_title), style = MaterialTheme.typography.headlineMedium, fontWeight = FontWeight.Bold)
+                Text(stringResource(R.string.home_subtitle), color = RabbleColors.TextSecondary)
             }
         }
         item(span = { GridItemSpan(maxLineSpan) }) {
@@ -272,12 +275,12 @@ private fun HomeContent(
         if (trimmedSearch.isNotEmpty()) {
             if (searching && searchResults == null) {
                 item(span = { GridItemSpan(maxLineSpan) }) {
-                    Text("Searching…", color = RabbleColors.TextSecondary, style = MaterialTheme.typography.bodySmall)
+                    Text(stringResource(R.string.home_searching_ellipsis), color = RabbleColors.TextSecondary, style = MaterialTheme.typography.bodySmall)
                 }
             } else if ((searchResults ?: emptyList()).isEmpty()) {
                 item(span = { GridItemSpan(maxLineSpan) }) {
                     Text(
-                        "No shows, topics or hosts match “$trimmedSearch”.",
+                        stringResource(R.string.home_search_empty, trimmedSearch),
                         color = RabbleColors.TextSecondary,
                         modifier = Modifier.padding(vertical = 8.dp),
                     )
@@ -295,9 +298,9 @@ private fun HomeContent(
                     Modifier.fillMaxWidth().padding(vertical = 32.dp),
                     horizontalAlignment = Alignment.CenterHorizontally,
                 ) {
-                    Text("No shows yet.", style = MaterialTheme.typography.titleMedium)
+                    Text(stringResource(R.string.home_no_shows), style = MaterialTheme.typography.titleMedium)
                     Text(
-                        if (signedIn) "Start one and invite people to the stage." else "Sign in with Bluesky to start the first one.",
+                        if (signedIn) stringResource(R.string.home_no_shows_signed_in) else stringResource(R.string.home_no_shows_signed_out),
                         color = RabbleColors.TextSecondary,
                         modifier = Modifier.padding(top = 8.dp),
                     )
@@ -307,26 +310,26 @@ private fun HomeContent(
         if (forYou.isNotEmpty()) {
             item(span = { GridItemSpan(maxLineSpan) }) {
                 Column {
-                    SectionLabel("FOR YOU")
-                    Text("Hosts you follow on Bluesky, and rooms your follows are in.", color = RabbleColors.TextSecondary, style = MaterialTheme.typography.bodySmall)
+                    SectionLabel(stringResource(R.string.home_section_for_you))
+                    Text(stringResource(R.string.home_for_you_subtitle), color = RabbleColors.TextSecondary, style = MaterialTheme.typography.bodySmall)
                 }
             }
             items(forYou, key = { "fy-" + it.id }) { ShowCard(it, api, signedIn, viewerDid, onOpenShow) }
         }
         if (onAir.isNotEmpty()) {
-            item(span = { GridItemSpan(maxLineSpan) }) { SectionLabel("ON AIR NOW") }
+            item(span = { GridItemSpan(maxLineSpan) }) { SectionLabel(stringResource(R.string.home_section_on_air)) }
             items(onAir, key = { "live-" + it.id }) { ShowCard(it, api, signedIn, viewerDid, onOpenShow) }
         }
         if (offAir.isNotEmpty()) {
-            item(span = { GridItemSpan(maxLineSpan) }) { SectionLabel(if (onAir.isEmpty()) "POPULAR SHOWS" else "POPULAR · OFF AIR & UPCOMING") }
+            item(span = { GridItemSpan(maxLineSpan) }) { SectionLabel(if (onAir.isEmpty()) stringResource(R.string.home_section_popular) else stringResource(R.string.home_section_popular_mixed)) }
             items(offAir, key = { it.id }) { ShowCard(it, api, signedIn, viewerDid, onOpenShow) }
         }
         if (stations.isNotEmpty()) {
             item(span = { GridItemSpan(maxLineSpan) }) {
                 Column {
                     Spacer(Modifier.height(8.dp))
-                    SectionLabel("STATIONS")
-                    Text("Browse shows by topic.", color = RabbleColors.TextSecondary, style = MaterialTheme.typography.bodySmall)
+                    SectionLabel(stringResource(R.string.home_section_stations))
+                    Text(stringResource(R.string.home_stations_subtitle), color = RabbleColors.TextSecondary, style = MaterialTheme.typography.bodySmall)
                 }
             }
             item(span = { GridItemSpan(maxLineSpan) }) {
@@ -348,14 +351,14 @@ private fun SearchField(query: String, onQueryChange: (String) -> Unit) {
     OutlinedTextField(
         value = query,
         onValueChange = onQueryChange,
-        label = { Text("Search shows, topics and hosts") },
-        placeholder = { Text("Search shows, topics, hosts…") },
+        label = { Text(stringResource(R.string.home_search_label)) },
+        placeholder = { Text(stringResource(R.string.home_search_placeholder)) },
         singleLine = true,
         leadingIcon = { Icon(Icons.Filled.Search, contentDescription = null, tint = RabbleColors.TextTertiary) },
         trailingIcon = {
             if (query.isNotEmpty()) {
                 IconButton(onClick = { onQueryChange("") }) {
-                    Icon(Icons.Filled.Close, contentDescription = "Clear search", tint = RabbleColors.TextTertiary)
+                    Icon(Icons.Filled.Close, contentDescription = stringResource(R.string.action_clear_search), tint = RabbleColors.TextTertiary)
                 }
             }
         },
@@ -373,19 +376,19 @@ private fun StartShowCard(
 ) {
     Card {
         Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
-            Text("Go live from your phone", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold)
+            Text(stringResource(R.string.start_show_title), style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold)
             Text(
-                if (signedIn) "Open a studio, invite people to the stage, then press On air when you're ready. You can name the show once you're in."
-                else "Sign in with Bluesky to host a show. Listening never needs an account.",
+                if (signedIn) stringResource(R.string.start_show_body_signed_in)
+                else stringResource(R.string.start_show_body_signed_out),
                 color = RabbleColors.TextSecondary,
                 style = MaterialTheme.typography.bodySmall,
             )
             if (signedIn) {
                 Button(onClick = { onStart(null) }, enabled = !starting, modifier = Modifier.fillMaxWidth().height(48.dp)) {
-                    Text(if (starting) "Starting…" else "Start a show")
+                    Text(if (starting) stringResource(R.string.action_starting_ellipsis) else stringResource(R.string.action_start_a_show))
                 }
             } else {
-                OutlinedButton(onClick = onLogin, modifier = Modifier.fillMaxWidth().height(48.dp)) { Text("Sign in to start a show") }
+                OutlinedButton(onClick = onLogin, modifier = Modifier.fillMaxWidth().height(48.dp)) { Text(stringResource(R.string.home_sign_in_to_start)) }
             }
             error?.let { Text(it, color = RabbleColors.Live, style = MaterialTheme.typography.bodySmall) }
         }
@@ -400,7 +403,7 @@ private fun StationChip(station: Station, onClick: () -> Unit) {
             .padding(vertical = 4.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        Pill("${station.tag} · ${station.shows.size}" + if (station.liveCount > 0) " · on air" else "")
+        Pill("${station.tag} · ${station.shows.size}" + if (station.liveCount > 0) stringResource(R.string.station_on_air_suffix) else "")
     }
 }
 
@@ -416,7 +419,7 @@ private fun ThemeAction() {
                 ThemePreference.DARK -> Icons.Outlined.DarkMode
                 else -> Icons.Outlined.BrightnessAuto
             },
-            contentDescription = "Appearance: " + ThemePreference.label(pref),
+            contentDescription = stringResource(R.string.theme_appearance_desc, ThemePreference.label(pref)),
             tint = RabbleColors.TextSecondary,
         )
     }

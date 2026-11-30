@@ -47,12 +47,14 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import kotlinx.coroutines.async
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import radio.rabble.android.BuildConfig
+import radio.rabble.android.R
 import radio.rabble.android.data.Diagnostics
 import radio.rabble.android.data.FollowingFeedEpisode
 import radio.rabble.android.data.JoinedShow
@@ -100,10 +102,10 @@ fun MeScreen(
         state = try {
             val me = async { api.me() }
             val shows = async { api.myShows() }
-            val profile = me.await() ?: throw IllegalStateException("Not signed in.")
+            val profile = me.await() ?: throw IllegalStateException(context.getString(R.string.me_error_not_signed_in))
             MeState.Ready(profile, shows.await())
         } catch (e: Exception) {
-            if (state is MeState.Ready) state else MeState.Failed(e.message ?: "Could not load your shows.")
+            if (state is MeState.Ready) state else MeState.Failed(e.message ?: context.getString(R.string.me_error_load))
         }
         isRefreshing = false
     }
@@ -118,7 +120,7 @@ fun MeScreen(
                 val show = api.startShow(showId)
                 onStartedShow(show.id)
             } catch (e: Exception) {
-                startError = e.message ?: "Could not start the show."
+                startError = e.message ?: context.getString(R.string.me_error_start)
             } finally {
                 startingId = null
             }
@@ -130,23 +132,23 @@ fun MeScreen(
         val send = Intent(Intent.ACTION_SEND).apply {
             type = "text/plain"
             putExtra(Intent.EXTRA_SUBJECT, show.title)
-            putExtra(Intent.EXTRA_TEXT, "${show.title} on Rabble Radio\n$url")
+            putExtra(Intent.EXTRA_TEXT, context.getString(R.string.share_show_text, show.title, url))
         }
-        context.startActivity(Intent.createChooser(send, "Share show"))
+        context.startActivity(Intent.createChooser(send, context.getString(R.string.share_show_chooser_title)))
     }
 
     fun shareFeedUrl(url: String) {
         val send = Intent(Intent.ACTION_SEND).apply {
             type = "text/plain"
-            putExtra(Intent.EXTRA_SUBJECT, "Your following feed")
+            putExtra(Intent.EXTRA_SUBJECT, context.getString(R.string.following_feed_title))
             putExtra(Intent.EXTRA_TEXT, url)
         }
-        context.startActivity(Intent.createChooser(send, "Share following feed"))
+        context.startActivity(Intent.createChooser(send, context.getString(R.string.share_feed_chooser_title)))
     }
 
     fun copyFeedUrl(url: String) {
         val clipboard = context.getSystemService(ClipboardManager::class.java)
-        clipboard?.setPrimaryClip(ClipData.newPlainText("Following feed URL", url))
+        clipboard?.setPrimaryClip(ClipData.newPlainText(context.getString(R.string.clip_label_following_feed_url), url))
     }
 
     Scaffold(
@@ -154,13 +156,13 @@ fun MeScreen(
         topBar = {
             TopAppBar(
                 colors = TopAppBarDefaults.topAppBarColors(containerColor = RabbleColors.Bg),
-                title = { Text("My shows", fontWeight = FontWeight.SemiBold) },
+                title = { Text(stringResource(R.string.me_title), fontWeight = FontWeight.SemiBold) },
                 navigationIcon = {
-                    IconButton(onClick = onBack) { Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = "Back") }
+                    IconButton(onClick = onBack) { Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = stringResource(R.string.back)) }
                 },
                 actions = {
                     FeedbackAction(api)
-                    TextButton(onClick = onLogout) { Text("Log out", color = RabbleColors.Live) }
+                    TextButton(onClick = onLogout, modifier = Modifier.height(44.dp)) { Text(stringResource(R.string.action_log_out), color = RabbleColors.Live) }
                 },
             )
         },
@@ -226,13 +228,13 @@ private fun MeContent(
                 )
             }
             item(span = { GridItemSpan(maxLineSpan) }) {
-                SectionLabel("SHOWS YOU HOST · ${s.shows.hosted.size}")
+                SectionLabel(stringResource(R.string.me_hosted_section, s.shows.hosted.size))
             }
             if (s.shows.hosted.isEmpty()) {
                 item(span = { GridItemSpan(maxLineSpan) }) {
                     Card {
                         Text(
-                            "You haven't hosted a show yet. Start one and it gets its own page you can share.",
+                            stringResource(R.string.me_hosted_empty),
                             color = RabbleColors.TextSecondary,
                             style = MaterialTheme.typography.bodySmall,
                         )
@@ -249,7 +251,7 @@ private fun MeContent(
                 )
             }
             item(span = { GridItemSpan(maxLineSpan) }) {
-                SectionLabel("SHOWS YOU FOLLOW")
+                SectionLabel(stringResource(R.string.me_follow_section))
             }
             item(span = { GridItemSpan(maxLineSpan) }) {
                 FollowingFeedCard(
@@ -262,7 +264,7 @@ private fun MeContent(
                 item(span = { GridItemSpan(maxLineSpan) }) {
                     Card {
                         Text(
-                            "Published episodes from hosts you follow will show up here.",
+                            stringResource(R.string.me_episodes_empty),
                             color = RabbleColors.TextSecondary,
                             style = MaterialTheme.typography.bodySmall,
                         )
@@ -279,13 +281,13 @@ private fun MeContent(
                 }
             }
             item(span = { GridItemSpan(maxLineSpan) }) {
-                SectionLabel("SHOWS YOU JOINED · ${s.shows.joined.size}")
+                SectionLabel(stringResource(R.string.me_joined_section, s.shows.joined.size))
             }
             if (s.shows.joined.isEmpty()) {
                 item(span = { GridItemSpan(maxLineSpan) }) {
                     Card {
                         Text(
-                            "Shows you listen to or speak on will show up here.",
+                            stringResource(R.string.me_joined_empty),
                             color = RabbleColors.TextSecondary,
                             style = MaterialTheme.typography.bodySmall,
                         )
@@ -298,13 +300,13 @@ private fun MeContent(
             if (s.me.isAdmin) {
                 item(span = { GridItemSpan(maxLineSpan) }) {
                     OutlinedButton(onClick = onOpenAdmin, modifier = Modifier.fillMaxWidth().height(48.dp)) {
-                        Text("Admin")
+                        Text(stringResource(R.string.admin))
                     }
                 }
             }
             item(span = { GridItemSpan(maxLineSpan) }) {
                 OutlinedButton(onClick = onLogout, modifier = Modifier.fillMaxWidth().height(48.dp)) {
-                    Text("Log out", color = RabbleColors.Live)
+                    Text(stringResource(R.string.action_log_out), color = RabbleColors.Live)
                 }
             }
             if (BuildConfig.DEBUG) {
@@ -313,7 +315,7 @@ private fun MeContent(
                         onClick = { throw RuntimeException("Debug: forced crash from Me screen") },
                         modifier = Modifier.fillMaxWidth().height(44.dp),
                     ) {
-                        Text("Debug: force a crash", color = RabbleColors.TextTertiary)
+                        Text(stringResource(R.string.me_debug_crash_label), color = RabbleColors.TextTertiary)
                     }
                 }
             }
@@ -340,12 +342,12 @@ private fun ProfileHeader(me: Me, starting: Boolean, error: String?, onStart: ()
                 }
             }
             Text(
-                "Start a show to open your studio. Sessions land in your default show unless you start one from a different show below.",
+                stringResource(R.string.me_start_show_body),
                 color = RabbleColors.TextSecondary,
                 style = MaterialTheme.typography.bodySmall,
             )
             Button(onClick = onStart, enabled = !starting, modifier = Modifier.fillMaxWidth().height(48.dp)) {
-                Text(if (starting) "Starting…" else "Start a show")
+                Text(if (starting) stringResource(R.string.action_starting_ellipsis) else stringResource(R.string.action_start_a_show))
             }
             error?.let { Text(it, color = RabbleColors.Live, style = MaterialTheme.typography.bodySmall) }
         }
@@ -370,10 +372,9 @@ private fun FollowingFeedCard(feedUrl: String, onShare: () -> Unit, onCopy: () -
     }
     Card {
         Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-            Text("Your following feed", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold)
+            Text(stringResource(R.string.following_feed_title), style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold)
             Text(
-                "Every published episode from a host you follow, in one feed. Keep this link to yourself — " +
-                    "anyone who has it can read it.",
+                stringResource(R.string.following_feed_description),
                 color = RabbleColors.TextSecondary,
                 style = MaterialTheme.typography.bodySmall,
             )
@@ -382,7 +383,7 @@ private fun FollowingFeedCard(feedUrl: String, onShare: () -> Unit, onCopy: () -
                 OutlinedButton(onClick = onShare, modifier = Modifier.weight(1f).height(44.dp)) {
                     Icon(Icons.Default.Share, contentDescription = null, modifier = Modifier.width(18.dp))
                     Spacer(Modifier.width(8.dp))
-                    Text("Share")
+                    Text(stringResource(R.string.action_share))
                 }
                 OutlinedButton(
                     onClick = { onCopy(); copied = true },
@@ -390,7 +391,7 @@ private fun FollowingFeedCard(feedUrl: String, onShare: () -> Unit, onCopy: () -
                 ) {
                     Icon(Icons.Default.ContentCopy, contentDescription = null, modifier = Modifier.width(18.dp))
                     Spacer(Modifier.width(8.dp))
-                    Text(if (copied) "Copied!" else "Copy link")
+                    Text(if (copied) stringResource(R.string.action_copied) else stringResource(R.string.action_copy_link))
                 }
             }
         }
@@ -406,9 +407,9 @@ private fun HostedShowCard(show: Show, starting: Boolean, onOpen: () -> Unit, on
                 Column(Modifier.weight(1f)) {
                     Text(show.title, style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold, maxLines = 2)
                     Text(
-                        "${show.sessionCount} ${if (show.sessionCount == 1) "session" else "sessions"} · " +
-                            "${show.totalListeners} ${if (show.totalListeners == 1) "listener" else "listeners"} · " +
-                            "${show.likeCount} ${if (show.likeCount == 1) "like" else "likes"}",
+                        "${show.sessionCount} ${if (show.sessionCount == 1) stringResource(R.string.unit_session_singular) else stringResource(R.string.unit_session_plural)} · " +
+                            "${show.totalListeners} ${if (show.totalListeners == 1) stringResource(R.string.unit_listener_singular) else stringResource(R.string.unit_listener_plural)} · " +
+                            "${show.likeCount} ${if (show.likeCount == 1) stringResource(R.string.unit_like_singular) else stringResource(R.string.unit_like_plural)}",
                         color = RabbleColors.TextSecondary,
                         style = MaterialTheme.typography.labelSmall,
                     )
@@ -416,10 +417,10 @@ private fun HostedShowCard(show: Show, starting: Boolean, onOpen: () -> Unit, on
                 Spacer(Modifier.width(8.dp))
                 when {
                     show.isLive -> LiveBadge()
-                    show.status == "scheduled" -> Pill("Scheduled")
-                    show.replay != null -> Pill("Replay")
-                    show.status == "active" -> Pill("Off air")
-                    else -> Pill("Ended")
+                    show.status == "scheduled" -> Pill(stringResource(R.string.pill_scheduled))
+                    show.replay != null -> Pill(stringResource(R.string.pill_replay))
+                    show.status == "active" -> Pill(stringResource(R.string.pill_off_air))
+                    else -> Pill(stringResource(R.string.show_ended_pill))
                 }
             }
             if (show.tags.isNotEmpty()) {
@@ -433,16 +434,16 @@ private fun HostedShowCard(show: Show, starting: Boolean, onOpen: () -> Unit, on
                     maxLines = 1,
                     modifier = Modifier.weight(1f),
                 )
-                IconButton(onClick = onShare) { Icon(Icons.Default.Share, contentDescription = "Share show link", tint = RabbleColors.Accent) }
+                IconButton(onClick = onShare) { Icon(Icons.Default.Share, contentDescription = stringResource(R.string.share_show_link_desc), tint = RabbleColors.Accent) }
             }
             Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 if (show.isLive) {
-                    Button(onClick = onOpen, modifier = Modifier.weight(1f).height(44.dp)) { Text("Back to the room") }
+                    Button(onClick = onOpen, modifier = Modifier.weight(1f).height(44.dp)) { Text(stringResource(R.string.show_back_to_room)) }
                 } else {
                     Button(onClick = onStart, enabled = !starting, modifier = Modifier.weight(1f).height(44.dp)) {
-                        Text(if (starting) "Starting…" else "Start a show")
+                        Text(if (starting) stringResource(R.string.action_starting_ellipsis) else stringResource(R.string.action_start_a_show))
                     }
-                    OutlinedButton(onClick = onOpen, modifier = Modifier.weight(1f).height(44.dp)) { Text("Show page") }
+                    OutlinedButton(onClick = onOpen, modifier = Modifier.weight(1f).height(44.dp)) { Text(stringResource(R.string.show_page)) }
                 }
             }
         }
@@ -459,7 +460,7 @@ private fun JoinedShowCard(joined: JoinedShow, api: RabbleApi, onOpen: () -> Uni
             Column(Modifier.weight(1f)) {
                 Text(joined.title, style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold, maxLines = 1)
                 Text(
-                    "@${joined.host.handle} · " + (if (joined.role == "audience") "listened" else "on stage"),
+                    "@${joined.host.handle} · " + (if (joined.role == "audience") stringResource(R.string.status_listened) else stringResource(R.string.status_on_stage)),
                     color = RabbleColors.TextTertiary,
                     style = MaterialTheme.typography.labelSmall,
                     maxLines = 1,
@@ -467,7 +468,7 @@ private fun JoinedShowCard(joined: JoinedShow, api: RabbleApi, onOpen: () -> Uni
             }
             if (joined.isLive) LiveBadge()
             Spacer(Modifier.width(8.dp))
-            TextButton(onClick = onOpen) { Text("Open") }
+            TextButton(onClick = onOpen, modifier = Modifier.height(44.dp)) { Text(stringResource(R.string.action_open)) }
         }
     }
 }

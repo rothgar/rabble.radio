@@ -1,9 +1,62 @@
 package radio.rabble.android.ui
 
+import java.util.Locale
+import java.util.TimeZone
+import org.junit.After
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNotEquals
+import org.junit.Assert.assertTrue
+import org.junit.Before
 import org.junit.Test
 
 class ShowScreenTest {
+
+    // formatWhen — the helper renders "planned for …" and "Recorded …". It is
+    // internal for the same reason reactionMotion is, and the zone is pinned so
+    // the hour below does not depend on the machine running the test.
+
+    private val systemZone = TimeZone.getDefault()
+
+    @Before
+    fun pinZoneToUtc() {
+        TimeZone.setDefault(TimeZone.getTimeZone("UTC"))
+    }
+
+    @After
+    fun restoreZone() {
+        TimeZone.setDefault(systemZone)
+    }
+
+    /** 2026-11-30 is a Monday, so a weekday prefix cannot be mistaken for the date. */
+    private val instant = "2026-11-30T14:00:00Z"
+
+    @Test
+    fun `formatWhen follows each locale's own order, abbreviations and clock`() {
+        val us = formatWhen(instant, Locale.forLanguageTag("en-US"))
+        val de = formatWhen(instant, Locale.forLanguageTag("de-DE"))
+
+        assertNotEquals("both locales read the same", us, de)
+        // en-US prefers a 12-hour clock; the pinned HH ignored it.
+        assertTrue(
+            "en-US was '$us', expected 2:00 PM",
+            Regex("2:00\\s?PM", RegexOption.IGNORE_CASE).containsMatchIn(us),
+        )
+        // de-DE keeps its 24-hour clock and its own field order.
+        assertTrue("de-DE was '$de', expected 14:00", de.contains("14:00"))
+        assertFalse("de-DE was '$de', expected the locale's own order", de.contains("Nov,"))
+    }
+
+    @Test
+    fun `formatWhen drops the weekday so the three clients read the same copy`() {
+        val us = formatWhen(instant, Locale.forLanguageTag("en-US"))
+        assertFalse("en-US was '$us', expected no weekday", us.contains("Mon"))
+    }
+
+    @Test
+    fun `formatWhen returns the raw string for input it cannot parse`() {
+        assertEquals("later", formatWhen("later", Locale.forLanguageTag("en-US")))
+    }
 
     // reactionMotion
 

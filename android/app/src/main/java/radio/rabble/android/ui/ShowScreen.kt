@@ -1547,10 +1547,15 @@ private fun ShowDetailsDialog(title: String, description: String, onSave: (Strin
     )
 }
 
-private fun formatWhen(iso: String): String = runCatching {
+internal fun formatWhen(iso: String, locale: java.util.Locale = java.util.Locale.getDefault()): String = runCatching {
     val t = java.time.OffsetDateTime.parse(iso)
     t.atZoneSameInstant(java.time.ZoneId.systemDefault())
-        .format(java.time.format.DateTimeFormatter.ofPattern("EEE d MMM, HH:mm"))
+        .format(
+            java.time.format.DateTimeFormatter.ofLocalizedDateTime(
+                java.time.format.FormatStyle.MEDIUM,
+                java.time.format.FormatStyle.SHORT,
+            ).withLocale(locale),
+        )
 }.getOrDefault(iso)
 
 private fun formatClock(ms: Int): String {

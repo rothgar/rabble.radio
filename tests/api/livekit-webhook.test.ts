@@ -12,6 +12,7 @@ const {
   mockGetSpaceById,
   mockRecordJoin,
   mockRecordLeave,
+  mockGetOpenSession,
   mockGetRoomParticipantSummary,
   mockEndLiveShow,
   mockRunInBackground,
@@ -20,6 +21,7 @@ const {
   mockGetSpaceById: vi.fn(),
   mockRecordJoin: vi.fn(async () => undefined),
   mockRecordLeave: vi.fn(async () => undefined),
+  mockGetOpenSession: vi.fn(),
   mockGetRoomParticipantSummary: vi.fn(),
   mockEndLiveShow: vi.fn(async () => undefined),
   mockRunInBackground: vi.fn((task: Promise<unknown>) => {
@@ -42,12 +44,17 @@ vi.mock('@/lib/livekit', () => ({
 }));
 
 vi.mock('@/lib/spaces', () => ({ getSpaceById: mockGetSpaceById }));
-vi.mock('@/lib/metrics', () => ({ recordJoin: mockRecordJoin, recordLeave: mockRecordLeave }));
+vi.mock('@/lib/metrics', () => ({
+  recordJoin: mockRecordJoin,
+  recordLeave: mockRecordLeave,
+  getOpenSession: mockGetOpenSession,
+}));
 vi.mock('@/lib/live', () => ({ endLiveShow: mockEndLiveShow }));
 vi.mock('@/lib/db', () => ({ prisma: {} }));
 vi.mock('@/lib/background', () => ({ runInBackground: mockRunInBackground }));
 
 const space = { id: 'sp1', hostId: 'did:plc:host', isLive: true };
+const openSession = { id: 'session-1' };
 
 function post(body: unknown, authorization = 'signed'): NextRequest {
   return new NextRequest('http://localhost/api/livekit/webhook', {
@@ -61,6 +68,7 @@ beforeEach(() => {
   vi.clearAllMocks();
   mockGetSpaceById.mockResolvedValue(space);
   mockGetRoomParticipantSummary.mockResolvedValue(null);
+  mockGetOpenSession.mockResolvedValue(openSession);
 });
 
 describe('POST /api/livekit/webhook', () => {
@@ -144,6 +152,54 @@ describe('POST /api/livekit/webhook', () => {
       // One read to trigger the confirmation, five to confirm it.
       expect(mockGetRoomParticipantSummary).toHaveBeenCalledTimes(6);
       expect(mockEndLiveShow).toHaveBeenCalledWith('sp1', { did: 'did:plc:host' });
+      // Captured once before waiting, re-checked once after: still the same session.
+      expect(mockGetOpenSession).toHaveBeenCalledTimes(2);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it('does not end the show when a new show starts on the same space during confirmation', async () => {
+    vi.useFakeTimers();
+    try {
+      mockReceive.mockResolvedValueOnce({
+        event: 'participant_left',
+        room: { name: 'space-sp1' },
+        participant: { identity: 'did:plc:host' },
+      });
+      mockGetRoomParticipantSummary.mockResolvedValue({ speakers: 0, listeners: 3 });
+      // The host restarted the show on the same space before the
+      // confirmation window elapsed: a new ShowSession is open.
+      mockGetOpenSession
+        .mockResolvedValueOnce({ id: 'session-1' })
+        .mockResolvedValueOnce({ id: 'session-2' });
+      const { POST } = await import('@/app/api/livekit/webhook/route');
+      await POST(post({}));
+      const task = mockRunInBackground.mock.calls[0][0] as Promise<unknown>;
+      await vi.advanceTimersByTimeAsync(10_000);
+      await task;
+      expect(mockEndLiveShow).not.toHaveBeenCalled();
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it('does not end the show when its session already closed by the time confirmation finishes', async () => {
+    vi.useFakeTimers();
+    try {
+      mockReceive.mockResolvedValueOnce({
+        event: 'participant_left',
+        room: { name: 'space-sp1' },
+        participant: { identity: 'did:plc:host' },
+      });
+      mockGetRoomParticipantSummary.mockResolvedValue({ speakers: 0, listeners: 3 });
+      mockGetOpenSession.mockResolvedValueOnce({ id: 'session-1' }).mockResolvedValueOnce(null);
+      const { POST } = await import('@/app/api/livekit/webhook/route');
+      await POST(post({}));
+      const task = mockRunInBackground.mock.calls[0][0] as Promise<unknown>;
+      await vi.advanceTimersByTimeAsync(10_000);
+      await task;
+      expect(mockEndLiveShow).not.toHaveBeenCalled();
     } finally {
       vi.useRealTimers();
     }

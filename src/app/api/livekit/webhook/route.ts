@@ -25,7 +25,7 @@ import {
   roomNameForSpace,
   spaceIdFromRoomName,
 } from '@/lib/livekit';
-import { recordJoin, recordLeave, type ParticipantRole } from '@/lib/metrics';
+import { getOpenSession, recordJoin, recordLeave, type ParticipantRole } from '@/lib/metrics';
 import { getSpaceById } from '@/lib/spaces';
 import { endLiveShow } from '@/lib/live';
 import { createLogger, correlationIdFromRequest } from '@/lib/logger';
@@ -129,12 +129,24 @@ export async function POST(request: NextRequest): Promise<NextResponse> {
       const roomName = roomNameForSpace(space.id);
       const summary = await getRoomParticipantSummary(roomName);
       if (summary && summary.speakers === 0) {
+        // The confirmation below can take ~10s, long enough for the host to
+        // end this show and start a new one on the same space (the room name
+        // is derived from the stable space id, not the show). Capture which
+        // ShowSession is open now, and only act if it's still the same one
+        // once the window elapses — otherwise this stale confirmation would
+        // end a show it never actually observed.
+        const openSession = await getOpenSession(space.id);
+        const sessionId = openSession?.id ?? null;
         runInBackground(
           (async () => {
-            if (await stageStaysEmpty(roomName)) {
-              await endLiveShow(space.id, { did: space.hostId });
-              log.debug('livekit.webhook.auto_ended', { spaceId: space.id, identity });
+            if (!(await stageStaysEmpty(roomName))) return;
+            const stillOpen = await getOpenSession(space.id);
+            if (!stillOpen || stillOpen.id !== sessionId) {
+              log.debug('livekit.webhook.auto_end_skipped_stale', { spaceId: space.id, identity });
+              return;
             }
+            await endLiveShow(space.id, { did: space.hostId });
+            log.debug('livekit.webhook.auto_ended', { spaceId: space.id, identity });
           })(),
           'livekit.webhook.auto_end'
         );

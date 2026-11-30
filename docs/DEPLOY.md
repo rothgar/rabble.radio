@@ -216,9 +216,11 @@ dry run. Before the first real deploy:
 4. **Webhook.** In the LiveKit Cloud project (Settings, Webhooks) add
    `https://rabble.radio/api/livekit/webhook`, signed with the API key that
    is the Worker's `LIVEKIT_API_KEY`. LiveKit then tells the site when a
-   participant joins or leaves: presence metrics, and a show ends the moment
-   its last speaker leaves. Without it a show the host walks out of only
-   ends when the five-minute sweep has seen the room empty for ten minutes.
+   participant joins or leaves: presence metrics, and a show ends within
+   ~10s of its last speaker leaving (confirmed empty over several rechecks
+   first, so a brief reconnect doesn't end it). Without it a show the host
+   walks out of only ends when the five-minute sweep has seen the room empty
+   for ten minutes.
    The dev project needs the same with `https://rabble.rodeo/api/livekit/webhook`.
    Add a second endpoint in the Stripe dashboard (**Developers → Webhooks**)
    for `https://rabble.radio/api/tips/webhook`, listening for

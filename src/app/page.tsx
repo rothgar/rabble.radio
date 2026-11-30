@@ -79,7 +79,7 @@ function HostStrip({ hosts }: { hosts: TopHost[] }): ReactElement {
  * are grey bars. Replaced in place once `HomeBody` resolves.
  */
 export function HomeSkeleton(): ReactElement {
-  const bar = 'animate-pulse rounded-lg bg-[var(--color-surface)]';
+  const bar = 'animate-pulse motion-reduce:animate-none rounded-lg bg-[var(--color-surface)]';
   return (
     <div className="flex flex-col gap-8" data-testid="home-skeleton" aria-busy="true" aria-live="polite">
       <header className="flex flex-col gap-3 rounded-lg border border-[var(--color-border)] bg-[var(--color-surface)] p-5 sm:p-6">

@@ -886,6 +886,19 @@ to edge.
   icon-only controls an issue happened to name — this one was caught by
   review, not by the audit that opened the issue.
 
+## src/components/FloatingReaction.tsx (reduce-motion parity with the apps)
+
+- The floating-reaction animation is a flow the `mobile-apps` skill lists as
+  shared (`reactions`), but web's `prefers-reduced-motion` handling (issue
+  #278) is web-only: Android's `FloatingReaction` (`ui/ShowScreen.kt:1383`,
+  `Animatable.animateTo`) and iOS's `FloatingReactionView`
+  (`Views/ShowView.swift:681`, `KeyframeAnimator`) run the identical rise/fade
+  animation unconditionally, with no reduce-motion check anywhere in either
+  app (`grep` for `ReduceMotion`/`accessibilityReduceMotion`: zero hits).
+  Filed as issue #298. Check any future ambient (not state-conveying)
+  animation added to a shared flow against both apps' reduce-motion support
+  before assuming "web does it" means the flow is covered everywhere.
+
 ## src/lib/feed-token.ts (token mint race)
 
 - `getOrCreateFollowingFeedToken` mints a listener's feed-capability token

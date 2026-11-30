@@ -39,13 +39,13 @@ export function FloatingReaction({ id, emoji, x, y, onDone }: FloatingReactionPr
     <div
       aria-hidden
       data-testid={`floating-reaction-${id}`}
-      className="pointer-events-none fixed z-50 select-none"
+      className="pointer-events-none fixed z-50 select-none animate-float-up"
       style={{
         left: x,
         top: y,
         ['--drift' as string]: `${drift}px`,
+        ['--float-ms' as string]: `${FLOAT_MS}ms`,
         transform: 'translate(-50%, -100%)',
-        animation: `float-up ${FLOAT_MS}ms linear forwards`,
       }}
     >
       <div

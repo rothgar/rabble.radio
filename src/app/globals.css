@@ -317,6 +317,26 @@
   100% { transform: translate(-50%, -100%) translateY(-200px) translateX(var(--drift, 0px)) scale(0.95); opacity: 0; }
 }
 
+/* Ambient motion only: conveys no state change on its own (the "On air" text
+   and the reaction emoji already do), so it's the part prefers-reduced-motion
+   asks us to drop. Explicitly `none` by default, turned on below under
+   `no-preference`, so a user who never gets asked (no media support) still
+   gets no motion rather than relying on the query matching. */
+.animate-pulse-live,
+.animate-float-up {
+  animation: none;
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  .animate-pulse-live {
+    animation: pulse-live 1.6s ease-in-out infinite;
+  }
+
+  .animate-float-up {
+    animation: float-up var(--float-ms, 3200ms) linear forwards;
+  }
+}
+
 /* ─── Base ───────────────────────────────────────────────────────────────── */
 
 html, body {

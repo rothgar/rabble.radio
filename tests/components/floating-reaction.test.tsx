@@ -19,7 +19,8 @@ describe('FloatingReaction', () => {
     expect(screen.queryByTestId('floating-reaction-name')).toBeNull();
     expect(screen.queryByTestId('floating-reaction-avatar')).toBeNull();
     const el = screen.getByTestId('floating-reaction-r1') as HTMLElement;
-    expect(el.style.animation).toContain(`${FLOAT_MS}ms`);
+    expect(el.style.getPropertyValue('--float-ms')).toBe(`${FLOAT_MS}ms`);
+    expect(el.className).toContain('animate-float-up');
     expect(el.style.left).toBe('100px');
     expect(FLOAT_MS).toBeGreaterThanOrEqual(3000);
     vi.advanceTimersByTime(FLOAT_MS - 1);

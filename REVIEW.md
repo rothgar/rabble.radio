@@ -640,6 +640,19 @@ to edge.
   44px tall and wide (`min-h-touch`, `min-w-touch`) on every tappable
   thing."
 
+## src/components/ui/Logo.tsx (Wordmark is shared by SiteHeader and NocturneShell)
+
+- `Wordmark compact` is rendered by both `SiteHeader.tsx` and
+  `NocturneShell.tsx` (issue #279: its text span was `hidden sm:inline`,
+  leaving the brand link with no accessible name below 640px once the
+  `Monogram` icon is `aria-hidden`; fixed to `sr-only sm:not-sr-only`). A
+  behavioural fix to `Wordmark` fixes both call sites at once, but each
+  file has its own regression test (`tests/components/site-header.test.tsx`,
+  `tests/components/nocturne-shell.test.tsx`) because nothing re-renders the
+  other from one test file. Add or update the test in both when changing
+  `Wordmark`'s accessible-name or touch-target behaviour — the same pairing
+  the touch-target note above already groups these two files under.
+
 ## scripts/log-triage.mjs and scripts/latency-triage.mjs (deploy-vs-fix skip only covers the gone-quiet case)
 
 - The skip added for issue #230 (`log-triage.mjs`) and carried over verbatim

@@ -26,7 +26,7 @@ export function Monogram({ className = 'h-10 w-10', wave = 'var(--color-accent)'
 
 interface WordmarkProps {
   className?: string;
-  /** Hide the text on narrow screens, keep the monogram. */
+  /** Visually hide the text on narrow screens (keeping its accessible name), show it from sm: */
   compact?: boolean;
 }
 
@@ -35,7 +35,7 @@ export function Wordmark({ className = '', compact = false }: WordmarkProps): Re
   return (
     <span className={`inline-flex items-center gap-2 text-[var(--color-text)] ${className}`}>
       <Monogram className="h-10 w-10 shrink-0" />
-      <span className={`font-display text-heading leading-none ${compact ? 'hidden sm:inline' : ''}`}>
+      <span className={`font-display text-heading leading-none ${compact ? 'sr-only sm:not-sr-only' : ''}`}>
         rabble radio
       </span>
     </span>

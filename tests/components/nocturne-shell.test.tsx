@@ -52,4 +52,14 @@ describe('<NocturneShell />', () => {
     renderShell();
     expect(screen.getByTestId('nocturne-footer')).toBeInTheDocument();
   });
+
+  // Mirrors tests/components/site-header.test.tsx: NocturneShell's brand
+  // link uses the same `Wordmark compact` and hits the same bug on phones.
+  it('names the brand link on phones, where the wordmark text is visually hidden', () => {
+    renderShell();
+    const nav = screen.getByTestId('nocturne-nav');
+    const text = within(nav).getByText('rabble radio');
+    expect(text.className).toContain('sr-only');
+    expect(text.className).not.toContain('hidden');
+  });
 });

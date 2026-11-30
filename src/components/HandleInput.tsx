@@ -118,6 +118,10 @@ export function HandleInput({
         onFocus={() => suggestions.length > 0 && setOpen(true)}
         onBlur={() => setOpen(false)}
         placeholder="alice.bsky.social"
+        // The sign-in page is a single field below its own label; focusing
+        // it on load is the deliberate product default, left to the caller
+        // via the `autoFocus` prop rather than always on.
+        // eslint-disable-next-line jsx-a11y/no-autofocus
         autoFocus={autoFocus}
         disabled={disabled}
         required
@@ -144,6 +148,10 @@ export function HandleInput({
           className="absolute left-0 right-0 z-10 mt-1 max-h-72 overflow-y-auto rounded-lg border border-[var(--color-border)] bg-[var(--color-surface)] py-1 shadow-xl"
         >
           {suggestions.map((s, i) => (
+            // The input's own onKeyDown above already gives keyboard users
+            // the same pick via ArrowUp/Down + Enter; this li's onClick is
+            // the pointer-only path.
+            // eslint-disable-next-line jsx-a11y/click-events-have-key-events
             <li
               key={s.did}
               id={`${listId}-${i}`}

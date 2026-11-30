@@ -40,6 +40,21 @@ code, and mistakes already made there.
   dialogs) before `Button` covered this case; a second hand-rolled dialog
   (`SpeakerCard`'s report dialog) repeated the same drift until issue #11's
   review caught it. Check a new dialog's buttons against `Button` first.
+- A portaled dialog's own `onKeyDown` only ever fires for an Escape pressed
+  while focus is already somewhere inside its subtree. Neither dialog here
+  moves focus into itself when it opens (no `autoFocus`/`ref.focus()` — it
+  opens from a tap, and grabbing focus on a touch interaction would be its
+  own trap), so right after the triggering click, `document.activeElement`
+  is still the trigger button outside the portal — an `onKeyDown` on the
+  backdrop div is dead code there, never reached. Issue #276's review caught
+  both dialogs' backdrops justifying a `jsx-a11y/no-noninteractive-element-interactions`
+  disable with exactly this non-working handler. Fixed with a document-level
+  `keydown` listener in a `useEffect` gated on the open state instead —
+  `FeedbackButton.tsx` and `SpeakerCard`'s own outside-click handler
+  (`menuOpen`'s `mousedown` listener, same file) already use this shape.
+  Any future dialog that wants Escape-to-dismiss needs the same document
+  listener, not a handler on the dialog's own root element, unless that
+  dialog also moves focus into itself on open.
 
 ## src/components/SpaceRoom.tsx
 

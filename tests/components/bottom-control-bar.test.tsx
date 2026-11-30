@@ -132,6 +132,17 @@ describe('leave confirmation', () => {
     expect(screen.queryByTestId('leave-dialog')).not.toBeInTheDocument();
   });
 
+  it('closes on Escape fired outside the dialog, since it never moves focus into itself', () => {
+    render(<BottomControlBar role="audience" {...baseProps()} />);
+    fireEvent.click(screen.getByTestId('bottom-bar-leave'));
+    expect(screen.getByTestId('leave-dialog')).toBeInTheDocument();
+    // The dialog never calls .focus() on open, so a real user's Escape
+    // press reaches it as an event outside its own subtree — a listener
+    // on the dialog's own root would never see this.
+    fireEvent.keyDown(document.body, { key: 'Escape' });
+    expect(screen.queryByTestId('leave-dialog')).not.toBeInTheDocument();
+  });
+
   it('warns a host that leaving will end the show when they are the last one on stage', () => {
     render(<BottomControlBar role="host" {...baseProps()} lastOnStage />);
     fireEvent.click(screen.getByTestId('bottom-bar-leave'));

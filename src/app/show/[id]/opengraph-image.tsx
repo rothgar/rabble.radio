@@ -140,6 +140,7 @@ function Avatar({ host, dataUri }: { host: PublicHost; dataUri: string | null })
       // eslint-disable-next-line @next/next/no-img-element
       <img
         src={dataUri}
+        alt=""
         width={dimension}
         height={dimension}
         style={{

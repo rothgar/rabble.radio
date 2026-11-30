@@ -1,6 +1,6 @@
 'use client';
 
-import { useState, type ReactElement } from 'react';
+import { useEffect, useState, type ReactElement } from 'react';
 import { createPortal } from 'react-dom';
 import { Broadcast, Hand, SignOut } from '@phosphor-icons/react';
 import { ReactionBar } from '@/components/ReactionBar';
@@ -66,12 +66,31 @@ export function BottomControlBar({
   // Leaving is one tap on a bar people are already tapping, so it asks first.
   const [confirmLeave, setConfirmLeave] = useState(false);
   const askLeave = (): void => setConfirmLeave(true);
+  // The dialog never moves focus into itself (it opens from a tap, and
+  // grabbing focus on a touch interaction is its own trap), so a keydown
+  // handler on the dialog's own subtree would never see an Escape pressed
+  // while focus is still on the trigger button. Listen on the document
+  // instead, as FeedbackButton and CreateSpaceForm's dropdown already do.
+  useEffect(() => {
+    if (!confirmLeave) return;
+    const onKey = (e: KeyboardEvent): void => {
+      if (e.key === 'Escape') setConfirmLeave(false);
+    };
+    document.addEventListener('keydown', onKey);
+    return () => document.removeEventListener('keydown', onKey);
+  }, [confirmLeave]);
   // Portaled to document.body: the footer it's triggered from has
   // backdrop-blur, which creates a containing block that would resolve
   // this dialog's `fixed inset-0` against the footer's rect instead of
   // the viewport.
   const confirmDialog = confirmLeave
     ? createPortal(
+        // The backdrop's click-to-dismiss is a pointer convenience; the
+        // document-level Escape listener above and the Stay/Leave buttons
+        // further down already give keyboard users the same control, so the
+        // backdrop itself doesn't need a focusable interactive role or its
+        // own keyboard handler.
+        // eslint-disable-next-line jsx-a11y/no-noninteractive-element-interactions, jsx-a11y/click-events-have-key-events
         <div
           role="dialog"
           aria-modal="true"
@@ -80,6 +99,10 @@ export function BottomControlBar({
           data-testid="leave-dialog"
           onClick={() => setConfirmLeave(false)}
         >
+          {/* Stops a click on the dialog content from bubbling to the
+             backdrop's dismiss handler above; not a user interaction of
+             its own. */}
+          {/* eslint-disable-next-line jsx-a11y/click-events-have-key-events, jsx-a11y/no-static-element-interactions */}
           <div
             className="flex w-full max-w-sm flex-col gap-4 rounded-lg border border-[var(--color-border)] bg-[var(--color-surface)] p-5 shadow-xl"
             onClick={(e) => e.stopPropagation()}

@@ -67,6 +67,18 @@ describe('<SpeakerCard /> report action', () => {
     expect(onReport).not.toHaveBeenCalled();
   });
 
+  it('closes on Escape fired outside the dialog, since it never moves focus into itself', () => {
+    render(<SpeakerCard {...baseProps()} isHostCard onReport={vi.fn()} />);
+    fireEvent.click(screen.getByTestId('speaker-menu-trigger-did:plc:guest'));
+    fireEvent.click(screen.getByTestId('speaker-report-did:plc:guest'));
+    expect(screen.getByTestId('report-dialog-did:plc:guest')).toBeInTheDocument();
+    // The dialog never calls .focus() on open, so a real user's Escape
+    // press reaches it as an event outside its own subtree — a listener
+    // on the dialog's own root would never see this.
+    fireEvent.keyDown(document.body, { key: 'Escape' });
+    expect(screen.queryByTestId('report-dialog-did:plc:guest')).not.toBeInTheDocument();
+  });
+
   it('gives the name/handle wrapper a full width instead of centering by content, so truncate can clip (issue #213)', () => {
     render(<SpeakerCard {...baseProps()} />);
     const nameSpan = screen.getByTestId('speaker-name-did:plc:guest');

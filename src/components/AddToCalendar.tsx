@@ -92,6 +92,9 @@ export function AddToCalendar({
         Add to calendar
       </button>
       {open ? (
+        // Stops a mousedown on the menu from bubbling past it; not a user
+        // interaction of its own, so it needs no keyboard equivalent.
+        // eslint-disable-next-line jsx-a11y/no-static-element-interactions
         <div
           ref={menuRef}
           className="absolute left-0 top-full z-20 mt-2 w-56 rounded-md border border-[var(--color-border)] bg-[var(--color-surface)] p-2 text-sm shadow-lg"

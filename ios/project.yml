@@ -38,6 +38,10 @@ targets:
         UIBackgroundModes: [audio, fetch]
         BGTaskSchedulerPermittedIdentifiers: [radio.rabble.ios.reminders]
         NSMicrophoneUsageDescription: Rabble uses the microphone when you speak on stage.
+        # Never used, but the LiveKit SDK links AVCaptureDevice and App Store
+        # Connect rejects a binary that references the camera without a purpose
+        # string (ITMS-90683, issue #273).
+        NSCameraUsageDescription: Rabble does not use the camera; this text is required because the audio library can access it.
         NSAppTransportSecurity:
           NSAllowsLocalNetworking: true
         RabbleBaseURL: $(RABBLE_BASE_URL)

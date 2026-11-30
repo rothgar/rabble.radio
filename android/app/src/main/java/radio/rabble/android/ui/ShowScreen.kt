@@ -87,8 +87,13 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.role
+import androidx.compose.ui.semantics.selected
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.platform.LocalContext
@@ -1037,7 +1042,12 @@ private fun RoomPanel(
                             color = RabbleColors.TextSecondary,
                         )
                         if (signedIn) {
-                            Button(onClick = onToggleRemind, enabled = !remindBusy, modifier = Modifier.fillMaxWidth().height(48.dp)) {
+                            Button(
+                                onClick = onToggleRemind,
+                                enabled = !remindBusy,
+                                modifier = Modifier.fillMaxWidth().height(48.dp)
+                                    .semantics { stateDescription = if (reminded) "On" else "Off" },
+                            ) {
                                 Icon(if (reminded) Icons.Filled.NotificationsActive else Icons.Outlined.Notifications, contentDescription = null)
                                 Spacer(Modifier.width(8.dp))
                                 Text(if (remindBusy) "Saving…" else if (reminded) "You'll be notified" else "Notify me")
@@ -1053,7 +1063,12 @@ private fun RoomPanel(
                         }
                         if (signedIn) {
                             val hostName = show.host.displayName ?: "@${show.host.handle}"
-                            OutlinedButton(onClick = onToggleHostFollow, enabled = !hostFollowBusy, modifier = Modifier.fillMaxWidth().height(48.dp)) {
+                            OutlinedButton(
+                                onClick = onToggleHostFollow,
+                                enabled = !hostFollowBusy,
+                                modifier = Modifier.fillMaxWidth().height(48.dp)
+                                    .semantics { stateDescription = if (hostFollowing) "On" else "Off" },
+                            ) {
                                 Icon(if (hostFollowing) Icons.Filled.NotificationsActive else Icons.Outlined.Notifications, contentDescription = null)
                                 Spacer(Modifier.width(8.dp))
                                 Text(if (hostFollowBusy) "Saving…" else if (hostFollowing) "Following $hostName" else "Follow $hostName")
@@ -1066,7 +1081,12 @@ private fun RoomPanel(
                             )
                         }
                         if (signedIn && show.isNamedShow) {
-                            OutlinedButton(onClick = onToggleShowFollow, enabled = !showFollowBusy, modifier = Modifier.fillMaxWidth().height(48.dp)) {
+                            OutlinedButton(
+                                onClick = onToggleShowFollow,
+                                enabled = !showFollowBusy,
+                                modifier = Modifier.fillMaxWidth().height(48.dp)
+                                    .semantics { stateDescription = if (showFollowing) "On" else "Off" },
+                            ) {
                                 Icon(if (showFollowing) Icons.Filled.NotificationsActive else Icons.Outlined.Notifications, contentDescription = null)
                                 Spacer(Modifier.width(8.dp))
                                 Text(if (showFollowBusy) "Saving…" else if (showFollowing) "Following ${show.title}" else "Follow ${show.title}")
@@ -1242,8 +1262,10 @@ private fun MusicListenerTile(isHost: Boolean, onInvite: () -> Unit) {
         horizontalAlignment = Alignment.CenterHorizontally,
         modifier = Modifier
             .width(60.dp)
-            .then(if (isHost) Modifier.clickable(onClick = onInvite) else Modifier)
-            .semantics { contentDescription = if (isHost) "Invite music back to the stage" else "Music" },
+            .then(if (isHost) Modifier.clickable(role = Role.Button, onClick = onInvite) else Modifier)
+            .clearAndSetSemantics {
+                contentDescription = if (isHost) "Invite music back to the stage" else "Music"
+            },
     ) {
         Box(
             modifier = Modifier.size(44.dp).clip(CircleShape).background(RabbleColors.Ink),
@@ -1267,7 +1289,16 @@ private fun MusicListenerTile(isHost: Boolean, onInvite: () -> Unit) {
 @Composable
 private fun MemberTile(member: RoomMember, large: Boolean, onAvatarCentre: (Offset) -> Unit) {
     val size = if (large) 64 else 44
-    Column(horizontalAlignment = Alignment.CenterHorizontally, modifier = Modifier.width((size + 16).dp)) {
+    val description = buildString {
+        append(if (member.isLocal) "You" else member.name)
+        if (member.isHost) append(", host")
+        if (member.handRaised) append(", hand raised")
+        if (member.onStage && !member.micOn) append(", muted")
+    }
+    Column(
+        horizontalAlignment = Alignment.CenterHorizontally,
+        modifier = Modifier.width((size + 16).dp).clearAndSetSemantics { contentDescription = description },
+    ) {
         Box(
             contentAlignment = Alignment.BottomEnd,
             modifier = Modifier.onGloballyPositioned { coords ->
@@ -1340,7 +1371,8 @@ private fun ReactionBar(
                         .size(52.dp)
                         .clip(CircleShape)
                         .background(RabbleColors.SurfaceRaised)
-                        .clickable { onReact(emoji) },
+                        .clickable(role = Role.Button) { onReact(emoji) }
+                        .clearAndSetSemantics { contentDescription = "React with $emoji" },
                     contentAlignment = Alignment.Center,
                 ) {
                     Text(emoji, fontSize = 26.sp, color = RabbleColors.Text)
@@ -1353,8 +1385,11 @@ private fun ReactionBar(
                         .clip(CircleShape)
                         .background(if (handRaised) RabbleColors.Highlight else RabbleColors.SurfaceRaised)
                         .border(if (handRaised) 2.dp else 0.dp, if (handRaised) RabbleColors.Border else RabbleColors.SurfaceRaised, CircleShape)
-                        .clickable(onClick = onToggleHand)
-                        .semantics { contentDescription = if (handRaised) "Lower hand" else "Raise hand to speak" },
+                        .clickable(role = Role.Button, onClick = onToggleHand)
+                        .clearAndSetSemantics {
+                            contentDescription = if (handRaised) "Lower hand" else "Raise hand to speak"
+                            stateDescription = if (handRaised) "On" else "Off"
+                        },
                     contentAlignment = Alignment.Center,
                 ) {
                     Text("✋", fontSize = 26.sp)
@@ -1365,7 +1400,7 @@ private fun ReactionBar(
                     .size(52.dp)
                     .clip(CircleShape)
                     .background(RabbleColors.Live.copy(alpha = 0.18f))
-                    .clickable(onClick = onLeave),
+                    .clickable(role = Role.Button, onClick = onLeave),
                 contentAlignment = Alignment.Center,
             ) {
                 Icon(Icons.AutoMirrored.Filled.ExitToApp, contentDescription = "Leave the show", tint = RabbleColors.Live)
@@ -1580,8 +1615,10 @@ private fun MusicTile(
                     .size(64.dp)
                     .clip(CircleShape)
                     .background(RabbleColors.Ink)
-                    .then(if (canPick) Modifier.clickable { menuOpen = true } else Modifier)
-                    .semantics { contentDescription = if (canPick) "Music actions" else "Music" },
+                    .then(if (canPick) Modifier.clickable(role = Role.Button) { menuOpen = true } else Modifier)
+                    .semantics {
+                        contentDescription = (if (canPick) "Music actions" else "Music") + if (!playing) ", muted" else ""
+                    },
                 contentAlignment = Alignment.Center,
             ) {
                 Icon(
@@ -1595,7 +1632,8 @@ private fun MusicTile(
                     Modifier
                         .size(18.dp)
                         .clip(RoundedCornerShape(9.dp))
-                        .background(RabbleColors.Surface),
+                        .background(RabbleColors.Surface)
+                        .clearAndSetSemantics {},
                     contentAlignment = Alignment.Center,
                 ) { Text("🔇", fontSize = 10.sp) }
             }
@@ -1613,6 +1651,7 @@ private fun MusicTile(
                             enabled = !busy,
                             trailingIcon = { if (m.id == mood?.id) Text("✓") },
                             onClick = { onPick(m.id); menuOpen = false },
+                            modifier = Modifier.semantics { selected = m.id == mood?.id },
                         )
                     }
                     if (mood != null) {
@@ -1747,6 +1786,10 @@ internal fun ReplayPanel(title: String, subtitle: String?, replay: Replay, audio
                             }
                         },
                         enabled = prepared && durationMs > 0,
+                        modifier = Modifier.semantics {
+                            contentDescription = "Playback position"
+                            stateDescription = "${formatClock(positionMs)} of ${formatClock(durationMs)}"
+                        },
                     )
                     Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
                         Text(formatClock(positionMs), color = RabbleColors.TextSecondary, style = MaterialTheme.typography.labelSmall)

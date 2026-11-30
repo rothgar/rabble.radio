@@ -46,6 +46,7 @@ import androidx.compose.ui.graphics.StrokeJoin
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.drawscope.scale
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
@@ -200,8 +201,8 @@ fun HostAvatarButton(
         size = maxOf(size, 44),
         ring = if (following) RabbleColors.Accent else null,
         modifier = Modifier
-            .clickable(enabled = !busy, onClick = onToggle)
-            .semantics {
+            .clickable(enabled = !busy, role = Role.Button, onClick = onToggle)
+            .clearAndSetSemantics {
                 contentDescription = if (following) "Following $name. Tap to unfollow." else "Follow $name"
             },
     )
@@ -294,7 +295,7 @@ fun HostRow(hosts: List<PublicHost>) {
 @Composable
 fun ShowCard(show: Show, api: RabbleApi, signedIn: Boolean, viewerDid: String?, onOpen: (String) -> Unit) {
     val (following, busy, toggle) = rememberHostFollowToggle(api, show.host.did, show.hostSubscribed)
-    Card(Modifier.clickable { onOpen(show.id) }) {
+    Card(Modifier.clickable(role = Role.Button) { onOpen(show.id) }) {
         Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
             Row(verticalAlignment = Alignment.CenterVertically) {
                 HostAvatarButton(show.host, signedIn && show.host.did != viewerDid, following, busy, toggle)

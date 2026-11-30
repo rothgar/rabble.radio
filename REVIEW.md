@@ -551,7 +551,30 @@ code, and mistakes already made there.
   `Modifier.clearAndSetSemantics { contentDescription = "..." }`
   (`androidx.compose.ui.semantics.clearAndSetSemantics`) instead. Hit when
   porting iOS's `Wordmark` (icon + text, one accessibility element) to
-  Android's `Wordmark` in `Common.kt` for issue #157.
+  Android's `Wordmark` in `Common.kt` for issue #157. `HostAvatarButton` had
+  the same shape (the `Avatar` it wraps falls back to a `Text(initials)`
+  child with no `avatarUrl`), caught and fixed the same way in issue #280's
+  review.
+
+## android/.../ui/ShowScreen.kt (accessibility pass: grep every `.clickable(` in a touched composable)
+
+- When adding `role = Role.Button` to hand-rolled clickables in a Compose
+  file, check every `.clickable(` call site in each touched composable
+  individually (`grep -n '.clickable(' <file>`), not just the first or most
+  visible one. Issue #280's audit fixed the `ReactionBar`'s `REACTIONS`
+  emoji buttons but missed the hand-raise toggle and the Leave button sitting
+  in the same function, both also hand-rolled `Box` + `.clickable`.
+- A `.clickable(...)` merges its descendants' own semantics into the same
+  node (`mergeDescendants = true` internally) — chaining a plain
+  `.semantics { contentDescription = "..." }` after it does not replace a
+  child `Text`'s own text, it accumulates alongside it, so TalkBack
+  announces both (e.g. "React with 👍, 👍"). Use
+  `.clearAndSetSemantics { contentDescription = "..." }` instead whenever a
+  clickable's only descendant is a `Text`/emoji glyph that isn't itself the
+  wanted label (same mechanism as the `Common.kt` Wordmark note above). A
+  clickable whose only descendant is an `Icon(contentDescription = null)` or
+  whose descendant text already *is* the wanted label (`StationChip`,
+  `ShowCard`) has nothing to double up and doesn't need this.
 
 ## src/lib/admin.ts (getPlatformActivity week-bucket boundary)
 

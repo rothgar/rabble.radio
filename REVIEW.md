@@ -835,7 +835,7 @@ to edge.
   includes the live value. Caught in #253's design-system review before
   shipping. Give an editable field a `label` for this; reserve a raw
   `contentDescription` override for non-editable, icon-only controls (the
-  "Pick a recent show to start" button a few lines below it in this file).
+  appearance toggle's `IconButton` in this same file, `ThemeAction`, is one).
 
 ## android/.../ui/HomeScreen.kt (debounced search: don't swallow CancellationException)
 

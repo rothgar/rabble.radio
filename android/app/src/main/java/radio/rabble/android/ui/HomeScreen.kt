@@ -19,8 +19,6 @@ import androidx.compose.foundation.lazy.grid.GridItemSpan
 import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
 import androidx.compose.foundation.lazy.grid.items
 import androidx.compose.material3.Button
-import androidx.compose.material3.DropdownMenu
-import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
@@ -44,8 +42,6 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.semantics.Role
-import androidx.compose.ui.semantics.contentDescription
-import androidx.compose.ui.semantics.semantics
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.Icon
 import androidx.compose.material.icons.outlined.LightMode
@@ -94,7 +90,6 @@ fun HomeScreen(
     val scope = rememberCoroutineScope()
     var state by remember { mutableStateOf<HomeState>(HomeState.Loading) }
     var me by remember { mutableStateOf<Me?>(null) }
-    var hostedShows by remember { mutableStateOf<List<Show>>(emptyList()) }
     var reload by remember { mutableStateOf(0) }
     var starting by remember { mutableStateOf(false) }
     var startError by remember { mutableStateOf<String?>(null) }
@@ -129,16 +124,14 @@ fun HomeScreen(
         // Keep the current list on screen while it refreshes (after sign-in,
         // or a pull to refresh); only the very first load shows the spinner.
         if (state !is HomeState.Ready) state = HomeState.Loading else isRefreshing = true
-        // Profile, hosted shows and listing are independent requests; fetch them together.
+        // Profile and listing are independent requests; fetch them together.
         val meDeferred = async { if (session.hasSession()) runCatching { api.me() }.getOrNull() else null }
-        val myShowsDeferred = async { if (session.hasSession()) runCatching { api.myShows() }.getOrNull() else null }
         state = try {
             HomeState.Ready(api.listShows())
         } catch (e: Exception) {
             if (state is HomeState.Ready) state else HomeState.Failed(e.message ?: "Could not load shows.")
         }
         me = meDeferred.await()
-        hostedShows = myShowsDeferred.await()?.hosted ?: emptyList()
         isRefreshing = false
     }
 
@@ -189,7 +182,6 @@ fun HomeScreen(
                 api = api,
                 signedIn = me != null,
                 viewerDid = me?.did,
-                hostedShows = hostedShows,
                 starting = starting,
                 startError = startError,
                 padding = padding,
@@ -215,7 +207,6 @@ private fun HomeContent(
     api: RabbleApi,
     signedIn: Boolean,
     viewerDid: String?,
-    hostedShows: List<Show>,
     starting: Boolean,
     startError: String?,
     padding: PaddingValues,
@@ -296,7 +287,7 @@ private fun HomeContent(
             }
         }
         item(span = { GridItemSpan(maxLineSpan) }) {
-            StartShowCard(signedIn, hostedShows, starting, startError, onStartShow, onLogin)
+            StartShowCard(signedIn, starting, startError, onStartShow, onLogin)
         }
         if (shows.isEmpty()) {
             item(span = { GridItemSpan(maxLineSpan) }) {
@@ -349,9 +340,6 @@ private fun HomeContent(
     }
 }
 
-/** How many recent shows the picker lists. */
-private const val MAX_RECENT_SHOWS = 8
-
 /** Matches the web SearchBox's debounce (src/components/SearchBox.tsx). */
 private const val SEARCH_DEBOUNCE_MS = 250L
 
@@ -378,13 +366,11 @@ private fun SearchField(query: String, onQueryChange: (String) -> Unit) {
 @Composable
 private fun StartShowCard(
     signedIn: Boolean,
-    hostedShows: List<Show>,
     starting: Boolean,
     error: String?,
     onStart: (String?) -> Unit,
     onLogin: () -> Unit,
 ) {
-    var menuOpen by remember { mutableStateOf(false) }
     Card {
         Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
             Text("Go live from your phone", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold)
@@ -394,64 +380,7 @@ private fun StartShowCard(
                 color = RabbleColors.TextSecondary,
                 style = MaterialTheme.typography.bodySmall,
             )
-            if (signedIn && hostedShows.size > 1) {
-                Row(Modifier.fillMaxWidth()) {
-                    Button(
-                        onClick = { onStart(null) },
-                        enabled = !starting,
-                        modifier = Modifier.weight(1f).height(48.dp),
-                    ) {
-                        Text(if (starting) "Starting…" else "Start a show")
-                    }
-                    Box {
-                        OutlinedButton(
-                            onClick = { menuOpen = true },
-                            enabled = !starting,
-                            modifier = Modifier
-                                .width(48.dp).height(48.dp).padding(start = 1.dp)
-                                .semantics { contentDescription = "Pick a recent show to start" },
-                        ) {
-                            Text("▾")
-                        }
-                        DropdownMenu(expanded = menuOpen, onDismissRequest = { menuOpen = false }) {
-                            Text(
-                                "Your recent shows",
-                                modifier = Modifier.padding(horizontal = 12.dp, vertical = 4.dp),
-                                style = MaterialTheme.typography.labelSmall,
-                                color = RabbleColors.TextSecondary,
-                                fontWeight = FontWeight.SemiBold,
-                            )
-                            hostedShows.take(MAX_RECENT_SHOWS).forEach { show ->
-                                DropdownMenuItem(
-                                    text = {
-                                        Column {
-                                            Row(verticalAlignment = Alignment.CenterVertically) {
-                                                Text(show.title, maxLines = 1)
-                                                if (show.isLive) {
-                                                    Spacer(Modifier.width(6.dp))
-                                                    LiveBadge()
-                                                }
-                                            }
-                                            if (show.tags.isNotEmpty()) {
-                                                Text(
-                                                    show.tags.joinToString(" · "),
-                                                    color = RabbleColors.TextSecondary,
-                                                    style = MaterialTheme.typography.labelSmall,
-                                                    maxLines = 1,
-                                                )
-                                            }
-                                        }
-                                    },
-                                    onClick = {
-                                        menuOpen = false
-                                        onStart(show.id)
-                                    },
-                                )
-                            }
-                        }
-                    }
-                }
-            } else if (signedIn) {
+            if (signedIn) {
                 Button(onClick = { onStart(null) }, enabled = !starting, modifier = Modifier.fillMaxWidth().height(48.dp)) {
                     Text(if (starting) "Starting…" else "Start a show")
                 }

@@ -55,8 +55,8 @@ targets:
         # the server checks against its own CRASH_REPORT_SECRET once the
         # owner sets one (docs/DEPLOY.md); empty until then, on both sides.
         RABBLE_CRASH_SECRET: ""
-        TARGETED_DEVICE_FAMILY: "1"
-        INFOPLIST_KEY_UISupportedInterfaceOrientations: UIInterfaceOrientationPortrait
+        TARGETED_DEVICE_FAMILY: "1,2"
+        INFOPLIST_KEY_UISupportedInterfaceOrientations: UIInterfaceOrientationPortrait UIInterfaceOrientationPortraitUpsideDown UIInterfaceOrientationLandscapeLeft UIInterfaceOrientationLandscapeRight
   RabbleUITests:
     type: ui-testing-bundle
     platform: iOS

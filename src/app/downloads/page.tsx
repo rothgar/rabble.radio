@@ -12,7 +12,7 @@ import { ANDROID_APK_PATH, TESTFLIGHT_URL } from '@/lib/apps';
 
 export const metadata: Metadata = {
   title: 'Get the Rabble app',
-  description: 'Rabble Radio for iPhone (TestFlight) and Android (APK).',
+  description: 'Rabble Radio for iPhone and iPad (TestFlight) and Android (APK).',
 };
 
 export default function DownloadsPage(): ReactElement {
@@ -30,10 +30,10 @@ export default function DownloadsPage(): ReactElement {
 
         <Card data-testid="download-ios">
           <div className="flex flex-col gap-3">
-            <h2 className="text-heading">iPhone</h2>
+            <h2 className="text-heading">iPhone & iPad</h2>
             <ol className="list-decimal space-y-1 pl-5 text-body text-[var(--color-text-secondary)]">
               <li>Install Apple&apos;s free TestFlight app from the App Store.</li>
-              <li>Open the link below on your iPhone and tap Install.</li>
+              <li>Open the link below on your iPhone or iPad and tap Install.</li>
               <li>TestFlight updates the app whenever a new build lands.</li>
             </ol>
             <Button href={TESTFLIGHT_URL} size="lg" data-testid="download-ios-link">

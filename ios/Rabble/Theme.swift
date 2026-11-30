@@ -199,6 +199,24 @@ enum Tags {
 /// Widest a column of cards should grow before it reads as stretched.
 let contentMaxWidth: CGFloat = 1040
 
+/// Show card columns: one on a phone, more as the window grows, mirroring
+/// Android's `GridCells.Adaptive(minSize = 320.dp)`.
+let showCardGridColumns: [GridItem] = [GridItem(.adaptive(minimum: 320), spacing: 16, alignment: .top)]
+
+/// Widest the show room's reaction bar should grow: full width reads as a
+/// toolbar on a phone, but spread across an iPad's width the five circles
+/// sit far apart from the content column they act on.
+let reactionBarMaxWidth: CGFloat = 480
+
+extension EnvironmentValues {
+    /// True on iPad, in Split View or Stage Manager windows at least as wide
+    /// as the Fold's inner display, and on any future large or unfolded
+    /// window — read from the window's actual width, not the device idiom,
+    /// so a folding phone's cover and inner screens each get the right
+    /// layout. Mirrors Android's `isWideScreen()` (screenWidthDp >= 600).
+    var isWideScreen: Bool { horizontalSizeClass == .regular }
+}
+
 struct CardStyle: ViewModifier {
     func body(content: Content) -> some View {
         content

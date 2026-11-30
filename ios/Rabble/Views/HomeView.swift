@@ -143,15 +143,21 @@ struct HomeView: View {
                 if !forYou.isEmpty {
                     SectionLabel(text: "FOR YOU").padding(.top, 8)
                     Text("Hosts you follow on Bluesky, and rooms your follows are in.").font(RabbleFont.style(.caption)).foregroundStyle(RabbleColors.textSecondary)
-                    ForEach(forYou) { show in showLink(show) }
+                    LazyVGrid(columns: showCardGridColumns, alignment: .leading, spacing: 12) {
+                        ForEach(forYou) { show in showLink(show) }
+                    }
                 }
                 if !onAir.isEmpty {
                     SectionLabel(text: "ON AIR NOW").padding(.top, 8)
-                    ForEach(onAir) { show in showLink(show) }
+                    LazyVGrid(columns: showCardGridColumns, alignment: .leading, spacing: 12) {
+                        ForEach(onAir) { show in showLink(show) }
+                    }
                 }
                 if !offAir.isEmpty {
                     SectionLabel(text: onAir.isEmpty ? "POPULAR SHOWS" : "POPULAR · OFF AIR & UPCOMING").padding(.top, 8)
-                    ForEach(offAir) { show in showLink(show) }
+                    LazyVGrid(columns: showCardGridColumns, alignment: .leading, spacing: 12) {
+                        ForEach(offAir) { show in showLink(show) }
+                    }
                 }
                 if !stations.isEmpty {
                     SectionLabel(text: "STATIONS").padding(.top, 16)

@@ -33,7 +33,7 @@ struct SearchView: View {
 
     private var searchField: some View {
         HStack(spacing: 8) {
-            Image(systemName: "magnifyingglass").foregroundStyle(RabbleColors.textTertiary)
+            Image(systemName: "magnifyingglass").foregroundStyle(RabbleColors.textTertiary).accessibilityHidden(true)
             TextField("Search shows, topics, hosts…", text: $query)
                 .textFieldStyle(.plain)
                 .autocorrectionDisabled()

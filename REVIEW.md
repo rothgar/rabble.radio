@@ -840,6 +840,25 @@ code, and mistakes already made there.
   added to this same generic list card needs the same `viewerDid`
   comparison, not just a signed-in boolean.
 
+## ios/Rabble/Views/FeedbackView.swift (selection conveyed by tint alone)
+
+- A control whose selected state is set only through `.tint(...)` (or another
+  colour-only cue) carries no accessibility signal at all: VoiceOver reads a
+  `Button` by its label text regardless of which tint it was given, so a row
+  of mutually-exclusive choices styled this way announces identically
+  whichever one is picked. `FeedbackSheet`'s category picker (issue #281) hit
+  this — `category == value` only ever reached `.tint()`, never an
+  accessibility trait — while the same screen's `TextEditor` two lines below
+  got a real `.accessibilityLabel` fix in the same change, because an issue
+  audit tends to fix what it was pointed at, not every selection-by-tint
+  control nearby. Fixed with
+  `.accessibilityAddTraits(category == value ? .isSelected : [])`, mirroring
+  `ShowView.swift`'s existing `handRaised ? .isSelected : []` pattern on the
+  raise-hand button. Any future accessibility pass through a screen should
+  grep that screen for `.tint(` driven by a selection boolean, not just the
+  icon-only controls an issue happened to name — this one was caught by
+  review, not by the audit that opened the issue.
+
 ## src/lib/feed-token.ts (token mint race)
 
 - `getOrCreateFollowingFeedToken` mints a listener's feed-capability token

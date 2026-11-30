@@ -891,6 +891,8 @@ struct ReplayPanel: View {
                         in: 0...1
                     )
                     .disabled(player.duration <= 0)
+                    .accessibilityLabel("Playback position")
+                    .accessibilityValue("\(formatClock(player.position)) of \(formatClock(player.duration))")
                     HStack {
                         Text(formatClock(player.position))
                         Spacer()

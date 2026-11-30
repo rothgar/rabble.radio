@@ -15,7 +15,7 @@ import { StationCard } from '@/components/StationCard';
 import { StationSuggestionCard } from '@/components/StationSuggestionCard';
 import { SiteHeader } from '@/components/SiteHeader';
 import { Footer } from '@/components/Footer';
-import { StartShowMenu } from '@/components/StartShowMenu';
+import { StartShowButton } from '@/components/StartShowButton';
 import { Button, PageLayout } from '@/components/ui';
 
 export const dynamic = 'force-dynamic';
@@ -70,7 +70,7 @@ export default async function StationsPage(): Promise<ReactElement> {
           </div>
           {user ? (
             <div data-testid="stations-start-show">
-              <StartShowMenu size="lg" />
+              <StartShowButton size="lg" />
             </div>
           ) : null}
         </header>
@@ -86,7 +86,7 @@ export default async function StationsPage(): Promise<ReactElement> {
               up to 3 tags to get listed here.
             </p>
             {user ? (
-              <StartShowMenu size="lg" />
+              <StartShowButton size="lg" />
             ) : (
               <Button href="/login?next=%2Fstations" size="lg" data-testid="create-show-link">
                 Sign in to start a show

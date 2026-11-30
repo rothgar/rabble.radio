@@ -141,10 +141,14 @@ code, and mistakes already made there.
 
 ## src/components (split buttons)
 
+No current caller (`StartShowMenu`, the last one, was removed by issue #292);
+keep this note for the next component that stacks two bordered buttons edge
+to edge.
+
 - `Button`'s bordered variants (`primary`, `secondary`, `accent`, `danger`)
   each render a complete 1.5px outline on all four sides; two of them placed
-  edge to edge (a main action plus a chevron, as in `StartShowMenu`) stack
-  their touching borders into a ~3px seam instead of the brand's single
+  edge to edge (a main action plus a chevron) stack their touching borders
+  into a ~3px seam instead of the brand's single
   1.5px/2px outline, and an explicit `border-l` on the second button doubles
   down on it rather than fixing it. Collapse the seam with `-ml-px` on the
   second button (standard adjoining-button trick: it overlaps the shared

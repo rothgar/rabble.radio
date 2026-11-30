@@ -854,7 +854,7 @@ fun ShowScreen(app: RabbleApp, showId: String, sessionVersion: Int, onLogin: () 
                                 isHost = isHostOfShow,
                                 onInviteMusic = { setMusicOnStage(true) },
                             )
-                        } else if (isWideScreen()) {
+                        } else if (isWideScreen() && !showReplay) {
                             Card {
                                 Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
                                     Text("THE ROOM", style = MaterialTheme.typography.labelSmall, color = RabbleColors.TextSecondary, fontWeight = FontWeight.SemiBold)

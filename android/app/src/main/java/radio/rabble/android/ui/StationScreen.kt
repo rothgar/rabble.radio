@@ -32,8 +32,11 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
+import radio.rabble.android.R
 import radio.rabble.android.data.Me
 import radio.rabble.android.data.RabbleApi
 import radio.rabble.android.data.SessionStore
@@ -48,6 +51,7 @@ sealed interface StationState {
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun StationScreen(api: RabbleApi, session: SessionStore, tag: String, onOpenShow: (String) -> Unit, onBack: () -> Unit) {
+    val context = LocalContext.current
     var state by remember { mutableStateOf<StationState>(StationState.Loading) }
     var reload by remember { mutableStateOf(0) }
     var isRefreshing by remember { mutableStateOf(false) }
@@ -62,7 +66,7 @@ fun StationScreen(api: RabbleApi, session: SessionStore, tag: String, onOpenShow
         state = try {
             StationState.Ready(api.showsForStation(tag))
         } catch (e: Exception) {
-            if (state is StationState.Ready) state else StationState.Failed(e.message ?: "Could not load this station.")
+            if (state is StationState.Ready) state else StationState.Failed(e.message ?: context.getString(R.string.station_error_load))
         }
         isRefreshing = false
     }
@@ -74,7 +78,7 @@ fun StationScreen(api: RabbleApi, session: SessionStore, tag: String, onOpenShow
                 colors = TopAppBarDefaults.topAppBarColors(containerColor = RabbleColors.Bg),
                 navigationIcon = {
                     IconButton(onClick = onBack) {
-                        Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = "Back")
+                        Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = stringResource(R.string.back))
                     }
                 },
                 title = { Text(tag, fontWeight = FontWeight.SemiBold) },
@@ -108,8 +112,8 @@ private fun ShowList(
             verticalArrangement = Arrangement.Center,
             horizontalAlignment = Alignment.CenterHorizontally,
         ) {
-            Text("No shows in this station yet.", style = MaterialTheme.typography.titleMedium)
-            Text("When a host tags a show with $tag, it will appear here.", color = RabbleColors.TextSecondary, modifier = Modifier.padding(top = 8.dp))
+            Text(stringResource(R.string.station_empty_title), style = MaterialTheme.typography.titleMedium)
+            Text(stringResource(R.string.station_empty_body, tag), color = RabbleColors.TextSecondary, modifier = Modifier.padding(top = 8.dp))
         }
         return
     }

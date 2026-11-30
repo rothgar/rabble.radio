@@ -51,6 +51,7 @@ import androidx.compose.ui.graphics.StrokeJoin
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.drawscope.scale
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.contentDescription
@@ -61,6 +62,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.unit.Dp
 import kotlinx.coroutines.launch
+import radio.rabble.android.R
 import radio.rabble.android.Reminders
 import radio.rabble.android.data.Diagnostics
 import radio.rabble.android.data.PublicHost
@@ -81,14 +83,14 @@ fun ErrorPanel(message: String, onRetry: () -> Unit) {
         verticalArrangement = Arrangement.Center,
         horizontalAlignment = Alignment.CenterHorizontally,
     ) {
-        Text("Something went wrong", style = MaterialTheme.typography.titleMedium)
+        Text(stringResource(R.string.error_title), style = MaterialTheme.typography.titleMedium)
         Text(
             message,
             color = RabbleColors.TextSecondary,
             textAlign = TextAlign.Center,
             modifier = Modifier.padding(top = 8.dp, bottom = 16.dp),
         )
-        Button(onClick = onRetry) { Text("Retry") }
+        Button(onClick = onRetry) { Text(stringResource(R.string.action_retry)) }
     }
 }
 
@@ -136,13 +138,14 @@ fun Monogram(size: Dp = 28.dp, letter: Color = RabbleColors.Ink, wave: Color = R
 /** Monogram plus the lower-case "rabble radio" wordmark, one accessibility element. */
 @Composable
 fun Wordmark(monogramSize: Dp = 36.dp) {
+    val wordmarkDescription = stringResource(R.string.wordmark_content_description)
     Row(
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(8.dp),
-        modifier = Modifier.clearAndSetSemantics { contentDescription = "Rabble Radio" },
+        modifier = Modifier.clearAndSetSemantics { contentDescription = wordmarkDescription },
     ) {
         Monogram(size = monogramSize)
-        Text("rabble radio", style = MaterialTheme.typography.headlineSmall)
+        Text(stringResource(R.string.wordmark_text), style = MaterialTheme.typography.headlineSmall)
     }
 }
 
@@ -200,6 +203,7 @@ fun HostAvatarButton(
         return
     }
     val name = host.displayName ?: "@${host.handle}"
+    val toggleDescription = if (following) stringResource(R.string.host_following_desc, name) else stringResource(R.string.host_follow_desc, name)
     Avatar(
         name = host.displayName ?: host.handle,
         avatarUrl = host.avatarUrl,
@@ -208,7 +212,7 @@ fun HostAvatarButton(
         modifier = Modifier
             .clickable(enabled = !busy, role = Role.Button, onClick = onToggle)
             .clearAndSetSemantics {
-                contentDescription = if (following) "Following $name. Tap to unfollow." else "Follow $name"
+                contentDescription = toggleDescription
             },
     )
 }
@@ -256,7 +260,7 @@ fun LiveBadge() {
             .border(1.dp, RabbleColors.Live, RoundedCornerShape(999.dp))
             .padding(horizontal = 10.dp, vertical = 4.dp)
     ) {
-        Text("ON AIR", color = RabbleColors.Live, fontWeight = FontWeight.SemiBold, style = MaterialTheme.typography.labelSmall)
+        Text(stringResource(R.string.on_air_badge), color = RabbleColors.Live, fontWeight = FontWeight.SemiBold, style = MaterialTheme.typography.labelSmall)
     }
 }
 
@@ -311,9 +315,9 @@ fun ShowCard(show: Show, api: RabbleApi, signedIn: Boolean, viewerDid: String?, 
                 }
                 when {
                     show.isLive -> LiveBadge()
-                    show.replay != null -> Pill("Replay")
-                    show.status == "scheduled" -> Pill(if (show.reminded) "Scheduled · 🔔" else "Scheduled")
-                    else -> Pill(if (show.reminded) "Off air · 🔔" else "Off air")
+                    show.replay != null -> Pill(stringResource(R.string.pill_replay))
+                    show.status == "scheduled" -> Pill(if (show.reminded) stringResource(R.string.pill_scheduled_reminded) else stringResource(R.string.pill_scheduled))
+                    else -> Pill(if (show.reminded) stringResource(R.string.pill_off_air_reminded) else stringResource(R.string.pill_off_air))
                 }
             }
             if (show.hostFollowed || show.followedInRoom.isNotEmpty()) {
@@ -326,9 +330,9 @@ fun ShowCard(show: Show, api: RabbleApi, signedIn: Boolean, viewerDid: String?, 
                     val first = show.followedInRoom.firstOrNull()
                     Text(
                         when {
-                            first != null && show.followedInRoom.size == 1 -> "${first.displayName ?: "@" + first.handle} is in the room"
-                            first != null -> "${first.displayName ?: "@" + first.handle} and ${show.followedInRoom.size - 1} more you follow are here"
-                            else -> "You follow the host"
+                            first != null && show.followedInRoom.size == 1 -> stringResource(R.string.show_followed_single, first.displayName ?: "@" + first.handle)
+                            first != null -> stringResource(R.string.show_followed_multiple, first.displayName ?: "@" + first.handle, show.followedInRoom.size - 1)
+                            else -> stringResource(R.string.show_follow_host_only)
                         },
                         color = RabbleColors.Accent,
                         style = MaterialTheme.typography.labelSmall,
@@ -337,9 +341,9 @@ fun ShowCard(show: Show, api: RabbleApi, signedIn: Boolean, viewerDid: String?, 
                 }
             }
             Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-                Text("${show.listenerCount} listening", color = RabbleColors.TextSecondary, style = MaterialTheme.typography.labelSmall)
-                Text("${show.speakerCount} on stage", color = RabbleColors.TextSecondary, style = MaterialTheme.typography.labelSmall)
-                Text("${show.reactionCount} reactions", color = RabbleColors.TextSecondary, style = MaterialTheme.typography.labelSmall)
+                Text(stringResource(R.string.count_listening, show.listenerCount), color = RabbleColors.TextSecondary, style = MaterialTheme.typography.labelSmall)
+                Text(stringResource(R.string.count_on_stage, show.speakerCount), color = RabbleColors.TextSecondary, style = MaterialTheme.typography.labelSmall)
+                Text(stringResource(R.string.count_reactions, show.reactionCount), color = RabbleColors.TextSecondary, style = MaterialTheme.typography.labelSmall)
             }
             if (show.tags.isNotEmpty()) {
                 Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) { show.tags.forEach { Pill(it) } }

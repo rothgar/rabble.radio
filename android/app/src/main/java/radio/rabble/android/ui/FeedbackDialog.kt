@@ -4,6 +4,7 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.Feedback
 import androidx.compose.material3.AlertDialog
@@ -23,19 +24,19 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
 import kotlinx.coroutines.launch
+import radio.rabble.android.R
 import radio.rabble.android.data.Diagnostics
 import radio.rabble.android.data.RabbleApi
-
-private val CATEGORIES = listOf("problem" to "Something's broken", "idea" to "Suggestion", "other" to "Other")
 
 /** Top-bar entry point: tap to open the report dialog. */
 @Composable
 fun FeedbackAction(api: RabbleApi, showId: String? = null) {
     var open by remember { mutableStateOf(false) }
     IconButton(onClick = { open = true }) {
-        Icon(Icons.Outlined.Feedback, contentDescription = "Report a problem", tint = RabbleColors.TextSecondary)
+        Icon(Icons.Outlined.Feedback, contentDescription = stringResource(R.string.feedback_report_a_problem), tint = RabbleColors.TextSecondary)
     }
     if (open) FeedbackDialog(api = api, showId = showId, onDismiss = { open = false })
 }
@@ -53,10 +54,17 @@ fun FeedbackDialog(api: RabbleApi, showId: String?, onDismiss: () -> Unit) {
     var busy by remember { mutableStateOf(false) }
     var error by remember { mutableStateOf<String?>(null) }
     var sent by remember { mutableStateOf(false) }
+    val categories = listOf(
+        "problem" to stringResource(R.string.feedback_category_problem),
+        "idea" to stringResource(R.string.feedback_category_idea),
+        "other" to stringResource(R.string.feedback_category_other),
+    )
+    val requiredError = stringResource(R.string.feedback_error_required)
+    val sendFailedError = stringResource(R.string.feedback_error_send_failed)
 
     fun send() {
         if (busy) return
-        if (message.isBlank()) { error = "Tell us what happened first."; return }
+        if (message.isBlank()) { error = requiredError; return }
         busy = true
         error = null
         scope.launch {
@@ -64,7 +72,7 @@ fun FeedbackDialog(api: RabbleApi, showId: String?, onDismiss: () -> Unit) {
                 api.sendFeedback(message.trim(), category, showId, Diagnostics.collect(context))
                 sent = true
             } catch (e: Exception) {
-                error = e.message ?: "Could not send your report."
+                error = e.message ?: sendFailedError
             } finally {
                 busy = false
             }
@@ -74,30 +82,30 @@ fun FeedbackDialog(api: RabbleApi, showId: String?, onDismiss: () -> Unit) {
     AlertDialog(
         onDismissRequest = onDismiss,
         containerColor = RabbleColors.Surface,
-        title = { Text(if (sent) "Thanks, got it" else "Report a problem", color = RabbleColors.Text) },
+        title = { Text(if (sent) stringResource(R.string.feedback_sent_title) else stringResource(R.string.feedback_report_a_problem), color = RabbleColors.Text) },
         text = {
             if (sent) {
                 Text(
-                    "Your report was saved with the screen, room state and device details we captured. No audio is recorded.",
+                    stringResource(R.string.feedback_sent_body),
                     color = RabbleColors.TextSecondary,
                 )
             } else {
                 Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
                     Text(
-                        "What went wrong? We attach your screen, room state, device, display and network details so we can reproduce it.",
+                        stringResource(R.string.feedback_prompt),
                         color = RabbleColors.TextSecondary,
                         style = MaterialTheme.typography.bodySmall,
                     )
                     Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                        CATEGORIES.forEach { (value, label) ->
+                        categories.forEach { (value, label) ->
                             FilterChip(selected = category == value, onClick = { category = value }, label = { Text(label) })
                         }
                     }
                     OutlinedTextField(
                         value = message,
                         onValueChange = { message = it.take(4000) },
-                        label = { Text("Details") },
-                        placeholder = { Text("What did you expect, and what happened instead?") },
+                        label = { Text(stringResource(R.string.feedback_details_label)) },
+                        placeholder = { Text(stringResource(R.string.feedback_details_placeholder)) },
                         minLines = 4,
                         modifier = Modifier.fillMaxWidth(),
                     )
@@ -107,11 +115,11 @@ fun FeedbackDialog(api: RabbleApi, showId: String?, onDismiss: () -> Unit) {
         },
         confirmButton = {
             if (sent) {
-                Button(onClick = onDismiss) { Text("Done") }
+                Button(onClick = onDismiss) { Text(stringResource(R.string.action_done)) }
             } else {
-                Button(onClick = ::send, enabled = !busy) { Text(if (busy) "Sending…" else "Send report") }
+                Button(onClick = ::send, enabled = !busy) { Text(if (busy) stringResource(R.string.feedback_sending_ellipsis) else stringResource(R.string.feedback_send_report)) }
             }
         },
-        dismissButton = { if (!sent) TextButton(onClick = onDismiss) { Text("Cancel") } },
+        dismissButton = { if (!sent) TextButton(onClick = onDismiss, modifier = Modifier.height(44.dp)) { Text(stringResource(R.string.action_cancel)) } },
     )
 }

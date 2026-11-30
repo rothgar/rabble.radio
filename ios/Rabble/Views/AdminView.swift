@@ -76,7 +76,7 @@ struct AdminView: View {
                 Text("Running build \(data.overview.buildId ?? "unknown").")
                     .font(RabbleFont.style(.caption)).foregroundStyle(RabbleColors.textSecondary)
                 overviewGrid(data.overview)
-                SectionLabel(text: "USERS · \(data.users.count)")
+                SectionLabel(text: Text("USERS · \(data.users.count)"))
                 if data.users.isEmpty {
                     Text("No users yet.")
                         .font(RabbleFont.style(.caption)).foregroundStyle(RabbleColors.textSecondary).card()
@@ -103,7 +103,7 @@ struct AdminView: View {
         }
     }
 
-    private func stat(_ label: String, _ value: Int) -> some View {
+    private func stat(_ label: LocalizedStringKey, _ value: Int) -> some View {
         VStack(alignment: .leading, spacing: 2) {
             Text(label).font(RabbleFont.style(.caption)).foregroundStyle(RabbleColors.textSecondary)
             Text("\(value)").font(RabbleFont.style(.title2, .bold))
@@ -116,7 +116,7 @@ struct AdminView: View {
             VStack(alignment: .leading, spacing: 2) {
                 HStack {
                     Text(row.handle.isEmpty ? row.did : "@\(row.handle)").font(RabbleFont.style(.body, .semibold))
-                    if row.bannedAt != nil { Pill(text: "banned") }
+                    if row.bannedAt != nil { Pill(text: Text("banned")) }
                 }
                 Text(row.did).font(RabbleFont.style(.caption)).foregroundStyle(RabbleColors.textTertiary)
                 if row.bannedAt != nil, let reason = row.banReason {

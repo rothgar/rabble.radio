@@ -114,7 +114,7 @@ final class ReplayPlayer: ObservableObject {
                 self.playing = true
             case .failed:
                 self.loading = false
-                self.error = item.error?.localizedDescription ?? "Could not play the recording."
+                self.error = item.error?.localizedDescription ?? String(localized: "Could not play the recording.")
             default:
                 break
             }

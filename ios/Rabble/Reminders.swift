@@ -59,8 +59,8 @@ enum Reminders {
     static func notifyOnAir(showId: String, title: String, hostName: String) async {
         guard await canPost() else { return }
         let content = UNMutableNotificationContent()
-        content.title = "\(title) is on air"
-        content.body = "\(hostName) just went live on Rabble Radio."
+        content.title = String(localized: "\(title) is on air")
+        content.body = String(localized: "\(hostName) just went live on Rabble Radio.")
         content.sound = .default
         content.userInfo = [showIdKey: showId]
         let request = UNNotificationRequest(identifier: "reminder-\(showId)", content: content, trigger: nil)

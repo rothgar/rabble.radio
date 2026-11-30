@@ -31,7 +31,7 @@ struct ShowView: View {
     /// Host name for the stage-invite prompt; only the host can invite, so
     /// this is always who sent it.
     private var stageInviteHostName: String {
-        guard let host = model.show?.host else { return "The host" }
+        guard let host = model.show?.host else { return String(localized: "The host") }
         let display = host.displayName?.trimmingCharacters(in: .whitespacesAndNewlines)
         if let display, !display.isEmpty { return display }
         return "@\(host.handle)"
@@ -41,11 +41,11 @@ struct ShowView: View {
     /// members are warned when they are the last one and leaving ends the show.
     private var leaveMessage: String {
         guard let connected = model.room.connected, connected.onStage else {
-            return "You'll stop listening and leave the room."
+            return String(localized: "You'll stop listening and leave the room.")
         }
         return connected.lastOnStage
-            ? "You're the last one on stage. Leaving will take the show off air."
-            : "You'll leave the studio. The show stays open and you can come back from your shows list."
+            ? String(localized: "You're the last one on stage. Leaving will take the show off air.")
+            : String(localized: "You'll leave the studio. The show stays open and you can come back from your shows list.")
     }
 
     var body: some View {
@@ -71,7 +71,7 @@ struct ShowView: View {
                 )
             }
         }
-        .navigationTitle(model.show?.title ?? "Show")
+        .navigationTitle(model.show?.title ?? String(localized: "Show"))
         .navigationBarTitleDisplayMode(.inline)
         .navigationBarBackButtonHidden(true)
         .toolbar {
@@ -223,7 +223,7 @@ struct ShowView: View {
             )
         } else if isWideScreen, !showReplay {
             VStack(alignment: .leading, spacing: 6) {
-                SectionLabel(text: "THE ROOM")
+                SectionLabel(text: Text("THE ROOM"))
                 Text(model.room.isJoining ? "Connecting…" : "Join to see who's on stage and in the audience, and to send reactions.")
                     .foregroundStyle(RabbleColors.textSecondary)
             }
@@ -253,7 +253,7 @@ private struct ShowHeader: View {
                 if onAir {
                     LiveBadge().accessibilityIdentifier("show-on-air-badge")
                 } else {
-                    Pill(text: show.status == "active" || show.status == "live" ? "Off air" : show.status.capitalized)
+                    Pill(text: show.status == "active" || show.status == "live" ? Text("Off air") : Text(verbatim: show.status.capitalized))
                 }
                 Spacer()
                 Text("\(room?.listening ?? show.listenerCount) listening").font(RabbleFont.style(.caption)).foregroundStyle(RabbleColors.textSecondary)
@@ -275,14 +275,14 @@ private struct ShowHeader: View {
                 Text(description)
             }
             if !show.tags.isEmpty {
-                FlowLayout(spacing: 6) { ForEach(show.tags, id: \.self) { Pill(text: $0) } }
+                FlowLayout(spacing: 6) { ForEach(show.tags, id: \.self) { Pill(text: Text(verbatim: $0)) } }
             }
 
             // The stage lives in the top box. Empty seats are drawn as placeholders.
             // Music shows up on stage like any other guest: visible to everyone once
             // a mood is set, and to the host beforehand too so there's a tile to tap
             // to pick one.
-            SectionLabel(text: "ON STAGE").padding(.top, 4)
+            SectionLabel(text: Text("ON STAGE")).padding(.top, 4)
             let stage = room?.members.filter(\.onStage) ?? []
             // musicOnStage only matters while live: off air, music is always on
             // stage once a mood is set (there is no audience placement to fall
@@ -324,7 +324,7 @@ private struct PlaceholderSeat: View {
             ZStack {
                 Circle().fill(RabbleColors.surfaceRaised.opacity(0.6))
                 Circle().strokeBorder(RabbleColors.textTertiary.opacity(0.6), lineWidth: 1)
-                Text("👤").font(RabbleFont.sans(22)).opacity(0.35)
+                Text("👤").font(RabbleFont.sans(22)).opacity(0.35).accessibilityHidden(true)
             }
             .frame(width: 64, height: 64)
             Text("Open seat").font(RabbleFont.style(.caption)).foregroundStyle(RabbleColors.textTertiary)
@@ -362,9 +362,15 @@ private struct RoomPanel: View {
         if !show.isLive, !model.isHostOfShow {
             // Scheduled or just off air: nothing to listen to yet, offer a reminder.
             let scheduled = show.status == "scheduled"
+            // Built with String(localized:), not `+`: concatenating a literal loses
+            // its catalog lookup (the combined value is a plain String by then).
+            let notStartedMessage: String = {
+                guard let at = show.scheduledAt else { return String(localized: "This show hasn't started yet.") }
+                return String(localized: "This show hasn't started yet — planned for \(formatWhen(at)).")
+            }()
             Text(scheduled
-                 ? "This show hasn't started yet" + (show.scheduledAt.map { " — planned for \(formatWhen($0))" } ?? "") + "."
-                 : "The host is off air right now. Get notified the moment they go live.")
+                 ? notStartedMessage
+                 : String(localized: "The host is off air right now. Get notified the moment they go live."))
                 .foregroundStyle(RabbleColors.textSecondary)
             if model.signedIn {
                 Button {
@@ -441,7 +447,7 @@ private struct RoomPanel: View {
 
     @ViewBuilder
     private func connected(_ room: ConnectedRoom) -> some View {
-        let status: String = room.join.anonymous ? "Listening anonymously"
+        let status: LocalizedStringKey = room.join.anonymous ? "Listening anonymously"
             : room.isHost ? "You're hosting"
             : room.onStage ? "You're on stage"
             : "You're in the audience"
@@ -492,7 +498,7 @@ private struct AudiencePanel: View {
         let hands = room.raisedHands
         VStack(alignment: .leading, spacing: 12) {
             if let onInvite, !hands.isEmpty {
-                SectionLabel(text: "RAISED HANDS · \(hands.count)")
+                SectionLabel(text: Text("RAISED HANDS · \(hands.count)"))
                 ForEach(hands) { member in
                     HStack(spacing: 10) {
                         Avatar(name: member.name, avatarUrl: member.avatarUrl, size: 36)
@@ -502,7 +508,7 @@ private struct AudiencePanel: View {
                             .lineLimit(1)
                         Spacer(minLength: 8)
                         if room.invited.contains(member.identity) {
-                            Pill(text: "Invited", color: RabbleColors.textOnInk, background: RabbleColors.ink)
+                            Pill(text: Text("Invited"), color: RabbleColors.textOnInk, background: RabbleColors.ink)
                         } else {
                             Button("Invite") { onInvite(member.identity) }
                                 .buttonStyle(.borderedProminent)
@@ -515,7 +521,7 @@ private struct AudiencePanel: View {
                     .accessibilityIdentifier("raised-hand-\(member.identity)")
                 }
             }
-            SectionLabel(text: "LISTENING · \(audience.count + room.anonymousListeners)")
+            SectionLabel(text: Text("LISTENING · \(audience.count + room.anonymousListeners)"))
             if audience.isEmpty, !musicGuest {
                 Text(room.anonymousListeners > 0 ? "\(room.anonymousListeners) listening without an account." : "Nobody in the audience yet.")
                     .foregroundStyle(RabbleColors.textSecondary)
@@ -578,6 +584,7 @@ private struct MemberTile: View {
                         .frame(width: 18, height: 18)
                         .background(RabbleColors.surface)
                         .clipShape(Circle())
+                        .accessibilityLabel("Muted")
                 } else if member.handRaised {
                     Text("✋")
                         .font(RabbleFont.sans(11))
@@ -593,7 +600,7 @@ private struct MemberTile: View {
                     Color.clear.preference(key: AvatarCentreKey.self, value: [member.identity: CGPoint(x: frame.midX, y: frame.minY)])
                 }
             )
-            Text(member.isLocal ? "You" : member.name)
+            (member.isLocal ? Text("You") : Text(verbatim: member.name))
                 .font(RabbleFont.style(.caption))
                 .foregroundStyle(RabbleColors.text)
                 .lineLimit(1)
@@ -782,10 +789,12 @@ private struct MusicTile: View {
                         .frame(width: 18, height: 18)
                         .background(RabbleColors.surface)
                         .clipShape(Circle())
+                        .accessibilityLabel("Muted")
                 }
             }
-            Text(track?.guestName ?? "Music").font(RabbleFont.style(.caption)).foregroundStyle(RabbleColors.text).lineLimit(1)
-            Text(mood?.label ?? "No music")
+            (track.map { Text(verbatim: $0.guestName) } ?? Text("Music"))
+                .font(RabbleFont.style(.caption)).foregroundStyle(RabbleColors.text).lineLimit(1)
+            (mood.map { Text($0.label) } ?? Text("No music"))
                 .font(RabbleFont.style(.caption)).foregroundStyle(RabbleColors.textSecondary).lineLimit(1)
             if let track, let licenseUrl = URL(string: track.licenseUrl) {
                 HStack(spacing: 0) {
@@ -863,11 +872,11 @@ private struct MusicTile: View {
 /// now, just published).
 struct ReplayPanel: View {
     let title: String
-    let subtitle: String?
+    let subtitle: LocalizedStringKey?
     let replay: Replay
     @StateObject private var player: ReplayPlayer
 
-    init(title: String, subtitle: String?, replay: Replay, audioUrl: URL) {
+    init(title: String, subtitle: LocalizedStringKey?, replay: Replay, audioUrl: URL) {
         self.title = title
         self.subtitle = subtitle
         self.replay = replay
@@ -877,7 +886,7 @@ struct ReplayPanel: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 12) {
             HStack(spacing: 8) {
-                Pill(text: "Replay")
+                Pill(text: Text("Replay"))
                 if let subtitle {
                     Text(subtitle).font(RabbleFont.style(.caption)).foregroundStyle(RabbleColors.textSecondary)
                 }
@@ -907,13 +916,13 @@ struct ReplayPanel: View {
                     HStack {
                         Text(formatClock(player.position))
                         Spacer()
-                        Text(player.loading ? "Loading…" : formatClock(player.duration))
+                        (player.loading ? Text("Loading…") : Text(verbatim: formatClock(player.duration)))
                     }
                     .font(RabbleFont.style(.caption)).foregroundStyle(RabbleColors.textSecondary)
                 }
             }
             let meta = [
-                replay.startedAt.isEmpty ? nil : "Recorded \(formatWhen(replay.startedAt))",
+                replay.startedAt.isEmpty ? nil : String(localized: "Recorded \(formatWhen(replay.startedAt))"),
                 replay.sizeBytes.map { String(format: "%.1f MB", Double($0) / 1_048_576) },
             ].compactMap { $0 }.joined(separator: " · ")
             if !meta.isEmpty {

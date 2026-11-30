@@ -138,31 +138,33 @@ struct HomeView: View {
                     .padding(.vertical, 32)
                 }
                 if !forYou.isEmpty {
-                    SectionLabel(text: "FOR YOU").padding(.top, 8)
+                    SectionLabel(text: Text("FOR YOU")).padding(.top, 8)
                     Text("Hosts you follow on Bluesky, and rooms your follows are in.").font(RabbleFont.style(.caption)).foregroundStyle(RabbleColors.textSecondary)
                     LazyVGrid(columns: showCardGridColumns, alignment: .leading, spacing: 12) {
                         ForEach(forYou) { show in showLink(show) }
                     }
                 }
                 if !onAir.isEmpty {
-                    SectionLabel(text: "ON AIR NOW").padding(.top, 8)
+                    SectionLabel(text: Text("ON AIR NOW")).padding(.top, 8)
                     LazyVGrid(columns: showCardGridColumns, alignment: .leading, spacing: 12) {
                         ForEach(onAir) { show in showLink(show) }
                     }
                 }
                 if !offAir.isEmpty {
-                    SectionLabel(text: onAir.isEmpty ? "POPULAR SHOWS" : "POPULAR · OFF AIR & UPCOMING").padding(.top, 8)
+                    SectionLabel(text: Text(onAir.isEmpty ? "POPULAR SHOWS" : "POPULAR · OFF AIR & UPCOMING")).padding(.top, 8)
                     LazyVGrid(columns: showCardGridColumns, alignment: .leading, spacing: 12) {
                         ForEach(offAir) { show in showLink(show) }
                     }
                 }
                 if !stations.isEmpty {
-                    SectionLabel(text: "STATIONS").padding(.top, 16)
+                    SectionLabel(text: Text("STATIONS")).padding(.top, 16)
                     Text("Browse shows by topic.").font(RabbleFont.style(.caption)).foregroundStyle(RabbleColors.textSecondary)
                     FlowLayout(spacing: 8) {
                         ForEach(stations) { station in
                             NavigationLink(value: Route.station(station.tag)) {
-                                Pill(text: "\(station.tag) · \(station.shows.count)" + (station.liveCount > 0 ? " · on air" : ""))
+                                Pill(text: Text(station.liveCount > 0
+                                     ? "\(station.tag) · \(station.shows.count) · on air"
+                                     : "\(station.tag) · \(station.shows.count)"))
                                     .frame(minHeight: 44)
                             }
                             .buttonStyle(.plain)

@@ -1,6 +1,6 @@
 import SwiftUI
 
-private let categories: [(String, String)] = [("problem", "Something's broken"), ("idea", "Suggestion"), ("other", "Other")]
+private let categories: [(String, LocalizedStringKey)] = [("problem", "Something's broken"), ("idea", "Suggestion"), ("other", "Other")]
 
 /// Top-bar entry point: tap to open the report sheet.
 struct FeedbackButton: View {
@@ -92,7 +92,7 @@ struct FeedbackSheet: View {
         if busy { return }
         let trimmed = message.trimmingCharacters(in: .whitespacesAndNewlines)
         if trimmed.isEmpty {
-            error = "Tell us what happened first."
+            error = String(localized: "Tell us what happened first.")
             return
         }
         busy = true

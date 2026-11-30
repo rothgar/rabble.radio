@@ -50,6 +50,11 @@
 	</array>
 	<key>NSMicrophoneUsageDescription</key>
 	<string>Rabble uses the microphone when you speak on stage.</string>
+	<!-- Never used, but the LiveKit SDK links AVCaptureDevice and App Store Connect
+	     rejects a binary that references the camera without a purpose string
+	     (ITMS-90683, issue #273). -->
+	<key>NSCameraUsageDescription</key>
+	<string>Rabble does not use the camera; this text is required because the audio library can access it.</string>
 	<key>NSAppTransportSecurity</key>
 	<dict>
 		<key>NSAllowsLocalNetworking</key>

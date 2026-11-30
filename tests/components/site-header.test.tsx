@@ -3,7 +3,7 @@
 // Guards the 44px touch target on the brand link in the global header.
 
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { cleanup, render, screen, waitFor } from '@testing-library/react';
+import { cleanup, render, screen, waitFor, within } from '@testing-library/react';
 
 const pushMock = vi.fn();
 vi.mock('next/navigation', () => ({
@@ -31,6 +31,19 @@ describe('<SiteHeader />', () => {
     const className = screen.getByTestId('site-brand').className;
     expect(className).toContain('min-h-touch');
     expect(className).toContain('min-w-touch');
+  });
+
+  // Below 640px `Wordmark compact` visually hides the "rabble radio" text
+  // and the monogram is `aria-hidden`, so the link's accessible name has to
+  // come from that text node, not from an `aria-label`: it must stay
+  // `sr-only` (present for assistive tech, clipped visually), never
+  // `hidden` (removed from the accessibility tree too).
+  it('names the brand link on phones, where the wordmark text is visually hidden', () => {
+    render(<SiteHeader />);
+    const brand = screen.getByTestId('site-brand');
+    const text = within(brand).getByText('rabble radio');
+    expect(text.className).toContain('sr-only');
+    expect(text.className).not.toContain('hidden');
   });
 });
 

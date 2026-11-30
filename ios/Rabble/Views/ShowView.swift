@@ -15,6 +15,7 @@ struct ShowView: View {
     @EnvironmentObject private var env: AppEnvironment
     @EnvironmentObject private var nav: Navigator
     @StateObject private var model: ShowModel
+    @Environment(\.isWideScreen) private var isWideScreen
     let autoJoin: Bool
     @State private var showLogin = false
 
@@ -127,56 +128,28 @@ struct ShowView: View {
         let showReplay = show.replay != nil && connected == nil && !onAir
         ZStack(alignment: .top) {
             ScrollView {
-                VStack(spacing: 16) {
-                    // Top box: title, host, on-air state and the stage.
-                    ShowHeader(
-                        show: show,
-                        onAir: onAir,
-                        room: connected,
-                        baseURL: env.baseURL,
-                        isHost: model.isHostOfShow,
-                        moodBusy: model.moodBusy || model.musicStageBusy,
-                        onMusicPick: { model.pickMusicMood($0) },
-                        signedIn: model.signedIn,
-                        hostFollowing: model.hostFollowing,
-                        hostFollowBusy: model.hostFollowBusy,
-                        onToggleHostFollow: { model.toggleHostFollow() }
-                    )
-                    if showReplay, let replay = show.replay {
-                        // Off air with a recording: play it instead of opening an empty stage.
-                        ReplayPanel(
-                            title: show.title,
-                            subtitle: "This show is off air.",
-                            replay: replay,
-                            audioUrl: env.api.absolute(replay.audioUrl)
-                        )
-                        if case .failed(let message) = model.room {
-                            Text(message).foregroundStyle(RabbleColors.live)
+                // Unfolded / iPad: the stage and controls on the left, who's
+                // listening on the right, each scrolling on its own. A phone
+                // (or a folded or Slide Over window) stacks them in one column.
+                Group {
+                    if isWideScreen {
+                        HStack(alignment: .top, spacing: 24) {
+                            VStack(spacing: 16) { topBox(show: show, connected: connected, onAir: onAir, showReplay: showReplay) }
+                                .frame(maxWidth: .infinity)
+                            VStack(spacing: 16) { bottomBox(show: show, connected: connected, showReplay: showReplay) }
+                                .frame(maxWidth: .infinity)
                         }
-                        if model.isHostOfShow {
-                            Button(model.room.isJoining ? "Opening…" : "Open the studio") { model.joinShow() }
-                                .buttonStyle(.bordered)
-                                .disabled(model.room.isJoining)
-                                .wideButton()
+                    } else {
+                        VStack(spacing: 16) {
+                            topBox(show: show, connected: connected, onAir: onAir, showReplay: showReplay)
+                            bottomBox(show: show, connected: connected, showReplay: showReplay)
                         }
                     }
-                    if !showReplay {
-                        RoomPanel(model: model, show: show, onLogin: { showLogin = true })
-                    }
-                    // Below: who is listening.
-                    if let connected {
-                        AudiencePanel(
-                            room: connected,
-                            onInvite: connected.isHost ? { model.invite($0) } : nil,
-                            musicGuest: show.musicMood != nil && connected.onAir && !show.musicOnStage,
-                            onInviteMusic: connected.isHost ? { model.setMusicOnStage(true) } : nil
-                        )
-                    }
-                    Spacer(minLength: 24)
                 }
                 .frame(maxWidth: contentMaxWidth)
                 .padding(.horizontal, 16)
                 .padding(.top, 8)
+                .padding(.bottom, 24)
                 .frame(maxWidth: .infinity)
             }
             .onPreferenceChange(AvatarCentreKey.self) { centres in
@@ -194,6 +167,68 @@ struct ShowView: View {
             .allowsHitTesting(false)
         }
         .coordinateSpace(name: showSpace)
+    }
+
+    /// Title, host, on-air state and the stage.
+    @ViewBuilder
+    private func topBox(show: Show, connected: ConnectedRoom?, onAir: Bool, showReplay: Bool) -> some View {
+        ShowHeader(
+            show: show,
+            onAir: onAir,
+            room: connected,
+            baseURL: env.baseURL,
+            isHost: model.isHostOfShow,
+            moodBusy: model.moodBusy || model.musicStageBusy,
+            onMusicPick: { model.pickMusicMood($0) },
+            signedIn: model.signedIn,
+            hostFollowing: model.hostFollowing,
+            hostFollowBusy: model.hostFollowBusy,
+            onToggleHostFollow: { model.toggleHostFollow() }
+        )
+        if showReplay, let replay = show.replay {
+            // Off air with a recording: play it instead of opening an empty stage.
+            ReplayPanel(
+                title: show.title,
+                subtitle: "This show is off air.",
+                replay: replay,
+                audioUrl: env.api.absolute(replay.audioUrl)
+            )
+            if case .failed(let message) = model.room {
+                Text(message).foregroundStyle(RabbleColors.live)
+            }
+            if model.isHostOfShow {
+                Button(model.room.isJoining ? "Opening…" : "Open the studio") { model.joinShow() }
+                    .buttonStyle(.bordered)
+                    .disabled(model.room.isJoining)
+                    .wideButton()
+            }
+        }
+        if !showReplay {
+            RoomPanel(model: model, show: show, onLogin: { showLogin = true })
+        }
+    }
+
+    /// Who's listening: raised hands and the audience, once connected. On a
+    /// wide screen the right-hand column otherwise sits empty, so it carries
+    /// a placeholder instead — except replaying a recording, where the left
+    /// column has no join action for this placeholder to point at.
+    @ViewBuilder
+    private func bottomBox(show: Show, connected: ConnectedRoom?, showReplay: Bool) -> some View {
+        if let connected {
+            AudiencePanel(
+                room: connected,
+                onInvite: connected.isHost ? { model.invite($0) } : nil,
+                musicGuest: show.musicMood != nil && connected.onAir && !show.musicOnStage,
+                onInviteMusic: connected.isHost ? { model.setMusicOnStage(true) } : nil
+            )
+        } else if isWideScreen, !showReplay {
+            VStack(alignment: .leading, spacing: 6) {
+                SectionLabel(text: "THE ROOM")
+                Text(model.room.isJoining ? "Connecting…" : "Join to see who's on stage and in the audience, and to send reactions.")
+                    .foregroundStyle(RabbleColors.textSecondary)
+            }
+            .card()
+        }
     }
 }
 
@@ -626,6 +661,8 @@ private struct ReactionBar: View {
         }
         .padding(.horizontal, 12)
         .padding(.vertical, 10)
+        .frame(maxWidth: reactionBarMaxWidth)
+        .frame(maxWidth: .infinity)
         .background(RabbleColors.surface)
     }
 }

@@ -80,7 +80,7 @@ struct SearchView: View {
             Spacer()
         } else if let shows {
             ScrollView {
-                LazyVStack(spacing: 12) {
+                LazyVGrid(columns: showCardGridColumns, alignment: .leading, spacing: 12) {
                     ForEach(shows) { show in
                         NavigationLink(value: Route.show(id: show.id, autoJoin: false)) { ShowCard(show: show, viewerDid: me?.did) }
                             .buttonStyle(.plain)

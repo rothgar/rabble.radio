@@ -41,7 +41,7 @@ export function AppInstallBanner(): ReactElement | null {
     setPlatform(null);
   };
 
-  const label = platform === 'ios' ? 'Get the Rabble app for iPhone' : 'Get the Rabble app for Android';
+  const label = platform === 'ios' ? 'Get the Rabble app for iPhone & iPad' : 'Get the Rabble app for Android';
   const cta = platform === 'ios' ? 'Open TestFlight' : 'Download APK';
 
   return (

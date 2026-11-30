@@ -90,20 +90,24 @@ struct MeView: View {
                     Text("You haven't hosted a show yet. Start one and it gets its own page you can share.")
                         .font(RabbleFont.style(.caption)).foregroundStyle(RabbleColors.textSecondary).card()
                 }
-                ForEach(shows.hosted) { show in hostedCard(show) }
+                LazyVGrid(columns: showCardGridColumns, alignment: .leading, spacing: 12) {
+                    ForEach(shows.hosted) { show in hostedCard(show) }
+                }
                 SectionLabel(text: "SHOWS YOU FOLLOW")
                 followingFeedCard(me)
                 if me.episodes.isEmpty {
                     Text("Published episodes from hosts you follow will show up here.")
                         .font(RabbleFont.style(.caption)).foregroundStyle(RabbleColors.textSecondary).card()
                 } else {
-                    ForEach(me.episodes) { episode in
-                        ReplayPanel(
-                            title: episode.showTitle,
-                            subtitle: nil,
-                            replay: episode.replay,
-                            audioUrl: env.api.absolute(episode.replay.audioUrl)
-                        )
+                    LazyVGrid(columns: showCardGridColumns, alignment: .leading, spacing: 12) {
+                        ForEach(me.episodes) { episode in
+                            ReplayPanel(
+                                title: episode.showTitle,
+                                subtitle: nil,
+                                replay: episode.replay,
+                                audioUrl: env.api.absolute(episode.replay.audioUrl)
+                            )
+                        }
                     }
                 }
                 SectionLabel(text: "SHOWS YOU JOINED · \(shows.joined.count)")
@@ -111,7 +115,9 @@ struct MeView: View {
                     Text("Shows you listen to or speak on will show up here.")
                         .font(RabbleFont.style(.caption)).foregroundStyle(RabbleColors.textSecondary).card()
                 }
-                ForEach(shows.joined) { joined in joinedCard(joined) }
+                LazyVGrid(columns: showCardGridColumns, alignment: .leading, spacing: 12) {
+                    ForEach(shows.joined) { joined in joinedCard(joined) }
+                }
                 SectionLabel(text: "APPEARANCE")
                 Picker("Appearance", selection: $appearance) {
                     ForEach(Appearance.allCases) { Text($0.label).tag($0.rawValue) }

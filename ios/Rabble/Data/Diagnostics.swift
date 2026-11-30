@@ -86,10 +86,21 @@ enum Diagnostics {
         updateScreenBuffer()
     }
 
+    /// The app's own window, not the device screen: on iPad, Split View and
+    /// Stage Manager put the app in a window narrower than `UIScreen.main`,
+    /// and a feedback report should describe what the user actually saw.
+    @MainActor
+    private static var windowBounds: (frame: CGRect, scale: CGFloat) {
+        let scenes = UIApplication.shared.connectedScenes.compactMap { $0 as? UIWindowScene }
+        let window = scenes.first?.windows.first { $0.isKeyWindow } ?? scenes.first?.windows.first
+        guard let window else { return (UIScreen.main.bounds, UIScreen.main.scale) }
+        return (window.bounds, window.screen.scale)
+    }
+
     @MainActor
     static func collect(baseURL: URL) -> [String: Any] {
         let device = UIDevice.current
-        let screenInfo = UIScreen.main
+        let (windowFrame, windowScale) = windowBounds
         let path = monitor.currentPath
         let network: String
         if path.status != .satisfied {
@@ -128,10 +139,10 @@ enum Diagnostics {
                 "locale": Locale.current.identifier,
             ],
             "display": [
-                "widthPt": screenInfo.bounds.width,
-                "heightPt": screenInfo.bounds.height,
-                "scale": screenInfo.scale,
-                "orientation": screenInfo.bounds.width > screenInfo.bounds.height ? "landscape" : "portrait",
+                "widthPt": windowFrame.width,
+                "heightPt": windowFrame.height,
+                "scale": windowScale,
+                "orientation": windowFrame.width > windowFrame.height ? "landscape" : "portrait",
             ],
             "network": [
                 "type": network,

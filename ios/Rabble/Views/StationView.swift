@@ -20,7 +20,7 @@ struct StationView: View {
                     .padding(24)
                 } else {
                     ScrollView {
-                        LazyVStack(spacing: 12) {
+                        VStack(alignment: .leading, spacing: 12) {
                             HStack {
                                 Text("\(shows.count) shows").foregroundStyle(RabbleColors.textSecondary)
                                 Spacer()
@@ -30,9 +30,11 @@ struct StationView: View {
                                     background: RabbleColors.live.opacity(0.15)
                                 )
                             }
-                            ForEach(shows) { show in
-                                NavigationLink(value: Route.show(id: show.id, autoJoin: false)) { ShowCard(show: show, viewerDid: me?.did) }
-                                    .buttonStyle(.plain)
+                            LazyVGrid(columns: showCardGridColumns, alignment: .leading, spacing: 12) {
+                                ForEach(shows) { show in
+                                    NavigationLink(value: Route.show(id: show.id, autoJoin: false)) { ShowCard(show: show, viewerDid: me?.did) }
+                                        .buttonStyle(.plain)
+                                }
                             }
                         }
                         .frame(maxWidth: contentMaxWidth)

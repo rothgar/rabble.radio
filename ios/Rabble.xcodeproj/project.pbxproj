@@ -272,7 +272,7 @@
 				RABBLE_BASE_URL = "https://rabble.radio";
 				RABBLE_CRASH_SECRET = "";
 				SWIFT_EMIT_LOC_STRINGS = YES;
-				TARGETED_DEVICE_FAMILY = 1,2;
+				TARGETED_DEVICE_FAMILY = "1,2";
 			};
 			name = Debug;
 		};
@@ -297,7 +297,7 @@
 				RABBLE_BASE_URL = "https://rabble.radio";
 				RABBLE_CRASH_SECRET = "";
 				SWIFT_EMIT_LOC_STRINGS = YES;
-				TARGETED_DEVICE_FAMILY = 1,2;
+				TARGETED_DEVICE_FAMILY = "1,2";
 			};
 			name = Release;
 		};

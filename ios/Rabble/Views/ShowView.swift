@@ -682,29 +682,40 @@ private struct FloatingReactionView: View {
     let item: FloatingEmoji
     let bounds: CGSize
     @State private var fired = false
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     var body: some View {
-        KeyframeAnimator(initialValue: ReactionValues(), trigger: fired) { values in
-            let drift = item.jitter * values.progress
+        if reduceMotion {
+            // Held at full strength and in its start position for the same
+            // window `ShowModel` keeps the item alive, instead of rising and
+            // fading.
             chip
-                .opacity(values.alpha)
-                .scaleEffect(values.scale)
-                .position(position(progress: values.progress, drift: drift))
-        } keyframes: { _ in
-            KeyframeTrack(\.alpha) {
-                LinearKeyframe(1, duration: reactionFloatSeconds * 0.08)
-                LinearKeyframe(1, duration: reactionFloatSeconds * 0.52)
-                LinearKeyframe(0, duration: reactionFloatSeconds * 0.40)
+                .opacity(1)
+                .scaleEffect(1)
+                .position(position(progress: 0, drift: 0))
+        } else {
+            KeyframeAnimator(initialValue: ReactionValues(), trigger: fired) { values in
+                let drift = item.jitter * values.progress
+                chip
+                    .opacity(values.alpha)
+                    .scaleEffect(values.scale)
+                    .position(position(progress: values.progress, drift: drift))
+            } keyframes: { _ in
+                KeyframeTrack(\.alpha) {
+                    LinearKeyframe(1, duration: reactionFloatSeconds * 0.08)
+                    LinearKeyframe(1, duration: reactionFloatSeconds * 0.52)
+                    LinearKeyframe(0, duration: reactionFloatSeconds * 0.40)
+                }
+                KeyframeTrack(\.scale) {
+                    LinearKeyframe(1.0, duration: reactionFloatSeconds * 0.15)
+                    LinearKeyframe(0.95, duration: reactionFloatSeconds * 0.85)
+                }
+                KeyframeTrack(\.progress) {
+                    LinearKeyframe(1, duration: reactionFloatSeconds)
+                }
             }
-            KeyframeTrack(\.scale) {
-                LinearKeyframe(1.0, duration: reactionFloatSeconds * 0.15)
-                LinearKeyframe(0.95, duration: reactionFloatSeconds * 0.85)
-            }
-            KeyframeTrack(\.progress) {
-                LinearKeyframe(1, duration: reactionFloatSeconds)
-            }
+            .onAppear { fired = true }
         }
-        .onAppear { fired = true }
     }
 
     private func position(progress: Double, drift: CGFloat) -> CGPoint {

@@ -898,7 +898,8 @@ fun ShowScreen(app: RabbleApp, showId: String, sessionVersion: Int, onLogin: () 
             }
             // Reactions float above everything, including the scrolled content.
             Box(Modifier.fillMaxSize().zIndex(1f)) {
-                floating.forEach { FloatingReaction(it, overlayOrigin, overlayHeight) }
+                val reduceMotion = isReduceMotionEnabled()
+                floating.forEach { FloatingReaction(it, overlayOrigin, overlayHeight, reduceMotion) }
             }
         }
     }
@@ -1375,15 +1376,16 @@ private fun ReactionBar(
 }
 
 /**
- * An emoji rising from the top of someone's avatar in the people panel and
- * fading out, like the web room. Positions are root px, converted back to
- * dp for the offset modifier.
+ * The chip's opacity, scale and how far through its rise/drift it is, at one
+ * point in its lifetime. With reduced motion it holds at full strength and
+ * never moves; [FloatingReaction] still keeps it on screen for the same
+ * [REACTION_FLOAT_MS] window, just without animating it there.
  */
-@Composable
-private fun FloatingReaction(item: FloatingEmoji, overlayOrigin: Offset, overlayHeight: Int) {
-    val progress = remember(item.id) { Animatable(0f) }
-    LaunchedEffect(item.id) { progress.animateTo(1f, animationSpec = tween(REACTION_FLOAT_MS, easing = LinearEasing)) }
-    val p = progress.value
+internal data class ReactionMotion(val alpha: Float, val scale: Float, val motion: Float)
+
+internal fun reactionMotion(progress: Float, reduceMotion: Boolean): ReactionMotion {
+    if (reduceMotion) return ReactionMotion(alpha = 1f, scale = 1f, motion = 0f)
+    val p = progress
     // Pop in over the first 8%, hold solid until 60%, then fade out.
     val alpha = when {
         p < 0.08f -> p / 0.08f
@@ -1394,7 +1396,24 @@ private fun FloatingReaction(item: FloatingEmoji, overlayOrigin: Offset, overlay
         p < 0.15f -> 1.35f - 0.35f * (p / 0.15f)
         else -> 1f - 0.05f * ((p - 0.15f) / 0.85f)
     }
-    val drift = (item.jitter * p).dp
+    return ReactionMotion(alpha = alpha, scale = scale, motion = p)
+}
+
+/**
+ * An emoji rising from the top of someone's avatar in the people panel and
+ * fading out, like the web room. Positions are root px, converted back to
+ * dp for the offset modifier.
+ */
+@Composable
+private fun FloatingReaction(item: FloatingEmoji, overlayOrigin: Offset, overlayHeight: Int, reduceMotion: Boolean) {
+    val progress = remember(item.id) { Animatable(0f) }
+    LaunchedEffect(item.id, reduceMotion) {
+        if (!reduceMotion) progress.animateTo(1f, animationSpec = tween(REACTION_FLOAT_MS, easing = LinearEasing))
+    }
+    val motion = reactionMotion(progress.value, reduceMotion)
+    val alpha = motion.alpha
+    val scale = motion.scale
+    val drift = (item.jitter * motion.motion).dp
     val density = LocalDensity.current
     val chip: @Composable () -> Unit = {
         Row(
@@ -1420,10 +1439,10 @@ private fun FloatingReaction(item: FloatingEmoji, overlayOrigin: Offset, overlay
     if (origin != null && yDp != null && yDp >= 140.dp && yDp <= overlayHeightDp) {
         val xDp = with(density) { (origin.x - overlayOrigin.x).toDp() }
         val room = (yDp - 60.dp).coerceAtMost(220.dp)
-        val rise = room * p
+        val rise = room * motion.motion
         Box(Modifier.offset(x = xDp - 70.dp + drift, y = yDp - 56.dp - rise)) { chip() }
     } else {
-        val rise = (p * 260).dp
+        val rise = (motion.motion * 260).dp
         Box(Modifier.fillMaxSize(), contentAlignment = Alignment.BottomCenter) {
             Box(Modifier.offset(x = drift, y = (-16).dp - rise)) { chip() }
         }

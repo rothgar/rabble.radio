@@ -854,3 +854,22 @@ code, and mistakes already made there.
   the winner's token instead of returning its own. Any other lazily-minted,
   per-user secret column needs the same claim-not-overwrite shape, not a
   `findUnique` followed by an `update`.
+
+## android/.../ui/ShowScreen.kt + ios/Rabble/Views/ShowView.swift (reduce-motion toggled mid-reaction)
+
+- Issue #298 made the floating-reaction chip hold static under reduce
+  motion instead of rising and fading: Android reads
+  `isReduceMotionEnabled()` once per overlay and passes it down to every
+  chip, iOS reads `@Environment(\.accessibilityReduceMotion)` per chip.
+  Neither chip's own removal timer (`ShowScreen.kt:373`'s `delay`, iOS
+  `ShowModel.swift:444`'s `Task.sleep`) is tied to the animated/static
+  branch it rendered under: the setting toggling mid-flight — a real OS
+  settings change during the ~3.2s window, not a race either app causes —
+  leaves a chip that restarts its animation from scratch (Android, each
+  chip's own `LaunchedEffect(item.id, reduceMotion)` reruns when the
+  hoisted value flips) or swaps to a fresh view with its own `fired` state
+  (iOS), so it can be cut off before completing either its hold or its
+  rise/fade. Narrow and outside #298's acceptance criteria, so not fixed
+  there; a future change to this animation should decide whether a
+  reaction's visual branch should be pinned for its
+  lifetime instead of re-read live.

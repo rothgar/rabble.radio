@@ -1,6 +1,10 @@
 package radio.rabble.android.ui
 
 import android.Manifest
+import android.database.ContentObserver
+import android.os.Handler
+import android.os.Looper
+import android.provider.Settings
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.Canvas
@@ -26,6 +30,7 @@ import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -352,3 +357,30 @@ val ContentMaxWidth: Dp = 1040.dp
  */
 @Composable
 fun isWideScreen(): Boolean = LocalConfiguration.current.screenWidthDp >= 600
+
+/**
+ * True when the system's reduce-motion signal is on. Accessibility's "Remove
+ * animations" switch and the developer-options animator-scale slider write
+ * the same [Settings.Global.ANIMATOR_DURATION_SCALE] key, so reading it
+ * directly (rather than Compose's own animation-scale local) catches the
+ * accessibility toggle too, and a [ContentObserver] keeps it live if the
+ * setting changes while a screen is open.
+ */
+@Composable
+fun isReduceMotionEnabled(): Boolean {
+    val context = LocalContext.current
+    val resolver = context.contentResolver
+    var enabled by remember {
+        mutableStateOf(Settings.Global.getFloat(resolver, Settings.Global.ANIMATOR_DURATION_SCALE, 1f) == 0f)
+    }
+    DisposableEffect(resolver) {
+        val observer = object : ContentObserver(Handler(Looper.getMainLooper())) {
+            override fun onChange(selfChange: Boolean) {
+                enabled = Settings.Global.getFloat(resolver, Settings.Global.ANIMATOR_DURATION_SCALE, 1f) == 0f
+            }
+        }
+        resolver.registerContentObserver(Settings.Global.getUriFor(Settings.Global.ANIMATOR_DURATION_SCALE), false, observer)
+        onDispose { resolver.unregisterContentObserver(observer) }
+    }
+    return enabled
+}

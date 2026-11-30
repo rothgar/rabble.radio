@@ -31,7 +31,7 @@ struct HomeView: View {
             .navigationTitle("Rabble Radio")
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
-                ToolbarItem(placement: .principal) { Wordmark() }
+                ToolbarItem(placement: .principal) { Wordmark(compact: true) }
                 ToolbarItemGroup(placement: .topBarTrailing) {
                     Button {
                         nav.push(.search)

@@ -171,10 +171,17 @@ struct Monogram: View {
 
 /// Monogram plus the lower-case wordmark in the display face.
 struct Wordmark: View {
+    /// Hide the text on narrow (phone-width) windows, keep the monogram.
+    /// Mirrors `Wordmark({ compact })` in src/components/ui/Logo.tsx.
+    var compact: Bool = false
+    @Environment(\.isWideScreen) private var isWideScreen
+
     var body: some View {
         HStack(spacing: 8) {
             Monogram(size: 36)
-            Text("rabble radio").font(RabbleFont.display(20, relativeTo: .headline)).foregroundStyle(RabbleColors.text)
+            if !compact || isWideScreen {
+                Text("rabble radio").font(RabbleFont.display(20, relativeTo: .headline)).foregroundStyle(RabbleColors.text)
+            }
         }
         .accessibilityElement(children: .ignore)
         .accessibilityLabel("Rabble Radio")

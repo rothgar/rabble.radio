@@ -14,6 +14,7 @@ const {
   mockRecordLeave,
   mockGetRoomParticipantSummary,
   mockEndLiveShow,
+  mockRunInBackground,
 } = vi.hoisted(() => ({
   mockReceive: vi.fn(),
   mockGetSpaceById: vi.fn(),
@@ -21,6 +22,9 @@ const {
   mockRecordLeave: vi.fn(async () => undefined),
   mockGetRoomParticipantSummary: vi.fn(),
   mockEndLiveShow: vi.fn(async () => undefined),
+  mockRunInBackground: vi.fn((task: Promise<unknown>) => {
+    task.catch(() => undefined);
+  }),
 }));
 
 vi.mock('livekit-server-sdk', () => ({
@@ -41,6 +45,7 @@ vi.mock('@/lib/spaces', () => ({ getSpaceById: mockGetSpaceById }));
 vi.mock('@/lib/metrics', () => ({ recordJoin: mockRecordJoin, recordLeave: mockRecordLeave }));
 vi.mock('@/lib/live', () => ({ endLiveShow: mockEndLiveShow }));
 vi.mock('@/lib/db', () => ({ prisma: {} }));
+vi.mock('@/lib/background', () => ({ runInBackground: mockRunInBackground }));
 
 const space = { id: 'sp1', hostId: 'did:plc:host', isLive: true };
 
@@ -117,7 +122,7 @@ describe('POST /api/livekit/webhook', () => {
     expect(mockRecordLeave).toHaveBeenCalledWith({ spaceId: 'sp1', identity: 'anon:1' });
   });
 
-  it('takes the show off air when the last host/speaker leaves the stage', async () => {
+  it('responds right away and confirms the empty stage in the background before ending the show', async () => {
     vi.useFakeTimers();
     try {
       mockReceive.mockResolvedValueOnce({
@@ -125,20 +130,26 @@ describe('POST /api/livekit/webhook', () => {
         room: { name: 'space-sp1' },
         participant: { identity: 'did:plc:host' },
       });
-      // Confirmed empty on both the first read and the re-check.
+      // Confirmed empty on the first read and on every background recheck.
       mockGetRoomParticipantSummary.mockResolvedValue({ speakers: 0, listeners: 3 });
       const { POST } = await import('@/app/api/livekit/webhook/route');
-      const pending = POST(post({}));
-      await vi.advanceTimersByTimeAsync(5000);
-      await pending;
-      expect(mockGetRoomParticipantSummary).toHaveBeenCalledTimes(2);
+      const res = await POST(post({}));
+      expect(res.status).toBe(200);
+      // The webhook response does not wait on the confirmation window.
+      expect(mockEndLiveShow).not.toHaveBeenCalled();
+      expect(mockRunInBackground).toHaveBeenCalledTimes(1);
+      const task = mockRunInBackground.mock.calls[0][0] as Promise<unknown>;
+      await vi.advanceTimersByTimeAsync(10_000);
+      await task;
+      // One read to trigger the confirmation, five to confirm it.
+      expect(mockGetRoomParticipantSummary).toHaveBeenCalledTimes(6);
       expect(mockEndLiveShow).toHaveBeenCalledWith('sp1', { did: 'did:plc:host' });
     } finally {
       vi.useRealTimers();
     }
   });
 
-  it('does not end the show when a re-check finds a reconnecting host back on stage', async () => {
+  it('does not end the show when a recheck finds a reconnecting host back on stage', async () => {
     vi.useFakeTimers();
     try {
       mockReceive.mockResolvedValueOnce({
@@ -147,15 +158,41 @@ describe('POST /api/livekit/webhook', () => {
         participant: { identity: 'did:plc:host' },
       });
       // The first read catches the host's old session mid-reconnect with an
-      // unsynced permission; by the re-check their new session has synced.
+      // unsynced permission; their new session rejoins partway through the
+      // confirmation window (as it can during a deploy — see the comment on
+      // SPEAKER_RECHECK_INTERVAL_MS).
       mockGetRoomParticipantSummary
+        .mockResolvedValueOnce({ speakers: 0, listeners: 3 })
         .mockResolvedValueOnce({ speakers: 0, listeners: 3 })
         .mockResolvedValueOnce({ speakers: 1, listeners: 3 });
       const { POST } = await import('@/app/api/livekit/webhook/route');
-      const pending = POST(post({}));
-      await vi.advanceTimersByTimeAsync(5000);
-      await pending;
-      expect(mockGetRoomParticipantSummary).toHaveBeenCalledTimes(2);
+      await POST(post({}));
+      const task = mockRunInBackground.mock.calls[0][0] as Promise<unknown>;
+      await vi.advanceTimersByTimeAsync(10_000);
+      await task;
+      expect(mockGetRoomParticipantSummary).toHaveBeenCalledTimes(3);
+      expect(mockEndLiveShow).not.toHaveBeenCalled();
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it('does not end the show when LiveKit goes unreachable partway through confirmation', async () => {
+    vi.useFakeTimers();
+    try {
+      mockReceive.mockResolvedValueOnce({
+        event: 'participant_left',
+        room: { name: 'space-sp1' },
+        participant: { identity: 'did:plc:host' },
+      });
+      mockGetRoomParticipantSummary
+        .mockResolvedValueOnce({ speakers: 0, listeners: 3 })
+        .mockResolvedValueOnce(null);
+      const { POST } = await import('@/app/api/livekit/webhook/route');
+      await POST(post({}));
+      const task = mockRunInBackground.mock.calls[0][0] as Promise<unknown>;
+      await vi.advanceTimersByTimeAsync(10_000);
+      await task;
       expect(mockEndLiveShow).not.toHaveBeenCalled();
     } finally {
       vi.useRealTimers();

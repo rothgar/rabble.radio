@@ -123,14 +123,18 @@ the triage comment.
 
 ## Rollback and uptime
 
-Both deploy workflows record the live Worker version before deploying. If
-the smoke test on `/api/health` fails afterwards, or the live-site checks
-(`scripts/qa-live.mjs`) fail, the workflow runs `wrangler rollback` to that
-version (`--env production` for rabble.radio) and says so on the QA issue.
-The commit or tag stays where it is: the factory fixes forward and the next
-deploy carries everything. D1 migrations are not rolled back, which is why
-they must stay additive (new tables and columns, never drops or renames of
-something the previous version reads).
+Both deploy workflows record the live Worker version before deploying. The
+smoke test requires `/api/health` to report `status: ok` — unlike
+`uptime.yml` below, `degraded` (LiveKit unreachable) counts as a failure here
+too, since a deploy that quietly broke the LiveKit credentials or URL is
+exactly the thing this check exists to catch, and the fast fail-and-rollback
+is cheap. If that, or the live-site checks (`scripts/qa-live.mjs`), fail, the
+workflow runs `wrangler rollback` to the recorded version (`--env production`
+for rabble.radio) and says so on the QA issue. The commit or tag stays where
+it is: the factory fixes forward and the next deploy carries everything. D1
+migrations are not rolled back, which is why they must stay additive (new
+tables and columns, never drops or renames of something the previous version
+reads).
 
 By hand: `pnpm exec wrangler deployments list [--env production] --json`
 shows the version ids; `pnpm exec wrangler rollback <id> -y [--env production]`
@@ -140,7 +144,8 @@ puts one back.
 minutes (three tries, twenty seconds apart). A site that is not answering, or
 reports `status: down`, gets an `ops` + `p0` issue the factory triages like
 any bug; recovery closes it. `status: degraded` (LiveKit unreachable) does
-not count as down.
+not count as down there — an ongoing LiveKit blip unrelated to a deploy
+shouldn't page as a p0.
 
 Pull requests run `.github/workflows/ci.yml` (typecheck, lint, test). The
 factory manager merges a worker's PR only when that check is green on the

@@ -29,6 +29,7 @@ import { recordJoin, recordLeave, type ParticipantRole } from '@/lib/metrics';
 import { getSpaceById } from '@/lib/spaces';
 import { endLiveShow } from '@/lib/live';
 import { createLogger, correlationIdFromRequest } from '@/lib/logger';
+import { runInBackground } from '@/lib/background';
 
 export const dynamic = 'force-dynamic';
 export const runtime = 'nodejs';
@@ -37,9 +38,31 @@ export const runtime = 'nodejs';
 // zero-speaker room: LiveKit syncs their new session's `canPublish` a moment
 // after it appears in `listParticipants`, and `getRoomParticipantSummary`
 // defaults that unsynced window to listener (see REVIEW.md,
-// src/lib/livekit.ts). A second reading after this delay confirms the room
-// is actually empty of speakers before taking an irreversible action.
-const SPEAKER_RECHECK_DELAY_MS = 1500;
+// src/lib/livekit.ts). A reconnect can also take longer than that — a
+// listener or host re-joining has to round-trip through
+// POST /api/spaces/[id]/join (src/lib/livekit.ts: there is no in-place token
+// refresh), which can be slow for a few seconds while a deploy's new Worker
+// version is cold-starting. Confirming over SPEAKER_RECHECK_CONFIRMATIONS
+// reads, SPEAKER_RECHECK_INTERVAL_MS apart, rides out that window before
+// treating the stage as actually abandoned; running it via runInBackground
+// keeps it off the webhook's response so LiveKit isn't kept waiting ~10s for
+// every speaker departure.
+const SPEAKER_RECHECK_INTERVAL_MS = 2000;
+const SPEAKER_RECHECK_CONFIRMATIONS = 5;
+
+// Re-reads room occupancy up to SPEAKER_RECHECK_CONFIRMATIONS times, waiting
+// SPEAKER_RECHECK_INTERVAL_MS between each. Returns false (do not end the
+// show) the moment a speaker is back or LiveKit becomes unreachable;
+// returns true only once every read over the whole window confirms the
+// stage is empty.
+async function stageStaysEmpty(roomName: string): Promise<boolean> {
+  for (let i = 0; i < SPEAKER_RECHECK_CONFIRMATIONS; i++) {
+    await new Promise((resolve) => setTimeout(resolve, SPEAKER_RECHECK_INTERVAL_MS));
+    const summary = await getRoomParticipantSummary(roomName);
+    if (summary === null || summary.speakers > 0) return false;
+  }
+  return true;
+}
 
 let receiver: WebhookReceiver | null = null;
 
@@ -103,14 +126,18 @@ export async function POST(request: NextRequest): Promise<NextResponse> {
     await recordLeave({ spaceId: space.id, identity });
 
     if (space.isLive) {
-      const summary = await getRoomParticipantSummary(roomNameForSpace(space.id));
+      const roomName = roomNameForSpace(space.id);
+      const summary = await getRoomParticipantSummary(roomName);
       if (summary && summary.speakers === 0) {
-        await new Promise((resolve) => setTimeout(resolve, SPEAKER_RECHECK_DELAY_MS));
-        const recheck = await getRoomParticipantSummary(roomNameForSpace(space.id));
-        if (recheck && recheck.speakers === 0) {
-          await endLiveShow(space.id, { did: space.hostId });
-          log.debug('livekit.webhook.auto_ended', { spaceId: space.id, identity });
-        }
+        runInBackground(
+          (async () => {
+            if (await stageStaysEmpty(roomName)) {
+              await endLiveShow(space.id, { did: space.hostId });
+              log.debug('livekit.webhook.auto_ended', { spaceId: space.id, identity });
+            }
+          })(),
+          'livekit.webhook.auto_end'
+        );
       }
     }
   }

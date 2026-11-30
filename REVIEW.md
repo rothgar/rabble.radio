@@ -945,3 +945,18 @@ to edge.
   there; a future change to this animation should decide whether a
   reaction's visual branch should be pinned for its
   lifetime instead of re-read live.
+
+## ios/Rabble/Data/Music.swift (fixed-vocabulary labels need String(localized:) too)
+
+- Issue #295's string-catalog sweep fixed `Appearance.label` (`Theme.swift`)
+  with `String(localized:)` but initially left `MusicMood.label` ("Lounge",
+  "Upbeat", "Focus", "Groove") as plain `String` literals rendered through
+  `Text(verbatim:)` — treating it like genuinely dynamic data (a track title,
+  a participant name) instead of recognizing it as the same kind of thing as
+  `Appearance.label`: a small, fixed, hardcoded English vocabulary that is
+  entirely under this app's control. Check every `String`-typed property on a
+  struct/enum whose values are a closed, hardcoded list (not user content, not
+  server data) for this same miss, even when it lives outside
+  `Views/`/`Theme.swift`/`Reminders.swift` — `MusicTrack.title`/`guestName` in
+  the same file are proper nouns (real song titles) and correctly stay
+  verbatim; `MusicMood.label` is UI copy that happens to live in `Data/`.

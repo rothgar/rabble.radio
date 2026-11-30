@@ -30,7 +30,7 @@ struct MusicMood: Identifiable, Hashable {
 enum Music {
     static let moods: [MusicMood] = [
         MusicMood(
-            id: "lounge", label: "Lounge", description: "Easy-going jazz and bossa for a relaxed room.",
+            id: "lounge", label: String(localized: "Lounge"), description: "Easy-going jazz and bossa for a relaxed room.",
             tracks: [
                 MusicTrack(file: "airport-lounge.mp3", title: "Airport Lounge", durationSeconds: 308),
                 MusicTrack(file: "backbay-lounge.mp3", title: "Backbay Lounge", durationSeconds: 267),
@@ -38,7 +38,7 @@ enum Music {
             ]
         ),
         MusicMood(
-            id: "upbeat", label: "Upbeat", description: "Bright and bouncy, for shows that start with energy.",
+            id: "upbeat", label: String(localized: "Upbeat"), description: "Bright and bouncy, for shows that start with energy.",
             tracks: [
                 MusicTrack(file: "carefree.mp3", title: "Carefree", durationSeconds: 205),
                 MusicTrack(file: "george-street-shuffle.mp3", title: "George Street Shuffle", durationSeconds: 268),
@@ -46,7 +46,7 @@ enum Music {
             ]
         ),
         MusicMood(
-            id: "focus", label: "Focus", description: "Calm, ambient piano and pads for talks and deep dives.",
+            id: "focus", label: String(localized: "Focus"), description: "Calm, ambient piano and pads for talks and deep dives.",
             tracks: [
                 MusicTrack(file: "deliberate-thought.mp3", title: "Deliberate Thought", durationSeconds: 177),
                 MusicTrack(file: "meditation-impromptu-01.mp3", title: "Meditation Impromptu 01", durationSeconds: 213),
@@ -54,7 +54,7 @@ enum Music {
             ]
         ),
         MusicMood(
-            id: "groove", label: "Groove", description: "Latin and funk grooves with a bit of swagger.",
+            id: "groove", label: String(localized: "Groove"), description: "Latin and funk grooves with a bit of swagger.",
             tracks: [
                 MusicTrack(file: "bossa-antigua.mp3", title: "Bossa Antigua", durationSeconds: 283),
                 MusicTrack(file: "fretless.mp3", title: "Fretless", durationSeconds: 336),

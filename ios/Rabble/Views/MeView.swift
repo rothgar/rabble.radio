@@ -44,7 +44,7 @@ struct MeView: View {
         do {
             async let profile = env.api.me()
             async let mine = env.api.myShows()
-            guard let p = try await profile else { throw APIError(status: 401, code: "unauthorized", message: "Not signed in.") }
+            guard let p = try await profile else { throw APIError(status: 401, code: "unauthorized", message: String(localized: "Not signed in.")) }
             shows = try await mine
             me = p
             error = nil
@@ -85,7 +85,7 @@ struct MeView: View {
         ScrollView {
             LazyVStack(alignment: .leading, spacing: 12) {
                 profileHeader(me)
-                SectionLabel(text: "SHOWS YOU HOST · \(shows.hosted.count)")
+                SectionLabel(text: Text("SHOWS YOU HOST · \(shows.hosted.count)"))
                 if shows.hosted.isEmpty {
                     Text("You haven't hosted a show yet. Start one and it gets its own page you can share.")
                         .font(RabbleFont.style(.caption)).foregroundStyle(RabbleColors.textSecondary).card()
@@ -93,7 +93,7 @@ struct MeView: View {
                 LazyVGrid(columns: showCardGridColumns, alignment: .leading, spacing: 12) {
                     ForEach(shows.hosted) { show in hostedCard(show) }
                 }
-                SectionLabel(text: "SHOWS YOU FOLLOW")
+                SectionLabel(text: Text("SHOWS YOU FOLLOW"))
                 followingFeedCard(me)
                 if me.episodes.isEmpty {
                     Text("Published episodes from hosts you follow will show up here.")
@@ -110,7 +110,7 @@ struct MeView: View {
                         }
                     }
                 }
-                SectionLabel(text: "SHOWS YOU JOINED · \(shows.joined.count)")
+                SectionLabel(text: Text("SHOWS YOU JOINED · \(shows.joined.count)"))
                 if shows.joined.isEmpty {
                     Text("Shows you listen to or speak on will show up here.")
                         .font(RabbleFont.style(.caption)).foregroundStyle(RabbleColors.textSecondary).card()
@@ -118,7 +118,7 @@ struct MeView: View {
                 LazyVGrid(columns: showCardGridColumns, alignment: .leading, spacing: 12) {
                     ForEach(shows.joined) { joined in joinedCard(joined) }
                 }
-                SectionLabel(text: "APPEARANCE")
+                SectionLabel(text: Text("APPEARANCE"))
                 Picker("Appearance", selection: $appearance) {
                     ForEach(Appearance.allCases) { Text($0.label).tag($0.rawValue) }
                 }
@@ -217,17 +217,17 @@ struct MeView: View {
                 if show.isLive {
                     LiveBadge()
                 } else if show.status == "scheduled" {
-                    Pill(text: "Scheduled")
+                    Pill(text: Text("Scheduled"))
                 } else if show.replay != nil {
-                    Pill(text: "Replay")
+                    Pill(text: Text("Replay"))
                 } else if show.status == "active" {
-                    Pill(text: "Off air")
+                    Pill(text: Text("Off air"))
                 } else {
-                    Pill(text: "Ended")
+                    Pill(text: Text("Ended"))
                 }
             }
             if !show.tags.isEmpty {
-                FlowLayout(spacing: 6) { ForEach(show.tags, id: \.self) { Pill(text: $0) } }
+                FlowLayout(spacing: 6) { ForEach(show.tags, id: \.self) { Pill(text: Text(verbatim: $0)) } }
             }
             HStack {
                 Text(show.shareableUrl.isEmpty ? "/show/\(show.id)" : show.shareableUrl)

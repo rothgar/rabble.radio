@@ -204,7 +204,7 @@ final class ShowModel: ObservableObject {
         guard let current = room.connected else { return }
         Task {
             if !current.micOn, !(await micPermission()) {
-                update { $0.notice = "Microphone access is off for Rabble in Settings." }
+                update { $0.notice = String(localized: "Microphone access is off for Rabble in Settings.") }
                 return
             }
             do {
@@ -270,7 +270,7 @@ final class ShowModel: ObservableObject {
                     reconnecting = false
                     update {
                         $0.stageBusy = false
-                        $0.notice = goingOnStage ? "You're on stage." : nil
+                        $0.notice = goingOnStage ? String(localized: "You're on stage.") : nil
                     }
                 } else {
                     // decline: no token comes back; the invite is resolved either way.
@@ -294,7 +294,9 @@ final class ShowModel: ObservableObject {
                 update {
                     $0.onAir = updated.isLive
                     $0.stageBusy = false
-                    $0.notice = updated.isLive ? "You're on air. Listeners can hear the stage now." : "Off air. The recording has stopped."
+                    $0.notice = updated.isLive
+                        ? String(localized: "You're on air. Listeners can hear the stage now.")
+                        : String(localized: "Off air. The recording has stopped.")
                 }
             } catch {
                 update { $0.stageBusy = false; $0.notice = error.localizedDescription }
@@ -465,7 +467,7 @@ final class ShowModel: ObservableObject {
             let profile = profiles[id]
             let name = profile?.label
                 ?? (isLocal ? current.join.label : (p.name?.isEmpty == false ? p.name : nil))
-                ?? "Listener"
+                ?? String(localized: "Listener")
             let canPublish = isLocal ? (p.permissions.canPublish || current.join.onStage) : p.permissions.canPublish
             members.append(RoomMember(
                 identity: id,
@@ -538,7 +540,7 @@ final class ShowModel: ObservableObject {
             show = s
         case "stage_removed":
             if msg["identity"] as? String == current.join.identity {
-                update { $0.notice = "The host moved you back to the audience." }
+                update { $0.notice = String(localized: "The host moved you back to the audience.") }
             }
         case "stage_invite":
             if msg["identity"] as? String == current.join.identity {

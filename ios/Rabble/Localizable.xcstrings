@@ -1,0 +1,657 @@
+{
+  "sourceLanguage": "en",
+  "strings": {
+    "…": {
+      "extractionState": "manual"
+    },
+    "@%@": {
+      "extractionState": "manual"
+    },
+    "@%@ · %@": {
+      "extractionState": "manual"
+    },
+    "%@": {
+      "extractionState": "manual"
+    },
+    "%@ · %@": {
+      "extractionState": "manual"
+    },
+    "%@ · %@ · on air": {
+      "extractionState": "manual"
+    },
+    "%@ %@ · %@ %@ · %@ %@": {
+      "extractionState": "manual"
+    },
+    "%@ and %@ more you follow are here": {
+      "extractionState": "manual"
+    },
+    "%@ invited you to the stage": {
+      "extractionState": "manual"
+    },
+    "%@ is in the room": {
+      "extractionState": "manual"
+    },
+    "%@ is on air": {
+      "extractionState": "manual"
+    },
+    "%@ just went live on Rabble Radio.": {
+      "extractionState": "manual"
+    },
+    "%@ listening": {
+      "extractionState": "manual"
+    },
+    "%@ listening without an account.": {
+      "extractionState": "manual"
+    },
+    "%@ of %@": {
+      "extractionState": "manual"
+    },
+    "%@ on Rabble Radio": {
+      "extractionState": "manual"
+    },
+    "%@ on stage": {
+      "extractionState": "manual"
+    },
+    "%@ reactions": {
+      "extractionState": "manual"
+    },
+    "%@ shows": {
+      "extractionState": "manual"
+    },
+    "+%@ listening without an account": {
+      "extractionState": "manual"
+    },
+    "✋ %@": {
+      "extractionState": "manual"
+    },
+    "Admin": {
+      "extractionState": "manual"
+    },
+    "Appearance": {
+      "extractionState": "manual"
+    },
+    "APPEARANCE": {
+      "extractionState": "manual"
+    },
+    "Appearance: %@": {
+      "extractionState": "manual"
+    },
+    "Back": {
+      "extractionState": "manual"
+    },
+    "Back to the room": {
+      "extractionState": "manual"
+    },
+    "Ban": {
+      "extractionState": "manual"
+    },
+    "Ban this account from the platform?": {
+      "extractionState": "manual"
+    },
+    "banned": {
+      "extractionState": "manual"
+    },
+    "Banned": {
+      "extractionState": "manual"
+    },
+    "Browse shows by topic.": {
+      "extractionState": "manual"
+    },
+    "Cancel": {
+      "extractionState": "manual"
+    },
+    "Clear search": {
+      "extractionState": "manual"
+    },
+    "Close": {
+      "extractionState": "manual"
+    },
+    "Connecting…": {
+      "extractionState": "manual"
+    },
+    "Copied!": {
+      "extractionState": "manual"
+    },
+    "Copy link": {
+      "extractionState": "manual"
+    },
+    "Could not play the recording.": {
+      "extractionState": "manual"
+    },
+    "Dark": {
+      "extractionState": "manual"
+    },
+    "Done": {
+      "extractionState": "manual"
+    },
+    "Edit": {
+      "extractionState": "manual"
+    },
+    "Ended": {
+      "extractionState": "manual"
+    },
+    "Every published episode from a host I follow on Rabble Radio.": {
+      "extractionState": "manual"
+    },
+    "Every published episode from a host you follow, in one feed. Keep this link to yourself — anyone who has it can read it.": {
+      "extractionState": "manual"
+    },
+    "Focus": {
+      "extractionState": "manual"
+    },
+    "Follow %@": {
+      "extractionState": "manual"
+    },
+    "Following %@": {
+      "extractionState": "manual"
+    },
+    "Following %@. Tap to unfollow.": {
+      "extractionState": "manual"
+    },
+    "FOR YOU": {
+      "extractionState": "manual"
+    },
+    "Get a notification on this phone when the host goes on air.": {
+      "extractionState": "manual"
+    },
+    "Get notified whenever %@ goes on air, on any show, not just this one.": {
+      "extractionState": "manual"
+    },
+    "Get notified whenever %@ goes on air.": {
+      "extractionState": "manual"
+    },
+    "Go live from your phone": {
+      "extractionState": "manual"
+    },
+    "Go off air": {
+      "extractionState": "manual"
+    },
+    "Go on air": {
+      "extractionState": "manual"
+    },
+    "Groove": {
+      "extractionState": "manual"
+    },
+    "Hand raised": {
+      "extractionState": "manual"
+    },
+    "Host": {
+      "extractionState": "manual"
+    },
+    "Hosts you follow on Bluesky, and rooms your follows are in.": {
+      "extractionState": "manual"
+    },
+    "Invite": {
+      "extractionState": "manual"
+    },
+    "Invite music back to the stage": {
+      "extractionState": "manual"
+    },
+    "Invited": {
+      "extractionState": "manual"
+    },
+    "Invited to the stage? Enter the studio": {
+      "extractionState": "manual"
+    },
+    "Join": {
+      "extractionState": "manual"
+    },
+    "Join as a speaker, muted until you choose to unmute.": {
+      "extractionState": "manual"
+    },
+    "Join stage": {
+      "extractionState": "manual"
+    },
+    "Join to see who's on stage and in the audience, and to send reactions.": {
+      "extractionState": "manual"
+    },
+    "Join to see who's on stage.": {
+      "extractionState": "manual"
+    },
+    "Kick": {
+      "extractionState": "manual"
+    },
+    "Leave": {
+      "extractionState": "manual"
+    },
+    "Leave the show": {
+      "extractionState": "manual"
+    },
+    "Leave the show?": {
+      "extractionState": "manual"
+    },
+    "Light": {
+      "extractionState": "manual"
+    },
+    "Listen": {
+      "extractionState": "manual"
+    },
+    "Listen to the recording of %@.": {
+      "extractionState": "manual"
+    },
+    "Listen without an account. You count toward the listener total but stay invisible; sign in with Bluesky to take the stage.": {
+      "extractionState": "manual"
+    },
+    "Listener": {
+      "extractionState": "manual"
+    },
+    "LISTENING · %@": {
+      "extractionState": "manual"
+    },
+    "Listening anonymously": {
+      "extractionState": "manual"
+    },
+    "Live now": {
+      "extractionState": "manual"
+    },
+    "Live shows run": {
+      "extractionState": "manual"
+    },
+    "Loading…": {
+      "extractionState": "manual"
+    },
+    "Log out": {
+      "extractionState": "manual"
+    },
+    "Lounge": {
+      "extractionState": "manual"
+    },
+    "Lower hand": {
+      "extractionState": "manual"
+    },
+    "Microphone access is off for Rabble in Settings.": {
+      "extractionState": "manual"
+    },
+    "Music": {
+      "extractionState": "manual"
+    },
+    "Music actions": {
+      "extractionState": "manual"
+    },
+    "Mute mic": {
+      "extractionState": "manual"
+    },
+    "Muted": {
+      "extractionState": "manual"
+    },
+    "My shows": {
+      "extractionState": "manual"
+    },
+    "Next up — ": {
+      "extractionState": "manual"
+    },
+    "No music": {
+      "extractionState": "manual"
+    },
+    "No one on stage yet.": {
+      "extractionState": "manual"
+    },
+    "No shows in this station yet.": {
+      "extractionState": "manual"
+    },
+    "No shows yet.": {
+      "extractionState": "manual"
+    },
+    "No shows, topics or hosts match \\u{201C}%@\\u{201D}.": {
+      "extractionState": "manual"
+    },
+    "No users yet.": {
+      "extractionState": "manual"
+    },
+    "Nobody in the audience yet.": {
+      "extractionState": "manual"
+    },
+    "Not now": {
+      "extractionState": "manual"
+    },
+    "Not signed in.": {
+      "extractionState": "manual"
+    },
+    "Notify me": {
+      "extractionState": "manual"
+    },
+    "Now playing — ": {
+      "extractionState": "manual"
+    },
+    "Off air": {
+      "extractionState": "manual"
+    },
+    "Off air · 🔔": {
+      "extractionState": "manual"
+    },
+    "Off air: only the stage can hear each other right now.": {
+      "extractionState": "manual"
+    },
+    "Off air: only the stage can hear each other. Invite co-hosts from the web, name the show with Edit, then go on air to broadcast and record.": {
+      "extractionState": "manual"
+    },
+    "Off air: you'll hear audio as soon as the host goes on air.": {
+      "extractionState": "manual"
+    },
+    "Off air. The recording has stopped.": {
+      "extractionState": "manual"
+    },
+    "ON AIR": {
+      "extractionState": "manual"
+    },
+    "ON AIR NOW": {
+      "extractionState": "manual"
+    },
+    "ON STAGE": {
+      "extractionState": "manual"
+    },
+    "On-air and upcoming shows from Bluesky hosts.": {
+      "extractionState": "manual"
+    },
+    "Open": {
+      "extractionState": "manual"
+    },
+    "Open a studio, invite people to the stage, then press On air when you're ready. You can name the show once you're in.": {
+      "extractionState": "manual"
+    },
+    "Open seat": {
+      "extractionState": "manual"
+    },
+    "Open the studio": {
+      "extractionState": "manual"
+    },
+    "Opening…": {
+      "extractionState": "manual"
+    },
+    "Other": {
+      "extractionState": "manual"
+    },
+    "Pause": {
+      "extractionState": "manual"
+    },
+    "Play": {
+      "extractionState": "manual"
+    },
+    "Playback position": {
+      "extractionState": "manual"
+    },
+    "Plays for everyone in the room. It is not recorded.": {
+      "extractionState": "manual"
+    },
+    "Plays for everyone waiting in the room until you go on air. It is not recorded.": {
+      "extractionState": "manual"
+    },
+    "POPULAR · OFF AIR & UPCOMING": {
+      "extractionState": "manual"
+    },
+    "POPULAR SHOWS": {
+      "extractionState": "manual"
+    },
+    "Published episodes from hosts you follow will show up here.": {
+      "extractionState": "manual"
+    },
+    "rabble radio": {
+      "extractionState": "manual"
+    },
+    "Rabble Radio": {
+      "extractionState": "manual"
+    },
+    "Raise hand to speak": {
+      "extractionState": "manual"
+    },
+    "RAISED HANDS · %@": {
+      "extractionState": "manual"
+    },
+    "Reason (optional)": {
+      "extractionState": "manual"
+    },
+    "reason: %@": {
+      "extractionState": "manual"
+    },
+    "Recorded %@": {
+      "extractionState": "manual"
+    },
+    "Remove from stage": {
+      "extractionState": "manual"
+    },
+    "Replay": {
+      "extractionState": "manual"
+    },
+    "Report a problem": {
+      "extractionState": "manual"
+    },
+    "Retry": {
+      "extractionState": "manual"
+    },
+    "Running build %@.": {
+      "extractionState": "manual"
+    },
+    "Save": {
+      "extractionState": "manual"
+    },
+    "Saving…": {
+      "extractionState": "manual"
+    },
+    "Scheduled": {
+      "extractionState": "manual"
+    },
+    "Scheduled · 🔔": {
+      "extractionState": "manual"
+    },
+    "Search": {
+      "extractionState": "manual"
+    },
+    "Search shows, topics and hosts": {
+      "extractionState": "manual"
+    },
+    "Search shows, topics, hosts…": {
+      "extractionState": "manual"
+    },
+    "Searching…": {
+      "extractionState": "manual"
+    },
+    "Send report": {
+      "extractionState": "manual"
+    },
+    "Sending…": {
+      "extractionState": "manual"
+    },
+    "Share": {
+      "extractionState": "manual"
+    },
+    "Share show link": {
+      "extractionState": "manual"
+    },
+    "Show": {
+      "extractionState": "manual"
+    },
+    "Show details": {
+      "extractionState": "manual"
+    },
+    "Show page": {
+      "extractionState": "manual"
+    },
+    "Shows": {
+      "extractionState": "manual"
+    },
+    "SHOWS YOU FOLLOW": {
+      "extractionState": "manual"
+    },
+    "SHOWS YOU HOST · %@": {
+      "extractionState": "manual"
+    },
+    "SHOWS YOU JOINED · %@": {
+      "extractionState": "manual"
+    },
+    "Shows you listen to or speak on will show up here.": {
+      "extractionState": "manual"
+    },
+    "Sign in": {
+      "extractionState": "manual"
+    },
+    "Sign in to get notified": {
+      "extractionState": "manual"
+    },
+    "Sign in to start a show": {
+      "extractionState": "manual"
+    },
+    "Sign in with Bluesky": {
+      "extractionState": "manual"
+    },
+    "Sign in with Bluesky to host a show. Listening never needs an account.": {
+      "extractionState": "manual"
+    },
+    "Sign in with Bluesky to start the first one.": {
+      "extractionState": "manual"
+    },
+    "Something went wrong": {
+      "extractionState": "manual"
+    },
+    "Something's broken": {
+      "extractionState": "manual"
+    },
+    "Start a show": {
+      "extractionState": "manual"
+    },
+    "Start a show to open your studio. Sessions land in your default show unless you start one from a different show below.": {
+      "extractionState": "manual"
+    },
+    "Start one and invite people to the stage.": {
+      "extractionState": "manual"
+    },
+    "Starting…": {
+      "extractionState": "manual"
+    },
+    "STATIONS": {
+      "extractionState": "manual"
+    },
+    "Stay": {
+      "extractionState": "manual"
+    },
+    "Step down": {
+      "extractionState": "manual"
+    },
+    "Suggestion": {
+      "extractionState": "manual"
+    },
+    "System": {
+      "extractionState": "manual"
+    },
+    "Tell us what happened first.": {
+      "extractionState": "manual"
+    },
+    "Thanks, got it": {
+      "extractionState": "manual"
+    },
+    "The host": {
+      "extractionState": "manual"
+    },
+    "The host is off air right now. Get notified the moment they go live.": {
+      "extractionState": "manual"
+    },
+    "The host is off air. You can join and wait in the studio; audio starts when they go on air.": {
+      "extractionState": "manual"
+    },
+    "The host moved you back to the audience.": {
+      "extractionState": "manual"
+    },
+    "THE ROOM": {
+      "extractionState": "manual"
+    },
+    "The show is on air. Joining puts you in the audience.": {
+      "extractionState": "manual"
+    },
+    "This show hasn't started yet — planned for %@.": {
+      "extractionState": "manual"
+    },
+    "This show hasn't started yet.": {
+      "extractionState": "manual"
+    },
+    "This show is off air.": {
+      "extractionState": "manual"
+    },
+    "Title": {
+      "extractionState": "manual"
+    },
+    "Topics (stations) can be set from the web for now.": {
+      "extractionState": "manual"
+    },
+    "Unban": {
+      "extractionState": "manual"
+    },
+    "Unmute mic": {
+      "extractionState": "manual"
+    },
+    "Upbeat": {
+      "extractionState": "manual"
+    },
+    "Users": {
+      "extractionState": "manual"
+    },
+    "USERS · %@": {
+      "extractionState": "manual"
+    },
+    "We'll notify you when the host goes on air. Tap again to cancel. Checks run when the app wakes up, about every 15 minutes.": {
+      "extractionState": "manual"
+    },
+    "We'll tell you whenever %@ goes on air, on any show. Tap again to stop.": {
+      "extractionState": "manual"
+    },
+    "We'll tell you whenever %@ goes on air. Tap again to stop.": {
+      "extractionState": "manual"
+    },
+    "What did you expect, and what happened instead?": {
+      "extractionState": "manual"
+    },
+    "What went wrong? We attach your screen, room state, device, display and network details so we can reproduce it.": {
+      "extractionState": "manual"
+    },
+    "What's the show about?": {
+      "extractionState": "manual"
+    },
+    "When a host tags a show with %@, it will appear here.": {
+      "extractionState": "manual"
+    },
+    "Working…": {
+      "extractionState": "manual"
+    },
+    "You": {
+      "extractionState": "manual"
+    },
+    "You follow the host": {
+      "extractionState": "manual"
+    },
+    "You haven't hosted a show yet. Start one and it gets its own page you can share.": {
+      "extractionState": "manual"
+    },
+    "You'll be notified": {
+      "extractionState": "manual"
+    },
+    "You'll leave the studio. The show stays open and you can come back from your shows list.": {
+      "extractionState": "manual"
+    },
+    "You'll stop listening and leave the room.": {
+      "extractionState": "manual"
+    },
+    "You're hosting": {
+      "extractionState": "manual"
+    },
+    "You're in the audience": {
+      "extractionState": "manual"
+    },
+    "You're on air. Listeners can hear the stage now.": {
+      "extractionState": "manual"
+    },
+    "You're on stage": {
+      "extractionState": "manual"
+    },
+    "You're on stage.": {
+      "extractionState": "manual"
+    },
+    "You're the last one on stage. Leaving will take the show off air.": {
+      "extractionState": "manual"
+    },
+    "Your following feed": {
+      "extractionState": "manual"
+    },
+    "Your report was saved with the screen, room state and device details we captured. No audio is recorded.": {
+      "extractionState": "manual"
+    }
+  },
+  "version": "1.0"
+}

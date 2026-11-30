@@ -53,9 +53,9 @@ enum Appearance: String, CaseIterable, Identifiable {
     static let storageKey = "appearance"
     var label: String {
         switch self {
-        case .system: return "System"
-        case .light: return "Light"
-        case .dark: return "Dark"
+        case .system: return String(localized: "System")
+        case .light: return String(localized: "Light")
+        case .dark: return String(localized: "Dark")
         }
     }
     var colorScheme: ColorScheme? {
@@ -246,12 +246,15 @@ extension View {
 }
 
 struct Pill: View {
-    let text: String
+    /// A `Text`, not a `String`: callers pass a literal for catalog-backed UI
+    /// copy and `verbatim:` for data (a tag name) that should never be looked
+    /// up as a translation key.
+    let text: Text
     var color: Color = RabbleColors.textSecondary
     var background: Color = RabbleColors.inkMuted
 
     var body: some View {
-        Text(text)
+        text
             .font(RabbleFont.style(.caption, .semibold))
             .foregroundStyle(color)
             .padding(.horizontal, 10)
@@ -264,15 +267,16 @@ struct Pill: View {
 
 struct LiveBadge: View {
     var body: some View {
-        Pill(text: "ON AIR", color: RabbleColors.live, background: RabbleColors.accentMuted)
+        Pill(text: Text("ON AIR"), color: RabbleColors.live, background: RabbleColors.accentMuted)
             .overlay(Capsule().strokeBorder(RabbleColors.live, lineWidth: 1))
     }
 }
 
 struct SectionLabel: View {
-    let text: String
+    /// See [Pill.text] on why this is `Text`, not `String`.
+    let text: Text
     var body: some View {
-        Text(text)
+        text
             .font(RabbleFont.style(.caption, .semibold))
             .foregroundStyle(RabbleColors.textSecondary)
             .frame(maxWidth: .infinity, alignment: .leading)
@@ -478,11 +482,11 @@ struct ShowCard: View {
                 if show.isLive {
                     LiveBadge()
                 } else if show.replay != nil {
-                    Pill(text: "Replay")
+                    Pill(text: Text("Replay"))
                 } else if show.status == "scheduled" {
-                    Pill(text: show.reminded ? "Scheduled · 🔔" : "Scheduled")
+                    Pill(text: Text(show.reminded ? "Scheduled · 🔔" : "Scheduled"))
                 } else {
-                    Pill(text: show.reminded ? "Off air · 🔔" : "Off air")
+                    Pill(text: Text(show.reminded ? "Off air · 🔔" : "Off air"))
                 }
             }
             if show.forYou {
@@ -503,7 +507,7 @@ struct ShowCard: View {
             .font(RabbleFont.style(.caption))
             .foregroundStyle(RabbleColors.textSecondary)
             if !show.tags.isEmpty {
-                FlowLayout(spacing: 6) { ForEach(show.tags, id: \.self) { Pill(text: $0) } }
+                FlowLayout(spacing: 6) { ForEach(show.tags, id: \.self) { Pill(text: Text(verbatim: $0)) } }
             }
         }
         .card()
@@ -511,10 +515,10 @@ struct ShowCard: View {
 
     private var forYouLine: String {
         if let first = show.followedInRoom.first {
-            if show.followedInRoom.count == 1 { return "\(first.label) is in the room" }
-            return "\(first.label) and \(show.followedInRoom.count - 1) more you follow are here"
+            if show.followedInRoom.count == 1 { return String(localized: "\(first.label) is in the room") }
+            return String(localized: "\(first.label) and \(show.followedInRoom.count - 1) more you follow are here")
         }
-        return "You follow the host"
+        return String(localized: "You follow the host")
     }
 }
 

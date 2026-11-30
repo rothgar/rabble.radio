@@ -62,6 +62,20 @@ export function SpeakerCard({
     return () => document.removeEventListener('mousedown', onDocClick);
   }, [menuOpen]);
 
+  // The report dialog never moves focus into itself (it opens from a tap),
+  // so a keydown handler on the dialog's own subtree would never see an
+  // Escape pressed while focus is still on the trigger button. Listen on
+  // the document instead, as the menu's own outside-click handler above
+  // does.
+  useEffect(() => {
+    if (!reportOpen) return;
+    const onKey = (e: KeyboardEvent): void => {
+      if (e.key === 'Escape') setReportOpen(false);
+    };
+    document.addEventListener('keydown', onKey);
+    return () => document.removeEventListener('keydown', onKey);
+  }, [reportOpen]);
+
   // Hosts can act on remote speakers. The local user and plain audience
   // cards do not get the action menu.
   const showMenu = isHostCard && !isLocal;
@@ -270,6 +284,12 @@ export function SpeakerCard({
       ) : null}
       {reportOpen && onReport
         ? createPortal(
+            // The backdrop's click-to-dismiss is a pointer convenience; the
+            // document-level Escape listener above and the Cancel button
+            // further down already give keyboard users the same control, so
+            // the backdrop itself doesn't need a focusable interactive role
+            // or its own keyboard handler.
+            // eslint-disable-next-line jsx-a11y/no-noninteractive-element-interactions, jsx-a11y/click-events-have-key-events
             <div
               role="dialog"
               aria-modal="true"
@@ -278,6 +298,10 @@ export function SpeakerCard({
               data-testid={`report-dialog-${identity}`}
               onClick={() => setReportOpen(false)}
             >
+              {/* Stops a click on the dialog content from bubbling to the
+                 backdrop's dismiss handler above; not a user interaction of
+                 its own. */}
+              {/* eslint-disable-next-line jsx-a11y/click-events-have-key-events, jsx-a11y/no-static-element-interactions */}
               <div
                 className="flex w-full max-w-sm flex-col gap-4 rounded-lg border border-[var(--color-border)] bg-[var(--color-surface)] p-5 shadow-xl"
                 onClick={(e) => e.stopPropagation()}

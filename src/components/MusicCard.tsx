@@ -199,6 +199,9 @@ export function MusicCard({ spaceId, moodId, active, isHost, onMoodChange, isLiv
       data-playing={playing ? 'true' : 'false'}
       data-mood={mood?.id ?? ''}
     >
+      {/* Instrumental background music picked by the host; no spoken
+         content to caption. */}
+      {/* eslint-disable-next-line jsx-a11y/media-has-caption */}
       <audio ref={audioRef} preload="none" onEnded={next} data-testid="music-audio" />
       <div className="flex w-full flex-col items-center gap-2" data-testid="music-card-body">
         {avatar}

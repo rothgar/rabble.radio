@@ -524,7 +524,9 @@ func formatWhen(_ iso: String) -> String {
     let plain = ISO8601DateFormatter()
     guard let date = parser.date(from: iso) ?? plain.date(from: iso) else { return iso }
     let f = DateFormatter()
-    f.dateFormat = "EEE d MMM, HH:mm"
+    f.locale = .autoupdatingCurrent
+    f.dateStyle = .medium
+    f.timeStyle = .short
     return f.string(from: date)
 }
 

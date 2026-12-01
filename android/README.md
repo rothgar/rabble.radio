@@ -47,3 +47,9 @@ UDP. Off the LAN it relays audio through Cloudflare TURN using the per-join
 `iceServers` in the join response, which the app passes to the LiveKit SDK.
 If the server has no TURN key configured, off-LAN devices connect to the room
 but hear nothing.
+
+## Store assets
+
+`store/` holds the Play Console listing: `play-icon-512.png`, the feature
+graphic and `screenshots/{phone,fold}` (taken with
+`scripts/store-screenshots.sh` against the local dev server's demo shows).

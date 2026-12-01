@@ -97,6 +97,7 @@ final class ShowModel: ObservableObject {
     @Published var showFollowBusy = false
     @Published var moodBusy = false
     @Published var musicStageBusy = false
+    @Published var claiming = false
     @Published var editing = false
     @Published var confirmLeave = false
     /// Top centre of each member's avatar in the show coordinate space, kept fresh by the tiles.
@@ -421,6 +422,28 @@ final class ShowModel: ObservableObject {
         }
     }
 
+    /// Become the host of a hostless placeholder show (issue #265): posts
+    /// the `claim` stage action, then re-runs the normal join flow, which
+    /// now resolves the caller as the host (mirrors SpacePageClient.tsx's
+    /// handleClaim).
+    func claimHost() {
+        if claiming { return }
+        claiming = true
+        Task {
+            do {
+                _ = try await env.api.stageAction(showId: showId, action: "claim")
+                // We are the new host: refresh before joining, so our own
+                // room doesn't open still showing the stale hostless
+                // placeholder until a reload.
+                if let refreshed = try? await env.api.show(id: showId) { show = refreshed }
+                joinShow()
+            } catch {
+                Diagnostics.event("claim_host_failed", error.localizedDescription)
+            }
+            claiming = false
+        }
+    }
+
     func react(_ emoji: String) {
         guard let current = room.connected else { return }
         spawnReaction(emoji, from: current.join.identity)
@@ -559,7 +582,7 @@ final class ShowModel: ObservableObject {
         }
     }
 
-    fileprivate func handleData(_ data: Data) {
+    fileprivate func handleData(_ data: Data, from sender: RemoteParticipant?) {
         guard let current = room.connected,
               let msg = try? JSONSerialization.jsonObject(with: data) as? [String: Any],
               let type = msg["type"] as? String else { return }
@@ -589,6 +612,28 @@ final class ShowModel: ObservableObject {
                     if identity == current.join.identity { $0.invitePending = false }
                 }
             }
+        case "host_changed":
+            // Someone else claimed a hostless show (issue #265) while we were
+            // already in the room: redraw the host card and note it, instead
+            // of requiring a reload (issue #317). Unlike every other message
+            // here (cosmetic: a renamed title, a floated reaction), this one
+            // feeds a DID a Follow button acts on — require it came from the
+            // server's own broadcastRoomData, not a participant: both host
+            // and speaker hold canPublishData, so a speaker could otherwise
+            // forge this message to repaint the host card as themselves.
+            guard sender == nil,
+                  var s = show, let hostDict = msg["host"] as? [String: Any],
+                  let did = hostDict["did"] as? String, let handle = hostDict["handle"] as? String else { return }
+            let newHost = PublicHost(
+                did: did,
+                handle: handle,
+                displayName: hostDict["displayName"] as? String,
+                avatarUrl: hostDict["avatarUrl"] as? String,
+                isSystem: hostDict["isSystem"] as? Bool ?? false
+            )
+            s.host = newHost
+            show = s
+            update { $0.notice = String(localized: "\(newHost.label) is now hosting this show.") }
         case "reaction":
             // Our own reaction already floated when we tapped it.
             if let did = msg["did"] as? String, !did.isEmpty, did != current.join.identity {
@@ -633,7 +678,7 @@ private final class RoomEvents: RoomDelegate {
     func room(_ room: Room, participant: Participant, didUpdateAttributes attributes: [String: String]) { refresh() }
 
     func room(_ room: Room, participant: RemoteParticipant?, didReceiveData data: Data, forTopic topic: String, encryptionType: EncryptionType) {
-        Task { @MainActor [model] in model?.handleData(data) }
+        Task { @MainActor [model] in model?.handleData(data, from: participant) }
     }
 
     func room(_ room: Room, didUpdateConnectionState connectionState: ConnectionState, from oldConnectionState: ConnectionState) {

@@ -19,6 +19,9 @@ struct PublicHost: Codable, Hashable, Identifiable {
     let handle: String
     var displayName: String?
     var avatarUrl: String?
+    /// True for the reserved system account that owns an unclaimed hostless
+    /// placeholder show (issue #265); any signed-in viewer can claim it.
+    var isSystem: Bool = false
     var id: String { did }
 
     /// Display name when set, otherwise the handle with an @.
@@ -27,14 +30,15 @@ struct PublicHost: Codable, Hashable, Identifiable {
         return "@\(handle)"
     }
 
-    init(did: String, handle: String, displayName: String? = nil, avatarUrl: String? = nil) {
+    init(did: String, handle: String, displayName: String? = nil, avatarUrl: String? = nil, isSystem: Bool = false) {
         self.did = did
         self.handle = handle
         self.displayName = displayName
         self.avatarUrl = avatarUrl
+        self.isSystem = isSystem
     }
 
-    enum CodingKeys: String, CodingKey { case did, handle, displayName, avatarUrl }
+    enum CodingKeys: String, CodingKey { case did, handle, displayName, avatarUrl, isSystem }
 
     init(from decoder: Decoder) throws {
         let c = try decoder.container(keyedBy: CodingKeys.self)
@@ -42,6 +46,7 @@ struct PublicHost: Codable, Hashable, Identifiable {
         handle = c.opt(.handle, "")
         displayName = c.optional(.displayName)
         avatarUrl = c.optional(.avatarUrl)
+        isSystem = c.opt(.isSystem, false)
     }
 }
 
@@ -126,7 +131,9 @@ struct Show: Codable, Identifiable, Hashable {
     var tags: [String] = []
     var createdAt: String = ""
     var updatedAt: String = ""
-    let host: PublicHost
+    // Not `let`: host_changed (issue #317) replaces it in place when someone
+    // claims a hostless placeholder show while we're already in the room.
+    var host: PublicHost
     var shareableUrl: String = ""
     var replay: Replay?
     var reminded: Bool = false

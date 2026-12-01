@@ -359,6 +359,18 @@ private struct RoomPanel: View {
         if case .failed(let message) = model.room {
             Text(message).foregroundStyle(RabbleColors.liveText)
         }
+        if model.signedIn, show.host.isSystem {
+            // Hostless placeholder show (issue #265): any signed-in viewer
+            // can become its host, live or off air alike.
+            Text("Nobody is hosting this show yet.")
+                .foregroundStyle(RabbleColors.textSecondary)
+            Button(model.claiming ? "Becoming the host…" : "Become the host") {
+                model.claimHost()
+            }
+            .buttonStyle(.borderedProminent)
+            .disabled(model.claiming)
+            .wideButton()
+        }
         if !show.isLive, !model.isHostOfShow {
             // Scheduled or just off air: nothing to listen to yet, offer a reminder.
             let scheduled = show.status == "scheduled"
@@ -389,7 +401,7 @@ private struct RoomPanel: View {
             } else {
                 Button("Sign in to get notified", action: onLogin).buttonStyle(.bordered).wideButton()
             }
-            if model.signedIn {
+            if model.signedIn, !show.host.isSystem {
                 Button {
                     model.toggleHostFollow()
                 } label: {

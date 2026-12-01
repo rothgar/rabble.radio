@@ -84,6 +84,7 @@ interface ActiveRoomContextValue {
   leave: () => void;
   setLive: (isLive: boolean) => void;
   setTitle: (title: string) => void;
+  setHost: (host: ActiveRoomSession['host']) => void;
 }
 
 const ActiveRoomContext = createContext<ActiveRoomContextValue | null>(null);
@@ -166,6 +167,12 @@ export function ActiveRoomProvider({
     setSession((prev) => (prev ? { ...prev, title } : prev));
   }, []);
 
+  // Keeps PersistentShowBar's host label current after someone claims a
+  // hostless show (issue #265) while we're in the room (issue #317).
+  const setHost = useCallback((host: ActiveRoomSession['host']) => {
+    setSession((prev) => (prev ? { ...prev, host } : prev));
+  }, []);
+
   const pathname = usePathname();
   const barVisible =
     session !== null &&
@@ -173,8 +180,8 @@ export function ActiveRoomProvider({
     pathname !== `/show/${encodeURIComponent(session.spaceId)}`;
 
   const value = useMemo<ActiveRoomContextValue>(
-    () => ({ session, connectionError, barVisible, join, leave, setLive, setTitle }),
-    [session, connectionError, barVisible, join, leave, setLive, setTitle]
+    () => ({ session, connectionError, barVisible, join, leave, setLive, setTitle, setHost }),
+    [session, connectionError, barVisible, join, leave, setLive, setTitle, setHost]
   );
 
   return (

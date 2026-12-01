@@ -40,6 +40,22 @@ class ModelsTest {
         assertNull(host.avatarUrl)
     }
 
+    @Test
+    fun `PublicHost defaults a missing isSystem to false (issue #317)`() {
+        val host = PublicHost.fromJson(
+            JSONObject("""{"did":"did:plc:abc","handle":"alice.bsky.social"}""")
+        )
+        assertFalse(host.isSystem)
+    }
+
+    @Test
+    fun `PublicHost parses isSystem true for a hostless placeholder (issue #317)`() {
+        val host = PublicHost.fromJson(
+            JSONObject("""{"did":"did:plc:rabble-system","handle":"rabble.radio","isSystem":true}""")
+        )
+        assertTrue(host.isSystem)
+    }
+
     // Replay
 
     private val fullReplayJson =

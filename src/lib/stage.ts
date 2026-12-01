@@ -20,7 +20,13 @@
 // toast or refresh their participant list. Data messages are best-effort.
 
 import { getLiveKitClient, generateToken, roomNameForSpace, muteParticipant, removeParticipant, broadcastRoomData, type SpaceRole } from '@/lib/livekit';
-import { getSpaceById, getSpaceBySlug, claimHost as claimHostSpace, ClaimHostError } from '@/lib/spaces';
+import {
+  getSpaceById,
+  getSpaceBySlug,
+  claimHost as claimHostSpace,
+  ClaimHostError,
+  toPublicHost,
+} from '@/lib/spaces';
 import { recordLeave, recordStageChange } from '@/lib/metrics';
 import { pushHostFollowersOnAir } from '@/lib/push';
 import { prisma } from '@/lib/db';
@@ -495,7 +501,9 @@ export async function removeFromStage(
  * guard). Unlike acceptStageInvite/leaveStage this mints no token: the
  * caller isn't necessarily even connected to the room yet, so the client
  * re-joins afterward through the normal join route, which now resolves
- * them as the host.
+ * them as the host. The broadcast carries the full new `PublicHost` (issue
+ * #317) so a client already in the room can redraw the host card without
+ * a refetch.
  */
 export async function claimHost(input: ClaimHostInput): Promise<{ ok: true }> {
   let space;
@@ -511,6 +519,7 @@ export async function claimHost(input: ClaimHostInput): Promise<{ ok: true }> {
     type: 'host_changed',
     spaceId: space.id,
     identity: input.userDid,
+    host: toPublicHost(space.host),
   });
   return { ok: true };
 }

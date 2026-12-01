@@ -106,6 +106,20 @@ vi.mock('@/lib/spaces', () => ({
   getSpaceBySlug: mockGetSpaceBySlug,
   claimHost: mockClaimHostSpace,
   ClaimHostError: FakeClaimHostError,
+  toPublicHost: (host: {
+    did: string;
+    handle: string;
+    displayName?: string | null;
+    avatarUrl?: string | null;
+    firstTipAt?: Date | null;
+  }) => ({
+    did: host.did,
+    handle: host.handle,
+    displayName: host.displayName ?? null,
+    avatarUrl: host.avatarUrl ?? null,
+    isSupporter: Boolean(host.firstTipAt),
+    isSystem: false,
+  }),
 }));
 
 function makeSpace(overrides: Record<string, unknown> = {}) {
@@ -481,9 +495,20 @@ describe('listPendingInvites', () => {
 });
 
 describe('claimHost (issue #265)', () => {
-  it('reassigns the space and notifies the room', async () => {
+  it('reassigns the space and notifies the room with the full new host (issue #317)', async () => {
     const stage = await import('@/lib/stage');
-    mockClaimHostSpace.mockResolvedValueOnce(makeSpace({ id: 'sp1', hostId: 'did:plc:claimer' }));
+    mockClaimHostSpace.mockResolvedValueOnce(
+      makeSpace({
+        id: 'sp1',
+        hostId: 'did:plc:claimer',
+        host: {
+          did: 'did:plc:claimer',
+          handle: 'claimer.bsky.social',
+          displayName: 'Claimer',
+          avatarUrl: null,
+        },
+      })
+    );
 
     const result = await stage.claimHost({ spaceId: 'sp1', userDid: 'did:plc:claimer' });
 
@@ -493,6 +518,14 @@ describe('claimHost (issue #265)', () => {
       type: 'host_changed',
       spaceId: 'sp1',
       identity: 'did:plc:claimer',
+      host: {
+        did: 'did:plc:claimer',
+        handle: 'claimer.bsky.social',
+        displayName: 'Claimer',
+        avatarUrl: null,
+        isSupporter: false,
+        isSystem: false,
+      },
     });
   });
 

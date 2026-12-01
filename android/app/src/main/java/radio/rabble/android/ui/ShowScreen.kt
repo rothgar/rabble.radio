@@ -127,6 +127,7 @@ import org.json.JSONObject
 import radio.rabble.android.RabbleApp
 import radio.rabble.android.data.ApiException
 import radio.rabble.android.data.JoinResponse
+import radio.rabble.android.data.PublicHost
 import radio.rabble.android.data.Show
 import radio.rabble.android.data.UserSummary
 
@@ -281,6 +282,8 @@ fun ShowScreen(app: RabbleApp, showId: String, sessionVersion: Int, onLogin: () 
             }
         }
     }
+
+    var claiming by remember { mutableStateOf(false) }
 
     var moodBusy by remember { mutableStateOf(false) }
     fun setMusicMood(mood: String?) {
@@ -495,6 +498,26 @@ fun ShowScreen(app: RabbleApp, showId: String, sessionVersion: Int, onLogin: () 
                                 spawnReaction(msg.optString("emoji", "❤️"), did)
                             }
                         }
+                        // Someone else claimed a hostless show (issue #265) while we were
+                        // already in the room: redraw the host card and note it, instead of
+                        // requiring a reload (issue #317). Unlike every other message here
+                        // (cosmetic: a renamed title, a floated reaction), this one feeds a
+                        // DID a Follow button acts on — require it came from the server's own
+                        // broadcastRoomData, not a participant: both host and speaker hold
+                        // canPublishData, so a speaker could otherwise forge this message to
+                        // repaint the host card as themselves.
+                        "host_changed" -> if (event.participant == null) msg.optJSONObject("host")?.let { hostJson ->
+                            val newHost = PublicHost.fromJson(hostJson)
+                            (state as? ShowState.Ready)?.let { ready ->
+                                state = ShowState.Ready(ready.show.copy(host = newHost))
+                            }
+                            room = current.copy(
+                                notice = context.getString(
+                                    R.string.show_notice_host_changed,
+                                    newHost.displayName ?: "@${newHost.handle}",
+                                ),
+                            )
+                        }
                     }
                 }
                 is RoomEvent.Disconnected -> if (room is RoomState.Connected) room = RoomState.Idle
@@ -573,6 +596,31 @@ fun ShowScreen(app: RabbleApp, showId: String, sessionVersion: Int, onLogin: () 
                 room = RoomState.Failed(e.message ?: e.code)
             } catch (e: Exception) {
                 room = RoomState.Failed(e.message ?: context.getString(R.string.show_error_connect))
+            }
+        }
+    }
+
+    /**
+     * Become the host of a hostless placeholder show (issue #265): posts the
+     * `claim` stage action, then re-runs the normal join flow, which now
+     * resolves the caller as the host (mirrors SpacePageClient.tsx's
+     * handleClaim).
+     */
+    fun claimHost() {
+        if (claiming) return
+        claiming = true
+        scope.launch {
+            try {
+                app.api.stageAction(showId, "claim")
+                // We are the new host: refresh before joining, so our own
+                // room doesn't open still showing the stale hostless
+                // placeholder until a reload.
+                runCatching { app.api.show(showId) }.getOrNull()?.let { state = ShowState.Ready(it) }
+                joinShow()
+            } catch (e: Exception) {
+                Diagnostics.event("claim_host_failed", e.message ?: "")
+            } finally {
+                claiming = false
             }
         }
     }
@@ -843,6 +891,8 @@ fun ShowScreen(app: RabbleApp, showId: String, sessionVersion: Int, onLogin: () 
                             showFollowing = showFollowing,
                             showFollowBusy = showFollowBusy,
                             onToggleShowFollow = { toggleShowFollow(s.show.id) },
+                            claiming = claiming,
+                            onClaim = ::claimHost,
                             onJoin = ::joinShow,
                             onToggleMic = ::toggleMic,
                             onStepDown = { stage("leave") },
@@ -1023,6 +1073,8 @@ private fun RoomPanel(
     showFollowing: Boolean,
     showFollowBusy: Boolean,
     onToggleShowFollow: () -> Unit,
+    claiming: Boolean,
+    onClaim: () -> Unit,
     onJoin: () -> Unit,
     onToggleMic: () -> Unit,
     onStepDown: () -> Unit,
@@ -1037,6 +1089,14 @@ private fun RoomPanel(
                 RoomState.Idle, is RoomState.Failed -> {
                     if (room is RoomState.Failed) {
                         Text(room.message, color = RabbleColors.LiveText)
+                    }
+                    if (signedIn && show.host.isSystem) {
+                        // Hostless placeholder show (issue #265): any signed-in viewer
+                        // can become its host, live or off air alike.
+                        Text(stringResource(R.string.show_hostless_notice), color = RabbleColors.TextSecondary)
+                        Button(onClick = onClaim, enabled = !claiming, modifier = Modifier.fillMaxWidth().height(48.dp)) {
+                            Text(if (claiming) stringResource(R.string.show_becoming_host) else stringResource(R.string.show_become_host))
+                        }
                     }
                     if (!show.isLive && !isHost) {
                         // Scheduled or just off air: nothing to listen to yet, offer a reminder.
@@ -1067,7 +1127,7 @@ private fun RoomPanel(
                         } else {
                             OutlinedButton(onClick = onLogin, modifier = Modifier.fillMaxWidth().height(48.dp)) { Text(stringResource(R.string.show_sign_in_notify)) }
                         }
-                        if (signedIn) {
+                        if (signedIn && !show.host.isSystem) {
                             val hostName = show.host.displayName ?: "@${show.host.handle}"
                             OutlinedButton(
                                 onClick = onToggleHostFollow,

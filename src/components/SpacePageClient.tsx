@@ -8,13 +8,13 @@
 // owned entirely by SpaceRoom — this component just forwards the metadata
 // it needs.
 
-import { useCallback, useEffect, useMemo, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import type { ReactElement } from 'react';
 import { SpaceRoom, type SpaceRole } from '@/components/SpaceRoom';
 import { useActiveRoom } from '@/components/ActiveRoomProvider';
 import type { ShowDetails } from '@/components/ShowDetailsForm';
 import type { PublicRecording } from '@/components/RoomSidebar';
-import type { PublicReplay } from '@/types';
+import type { PublicHost, PublicReplay } from '@/types';
 import { Button } from '@/components/ui';
 import { NotifyMeButton } from '@/components/NotifyMeButton';
 import { FollowHostButton } from '@/components/FollowHostButton';
@@ -95,7 +95,7 @@ export function SpacePageClient({
   title,
   description = null,
   tags = [],
-  host,
+  host: hostProp,
   shareableUrl,
   recording,
   replay = null,
@@ -149,6 +149,31 @@ export function SpacePageClient({
       // Keep PersistentShowBar's title current even after the host
       // navigates away from this page.
       if (activeRoom.session?.spaceId === spaceId) activeRoom.setTitle(next.title);
+    },
+    [activeRoom, spaceId]
+  );
+  // Host metadata, similarly seeded from props: a `host_changed` data
+  // message (issue #265's claim action, broadcast per issue #317) updates
+  // it live while someone is already in the room, so SpaceRoom redraws the
+  // host card without a reload.
+  const [hostState, setHostState] = useState(hostProp);
+  // Mirrors hostState for code that must read the latest host synchronously
+  // within the same tick it was merged (handleClaim joining right after
+  // merging the claimer's own new host; a `hostState` closure read there
+  // would still see the pre-claim value, since the join that follows reads
+  // it before the re-render setHostState schedules ever commits).
+  const hostRef = useRef(hostProp);
+  const mergeHost = useCallback(
+    (next: PublicHost) => {
+      const nextHost = {
+        did: next.did,
+        handle: next.handle,
+        displayName: next.displayName ?? null,
+        avatarUrl: next.avatarUrl ?? null,
+      };
+      hostRef.current = nextHost;
+      setHostState(nextHost);
+      if (activeRoom.session?.spaceId === spaceId) activeRoom.setHost(nextHost);
     },
     [activeRoom, spaceId]
   );
@@ -232,7 +257,7 @@ export function SpacePageClient({
           anonymous: session.anonymous,
           iceServers: session.iceServers,
           title: details.title,
-          host,
+          host: hostState,
           shareableUrl,
           isLive: live,
         });
@@ -337,7 +362,7 @@ export function SpacePageClient({
         anonymous: body.anonymous === true,
         iceServers: body.iceServers,
         title: details.title,
-        host,
+        host: hostRef.current,
         shareableUrl,
         isLive: onAir,
       });
@@ -349,7 +374,7 @@ export function SpacePageClient({
     } finally {
       setJoining(false);
     }
-  }, [activeRoom, details.title, host, isHost, joining, live, setLive, shareableUrl, spaceId]);
+  }, [activeRoom, details.title, isHost, joining, live, setLive, shareableUrl, spaceId]);
 
   // Claim a hostless placeholder (issue #265), then join as its new host:
   // re-running the normal join flow is what picks up the host role, since
@@ -361,13 +386,23 @@ export function SpacePageClient({
     try {
       await postJson(`/api/spaces/${spaceId}/stage`, { action: 'claim' }, 'Could not become the host');
       setClaimed(true);
+      // We are the new host: merge it in (synchronously, via hostRef) before
+      // joining, so our own room doesn't open still showing the stale
+      // hostless placeholder until a reload.
+      try {
+        const res = await fetch(`/api/spaces/${encodeURIComponent(spaceId)}`, { cache: 'no-store' });
+        const body = (await res.json().catch(() => ({}))) as { space?: { host?: PublicHost } };
+        if (body.space?.host) mergeHost(body.space.host);
+      } catch {
+        // Best-effort: the join below still succeeds either way.
+      }
       await onJoin();
     } catch (err) {
       setError(err instanceof Error ? err.message : 'Could not become the host.');
     } finally {
       setClaiming(false);
     }
-  }, [claiming, onJoin, spaceId]);
+  }, [claiming, mergeHost, onJoin, spaceId]);
 
   useEffect(() => {
     if (!autoListen || joinedHere || joining) return;
@@ -396,7 +431,8 @@ export function SpacePageClient({
         onMusicMoodChange={isHost ? changeMusicMood : undefined}
         musicOnStage={details.musicOnStage ?? true}
         onMusicOnStageChange={isHost ? changeMusicOnStage : undefined}
-        host={host}
+        host={hostState}
+        onHostChanged={mergeHost}
         hostSubscribed={hostSubscribed}
         shareableUrl={shareableUrl}
         isLive={live}
@@ -508,18 +544,18 @@ export function SpacePageClient({
             />
           </div>
         ) : null}
-        {host.did && !isHostless ? (
+        {hostState.did && !isHostless ? (
           <div className="flex flex-wrap items-center gap-2">
             <FollowHostButton
-              hostDid={host.did}
-              hostName={host.displayName?.trim() || `@${host.handle}`}
+              hostDid={hostState.did}
+              hostName={hostState.displayName?.trim() || `@${hostState.handle}`}
               isAuthenticated={isAuthenticated}
               following={hostSubscribed}
               loginNext={`/show/${spaceId}`}
             />
             <TipHostButton
-              hostDid={host.did}
-              hostName={host.displayName?.trim() || `@${host.handle}`}
+              hostDid={hostState.did}
+              hostName={hostState.displayName?.trim() || `@${hostState.handle}`}
               returnPath={`/show/${spaceId}`}
               spaceId={spaceId}
               size="md"

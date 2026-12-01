@@ -656,6 +656,19 @@ to edge.
   44px tall and wide (`min-h-touch`, `min-w-touch`) on every tappable
   thing."
 
+## src/components/ShowDetailsForm.tsx (tag-picker touch target)
+
+- A fourth instance of the same miss: the station-topic tag-picker buttons
+  used `min-h-[36px]` instead of `min-h-touch min-w-touch` (issue #322),
+  after `AudienceRows`, `AddToCalendar` and `SiteHeader`/`NocturneShell`
+  above. The regression test for it (`tests/components/
+  show-details-form.test.tsx`) initially asserted only `min-h-touch`, which
+  would still pass a future edit that dropped `min-w-touch` alone — caught
+  by review and fixed to assert both classes, as the `site-header.test.tsx`
+  and `nocturne-shell.test.tsx` tests already do. Write (or review) any new
+  touch-target regression test for both classes from the start, not just
+  the fix for both classes.
+
 ## src/components/ui/Logo.tsx (Wordmark is shared by SiteHeader and NocturneShell)
 
 - `Wordmark compact` is rendered by both `SiteHeader.tsx` and

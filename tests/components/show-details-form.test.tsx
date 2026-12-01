@@ -33,6 +33,13 @@ describe('<ShowDetailsForm />', () => {
     expect(screen.getByTestId('show-tag-Education')).toBeEnabled();
   });
 
+  it('keeps the tag-picker buttons at a 44px touch target', () => {
+    render(<ShowDetailsForm spaceId="sp1" title="My show" />);
+    const className = screen.getByTestId('show-tag-Gaming').className;
+    expect(className).toContain('min-h-touch');
+    expect(className).toContain('min-w-touch');
+  });
+
   it('PATCHes the space and reports the saved details', async () => {
     const onSaved = vi.fn();
     global.fetch = vi.fn().mockResolvedValue({

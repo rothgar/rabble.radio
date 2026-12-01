@@ -131,38 +131,39 @@ enum RabbleFont {
     }
 }
 
-/// The "R" monogram whose right side becomes two radio waves. Same geometry
-/// as assets/brand/monogram.svg (64x64 units).
+/// The "R" monogram: a heavy slab-serif R whose bowl becomes a dot and whose
+/// right side becomes two radio waves. Same geometry as assets/brand/monogram.svg,
+/// src/lib/brand-mark.ts (web) and the Android `Monogram` (ui/Common.kt), on a
+/// 1024-unit artboard. The two waves are arcs concentric with the dot.
 struct Monogram: View {
     var size: CGFloat = 36
     var letter: Color = RabbleColors.ink
     var wave: Color = RabbleColors.accent
 
+    private static let letterPoints: [CGPoint] = [
+        CGPoint(x: 268, y: 246), CGPoint(x: 436, y: 246), CGPoint(x: 436, y: 505), CGPoint(x: 522, y: 505),
+        CGPoint(x: 693, y: 697), CGPoint(x: 756, y: 716), CGPoint(x: 756, y: 779), CGPoint(x: 612, y: 779),
+        CGPoint(x: 452, y: 582), CGPoint(x: 436, y: 582), CGPoint(x: 436, y: 705), CGPoint(x: 478, y: 717),
+        CGPoint(x: 478, y: 779), CGPoint(x: 268, y: 779), CGPoint(x: 268, y: 717), CGPoint(x: 313, y: 705),
+        CGPoint(x: 313, y: 318), CGPoint(x: 268, y: 306),
+    ]
+    private static let dotCenter = CGPoint(x: 462.5, y: 450.5)
+
     var body: some View {
         Canvas { ctx, bounds in
-            let s = bounds.width / 64
+            let s = bounds.width / 1024
             ctx.scaleBy(x: s, y: s)
-            var slabs = Path()
-            slabs.addRect(CGRect(x: 9, y: 10, width: 11, height: 45))
-            slabs.addRoundedRect(in: CGRect(x: 6, y: 10, width: 18, height: 5), cornerSize: CGSize(width: 1.5, height: 1.5))
-            slabs.addRoundedRect(in: CGRect(x: 6, y: 50, width: 20, height: 5), cornerSize: CGSize(width: 1.5, height: 1.5))
-            slabs.addRoundedRect(in: CGRect(x: 28, y: 50, width: 18, height: 5), cornerSize: CGSize(width: 1.5, height: 1.5))
-            ctx.fill(slabs, with: .color(letter))
-            var bowl = Path()
-            bowl.move(to: CGPoint(x: 14, y: 15.5))
-            bowl.addLine(to: CGPoint(x: 25.5, y: 15.5))
-            bowl.addArc(center: CGPoint(x: 25.5, y: 24.5), radius: 9, startAngle: .degrees(-90), endAngle: .degrees(90), clockwise: false)
-            bowl.addLine(to: CGPoint(x: 14, y: 33.5))
-            ctx.stroke(bowl, with: .color(letter), style: StrokeStyle(lineWidth: 11, lineJoin: .round))
-            var leg = Path()
-            leg.move(to: CGPoint(x: 22.5, y: 34))
-            leg.addLine(to: CGPoint(x: 34, y: 50.8))
-            ctx.stroke(leg, with: .color(letter), style: StrokeStyle(lineWidth: 11))
+            var letterPath = Path()
+            letterPath.addLines(Self.letterPoints)
+            letterPath.closeSubpath()
+            ctx.fill(letterPath, with: .color(letter))
+            let dot = Path(ellipseIn: CGRect(x: Self.dotCenter.x - 79.5, y: Self.dotCenter.y - 79.5, width: 159, height: 159))
+            ctx.fill(dot, with: .color(wave))
             var waves = Path()
-            waves.addArc(center: CGPoint(x: 25.6, y: 24.5), radius: 20, startAngle: .degrees(-53), endAngle: .degrees(53), clockwise: false)
-            waves.move(to: CGPoint(x: 42.1, y: 3.2))
-            waves.addArc(center: CGPoint(x: 25.6, y: 24.5), radius: 27, startAngle: .degrees(-52), endAngle: .degrees(52), clockwise: false)
-            ctx.stroke(waves, with: .color(wave), style: StrokeStyle(lineWidth: 5, lineCap: .round))
+            waves.addArc(center: Self.dotCenter, radius: 167.2, startAngle: .degrees(-85), endAngle: .degrees(22), clockwise: false)
+            waves.move(to: CGPoint(x: 472.09, y: 175.77))
+            waves.addArc(center: Self.dotCenter, radius: 274.9, startAngle: .degrees(-88), endAngle: .degrees(36), clockwise: false)
+            ctx.stroke(waves, with: .color(wave), style: StrokeStyle(lineWidth: 58.5, lineCap: .round))
         }
         .frame(width: size, height: size)
         .accessibilityHidden(true)

@@ -39,17 +39,12 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
-import androidx.compose.ui.geometry.Rect
-import androidx.compose.ui.geometry.RoundRect
-import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.StrokeCap
-import androidx.compose.ui.graphics.StrokeJoin
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.drawscope.scale
+import androidx.compose.ui.graphics.vector.PathParser
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
@@ -95,42 +90,31 @@ fun ErrorPanel(message: String, onRetry: () -> Unit) {
 }
 
 /**
- * The "R" monogram: heavy slab stem, a bowl that becomes a dot, and two radio
- * wave arcs. Same geometry as assets/brand/monogram.svg and the iOS
- * `Monogram` (ios/Rabble/Theme.swift), drawn on a 64-unit canvas.
+ * The "R" monogram: a heavy slab-serif R whose bowl becomes a dot and whose
+ * right side becomes two radio waves. Same path data as
+ * assets/brand/monogram.svg, src/lib/brand-mark.ts (web) and the iOS
+ * `Monogram` (ios/Rabble/Theme.swift), on a 1024-unit artboard; the launcher
+ * icon (res/drawable/ic_launcher_foreground.xml) carries the same paths.
  */
+private const val MONOGRAM_LETTER_PATH =
+    "M268,246 L436,246 L436,505 L522,505 L693,697 L756,716 L756,779 L612,779 L452,582 L436,582 " +
+        "L436,705 L478,717 L478,779 L268,779 L268,717 L313,705 L313,318 L268,306 Z"
+private val MONOGRAM_WAVE_ARCS = listOf(
+    "M477.07,283.94 A167.20,167.20 0 0,1 617.53,513.13",
+    "M472.09,175.77 A274.90,274.90 0 0,1 684.90,612.08",
+)
+private val monogramLetter by lazy { PathParser().parsePathString(MONOGRAM_LETTER_PATH).toPath() }
+private val monogramWaves by lazy { MONOGRAM_WAVE_ARCS.map { PathParser().parsePathString(it).toPath() } }
+
 @Composable
 fun Monogram(size: Dp = 28.dp, letter: Color = RabbleColors.Ink, wave: Color = RabbleColors.Accent) {
     Canvas(Modifier.size(size)) {
-        scale(this.size.width / 64f, this.size.width / 64f, pivot = Offset.Zero) {
-            val slabs = Path().apply {
-                addRect(Rect(Offset(9f, 10f), Size(11f, 45f)))
-                addRoundRect(RoundRect(Rect(Offset(6f, 10f), Size(18f, 5f)), CornerRadius(1.5f, 1.5f)))
-                addRoundRect(RoundRect(Rect(Offset(6f, 50f), Size(20f, 5f)), CornerRadius(1.5f, 1.5f)))
-                addRoundRect(RoundRect(Rect(Offset(28f, 50f), Size(18f, 5f)), CornerRadius(1.5f, 1.5f)))
+        scale(this.size.width / 1024f, this.size.width / 1024f, pivot = Offset.Zero) {
+            drawPath(monogramLetter, color = letter)
+            drawCircle(wave, radius = 79.5f, center = Offset(462.5f, 450.5f))
+            for (arc in monogramWaves) {
+                drawPath(arc, color = wave, style = Stroke(width = 58.5f, cap = StrokeCap.Round))
             }
-            drawPath(slabs, color = letter)
-
-            val bowl = Path().apply {
-                moveTo(14f, 15.5f)
-                lineTo(25.5f, 15.5f)
-                arcTo(Rect(Offset(16.5f, 15.5f), Size(18f, 18f)), -90f, 180f, false)
-                lineTo(14f, 33.5f)
-            }
-            drawPath(bowl, color = letter, style = Stroke(width = 11f, join = StrokeJoin.Round))
-
-            val leg = Path().apply {
-                moveTo(22.5f, 34f)
-                lineTo(34f, 50.8f)
-            }
-            drawPath(leg, color = letter, style = Stroke(width = 11f))
-
-            val waves = Path().apply {
-                arcTo(Rect(Offset(5.6f, 4.5f), Size(40f, 40f)), -53f, 106f, true)
-                moveTo(42.1f, 3.2f)
-                arcTo(Rect(Offset(-1.4f, -2.5f), Size(54f, 54f)), -52f, 104f, false)
-            }
-            drawPath(waves, color = wave, style = Stroke(width = 5f, cap = StrokeCap.Round))
         }
     }
 }

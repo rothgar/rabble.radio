@@ -11,8 +11,12 @@ android {
         applicationId = "radio.rabble.android"
         minSdk = 26
         targetSdk = 37
-        versionCode = 1
-        versionName = "0.1.0"
+        // Play refuses an upload whose versionCode it has already seen, so the
+        // release job overrides both per run (scripts/lib/android-version.mjs
+        // derives a monotonic default; see deploy-production.yml); a plain
+        // ./gradlew build keeps the fixed default below.
+        versionCode = (project.findProperty("androidVersionCode") as String?)?.toIntOrNull() ?: 1
+        versionName = (project.findProperty("androidVersionName") as String?) ?: "0.1.0"
 
         // Base URL the app talks to: production. Override for a one-off build
         // against the dev site or a local server:

@@ -67,6 +67,8 @@
 	<string>$(RABBLE_BASE_URL)</string>
 	<key>RabbleCrashSecret</key>
 	<string>$(RABBLE_CRASH_SECRET)</string>
+	<key>NSSupportsLiveActivities</key>
+	<true/>
 	<key>ITSAppUsesNonExemptEncryption</key>
 	<false/>
 </dict>

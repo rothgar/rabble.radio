@@ -997,6 +997,24 @@ to edge.
   reaction's visual branch should be pinned for its
   lifetime instead of re-read live.
 
+## ios/RabbleWidgets/RabbleLiveActivityWidget.swift (RabbleSpeakerAvatar duplicates Theme.swift's Avatar)
+
+- `RabbleSpeakerAvatar` (issue #285) re-implements `Theme.swift`'s `Avatar` —
+  same ink-circle/`AsyncImage`/initials-extraction shape — because
+  `Theme.swift` is not compiled into the `RabbleWidgets` target and `Avatar`
+  renders its initials with `RabbleFont`, which the widget extension
+  deliberately avoids (it has none of the app's bundled Fraunces/Inter
+  fonts; see this file's own header comment, and the font exception noted
+  there). `RabbleColors` moved into `RabbleShared/RabbleColors.swift` for
+  exactly this cross-target reason; `Avatar` did not, because its font
+  dependency doesn't move as cleanly. If `Avatar`'s circle/ring/sizing shape
+  changes, check `RabbleSpeakerAvatar` too — they will not drift into a
+  compile error, only a visual one. Moving `Avatar`'s non-font parts (the
+  circle, the image/initials fallback shape) into `RabbleShared` with the
+  font injected by the caller would close this gap properly; not done here
+  since it means changing `Avatar`'s existing callers across the app, out of
+  scope for this issue.
+
 ## ios/Rabble/Data/Music.swift (fixed-vocabulary labels need String(localized:) too)
 
 - Issue #295's string-catalog sweep fixed `Appearance.label` (`Theme.swift`)

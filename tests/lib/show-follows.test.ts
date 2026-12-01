@@ -75,19 +75,22 @@ describe('resetShowFollowNotifications', () => {
 describe('takeDueShowFollows', () => {
   it('returns one due item per live followed show and marks them notified', async () => {
     const NOW = new Date('2026-11-07T00:00:00Z');
-    m.findMany.mockResolvedValueOnce([{ spaceId: 'sp1' }]);
-    m.spaceFindMany.mockResolvedValueOnce([
+    m.findMany.mockResolvedValueOnce([
       {
-        id: 'sp1',
-        title: 'The Weekly Show',
-        host: { did: 'did:h', handle: 'h.test', displayName: null, avatarUrl: null },
+        spaceId: 'sp1',
+        space: {
+          title: 'The Weekly Show',
+          host: { did: 'did:h', handle: 'h.test', displayName: null, avatarUrl: null },
+        },
       },
     ]);
     const due = await takeDueShowFollows('did:a', NOW);
-    expect(m.findMany).toHaveBeenCalledWith({ where: { did: 'did:a', notifiedAt: null }, select: { spaceId: true } });
-    expect(m.spaceFindMany).toHaveBeenCalledWith(
-      expect.objectContaining({ where: { isLive: true, id: { in: ['sp1'] } } })
+    // Filters on the follow row's own relation to its Space, so no list of
+    // followed ids is ever spread into a second query's `in:` filter.
+    expect(m.findMany).toHaveBeenCalledWith(
+      expect.objectContaining({ where: { did: 'did:a', notifiedAt: null, space: { isLive: true } } })
     );
+    expect(m.spaceFindMany).not.toHaveBeenCalled();
     expect(due).toEqual([
       {
         spaceId: 'sp1',
@@ -101,17 +104,33 @@ describe('takeDueShowFollows', () => {
     });
   });
 
-  it('does not query spaces or write when nothing is followed', async () => {
+  it('does not write when nothing is live and followed', async () => {
     m.findMany.mockResolvedValueOnce([]);
     expect(await takeDueShowFollows('did:a')).toEqual([]);
-    expect(m.spaceFindMany).not.toHaveBeenCalled();
     expect(m.updateMany).not.toHaveBeenCalled();
   });
 
-  it('does not write when none of the followed shows are live', async () => {
-    m.findMany.mockResolvedValueOnce([{ spaceId: 'sp1' }]);
-    m.spaceFindMany.mockResolvedValueOnce([]);
-    expect(await takeDueShowFollows('did:a')).toEqual([]);
-    expect(m.updateMany).not.toHaveBeenCalled();
+  it('keeps only the batches that already committed when a later updateMany batch fails', async () => {
+    // 95 due items force the marking loop into two batches (90 + 5,
+    // BIND_CHUNK_SIZE). The first batch's updateMany succeeds and commits
+    // notifiedAt; the second rejects. The function must not throw past the
+    // committed batch and must not return the failed batch's items as if
+    // they were delivered (issue #325/#326 review).
+    const NOW = new Date('2026-12-01T00:00:00Z');
+    const follows = Array.from({ length: 95 }, (_, i) => ({
+      spaceId: `sp${i}`,
+      space: {
+        title: `Show ${i}`,
+        host: { did: `did:h${i}`, handle: `h${i}.test`, displayName: null, avatarUrl: null },
+      },
+    }));
+    m.findMany.mockResolvedValueOnce(follows);
+    m.updateMany.mockResolvedValueOnce({ count: 90 }).mockRejectedValueOnce(new Error('boom'));
+
+    const due = await takeDueShowFollows('did:a', NOW);
+
+    expect(due).toHaveLength(90);
+    expect(due.map((d) => d.spaceId)).toEqual(follows.slice(0, 90).map((f) => f.spaceId));
+    expect(m.updateMany).toHaveBeenCalledTimes(2);
   });
 });

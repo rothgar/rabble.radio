@@ -265,6 +265,19 @@ jobs:
           latest=$(ls -d /Applications/Xcode_*.app | sort -V | tail -1)
           sudo xcode-select -s "$latest"
           xcodebuild -version
+      - name: Prune simulator devices the image left for other Xcodes
+        # The hosted image's default device set spans every Xcode it carries,
+        # so switching with xcode-select above leaves devices whose runtime
+        # belongs to an Xcode we didn't select (e.g. a watchOS-27-0 pairing
+        # with no runtime bundle on disk: simctl shows it, but its runtime
+        # resolves to nil). `generic/platform=iOS` archiving has to resolve
+        # "Any iOS Device" against every device simctl lists, and one of
+        # these breaks that resolution with "undefined_arch" (#316); the
+        # XCUITest job never hits it because it asks for one simulator by
+        # name instead. Self-hosted (the Mac mini) keeps one Xcode and a
+        # clean device set, so it's skipped there.
+        if: vars.IOS_RUNNER == ''
+        run: xcrun simctl delete unavailable
       - name: Install the App Store Connect key
         env:
           ASC_PRIVATE_KEY: ${{ secrets.ASC_PRIVATE_KEY }}

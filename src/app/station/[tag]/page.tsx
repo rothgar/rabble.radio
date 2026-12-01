@@ -124,7 +124,7 @@ export default async function StationPage({
               {shows.length} shows
             </span>
             <span
-              className="rounded-full bg-[var(--color-live-muted)] px-2 py-0.5 text-xs font-medium text-[var(--color-live)]"
+              className="rounded-full bg-[var(--color-live-muted)] px-2 py-0.5 text-xs font-medium text-[var(--color-live-text)]"
               data-testid="station-listeners"
               title="Everyone listening right now, including people without an account"
             >

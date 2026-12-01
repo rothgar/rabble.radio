@@ -62,7 +62,7 @@ function statusBadge(view: {
     case 'live':
       return {
         label: 'On air',
-        className: 'bg-[var(--color-live-muted)] text-[var(--color-live)]',
+        className: 'bg-[var(--color-live-muted)] text-[var(--color-live-text)]',
       };
     case 'scheduled':
       return {
@@ -72,7 +72,7 @@ function statusBadge(view: {
     case 'active':
       return {
         label: 'Off air',
-        className: 'bg-[var(--color-success-muted)] text-[var(--color-success)]',
+        className: 'bg-[var(--color-success-muted)] text-[var(--color-success-text)]',
       };
     case 'ended':
       return {
@@ -88,7 +88,7 @@ function statusBadge(view: {
       return view.isLive
         ? {
             label: 'On air',
-            className: 'bg-[var(--color-live-muted)] text-[var(--color-live)]',
+            className: 'bg-[var(--color-live-muted)] text-[var(--color-live-text)]',
           }
         : {
             label: 'Upcoming',
@@ -341,7 +341,7 @@ export default function SpacePage(): ReactElement {
             <h1 className="text-2xl font-bold tracking-tight">
               Something went wrong
             </h1>
-            <p className="text-sm text-[var(--color-live)]">
+            <p className="text-sm text-[var(--color-live-text)]">
               {state.error ?? 'Failed to load the show.'}
             </p>
             <button

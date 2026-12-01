@@ -75,7 +75,7 @@ export function HostCard({ host, rank, isAuthenticated, following: initialFollow
           href={profileUrl}
           target="_blank"
           rel="noopener noreferrer"
-          className="shrink-0 rounded-md border border-[var(--color-border)] px-2.5 py-1.5 text-xs font-medium text-[var(--color-accent)] hover:bg-[var(--color-ink-muted)]"
+          className="shrink-0 rounded-md border border-[var(--color-border)] px-2.5 py-1.5 text-xs font-medium text-[var(--color-accent-2-700)] hover:bg-[var(--color-ink-muted)]"
           data-testid="host-profile-link"
         >
           View on Bluesky
@@ -117,12 +117,12 @@ export function HostCard({ host, rank, isAuthenticated, following: initialFollow
                 <div className="min-w-0">
                   <Link
                     href={`/show/${space.id}`}
-                    className="block truncate text-sm font-medium text-[var(--color-text)] hover:text-[var(--color-accent)]"
+                    className="block truncate text-sm font-medium text-[var(--color-text)] hover:text-[var(--color-accent-2-700)]"
                     data-testid="upcoming-space-link"
                   >
                     {space.title}
                   </Link>
-                  <span className="text-xs text-[var(--color-accent)]" data-testid="upcoming-space-time">
+                  <span className="text-xs text-[var(--color-accent-2-700)]" data-testid="upcoming-space-time">
                     {formatWhen(scheduledAt)}
                   </span>
                 </div>

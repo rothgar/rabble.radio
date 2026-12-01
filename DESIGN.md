@@ -4,9 +4,9 @@ name: rabble radio
 description: Bold retro / modern vintage. Cream paper, teal ink, red and orange accents, a heavy soft serif for names and headers, a clean sans for everything else.
 colors:
   # Brand accents. The same in light and dark appearance.
-  primary: "#e63946"
+  primary: "#e32231"
   on-primary: "#ffffff"
-  primary-hover: "#cf2e3b"
+  primary-hover: "#ba2935"
   primary-muted: "rgba(230, 57, 70, 0.12)"
   secondary: "#ff7f00"
   on-secondary: "#073b4c"
@@ -24,7 +24,7 @@ colors:
   surface-translucent: "rgba(248, 252, 245, 0.55)"
   on-surface: "#073b4c"
   on-surface-secondary: "#3d6472"
-  on-surface-tertiary: "#7a9aa4"
+  on-surface-tertiary: "#537079"
   ink: "#073b4c"
   on-ink: "#f1faee"
   ink-muted: "rgba(7, 59, 76, 0.08)"
@@ -32,15 +32,16 @@ colors:
   divider: "rgba(7, 59, 76, 0.18)"
   scrim: "rgba(7, 59, 76, 0.55)"
   # Status
-  live: "#e63946"
+  live: "#e32231"
   live-muted: "rgba(230, 57, 70, 0.12)"
+  live-text: "#a32731"
   success: "#2a9d8f"
   success-muted: "rgba(42, 157, 143, 0.15)"
-  success-text: "#1f7a6f"
+  success-text: "#1c6e64"
   warning: "#f9c74f"
   warning-muted: "rgba(249, 199, 79, 0.35)"
   warning-text: "#8a5a00"
-  error: "#e63946"
+  error: "#e32231"
   error-muted: "rgba(230, 57, 70, 0.12)"
   error-text: "#a32731"
   dark:
@@ -51,11 +52,10 @@ colors:
     surface-translucent: "rgba(11, 58, 74, 0.55)"
     on-surface: "#f1faee"
     on-surface-secondary: "#b9d1d8"
-    on-surface-tertiary: "#7fa3ae"
+    on-surface-tertiary: "#98b5be"
     ink: "#f1faee"
     on-ink: "#073b4c"
     ink-muted: "rgba(241, 250, 238, 0.10)"
-    on-secondary: "#f1faee"
     outline: "#e9f4ec"
     divider: "rgba(241, 250, 238, 0.18)"
     scrim: "rgba(0, 0, 0, 0.60)"
@@ -66,6 +66,7 @@ colors:
     highlight-muted: "rgba(249, 199, 79, 0.22)"
     live: "#f0515d"
     live-muted: "rgba(240, 81, 93, 0.18)"
+    live-text: "#f5a6ad"
     success: "#3db9a9"
     success-muted: "rgba(61, 185, 169, 0.18)"
     success-text: "#7fe0d2"
@@ -383,15 +384,15 @@ is mustard, success is a teal-green.
 | Token | Role | Web name |
 |---|---|---|
 | `primary`, `on-primary`, `primary-hover`, `primary-muted` | Rebel Red: key buttons, live, errors | `--color-accent`, white, `--color-accent-hover`, `--color-accent-muted` (tints `--color-accent-100…900`) |
-| `secondary`, `on-secondary`, `secondary-hover`, `secondary-muted` | Vintage Orange: accent button, active tabs, links in dark mode | `--color-accent-2`, `--color-text`, `--color-accent-2-hover`, `--color-accent-2-muted` (tints `--color-accent-2-100…900`) |
+| `secondary`, `on-secondary`, `secondary-hover`, `secondary-muted` | Vintage Orange: accent button, active tabs, link/badge text (red doesn't clear AA as plain text, see Contrast) | `--color-accent-2`, `--color-text-on-accent-2`, `--color-accent-2-hover`, `--color-accent-2-muted` (link text: `--color-accent-2-700`) |
 | `highlight`, `on-highlight`, `highlight-muted` | Mustard: featured card backdrops, secondary badges, secondary-button hover | `--color-highlight`, `--color-highlight-text`, `--color-highlight-muted` |
 | `background`, `background-translucent` | Page; sticky bars over content | `--color-bg`, `--color-bg-translucent` |
 | `surface`, `surface-raised`, `surface-translucent` | Cards and list rows; sheets and popovers; dashed placeholders | `--color-surface`, `--color-surface-raised`, `--color-surface-translucent` |
 | `on-surface`, `on-surface-secondary`, `on-surface-tertiary` | Primary, secondary, placeholder/disabled text | `--color-text`, `--color-text-secondary`, `--color-text-tertiary` |
 | `ink`, `on-ink`, `ink-muted` | Solid teal fills (header blocks, inverted cards) and text on them; quiet hover wash | `--color-ink`, `--color-text-on-ink`, `--color-ink-muted` |
 | `outline`, `divider`, `scrim` | The 1.5px outline on every container; quiet inner separators; modal backdrop | `--color-border` (= `--color-border-strong`), `--color-divider`, `--color-scrim` |
-| `live`, `live-muted` | On-air badge and dot | `--color-live` (border `--color-live-border`), `--color-live-muted` |
-| `success`, `warning`, `error` (+ `-muted`, `-text`) | Status fills, their translucent backgrounds, and the copy colour on them | `--color-success`, `--color-warning`, `--color-error` (+ `-muted`, `-text`) |
+| `live`, `live-muted` (+ `live-text`) | On-air badge and dot; `live-text` is the badge/alert copy colour (`live` itself is for the dot and border only) | `--color-live` (border `--color-live-border`), `--color-live-muted`, `--color-live-text` |
+| `success`, `warning`, `error` (+ `-muted`, `-text`) | Status fills, their translucent backgrounds, and the copy colour on them (the `-text` variant, never the fill colour itself, renders text) | `--color-success`, `--color-warning`, `--color-error` (+ `-muted`, `-text`) |
 
 **Dark appearance** is the same palette inverted: deep teal paper, cream ink,
 the red, orange and mustard accents unchanged, red lifted slightly so live and
@@ -400,11 +401,39 @@ role at the top level; a role missing from `dark` keeps its light value. On
 the web the swap happens inside the CSS variables (`:root[data-theme="dark"]`
 and `prefers-color-scheme: dark`), so components never branch on theme and
 never pick a colour that only works on cream. A new colour needs both values,
-added to `globals.css` as a token, never as an inline hex or rgba.
+added to `globals.css` as a token, never as an inline hex or rgba. `on-secondary`
+is the one role that never flips: it's always teal, because its background
+(Vintage Orange) doesn't change between appearances either.
 
 Translucent colours are their own tokens (`*-muted`, `*-translucent`) because
 Tailwind 3 cannot apply an opacity modifier to a `var()` colour:
 `bg-[var(--color-x)]/50` compiles to nothing.
+
+### Contrast
+
+Every token pairing actually rendered as text is checked against WCAG 2.2 AA
+(4.5:1; nothing here is large enough to use the 3:1 large-text allowance) in
+both appearances — enforced by `tests/design/contrast.test.ts`. A fill colour
+(`--color-accent`, `--color-live`, `--color-success`, `--color-warning`,
+`--color-error`) is never the text colour on its own `-muted` background; the
+`-text` variant (or, for `live`, `--color-live-text`) is. Ratios are the worst
+case across the backgrounds the pairing actually renders on (page, card or
+raised sheet); translucent colours are composited onto that background first.
+
+| Pairing | Light | Dark |
+|---|---|---|
+| `on-primary` on `primary` (button-primary) | 4.63:1 | 4.63:1 |
+| `on-secondary` on `secondary` (button-accent) | 4.77:1 | 4.77:1 |
+| `on-surface` on `background`/`surface`/`surface-raised`/`background-translucent` | 11.30–11.96:1 | 9.53–13.93:1 |
+| `on-surface-secondary` on `background`/`surface`/`surface-raised`/`surface-translucent`/`background-translucent` | 6.02–6.37:1 | 6.39–9.34:1 |
+| `on-surface-tertiary` on `background`/`surface`/`surface-raised` | 4.96–5.25:1 | 4.70–6.87:1 |
+| `on-ink` on `ink` | 11.30:1 | 11.30:1 |
+| `on-highlight` on `highlight` | 7.65:1 | 7.65:1 |
+| `live-text` on `live-muted` (badge/alert copy) | 5.77–6.09:1 | 4.83–6.63:1 |
+| `success-text` on `success-muted` | 4.99:1 | 5.73:1 |
+| `warning-text` on `surface`/`surface-raised` | 5.71–5.87:1 | 6.45–7.75:1 |
+| `error-text` on `error-muted` | 5.93:1 | 5.62:1 |
+| `--color-accent-2-700` link/badge text on `surface`/`surface-raised`/`background`/`accent-muted`/`highlight-muted` | 4.84–5.87:1 | 4.82–9.37:1 |
 
 ## Typography
 

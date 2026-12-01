@@ -222,14 +222,14 @@ export function ShowDetailsForm({
       {error ? (
         <p
           role="alert"
-          className="rounded-sm border border-[var(--color-live-border)] bg-[var(--color-live-muted)] px-3 py-2 text-label text-[var(--color-live)]"
+          className="rounded-sm border border-[var(--color-live-border)] bg-[var(--color-live-muted)] px-3 py-2 text-label text-[var(--color-live-text)]"
           data-testid="show-details-error"
         >
           {error}
         </p>
       ) : null}
       <div className="flex items-center justify-between gap-3">
-        <span className="text-label text-[var(--color-success)]" data-testid="show-details-saved" aria-live="polite">
+        <span className="text-label text-[var(--color-success-text)]" data-testid="show-details-saved" aria-live="polite">
           {savedAt !== null ? 'Saved' : ''}
         </span>
         <button

@@ -98,7 +98,7 @@ export function FollowToggleButton({
         </p>
       ) : null}
       {error ? (
-        <p role="alert" className="text-label text-[var(--color-live)]" data-testid={`${testIdPrefix}-error`}>
+        <p role="alert" className="text-label text-[var(--color-live-text)]" data-testid={`${testIdPrefix}-error`}>
           {error}
         </p>
       ) : null}

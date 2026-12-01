@@ -980,7 +980,7 @@ function Inner({
             {onAirError ? (
               <p
                 role="alert"
-                className="rounded-sm border border-[var(--color-live-border)] bg-[var(--color-live-muted)] px-3 py-2 text-label text-[var(--color-live)]"
+                className="rounded-sm border border-[var(--color-live-border)] bg-[var(--color-live-muted)] px-3 py-2 text-label text-[var(--color-live-text)]"
                 data-testid="on-air-error"
               >
                 {onAirError}

@@ -209,7 +209,7 @@ export function BottomControlBar({
               ACTION_BTN +
               ' disabled:opacity-50 ' +
               (onAir
-                ? 'border border-[var(--color-live-border)] bg-[var(--color-live-muted)] text-[var(--color-live)] hover:bg-[var(--color-live-border)]'
+                ? 'border border-[var(--color-live-border)] bg-[var(--color-live-muted)] text-[var(--color-live-text)] hover:bg-[var(--color-live-border)]'
                 : 'bg-[var(--color-live)] text-white hover:opacity-90')
             }
             data-testid="bottom-bar-on-air"

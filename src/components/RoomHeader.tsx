@@ -35,7 +35,7 @@ export function RoomHeader({
         {onAir ? (
           <span
             data-testid="live-tag"
-            className="inline-flex items-center gap-2 rounded-full border border-[var(--color-live-border)] bg-[var(--color-live-muted)] px-3 py-1 text-xs font-semibold uppercase tracking-wide text-[var(--color-live)]"
+            className="inline-flex items-center gap-2 rounded-full border border-[var(--color-live-border)] bg-[var(--color-live-muted)] px-3 py-1 text-xs font-semibold uppercase tracking-wide text-[var(--color-live-text)]"
           >
             <span
               aria-hidden

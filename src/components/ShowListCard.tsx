@@ -82,11 +82,11 @@ export function ShowListCard({ space, rank }: ShowListCardProps): ReactElement {
             {space.title}
           </Link>
           {space.isLive ? (
-            <span className="inline-flex items-center gap-1 rounded-full bg-[var(--color-live-muted)] px-2 py-0.5 text-[10px] font-bold uppercase tracking-wide text-[var(--color-live)]">
+            <span className="inline-flex items-center gap-1 rounded-full bg-[var(--color-live-muted)] px-2 py-0.5 text-[10px] font-bold uppercase tracking-wide text-[var(--color-live-text)]">
               <span className="h-1.5 w-1.5 rounded-full bg-[var(--color-live)]" aria-hidden /> On air
             </span>
           ) : space.replay ? (
-            <span className="rounded-full bg-[var(--color-highlight-muted)] px-2 py-0.5 text-[10px] font-bold uppercase tracking-wide text-[var(--color-accent)]">
+            <span className="rounded-full bg-[var(--color-highlight-muted)] px-2 py-0.5 text-[10px] font-bold uppercase tracking-wide text-[var(--color-accent-2-700)]">
               Replay
             </span>
           ) : space.status === 'scheduled' ? (
@@ -127,7 +127,7 @@ export function ShowListCard({ space, rank }: ShowListCardProps): ReactElement {
           </div>
         ) : null}
         {inRoom.length > 0 ? (
-          <p className="mt-1 flex items-center gap-1 text-caption text-[var(--color-accent)]" data-testid="show-list-in-room">
+          <p className="mt-1 flex items-center gap-1 text-caption text-[var(--color-accent-2-700)]" data-testid="show-list-in-room">
             <span className="flex -space-x-1">
               {inRoom.slice(0, 3).map((p) => (
                 <Avatar key={p.did} name={p.displayName ?? p.handle} url={p.avatarUrl} size={18} />

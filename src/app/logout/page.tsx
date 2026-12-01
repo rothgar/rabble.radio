@@ -24,7 +24,7 @@ export default function LogoutPage(): ReactElement {
       <meta httpEquiv="refresh" content={`0;url=${url}`} />
       <p className="p-4 text-sm text-[var(--color-text-secondary)]">
         Signing you out… If you are not redirected,{' '}
-        <a href={url} className="text-[var(--color-accent)] hover:text-[var(--color-accent)]">
+        <a href={url} className="text-[var(--color-accent-2-700)] hover:text-[var(--color-accent-2-700)]">
           click here
         </a>
         .

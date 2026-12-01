@@ -387,7 +387,7 @@ export function SpacePageClient({
         {error ? (
           <p
             role="alert"
-            className="rounded-md border border-[var(--color-live-border)] bg-[var(--color-live-muted)] px-3 py-2 text-sm text-[var(--color-live)]"
+            className="rounded-md border border-[var(--color-live-border)] bg-[var(--color-live-muted)] px-3 py-2 text-sm text-[var(--color-live-text)]"
             data-testid="join-error"
           >
             {error}
@@ -428,7 +428,7 @@ export function SpacePageClient({
         {error ? (
           <p
             role="alert"
-            className="rounded-md border border-[var(--color-live-border)] bg-[var(--color-live-muted)] px-3 py-2 text-sm text-[var(--color-live)]"
+            className="rounded-md border border-[var(--color-live-border)] bg-[var(--color-live-muted)] px-3 py-2 text-sm text-[var(--color-live-text)]"
             data-testid="join-error"
           >
             {error}
@@ -521,7 +521,7 @@ export function SpacePageClient({
         {error ? (
           <p
             role="alert"
-            className="rounded-md border border-[var(--color-live-border)] bg-[var(--color-live-muted)] px-3 py-2 text-sm text-[var(--color-live)]"
+            className="rounded-md border border-[var(--color-live-border)] bg-[var(--color-live-muted)] px-3 py-2 text-sm text-[var(--color-live-text)]"
             data-testid="join-error"
           >
             {error}

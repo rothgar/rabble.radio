@@ -63,7 +63,7 @@ export default function AboutPage(): ReactElement {
               href="https://justingarrison.com"
               target="_blank"
               rel="noopener noreferrer"
-              className="inline-flex min-h-touch w-fit items-center text-[var(--color-accent)] hover:underline"
+              className="inline-flex min-h-touch w-fit items-center text-[var(--color-accent-2-700)] hover:underline"
               data-testid="about-justin-link"
             >
               JustinGarrison.com
@@ -78,7 +78,7 @@ export default function AboutPage(): ReactElement {
               Questions or support: email{' '}
               <a
                 href={`mailto:${SUPPORT_EMAIL}`}
-                className="text-[var(--color-accent)] hover:underline"
+                className="text-[var(--color-accent-2-700)] hover:underline"
                 data-testid="about-contact-email"
               >
                 {SUPPORT_EMAIL}

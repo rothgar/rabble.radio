@@ -26,7 +26,7 @@ struct StationView: View {
                                 Spacer()
                                 Pill(
                                     text: Text("\(shows.reduce(0) { $0 + $1.listenerCount }) listening"),
-                                    color: RabbleColors.live,
+                                    color: RabbleColors.liveText,
                                     background: RabbleColors.live.opacity(0.15)
                                 )
                             }

@@ -736,7 +736,7 @@ fun ShowScreen(app: RabbleApp, showId: String, sessionVersion: Int, onLogin: () 
                 )
             },
             confirmButton = {
-                TextButton(onClick = { confirmLeave = false; leave(); onBack() }, modifier = Modifier.height(44.dp)) { Text(stringResource(R.string.action_leave), color = RabbleColors.Live) }
+                TextButton(onClick = { confirmLeave = false; leave(); onBack() }, modifier = Modifier.height(44.dp)) { Text(stringResource(R.string.action_leave), color = RabbleColors.LiveText) }
             },
             dismissButton = { TextButton(onClick = { confirmLeave = false }, modifier = Modifier.height(44.dp)) { Text(stringResource(R.string.action_stay)) } },
         )
@@ -822,7 +822,7 @@ fun ShowScreen(app: RabbleApp, showId: String, sessionVersion: Int, onLogin: () 
                                 replay = replay,
                                 audioUrl = app.api.absolute(replay.audioUrl),
                             )
-                            if (room is RoomState.Failed) Text((room as RoomState.Failed).message, color = RabbleColors.Live)
+                            if (room is RoomState.Failed) Text((room as RoomState.Failed).message, color = RabbleColors.LiveText)
                             if (isHostOfShow) {
                                 OutlinedButton(onClick = ::joinShow, enabled = room != RoomState.Joining, modifier = Modifier.fillMaxWidth().height(48.dp)) {
                                     Text(if (room == RoomState.Joining) stringResource(R.string.action_opening_ellipsis) else stringResource(R.string.show_open_studio))
@@ -1036,7 +1036,7 @@ private fun RoomPanel(
             when (room) {
                 RoomState.Idle, is RoomState.Failed -> {
                     if (room is RoomState.Failed) {
-                        Text(room.message, color = RabbleColors.Live)
+                        Text(room.message, color = RabbleColors.LiveText)
                     }
                     if (!show.isLive && !isHost) {
                         // Scheduled or just off air: nothing to listen to yet, offer a reminder.
@@ -1417,7 +1417,7 @@ private fun ReactionBar(
                     .clickable(role = Role.Button, onClick = onLeave),
                 contentAlignment = Alignment.Center,
             ) {
-                Icon(Icons.AutoMirrored.Filled.ExitToApp, contentDescription = stringResource(R.string.show_leave_desc), tint = RabbleColors.Live)
+                Icon(Icons.AutoMirrored.Filled.ExitToApp, contentDescription = stringResource(R.string.show_leave_desc), tint = RabbleColors.LiveText)
             }
         }
     }
@@ -1741,7 +1741,7 @@ private fun MusicTile(
             )
         }
         error?.let {
-            Text(it, color = RabbleColors.Live, style = MaterialTheme.typography.labelSmall, textAlign = TextAlign.Center)
+            Text(it, color = RabbleColors.LiveText, style = MaterialTheme.typography.labelSmall, textAlign = TextAlign.Center)
         }
     }
 }
@@ -1847,7 +1847,7 @@ internal fun ReplayPanel(title: String, subtitle: String?, replay: Replay, audio
                 replay.sizeBytes?.let { "%.1f MB".format(it / 1048576.0) },
             ).joinToString(" · ")
             if (meta.isNotEmpty()) Text(meta, color = RabbleColors.TextTertiary, style = MaterialTheme.typography.labelSmall)
-            error?.let { Text(it, color = RabbleColors.Live, style = MaterialTheme.typography.bodySmall) }
+            error?.let { Text(it, color = RabbleColors.LiveText, style = MaterialTheme.typography.bodySmall) }
         }
     }
 }

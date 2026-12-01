@@ -33,7 +33,7 @@ struct MeView: View {
         .toolbar {
             ToolbarItemGroup(placement: .topBarTrailing) {
                 FeedbackButton(showId: nil)
-                Button("Log out") { logout() }.foregroundStyle(RabbleColors.live)
+                Button("Log out") { logout() }.foregroundStyle(RabbleColors.liveText)
             }
         }
         .task(id: env.sessionVersion) { await load() }
@@ -131,7 +131,7 @@ struct MeView: View {
                 }
                 Button("Log out") { logout() }
                     .buttonStyle(.bordered)
-                    .foregroundStyle(RabbleColors.live)
+                    .foregroundStyle(RabbleColors.liveText)
                     .wideButton()
             }
             .frame(maxWidth: contentMaxWidth)
@@ -157,7 +157,7 @@ struct MeView: View {
                 .disabled(startingId != nil)
                 .wideButton()
             if let startError {
-                Text(startError).font(RabbleFont.style(.caption)).foregroundStyle(RabbleColors.live)
+                Text(startError).font(RabbleFont.style(.caption)).foregroundStyle(RabbleColors.liveText)
             }
         }
         .card()

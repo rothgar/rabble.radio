@@ -12,21 +12,22 @@ enum RabbleColors {
     static let inkMuted = dynamic(0x073B4C, 0xF1FAEE, lightAlpha: 0.08, darkAlpha: 0.10)
     static let text = dynamic(0x073B4C, 0xF1FAEE)
     static let textSecondary = dynamic(0x3D6472, 0xB9D1D8)
-    static let textTertiary = dynamic(0x7A9AA4, 0x7FA3AE)
+    static let textTertiary = dynamic(0x537079, 0x98B5BE)
     static let textOnInk = dynamic(0xF1FAEE, 0x073B4C)
-    static let accent = dynamic(0xE63946, 0xE63946)        // Rebel Red
-    static let accentHover = dynamic(0xCF2E3B, 0xF0515D)
+    static let accent = dynamic(0xE32231, 0xE32231)        // Rebel Red
+    static let accentHover = dynamic(0xBA2935, 0xF0515D)
     static let accentMuted = dynamic(0xE63946, 0xE63946, lightAlpha: 0.12, darkAlpha: 0.18)
     static let accent2 = dynamic(0xFF7F00, 0xFF7F00)       // Vintage Orange
-    static let accent2Dark = dynamic(0xAD5600, 0xFFB266)
+    static let accent2Dark = dynamic(0x9E4E00, 0xFFC185)
     static let highlight = dynamic(0xF9C74F, 0xF9C74F)     // Mustard Yellow
     static let highlightMuted = dynamic(0xF9C74F, 0xF9C74F, lightAlpha: 0.35, darkAlpha: 0.22)
     static let border = dynamic(0x073B4C, 0xE9F4EC)
     static let divider = dynamic(0x073B4C, 0xF1FAEE, lightAlpha: 0.18, darkAlpha: 0.18)
-    static let live = dynamic(0xE63946, 0xF0515D)
+    static let live = dynamic(0xE32231, 0xF0515D)
+    static let liveText = dynamic(0xA32731, 0xF5A6AD)      // On-air badge label; `live` itself is for the dot/border only
     static let success = dynamic(0x2A9D8F, 0x3DB9A9)
     static let warning = dynamic(0xF9C74F, 0xF9C74F)
-    static let error = dynamic(0xE63946, 0xF0515D)
+    static let error = dynamic(0xE32231, 0xF0515D)
 
     /// A colour that follows the light/dark appearance (the user's choice in Appearance, or the system).
     static func dynamic(_ light: UInt32, _ dark: UInt32, lightAlpha: Double = 1, darkAlpha: Double = 1) -> Color {
@@ -268,7 +269,7 @@ struct Pill: View {
 
 struct LiveBadge: View {
     var body: some View {
-        Pill(text: Text("ON AIR"), color: RabbleColors.live, background: RabbleColors.accentMuted)
+        Pill(text: Text("ON AIR"), color: RabbleColors.liveText, background: RabbleColors.accentMuted)
             .overlay(Capsule().strokeBorder(RabbleColors.live, lineWidth: 1))
     }
 }

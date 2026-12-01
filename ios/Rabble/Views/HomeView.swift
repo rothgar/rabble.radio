@@ -214,7 +214,7 @@ struct HomeView: View {
                     .wideButton()
             }
             if let startError {
-                Text(startError).font(RabbleFont.style(.caption)).foregroundStyle(RabbleColors.live)
+                Text(startError).font(RabbleFont.style(.caption)).foregroundStyle(RabbleColors.liveText)
             }
         }
         .card()

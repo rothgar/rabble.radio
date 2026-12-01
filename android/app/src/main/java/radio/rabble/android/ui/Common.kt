@@ -244,7 +244,7 @@ fun LiveBadge() {
             .border(1.dp, RabbleColors.Live, RoundedCornerShape(999.dp))
             .padding(horizontal = 10.dp, vertical = 4.dp)
     ) {
-        Text(stringResource(R.string.on_air_badge), color = RabbleColors.Live, fontWeight = FontWeight.SemiBold, style = MaterialTheme.typography.labelSmall)
+        Text(stringResource(R.string.on_air_badge), color = RabbleColors.LiveText, fontWeight = FontWeight.SemiBold, style = MaterialTheme.typography.labelSmall)
     }
 }
 

@@ -109,7 +109,7 @@ fun FeedbackDialog(api: RabbleApi, showId: String?, onDismiss: () -> Unit) {
                         minLines = 4,
                         modifier = Modifier.fillMaxWidth(),
                     )
-                    error?.let { Text(it, color = RabbleColors.Live, style = MaterialTheme.typography.bodySmall) }
+                    error?.let { Text(it, color = RabbleColors.LiveText, style = MaterialTheme.typography.bodySmall) }
                 }
             }
         },

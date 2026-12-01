@@ -162,7 +162,7 @@ fun MeScreen(
                 },
                 actions = {
                     FeedbackAction(api)
-                    TextButton(onClick = onLogout, modifier = Modifier.height(44.dp)) { Text(stringResource(R.string.action_log_out), color = RabbleColors.Live) }
+                    TextButton(onClick = onLogout, modifier = Modifier.height(44.dp)) { Text(stringResource(R.string.action_log_out), color = RabbleColors.LiveText) }
                 },
             )
         },
@@ -306,7 +306,7 @@ private fun MeContent(
             }
             item(span = { GridItemSpan(maxLineSpan) }) {
                 OutlinedButton(onClick = onLogout, modifier = Modifier.fillMaxWidth().height(48.dp)) {
-                    Text(stringResource(R.string.action_log_out), color = RabbleColors.Live)
+                    Text(stringResource(R.string.action_log_out), color = RabbleColors.LiveText)
                 }
             }
             if (BuildConfig.DEBUG) {
@@ -349,7 +349,7 @@ private fun ProfileHeader(me: Me, starting: Boolean, error: String?, onStart: ()
             Button(onClick = onStart, enabled = !starting, modifier = Modifier.fillMaxWidth().height(48.dp)) {
                 Text(if (starting) stringResource(R.string.action_starting_ellipsis) else stringResource(R.string.action_start_a_show))
             }
-            error?.let { Text(it, color = RabbleColors.Live, style = MaterialTheme.typography.bodySmall) }
+            error?.let { Text(it, color = RabbleColors.LiveText, style = MaterialTheme.typography.bodySmall) }
         }
     }
 }

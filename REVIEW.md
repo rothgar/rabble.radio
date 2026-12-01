@@ -241,6 +241,25 @@ to edge.
   race (the atomic-claim `UPDATE ... RETURNING` mentioned above) against the
   batched marking loop too, not just the single-statement version this note
   was written against.
+- The same fix (issue #334) chunked `pushHostFollowersOnAir`,
+  `pushRemindersOnAir` and `pushShowFollowersOnAir`'s own notified-marking
+  `updateMany` calls in `src/lib/push.ts`, for the identical reason: a
+  popular host's or show's accepted-delivery fan-out can itself cross the
+  bind limit. Unlike the `takeDue*` loops, a batch here that fails to mark
+  is logged and skipped rather than retried or surfaced — the push already
+  went out, so the only cost is that follower being notified again next
+  go-live, not a lost notification — but it still means more round trips
+  between the push path's query and its last batch committing, widening the
+  same window further on the push side.
+- A batch's catch block, anywhere one of these `in:`-filtered `updateMany`
+  calls can throw, must follow `src/lib/db.ts`'s error-redaction rule —
+  log the caught error's `name`/`code`, never its `message` — the same rule
+  `src/app/api/me/reminders/route.ts`'s "late-rejection logging" note above
+  already tracks. A Prisma validation error's `.message` embeds the full
+  call arguments, so logging it here would put that batch's follower DIDs
+  straight into the warn log; issue #334's first draft of the three
+  `push.ts` catch blocks above made this exact mistake at all three call
+  sites before review caught it.
 
 ## src/lib/atproto-runtime.ts (resolveDidMigrationTarget)
 

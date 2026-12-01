@@ -419,5 +419,7 @@ jobs:
         if: always()
         with:
           name: rabble-ios-ui-tests-${{ github.sha }}
-          path: ios/build/ui-tests.xcresult
+          path: |
+            ios/build/ui-tests.xcresult
+            ios/build/ui-tests.log
           if-no-files-found: warn

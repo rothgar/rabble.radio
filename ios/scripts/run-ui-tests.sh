@@ -37,7 +37,7 @@ xcodebuild test -project Rabble.xcodeproj -scheme Rabble \
   -destination "platform=iOS Simulator,name=$RABBLE_SIMULATOR" \
   -derivedDataPath "$OUT" -resultBundlePath "$RESULT_BUNDLE" \
   RABBLE_BASE_URL="$RABBLE_BASE_URL" \
-  2>&1 | tee "$OUT/ui-tests.log" | grep -E '^(\*\*|error|xcodebuild: error|Test Suite|==>)'
+  2>&1 | tee "$OUT/ui-tests.log" | grep -E '^(\*\*|error|xcodebuild: error|Test Suite|==>)|: error:'
 STATUS=$pipestatus[1]
 
 if [[ -d "$RESULT_BUNDLE" ]]; then

@@ -66,6 +66,16 @@ code, and mistakes already made there.
   every such remount and silently override a host's own mute. Any future
   "do this once per connection" effect in this file needs to key off the
   room, not the component's mount lifecycle.
+- A new floating notification in this file must reuse `ReminderToasts.tsx`'s
+  card recipe (`rounded-lg` panel radius, `text-body`/`text-caption` type
+  tokens) rather than inventing a shape: the host_changed toast (issue #317)
+  first landed as `rounded-full` with raw `text-sm font-medium` Tailwind
+  classes, a third instance of the same drift already caught twice for
+  dialog buttons (`rounded-full`, "which the design system does not use for
+  dialogs", in the note above). It must also sit clear of `NocturneShell`'s
+  own `sticky top-0 z-30` header — position below it (as `ReminderToasts`
+  positions around `PersistentShowBar` via `barVisible`), not merely above it
+  with a higher `z-index`.
 
 ## src/lib/livekit.ts (participant permission defaults)
 
@@ -837,6 +847,25 @@ to edge.
   not just on whether the new role can publish — check this explicitly,
   not just that a prompt appears, the next time either app's stage-accept
   path changes.
+
+## src/lib/stage.ts (claimHost: the claimer's own client needs the same self-refresh as the broadcast)
+
+- A "claim/become X" action that broadcasts a live-redraw payload to the
+  *other* participants in the room (`claimHost`'s `host_changed`, issue
+  #265/#317) does not reach the actor's own just-opened session: the actor
+  isn't in the room yet when the broadcast goes out, and the claim response
+  (`{ ok: true }`) and the subsequent join response carry no updated field
+  either, on any of the three platforms. Without its own refresh, the
+  claimer's own room opens still showing the pre-claim placeholder —
+  web's `RoomHeader`/`FollowHostButton`/`TipHostButton`, Android's host row
+  at `ShowScreen.kt`, iOS's `show?.host` — until a reload. The fix is the
+  same shape on all three: before calling `joinShow()`/`onJoin()`, refetch
+  the show (web: `GET /api/spaces/[id]`; Android: `app.api.show(showId)`;
+  iOS: `env.api.show(id:)`) and apply the fresh value locally first. Any
+  future claim-style action needs this same self-refresh check on all three
+  platforms, not just a broadcast to everyone else; a claim-only test that
+  never asserts what the claimer's own client displays afterward (as the
+  first versions of this issue's tests didn't) will not catch its absence.
 
 ## .github/workflows/ci.yml (dorny/paths-filter on pull_request needs pull-requests: read)
 

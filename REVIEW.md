@@ -501,6 +501,28 @@ to edge.
   real suite runs. Check that invariant still holds before seeding an open
   session here.
 
+## .github/workflows/deploy.yml (ios job: generic-destination archive needs a clean simulator list)
+
+- `xcrun simctl delete unavailable` runs on the hosted `xcode-27` runner only
+  (`if: vars.IOS_RUNNER == ''`), right after "Pick the newest Xcode", to clear
+  devices whose runtime the newly-selected Xcode doesn't actually have on disk
+  (a watchOS-27-0 pairing with runtime `(null)`, left by the image's
+  per-Xcode default device set): `xcodebuild archive -destination
+  'generic/platform=iOS'` has to resolve "Any iOS Device" against every
+  device simctl lists, and fails with "undefined_arch"/"is missing
+  operatingSystemVersion" if one of them is broken this way (issue #316).
+  `ios-tests`'s XCUITest run never hits this because it names one simulator
+  by destination instead of resolving generically. The skip for self-hosted
+  assumes the Mac mini keeps one Xcode and a clean device set — true today
+  per docs/DEPLOY.md, but nothing here enforces or tests it, since nothing in
+  this job ever runs against `IOS_RUNNER=self-hosted` in CI: if the mini ever
+  picks up a stale/unavailable device of its own (e.g. an Xcode upgrade drops
+  a runtime it still has a paired simulator for), this same archive failure
+  returns there with no signal until the next real deploy. Whoever next
+  touches this job should either make the prune unconditional (it is a no-op
+  with nothing to delete) or confirm the mini's device set is actually clean
+  before trusting the self-hosted skip again.
+
 ## src/app/.well-known/security.txt/route.ts (EXPIRES staleness)
 
 - `EXPIRES` is a hardcoded literal (RFC 9116 requires it), refreshed by

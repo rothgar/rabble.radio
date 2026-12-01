@@ -82,7 +82,7 @@ struct AdminView: View {
                         .font(RabbleFont.style(.caption)).foregroundStyle(RabbleColors.textSecondary).card()
                 }
                 if let actionError {
-                    Text(actionError).font(RabbleFont.style(.caption)).foregroundStyle(RabbleColors.live)
+                    Text(actionError).font(RabbleFont.style(.caption)).foregroundStyle(RabbleColors.liveText)
                 }
                 ForEach(data.users) { row in userRow(row) }
             }
@@ -132,7 +132,7 @@ struct AdminView: View {
                 } else {
                     Button(pendingDid == row.did ? "…" : "Ban") { banReason = ""; banTarget = row }
                         .buttonStyle(.bordered)
-                        .foregroundStyle(RabbleColors.live)
+                        .foregroundStyle(RabbleColors.liveText)
                         .disabled(pendingDid != nil)
                         .wideButton(height: 44)
                 }

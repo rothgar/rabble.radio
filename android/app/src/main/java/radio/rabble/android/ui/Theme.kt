@@ -44,6 +44,7 @@ data class RabblePalette(
     val border: Color,
     val divider: Color,
     val live: Color,
+    val liveText: Color,
     val success: Color,
     val warning: Color,
     val error: Color,
@@ -58,21 +59,22 @@ val LightPalette = RabblePalette(
     inkMuted = Color(0xFF073B4C).copy(alpha = 0.08f),
     text = Color(0xFF073B4C),
     textSecondary = Color(0xFF3D6472),
-    textTertiary = Color(0xFF7A9AA4),
+    textTertiary = Color(0xFF537079),
     textOnInk = Color(0xFFF1FAEE),
-    accent = Color(0xFFE63946),        // Rebel Red
-    accentHover = Color(0xFFCF2E3B),
+    accent = Color(0xFFE32231),        // Rebel Red
+    accentHover = Color(0xFFBA2935),
     accentMuted = Color(0xFFE63946).copy(alpha = 0.12f),
     accent2 = Color(0xFFFF7F00),       // Vintage Orange
-    accent2Dark = Color(0xFFAD5600),
+    accent2Dark = Color(0xFF9E4E00),
     highlight = Color(0xFFF9C74F),     // Mustard Yellow
     highlightMuted = Color(0xFFF9C74F).copy(alpha = 0.35f),
     border = Color(0xFF073B4C),
     divider = Color(0xFF073B4C).copy(alpha = 0.18f),
-    live = Color(0xFFE63946),
+    live = Color(0xFFE32231),
+    liveText = Color(0xFFA32731),      // On-air badge label; `live` itself is for the dot/border only
     success = Color(0xFF2A9D8F),
     warning = Color(0xFFF9C74F),
-    error = Color(0xFFE63946),
+    error = Color(0xFFE32231),
     isDark = false,
 )
 
@@ -84,18 +86,19 @@ val DarkPalette = RabblePalette(
     inkMuted = Color(0xFFF1FAEE).copy(alpha = 0.10f),
     text = Color(0xFFF1FAEE),
     textSecondary = Color(0xFFB9D1D8),
-    textTertiary = Color(0xFF7FA3AE),
+    textTertiary = Color(0xFF98B5BE),
     textOnInk = Color(0xFF073B4C),
-    accent = Color(0xFFE63946),
+    accent = Color(0xFFE32231),
     accentHover = Color(0xFFF0515D),
     accentMuted = Color(0xFFE63946).copy(alpha = 0.18f),
     accent2 = Color(0xFFFF7F00),
-    accent2Dark = Color(0xFFFFB266),
+    accent2Dark = Color(0xFFFFC185),
     highlight = Color(0xFFF9C74F),
     highlightMuted = Color(0xFFF9C74F).copy(alpha = 0.22f),
     border = Color(0xFFE9F4EC),
     divider = Color(0xFFF1FAEE).copy(alpha = 0.18f),
     live = Color(0xFFF0515D),
+    liveText = Color(0xFFF5A6AD),      // On-air badge label; `live` itself is for the dot/border only
     success = Color(0xFF3DB9A9),
     warning = Color(0xFFF9C74F),
     error = Color(0xFFF0515D),
@@ -125,6 +128,7 @@ object RabbleColors {
     val Border: Color @Composable get() = LocalRabblePalette.current.border
     val Divider: Color @Composable get() = LocalRabblePalette.current.divider
     val Live: Color @Composable get() = LocalRabblePalette.current.live
+    val LiveText: Color @Composable get() = LocalRabblePalette.current.liveText
     val Success: Color @Composable get() = LocalRabblePalette.current.success
     val Warning: Color @Composable get() = LocalRabblePalette.current.warning
     val Error: Color @Composable get() = LocalRabblePalette.current.error

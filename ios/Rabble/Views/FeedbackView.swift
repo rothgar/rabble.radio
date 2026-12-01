@@ -67,7 +67,7 @@ struct FeedbackSheet: View {
                                 }
                             }
                         if let error {
-                            Text(error).font(RabbleFont.style(.caption)).foregroundStyle(RabbleColors.live)
+                            Text(error).font(RabbleFont.style(.caption)).foregroundStyle(RabbleColors.liveText)
                         }
                         Button(busy ? "Sending…" : "Send report") { send() }
                             .buttonStyle(.borderedProminent)

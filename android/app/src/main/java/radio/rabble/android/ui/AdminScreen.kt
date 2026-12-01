@@ -145,7 +145,7 @@ fun AdminScreen(api: RabbleApi, onBack: () -> Unit) {
                         act(did, "ban", banReason.trim().ifBlank { null })
                     },
                     modifier = Modifier.height(44.dp),
-                ) { Text(stringResource(R.string.admin_ban), color = RabbleColors.Live) }
+                ) { Text(stringResource(R.string.admin_ban), color = RabbleColors.LiveText) }
             },
             dismissButton = { TextButton(onClick = { confirmBanDid = null }, modifier = Modifier.height(44.dp)) { Text(stringResource(R.string.action_cancel)) } },
         )
@@ -192,7 +192,7 @@ private fun AdminContent(
             }
             if (actionError != null) {
                 item(span = { GridItemSpan(maxLineSpan) }) {
-                    Text(actionError, color = RabbleColors.Live, style = MaterialTheme.typography.bodySmall)
+                    Text(actionError, color = RabbleColors.LiveText, style = MaterialTheme.typography.bodySmall)
                 }
             }
             items(data.users, key = { it.did }, span = { GridItemSpan(maxLineSpan) }) { row ->
@@ -255,7 +255,7 @@ private fun AdminUserRow(
                     }
                 } else {
                     OutlinedButton(onClick = onRequestBan, enabled = !pending, modifier = Modifier.weight(1f).height(44.dp)) {
-                        Text(if (pending) stringResource(R.string.status_pending_ellipsis) else stringResource(R.string.admin_ban), color = RabbleColors.Live)
+                        Text(if (pending) stringResource(R.string.status_pending_ellipsis) else stringResource(R.string.admin_ban), color = RabbleColors.LiveText)
                     }
                 }
             }

@@ -194,7 +194,7 @@ struct ShowView: View {
                 audioUrl: env.api.absolute(replay.audioUrl)
             )
             if case .failed(let message) = model.room {
-                Text(message).foregroundStyle(RabbleColors.live)
+                Text(message).foregroundStyle(RabbleColors.liveText)
             }
             if model.isHostOfShow {
                 Button(model.room.isJoining ? "Opening…" : "Open the studio") { model.joinShow() }
@@ -357,7 +357,7 @@ private struct RoomPanel: View {
     @ViewBuilder
     private var idle: some View {
         if case .failed(let message) = model.room {
-            Text(message).foregroundStyle(RabbleColors.live)
+            Text(message).foregroundStyle(RabbleColors.liveText)
         }
         if !show.isLive, !model.isHostOfShow {
             // Scheduled or just off air: nothing to listen to yet, offer a reminder.
@@ -656,7 +656,7 @@ private struct ReactionBar: View {
             Button(action: onLeave) {
                 Image(systemName: "rectangle.portrait.and.arrow.right")
                     .font(RabbleFont.sans(20, .semibold))
-                    .foregroundStyle(RabbleColors.live)
+                    .foregroundStyle(RabbleColors.liveText)
                     .frame(width: 52, height: 52)
                     .background(RabbleColors.live.opacity(0.18))
                     .clipShape(Circle())
@@ -807,7 +807,7 @@ private struct MusicTile: View {
             }
             if let error = player.error {
                 Text(error)
-                    .font(RabbleFont.style(.caption)).foregroundStyle(RabbleColors.live)
+                    .font(RabbleFont.style(.caption)).foregroundStyle(RabbleColors.liveText)
                     .multilineTextAlignment(.center)
             }
         }
@@ -929,7 +929,7 @@ struct ReplayPanel: View {
                 Text(meta).font(RabbleFont.style(.caption)).foregroundStyle(RabbleColors.textTertiary)
             }
             if let error = player.error {
-                Text(error).font(RabbleFont.style(.caption)).foregroundStyle(RabbleColors.live)
+                Text(error).font(RabbleFont.style(.caption)).foregroundStyle(RabbleColors.liveText)
             }
         }
         .card()

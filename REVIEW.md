@@ -1043,6 +1043,19 @@ to edge.
   fixed there. Any future change to a brand colour token in `globals.css` needs to
   say whether `Theme.kt`/`Theme.swift` need the same value, not just update the web
   side and `docs/brand.md`'s table.
+- #312 fixed the fill-as-text bug above by adding one `liveText`/`LiveText` field
+  to both theme files, used at every remaining text/icon call site that read
+  `live`/`Live` (the on-air badge, "Log out", "Leave", "Ban", and inline error
+  text) — matching web's `--color-live-text` value, since neither app has ever
+  had a working `error`/`errorText` field (`RabbleColors.Error`/`.error` is dead
+  code on both platforms; nothing reads it). Web keeps `--color-live-text` and
+  `--color-error-text` as separate tokens that merely share today's value
+  (`UserMenu.tsx`'s "Log out" and the admin ban button use `--color-error-text`,
+  not `--color-live-text`). If a future brand pass gives them different values,
+  `Theme.kt`/`Theme.swift` have no `errorText` field to receive it — check
+  whether that pass needs to split `liveText` into `live`/`error` text variants
+  on mobile too, not just carry the new web value over to the one field that
+  exists today.
 
 ## tests/design/contrast.test.ts (translucent-background text needs its own pairing)
 

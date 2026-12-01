@@ -390,7 +390,7 @@ private fun StartShowCard(
             } else {
                 OutlinedButton(onClick = onLogin, modifier = Modifier.fillMaxWidth().height(48.dp)) { Text(stringResource(R.string.home_sign_in_to_start)) }
             }
-            error?.let { Text(it, color = RabbleColors.Live, style = MaterialTheme.typography.bodySmall) }
+            error?.let { Text(it, color = RabbleColors.LiveText, style = MaterialTheme.typography.bodySmall) }
         }
     }
 }

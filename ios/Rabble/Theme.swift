@@ -217,7 +217,7 @@ struct Pill: View {
 
 struct LiveBadge: View {
     var body: some View {
-        Pill(text: Text("ON AIR"), color: RabbleColors.live, background: RabbleColors.accentMuted)
+        Pill(text: Text("ON AIR"), color: RabbleColors.liveText, background: RabbleColors.accentMuted)
             .overlay(Capsule().strokeBorder(RabbleColors.live, lineWidth: 1))
     }
 }

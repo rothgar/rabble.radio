@@ -1003,3 +1003,32 @@ to edge.
   file's pairing tuples). Caught in #277's review (round 1 missed these entirely).
   Any new text on a `*-translucent` background needs its own pairing added here
   with the right `base`, not an assumption that the opaque row already covers it.
+
+## scripts/lib/android-version.mjs (monotonic version/build numbers need a retry tiebreaker, and `GITHUB_RUN_ATTEMPT` only tells apart retries of *one* run)
+
+- A scheme whose whole job is "always higher than the last upload" has to
+  stay higher across a *retry* of the same upload, not just across real
+  time: `defaultVersionCode` was originally plain hours-since-epoch, so
+  GitHub's own "Re-run failed jobs" on a failed `android-release` recomputed
+  the identical versionCode within the same clock hour — failing
+  deterministically on exactly the retry the scheme exists to make reliable
+  (issue #310's review, finding `t1`). The first fix folded in
+  `GITHUB_RUN_ATTEMPT` (1 on the first try) as a sub-hour tiebreaker, but
+  that only distinguishes retries of the *same* workflow run — a second,
+  separate `v*` tag pushed a few minutes later is a fresh run, whose
+  `GITHUB_RUN_ATTEMPT` is back at 1, so it still landed in the same hour
+  bucket and still collided (`t1`, round 2: the reviewer caught that the fix
+  covered only the "re-run" half of the finding, not the "second tag" half).
+  Fixed properly by narrowing the bucket to the minute instead of the hour,
+  so two pushes "minutes apart" almost always fall in different buckets
+  regardless of `GITHUB_RUN_ATTEMPT`; two runs starting in the exact same
+  calendar minute would still collide, accepted as unreachable at this
+  project's release cadence (a human pushing tags) rather than solved.
+  Check any future monotonic version/build-number default the same way:
+  does retrying the exact job that produced it produce a strictly higher
+  number, *and* does a second, independent run a short time later also
+  produce one — a counter that only reacts to one of the two is still
+  broken. The iOS build-number scheme (`ios/scripts/testflight.sh:50`,
+  `date -u +%Y%m%d%H%M`) has the opposite problem — it already overflows
+  `versionCode`'s Int range and Play's 2100000000 ceiling — so don't copy it
+  as a model for a new scheme without checking the ceiling too.

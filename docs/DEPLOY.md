@@ -46,6 +46,7 @@ Repository secrets (Settings, Secrets and variables, Actions):
 | `CLOUDFLARE_ACCOUNT_ID` | web, android | The account id shown on the Workers overview page (`0f8fe574f3489eda5a599104efd24d26`). |
 | `ANDROID_DEBUG_KEYSTORE_B64` | android, optional | `base64 -w0 ~/.android/debug.keystore` from the machine whose builds are already installed on phones. Without it each run signs with a fresh key and a phone must uninstall the app before it accepts the new APK. |
 | `ANDROID_RELEASE_KEYSTORE_B64`, `ANDROID_RELEASE_KEY_ALIAS`, `ANDROID_RELEASE_KEYSTORE_PASSWORD`, `ANDROID_RELEASE_KEY_PASSWORD` | android-release (production only), optional | The upload key Play Console expects, generated once with `keytool -genkeypair -v -keystore release.keystore -alias rabble -keyalg RSA -keysize 2048 -validity 10000` and kept outside git; the base64 of that file plus the alias and the two passwords chosen at generation time. Until all four exist the `android-release` job's steps are skipped, not failed. |
+| `GOOGLE_PLAY_SERVICE_ACCOUNT_JSON` | android-release (production only), optional | The JSON key of a Play Console service account, linked once in Play Console (**Users and permissions → Invite new users**, grant it **Release → Releases** for the app) and created in **Setup → API access** (Google Cloud, IAM & Admin → Service Accounts → Keys → Add key → JSON). Pasted whole as the secret; nothing is ever written to disk on the runner. Until it exists the Play upload step is skipped, not failed, and the `.aab` stays a run artifact only. |
 | `ASC_KEY_ID`, `ASC_ISSUER_ID`, `ASC_PRIVATE_KEY` | ios | The App Store Connect API key already used by `scripts/ios-testflight.sh`: the two ids from `~/.config/rabble/testflight.env` on the Mac mini and the contents of `AuthKey_<id>.p8`. The key must have the **Admin** role; App Manager keys fail cloud signing. |
 
 Repository variables:
@@ -54,6 +55,8 @@ Repository variables:
 |----------|---------|
 | `IOS_TESTFLIGHT` | `true` turns the iOS job on. Leave unset until the three ASC secrets exist. |
 | `IOS_RUNNER` | Runner label for the iOS jobs. Unset means `xcode-27`, GitHub's hosted Xcode 27 image (`macos-latest` still ships Xcode 26, and from April 2027 App Store Connect refuses builds made with an SDK older than iOS 27, ITMS-90725). Set it to `self-hosted` after registering the Mac mini as a runner to build with its Xcode and its warm SPM cache. |
+| `GOOGLE_PLAY_PACKAGE_NAME` | Play application id for the upload. Unset means `radio.rabble.android`, the app's own `applicationId`. |
+| `GOOGLE_PLAY_TRACK` | Play testing track the `.aab` is released to. Unset means `internal` — a personal Play Console account needs a 12-tester closed (internal or closed) track run before open testing unlocks (`#97`'s triage comment); move it to `closed`/`open` once that's cleared. |
 
 Setting the secrets from this machine:
 
@@ -65,6 +68,9 @@ gh secret set ANDROID_RELEASE_KEYSTORE_B64 --body "$(base64 -w0 release.keystore
 gh secret set ANDROID_RELEASE_KEY_ALIAS --body rabble
 gh secret set ANDROID_RELEASE_KEYSTORE_PASSWORD   # paste the keystore password
 gh secret set ANDROID_RELEASE_KEY_PASSWORD        # paste the key password
+gh secret set GOOGLE_PLAY_SERVICE_ACCOUNT_JSON < service-account.json
+gh variable set GOOGLE_PLAY_PACKAGE_NAME --body radio.rabble.android
+gh variable set GOOGLE_PLAY_TRACK --body internal
 gh secret set ASC_KEY_ID --body "$ASC_KEY_ID"
 gh secret set ASC_ISSUER_ID --body "$ASC_ISSUER_ID"
 gh secret set ASC_PRIVATE_KEY < AuthKey_XXXXXXXXXX.p8
@@ -165,13 +171,17 @@ part of it: TestFlight builds come from the development deploy and already
 point at rabble.radio (`RABBLE_BASE_URL` in `ios/project.yml`).
 
 The same run's `android-release` job builds a signed `.aab` against
-`https://rabble.radio` with `./gradlew bundleRelease` and keeps it as the
-`rabble-android-release-<sha>` run artifact — Play Console accepts only
-`.aab` uploads. It's skipped, not failed, until the four
-`ANDROID_RELEASE_*` secrets above exist. To ship a build: let the tag push
-run it (or trigger it by hand with `android_release` checked), download the
-artifact from the run, and upload it to Play Console yourself; nothing here
-talks to the Play Store API.
+`https://rabble.radio` with `./gradlew bundleRelease -PandroidVersionCode=<n>`
+(`<n>` from `scripts/lib/android-version.mjs`, hours since a fixed epoch, so
+a later run always outranks an earlier one — Play refuses a repeat
+`versionCode`) and keeps it as the `rabble-android-release-<sha>` run
+artifact — Play Console accepts only `.aab` uploads. Both the build and the
+upload are skipped, not failed, until the four `ANDROID_RELEASE_*` secrets
+above exist; the upload step itself (`scripts/upload-android-release.mjs`,
+the Play Developer API through a service account) additionally needs
+`GOOGLE_PLAY_SERVICE_ACCOUNT_JSON`, and until then the `.aab` is a run
+artifact only, to upload to Play Console by hand. Once it runs, the step logs
+the track and the `versionCode` it uploaded.
 
 The D1 database and R2 bucket exist and the environment deploys cleanly in a
 dry run. Before the first real deploy:

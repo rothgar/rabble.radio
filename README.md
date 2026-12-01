@@ -86,6 +86,7 @@ tests/                       # Vitest unit + API tests
 | `pnpm gen:jwks` | Write `jwks.json` + `private-key.pem` for OAuth |
 | `node scripts/seed-demo.mjs [--local] [--remove]` | Seed (or wipe) six demo hosts and seven demo shows in D1 so the apps have something to browse and join. Demo hosts use `did:plc:demo…` DIDs and `*.demo.rabble.rodeo` handles. |
 | `node scripts/upload-android-build.mjs` | Upload the debug APK to R2 for `/downloads/rabble-android.apk` |
+| `node scripts/upload-android-release.mjs` | Upload a signed `.aab` to a Google Play testing track |
 
 ## License
 

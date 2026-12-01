@@ -57,7 +57,7 @@ export function AppInstallBanner(): ReactElement | null {
       </Link>
       <a
         href={appLinkFor(platform)}
-        className="inline-flex min-h-[36px] shrink-0 items-center rounded-sm border border-[var(--color-border)] bg-[var(--color-accent)] px-3 text-label font-semibold text-white"
+        className="inline-flex min-h-touch shrink-0 items-center rounded-sm border border-[var(--color-border)] bg-[var(--color-accent)] px-3 text-label font-semibold text-white"
         data-testid="app-install-cta"
       >
         {cta}

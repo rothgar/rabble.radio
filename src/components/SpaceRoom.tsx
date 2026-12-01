@@ -50,6 +50,7 @@ import { ShowEndedFollowPopup } from '@/components/ShowEndedFollowPopup';
 import { StageInvitePrompt } from '@/components/StageInvitePrompt';
 import type { ShowDetails } from '@/components/ShowDetailsForm';
 import { isAnonymousIdentity } from '@/lib/anonymous';
+import type { PublicHost } from '@/types';
 
 export type { SpaceRole };
 export type BottomRole = 'host' | 'speaker' | 'audience';
@@ -103,6 +104,13 @@ export interface SpaceRoomProps {
     displayName?: string | null;
     avatarUrl?: string | null;
   };
+  /**
+   * Called when another participant claims a hostless placeholder show
+   * (issue #265) while we're already in the room, carrying the full new
+   * `PublicHost` from the `host_changed` data message (issue #317) so the
+   * caller can redraw the host card without a refetch.
+   */
+  onHostChanged?: (host: PublicHost) => void;
   /** Whether the viewer already follows this host (any of their shows). */
   hostSubscribed?: boolean;
   /** Public shareable URL for the room. */
@@ -269,6 +277,9 @@ function HostAutoUnmute({
  *    stage; `stage_role_changed` and `stage_invite_declined` tell whoever
  *    was tracking a pending invite (the host's own "Invited" tag) that it
  *    is resolved.
+ *  - `host_changed` (sent by claiming a hostless placeholder show, issue
+ *    #265) carries the full new `PublicHost` (issue #317) so a listener
+ *    already in the room redraws the host card without a reload.
  *  - As a fallback for listeners, a local permission change that grants
  *    `canSubscribe` means the host went on air (and vice versa).
  */
@@ -282,6 +293,7 @@ function RoomSync({
   onAttributesChanged,
   onStageInvite,
   onInviteResolved,
+  onHostChanged,
 }: {
   spaceId: string;
   isHost: boolean;
@@ -295,13 +307,22 @@ function RoomSync({
   onStageInvite?: () => void;
   /** A pending invite for `identity` is resolved (accepted, declined, or removed). */
   onInviteResolved?: (identity: string) => void;
+  /** Someone else just claimed a hostless show; carries the full new host. */
+  onHostChanged?: (host: PublicHost) => void;
 }): null {
   const room = useRoomContext();
 
   useEffect(() => {
     if (!room) return;
-    const onData = (payload: Uint8Array): void => {
-      let parsed: { type?: string; spaceId?: string; onAir?: boolean; musicOnStage?: boolean; identity?: string } & Partial<ShowDetails> &
+    const onData = (payload: Uint8Array, sender?: unknown): void => {
+      let parsed: {
+        type?: string;
+        spaceId?: string;
+        onAir?: boolean;
+        musicOnStage?: boolean;
+        identity?: string;
+        host?: Partial<PublicHost>;
+      } & Partial<ShowDetails> &
         Partial<RemoteReaction>;
       try {
         parsed = JSON.parse(new TextDecoder().decode(payload));
@@ -339,6 +360,30 @@ function RoomSync({
         typeof parsed.identity === 'string'
       ) {
         onInviteResolved?.(parsed.identity);
+      } else if (
+        parsed.type === 'host_changed' &&
+        // Every other data message here is cosmetic (a renamed title, a
+        // floated reaction); this one redraws the host card a Tip/Follow
+        // button acts on, so unlike the rest it must be tied to the server's
+        // own broadcastRoomData, not merely accepted at face value. LiveKit
+        // only attaches a `sender` to a message a participant published
+        // directly with its own canPublishData grant (host and speaker
+        // alike, src/lib/livekit.ts's videoGrantForRole) — the server's own
+        // sendData call (broadcastRoomData) carries none. A speaker forging
+        // this message could otherwise repaint the host card with their own
+        // DID and redirect a listener's tip to themselves.
+        !sender &&
+        typeof parsed.host?.did === 'string' &&
+        typeof parsed.host?.handle === 'string'
+      ) {
+        onHostChanged?.({
+          did: parsed.host.did,
+          handle: parsed.host.handle,
+          displayName: parsed.host.displayName ?? null,
+          avatarUrl: parsed.host.avatarUrl ?? null,
+          isSupporter: parsed.host.isSupporter,
+          isSystem: parsed.host.isSystem,
+        });
       }
     };
     const onPermissions = (
@@ -363,6 +408,7 @@ function RoomSync({
     isHost,
     localIdentity,
     onAttributesChanged,
+    onHostChanged,
     onInviteResolved,
     onLiveChange,
     onRemoteReaction,
@@ -397,6 +443,7 @@ interface InnerProps {
   description: string | null;
   tags: string[];
   onSpaceUpdated?: (details: ShowDetails) => void;
+  onHostChanged?: (host: PublicHost) => void;
   onAirBusy: boolean;
   onAirError: string | null;
   onToggleOnAir: () => void;
@@ -434,6 +481,7 @@ function Inner({
   description,
   tags,
   onSpaceUpdated,
+  onHostChanged,
   onAirBusy,
   onAirError,
   onToggleOnAir,
@@ -962,6 +1010,7 @@ function Inner({
         onAttributesChanged={onAttributesChanged}
         onStageInvite={onStageInvite}
         onInviteResolved={clearInvited}
+        onHostChanged={onHostChanged}
       />
       {stageSlot}
       <NocturneShell
@@ -1073,6 +1122,7 @@ export function SpaceRoom({
   description = null,
   tags = [],
   onSpaceUpdated,
+  onHostChanged,
   spaceId,
   recording,
   musicMood,
@@ -1093,6 +1143,25 @@ export function SpaceRoom({
   const [floatingReactions, setFloatingReactions] = useState<
     FloatingReactionState[]
   >([]);
+  // Someone just claimed a hostless show (issue #265) while we were already
+  // in the room: tell the parent so it can redraw the host card, and float
+  // a toast here so a listener notices without a reload (issue #317).
+  const [hostChangeToast, setHostChangeToast] = useState<{ id: string; name: string } | null>(null);
+  const handleHostChanged = useCallback(
+    (nextHost: PublicHost) => {
+      onHostChanged?.(nextHost);
+      setHostChangeToast({
+        id: `${nextHost.did}-${Date.now()}`,
+        name: nextHost.displayName?.trim() || `@${nextHost.handle}`,
+      });
+    },
+    [onHostChanged]
+  );
+  useEffect(() => {
+    if (!hostChangeToast) return undefined;
+    const timer = window.setTimeout(() => setHostChangeToast(null), 5000);
+    return () => window.clearTimeout(timer);
+  }, [hostChangeToast]);
 
   /**
    * The raised hand is a LiveKit participant attribute (`hand: "1"`), so
@@ -1311,6 +1380,7 @@ export function SpaceRoom({
         description={description}
         tags={tags}
         onSpaceUpdated={onSpaceUpdated}
+        onHostChanged={handleHostChanged}
         onAirBusy={onAirBusy}
         onAirError={onAirError}
         onToggleOnAir={() => {
@@ -1327,6 +1397,25 @@ export function SpaceRoom({
         stageSlot={stageSlot}
         onMicError={handleError}
       />
+      {hostChangeToast ? (
+        <div
+          // Below NocturneShell's own sticky top-0 header (min-h-touch + py-3,
+          // z-30), not on top of it; same floating-card recipe as
+          // ReminderToasts.tsx (rounded-lg panel radius, text-body/caption
+          // tokens, not the rounded-full/raw-Tailwind shape DESIGN.md
+          // reserves for pills and dialogs).
+          className="pointer-events-none fixed inset-x-0 top-20 z-20 flex justify-center px-4"
+          aria-live="polite"
+          data-testid="host-changed-toast"
+        >
+          <div className="pointer-events-auto flex w-full max-w-md items-center gap-3 rounded-lg border border-[var(--color-border-strong)] bg-[var(--color-surface)] p-3 shadow-xl">
+            <span className="h-2 w-2 shrink-0 rounded-full bg-[var(--color-live)]" aria-hidden />
+            <p className="min-w-0 flex-1 text-body font-semibold text-[var(--color-text)]">
+              {hostChangeToast.name} is now hosting this show.
+            </p>
+          </div>
+        </div>
+      ) : null}
     </div>
   );
 }

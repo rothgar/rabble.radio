@@ -9,7 +9,34 @@
 // render here is wrapped in a real provider.
 
 vi.mock('@/components/SpaceRoom', () => ({
-  SpaceRoom: () => <div data-testid="space-room">SpaceRoom</div>,
+  SpaceRoom: (props: {
+    host: { handle: string; displayName?: string | null };
+    onHostChanged?: (host: {
+      did: string;
+      handle: string;
+      displayName: string | null;
+      avatarUrl: string | null;
+    }) => void;
+  }) => (
+    <div data-testid="space-room">
+      SpaceRoom
+      <span data-testid="space-room-host">{props.host.displayName ?? `@${props.host.handle}`}</span>
+      <button
+        type="button"
+        data-testid="simulate-host-changed"
+        onClick={() =>
+          props.onHostChanged?.({
+            did: 'did:plc:claimer',
+            handle: 'claimer.bsky.social',
+            displayName: 'Claimer',
+            avatarUrl: null,
+          })
+        }
+      >
+        simulate host_changed
+      </button>
+    </div>
+  ),
 }));
 
 vi.mock('livekit-client', () => ({
@@ -530,5 +557,90 @@ describe('SpacePageClient claiming a hostless show (issue #265)', () => {
     await waitFor(() => {
       expect(screen.getByTestId('space-room')).toBeInTheDocument();
     });
+  });
+
+  it("shows the claimer their own new host, not the stale hostless placeholder, without a reload (review finding)", async () => {
+    // The claimer's own client never receives a host_changed broadcast (it
+    // isn't in the room yet when the server sends it): it must refresh the
+    // host itself before joining, or its own room keeps the system-host
+    // placeholder until a reload.
+    global.fetch = vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
+      const url = typeof input === 'string' ? input : input.toString();
+      if (url.endsWith('/stage') && init?.method === 'POST') {
+        return { ok: true, status: 200, json: async () => ({ ok: true }) } as unknown as Response;
+      }
+      if (url.endsWith('/join') && init?.method === 'POST') {
+        return {
+          ok: true,
+          status: 200,
+          json: async () => ({
+            token: 'jwt-token',
+            wsUrl: 'wss://livekit.example.com',
+            role: 'host',
+            roomName: 'space-room',
+            identity: 'did:plc:claimer',
+            handle: 'claimer.bsky.social',
+          }),
+        } as unknown as Response;
+      }
+      if (url === `/api/spaces/${SPACE_ID}`) {
+        return {
+          ok: true,
+          status: 200,
+          json: async () => ({
+            space: {
+              host: {
+                did: 'did:plc:claimer',
+                handle: 'claimer.bsky.social',
+                displayName: 'Claimer',
+                avatarUrl: null,
+              },
+            },
+          }),
+        } as unknown as Response;
+      }
+      return { ok: true, status: 200, json: async () => ({ posts: [] }) } as unknown as Response;
+    }) as unknown as typeof fetch;
+
+    renderPage(
+      <SpacePageClient
+        {...baseProps()}
+        isHost={false}
+        isHostless
+        isLive={false}
+        status="active"
+        reminded={false}
+      />
+    );
+
+    fireEvent.click(screen.getByTestId('claim-host-button'));
+
+    await waitFor(() => {
+      expect(screen.getByTestId('space-room-host')).toHaveTextContent('Claimer');
+    });
+  });
+});
+
+describe('<SpacePageClient /> host_changed while already in the room (issue #317)', () => {
+  it("redraws the host card from SpaceRoom's host_changed callback, without a reload", async () => {
+    const payload = {
+      token: 'jwt-token',
+      wsUrl: 'wss://livekit.example.com',
+      role: 'audience',
+      roomName: 'space-room',
+      identity: 'did:plc:listener',
+      handle: 'listener.bsky.social',
+    };
+    sessionStorage.setItem(`rabble_join_${SPACE_ID}`, JSON.stringify(payload));
+
+    renderPage(<SpacePageClient {...baseProps()} isHost={false} />);
+
+    await waitFor(() => {
+      expect(screen.getByTestId('space-room-host')).toHaveTextContent('@host.bsky.social');
+    });
+
+    fireEvent.click(screen.getByTestId('simulate-host-changed'));
+
+    expect(screen.getByTestId('space-room-host')).toHaveTextContent('Claimer');
   });
 });

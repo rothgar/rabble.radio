@@ -77,7 +77,7 @@ const PAYLOAD: JoinPayload = {
 };
 
 function Harness(): ReactElement {
-  const { session, connectionError, barVisible, join, leave } = useActiveRoom();
+  const { session, connectionError, barVisible, join, leave, setHost } = useActiveRoom();
   return (
     <div>
       <p data-testid="session">{session ? JSON.stringify(session) : 'none'}</p>
@@ -91,6 +91,12 @@ function Harness(): ReactElement {
       </button>
       <button onClick={leave} data-testid="leave">
         leave
+      </button>
+      <button
+        onClick={() => setHost({ handle: 'claimer.bsky.social', displayName: 'Claimer', avatarUrl: null })}
+        data-testid="set-host"
+      >
+        set host
       </button>
     </div>
   );
@@ -188,5 +194,22 @@ describe('<ActiveRoomProvider />', () => {
     fireEvent.click(screen.getByTestId('join'));
     await waitFor(() => expect(screen.getByTestId('error').textContent).toBe('bad token'));
     expect(screen.getByTestId('bar-visible').textContent).toBe('false');
+  });
+
+  it("setHost updates the session's host (issue #317: claiming a hostless show)", async () => {
+    renderHarness();
+    fireEvent.click(screen.getByTestId('join'));
+    await waitFor(() => expect(screen.getByTestId('session').textContent).toContain('sp1'));
+
+    fireEvent.click(screen.getByTestId('set-host'));
+
+    expect(screen.getByTestId('session').textContent).toContain('"handle":"claimer.bsky.social"');
+    expect(screen.getByTestId('session').textContent).toContain('"displayName":"Claimer"');
+  });
+
+  it('setHost is a no-op with no active session', () => {
+    renderHarness();
+    fireEvent.click(screen.getByTestId('set-host'));
+    expect(screen.getByTestId('session').textContent).toBe('none');
   });
 });

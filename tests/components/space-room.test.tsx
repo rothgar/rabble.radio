@@ -724,3 +724,126 @@ describe('<SpaceRoom /> show details editing while live (issue #53)', () => {
     expect(getByTestId('show-details-form')).toBeTruthy();
   });
 });
+
+describe('<SpaceRoom /> host_changed while already in the room (issue #317)', () => {
+  function emitData(payload: Record<string, unknown>, sender?: unknown): void {
+    if (!activeFakeRoom) throw new Error('No room provided in this test.');
+    activeFakeRoom.emit('dataReceived', new TextEncoder().encode(JSON.stringify(payload)), sender);
+  }
+
+  beforeEach(() => {
+    vi.useFakeTimers();
+  });
+
+  afterEach(() => {
+    vi.useRealTimers();
+  });
+
+  it('tells the caller and floats a toast when another participant claims a hostless show', () => {
+    const onHostChanged = vi.fn();
+    const { getByTestId, queryByTestId } = render(
+      <SpaceRoom {...baseProps({ onHostChanged })} />
+    );
+
+    expect(queryByTestId('host-changed-toast')).not.toBeInTheDocument();
+
+    act(() => {
+      emitData({
+        type: 'host_changed',
+        spaceId: 'sp1',
+        identity: 'did:plc:claimer',
+        host: {
+          did: 'did:plc:claimer',
+          handle: 'claimer.bsky.social',
+          displayName: 'Claimer',
+          avatarUrl: null,
+        },
+      });
+    });
+
+    expect(onHostChanged).toHaveBeenCalledWith({
+      did: 'did:plc:claimer',
+      handle: 'claimer.bsky.social',
+      displayName: 'Claimer',
+      avatarUrl: null,
+      isSupporter: undefined,
+      isSystem: undefined,
+    });
+    expect(getByTestId('host-changed-toast')).toHaveTextContent('Claimer is now hosting this show.');
+  });
+
+  it('falls back to the handle when the new host has no display name', () => {
+    const { getByTestId } = render(<SpaceRoom {...baseProps()} />);
+
+    act(() => {
+      emitData({
+        type: 'host_changed',
+        spaceId: 'sp1',
+        identity: 'did:plc:claimer',
+        host: { did: 'did:plc:claimer', handle: 'claimer.bsky.social', displayName: null, avatarUrl: null },
+      });
+    });
+
+    expect(getByTestId('host-changed-toast')).toHaveTextContent('@claimer.bsky.social is now hosting this show.');
+  });
+
+  it('dismisses the toast on its own after a few seconds', () => {
+    const { getByTestId, queryByTestId } = render(<SpaceRoom {...baseProps()} />);
+
+    act(() => {
+      emitData({
+        type: 'host_changed',
+        spaceId: 'sp1',
+        identity: 'did:plc:claimer',
+        host: { did: 'did:plc:claimer', handle: 'claimer.bsky.social', displayName: 'Claimer', avatarUrl: null },
+      });
+    });
+    expect(getByTestId('host-changed-toast')).toBeTruthy();
+
+    act(() => {
+      vi.advanceTimersByTime(5000);
+    });
+
+    expect(queryByTestId('host-changed-toast')).not.toBeInTheDocument();
+  });
+
+  it('ignores a host_changed message for a different space', () => {
+    const { queryByTestId } = render(<SpaceRoom {...baseProps()} />);
+
+    act(() => {
+      emitData({
+        type: 'host_changed',
+        spaceId: 'sp-other',
+        identity: 'did:plc:claimer',
+        host: { did: 'did:plc:claimer', handle: 'claimer.bsky.social', displayName: 'Claimer', avatarUrl: null },
+      });
+    });
+
+    expect(queryByTestId('host-changed-toast')).not.toBeInTheDocument();
+  });
+
+  it('rejects a host_changed message published by a participant, not the server (issue #317 security)', () => {
+    // Both host and speaker hold canPublishData (src/lib/livekit.ts), so a
+    // speaker could otherwise forge this message to repaint the host card,
+    // and whatever Tip/Follow button reads it, as themselves. The server's
+    // own broadcastRoomData carries no sending participant; only a message
+    // a participant's own client published directly does.
+    const onHostChanged = vi.fn();
+    const { queryByTestId } = render(<SpaceRoom {...baseProps({ onHostChanged })} />);
+
+    act(() => {
+      emitData(
+        {
+          type: 'host_changed',
+          spaceId: 'sp1',
+          identity: 'did:plc:attacker',
+          host: { did: 'did:plc:attacker', handle: 'attacker.bsky.social', displayName: 'Attacker', avatarUrl: null },
+        },
+        { identity: 'did:plc:attacker' }
+      );
+    });
+
+    expect(onHostChanged).not.toHaveBeenCalled();
+    expect(queryByTestId('host-changed-toast')).not.toBeInTheDocument();
+  });
+});

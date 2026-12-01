@@ -7,12 +7,15 @@ stage, audience, reactions, invites, on-air control, pre-show music, replays
 and "Notify me" reminders (polled through BGAppRefresh and on foreground).
 Sign-in reuses the web app's Bluesky OAuth flow in a WKWebView; the session
 cookie it sets is synced into `HTTPCookieStorage` for the API client.
-Signed-out users can listen anonymously.
+Signed-out users can listen anonymously. While backgrounded, the room keeps a
+Dynamic Island / Lock Screen Live Activity (`RabbleWidgets`, an ActivityKit
+widget extension) with the on-stage speaker, mic mute and Leave.
 
 `Rabble.xcodeproj` is committed (Xcode 16 synchronized-folder format, so new
-Swift files under `Rabble/` are picked up automatically). `project.yml` is the
-equivalent [XcodeGen](https://github.com/yonaskolb/XcodeGen) spec for anyone
-who prefers to regenerate it.
+Swift files under `Rabble/`, `RabbleWidgets/` or the shared `RabbleShared/`
+are picked up automatically). `project.yml` is the equivalent
+[XcodeGen](https://github.com/yonaskolb/XcodeGen) spec for anyone who
+prefers to regenerate it.
 
 ## Build on the Mac mini (`ssh m1`)
 

@@ -25,8 +25,8 @@ describe('the iOS build installs on iPad', () => {
   });
 
   it('targets the iPad device family in the committed project', () => {
-    // The Rabble Debug and Release configurations, not the UI-test target.
-    expect(pbxproj.match(/TARGETED_DEVICE_FAMILY = "1,2";/g)).toHaveLength(2);
+    // Rabble's and RabbleWidgets' Debug and Release configurations, not the UI-test target.
+    expect(pbxproj.match(/TARGETED_DEVICE_FAMILY = "1,2";/g)).toHaveLength(4);
   });
 
   it('supports landscape on iPad, which multitasking needs', () => {

@@ -548,6 +548,51 @@ describe('expireStaleSpaces', () => {
     expect(count).toBe(0);
     expect(mockSpaceUpdate).not.toHaveBeenCalled();
   });
+
+  // D1 answers an occasional write with a transient `D1_ERROR: internal
+  // error` (prod, 2026-12-01: the hard-TTL updateMany below, on the first
+  // cron tick after a deploy). That write is a conditional UPDATE, safe to
+  // repeat, so one platform blip must not abort the whole sweep and skip the
+  // occupancy pass for every room until the next tick.
+  it('retries a transient D1 error on the hard-TTL write and still runs the occupancy pass', async () => {
+    mockSpaceFindMany.mockResolvedValueOnce([]); // no stale hostless placeholders
+    mockSpaceUpdateMany.mockRejectedValueOnce(
+      Object.assign(new Error('D1_ERROR: internal error; reference = 07h7betn8fccl36qlp0mv0m7'), {
+        name: 'DriverAdapterError',
+      })
+    );
+    mockSpaceUpdateMany.mockResolvedValueOnce({ count: 2 }); // the retry
+    const emptySince = new Date(NOW.getTime() - EMPTY_SPACE_TTL_MS - 1000);
+    mockSpaceFindMany.mockResolvedValueOnce([{ id: 'sp1', emptySince }]);
+    mockGetRoomParticipantSummary.mockResolvedValue({ speakers: 0, listeners: 0 });
+
+    try {
+      await expect(expireStaleSpaces(NOW)).resolves.toBe(3);
+      expect(mockSpaceUpdateMany).toHaveBeenCalledTimes(2);
+    } finally {
+      // Don't leave unconsumed Once values queued for the tests after this one.
+      mockSpaceFindMany.mockReset();
+      mockSpaceUpdateMany.mockReset();
+    }
+  });
+
+  // The retry above only covers D1's own transient "internal error". A
+  // different failure (a real constraint violation, a network error with no
+  // D1 shape) must still abort the sweep rather than being retried and
+  // swallowed — isTransientD1Error isn't exported, so this is the only way
+  // to pin down its negative case.
+  it('does not retry, and still rejects, on a non-transient error from the hard-TTL write', async () => {
+    mockSpaceFindMany.mockResolvedValueOnce([]); // no stale hostless placeholders
+    mockSpaceUpdateMany.mockRejectedValueOnce(new Error('some other failure'));
+
+    try {
+      await expect(expireStaleSpaces(NOW)).rejects.toThrow('some other failure');
+      expect(mockSpaceUpdateMany).toHaveBeenCalledTimes(1);
+    } finally {
+      mockSpaceFindMany.mockReset();
+      mockSpaceUpdateMany.mockReset();
+    }
+  });
 });
 
 describe('setSpaceLive', () => {

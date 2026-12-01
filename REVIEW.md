@@ -142,6 +142,19 @@ code, and mistakes already made there.
   dedicated marker on `Space`; any further change to `defaultShowTitle`'s
   shape needs the same "match the old shape too" treatment until that lands.
 
+## src/lib/spaces.ts (expireStaleSpaces hard-TTL retry scope)
+
+- Issue #327's fix retries only the hard-TTL `updateMany` on a transient D1
+  "internal error", because that's the query the one observed incident
+  actually hit. The incident's own evidence was that *every* query opening
+  that cron tick — the hostless-placeholder `findMany`/`updateMany` loop
+  above it, and the occupancy pass's `findMany`/`update` calls below it —
+  stalled together; an uncaught throw from any of those still aborts the
+  whole sweep exactly as this one did, just from a different line. If the
+  same transient error is ever observed on a different query in this
+  function, treat it as this bug recurring on a new query, not a fresh one
+  to re-diagnose, and extend the retry rather than special-case it again.
+
 ## src/lib/session.ts (getCurrentUser)
 
 - `getCurrentUser` is the single enforcement point for a platform ban

@@ -12,6 +12,7 @@ import { SignJWT, importPKCS8 } from 'jose';
 
 const TOKEN_URL = 'https://oauth2.googleapis.com/token';
 const API = 'https://androidpublisher.googleapis.com/androidpublisher/v3';
+const UPLOAD_API = 'https://androidpublisher.googleapis.com/upload/androidpublisher/v3';
 const SCOPE = 'https://www.googleapis.com/auth/androidpublisher';
 
 async function mintAccessToken(serviceAccountJson, fetchImpl) {
@@ -37,8 +38,8 @@ async function mintAccessToken(serviceAccountJson, fetchImpl) {
   return JSON.parse(text).access_token;
 }
 
-async function call(fetchImpl, token, method, path, body) {
-  const res = await fetchImpl(`${API}${path}`, {
+async function call(fetchImpl, token, method, path, body, { upload = false } = {}) {
+  const res = await fetchImpl(`${upload ? UPLOAD_API : API}${path}`, {
     method,
     headers: {
       authorization: `Bearer ${token}`,
@@ -65,7 +66,8 @@ export async function uploadBundle({ serviceAccountJson, packageName, track, aab
     token,
     'POST',
     `/applications/${packageName}/edits/${edit.id}/bundles?uploadType=media`,
-    readFileSync(aabPath)
+    readFileSync(aabPath),
+    { upload: true }
   );
   await call(fetchImpl, token, 'PUT', `/applications/${packageName}/edits/${edit.id}/tracks/${track}`, {
     track,

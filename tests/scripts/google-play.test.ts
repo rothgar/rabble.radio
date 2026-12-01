@@ -61,6 +61,7 @@ describe('uploadBundle', () => {
     expect(calls).toHaveLength(5);
     expect(calls.map((c) => c.method)).toEqual(['POST', 'POST', 'POST', 'PUT', 'POST']);
     expect(calls[1].url).toBe('https://androidpublisher.googleapis.com/androidpublisher/v3/applications/radio.rabble.android/edits');
+    expect(calls[2].url).toContain('/upload/androidpublisher/v3/');
     expect(calls[2].url).toContain('/edits/edit1/bundles?uploadType=media');
     expect(calls[2].body).toBe('<binary>');
     expect(JSON.parse(calls[3].body!)).toEqual({ track: 'internal', releases: [{ versionCodes: ['42'], status: 'completed' }] });

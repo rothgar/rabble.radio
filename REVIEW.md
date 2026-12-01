@@ -1067,3 +1067,22 @@ to edge.
   `date -u +%Y%m%d%H%M`) has the opposite problem — it already overflows
   `versionCode`'s Int range and Play's 2100000000 ceiling — so don't copy it
   as a model for a new scheme without checking the ceiling too.
+
+## src/components/AppInstallBanner.tsx (install CTA touch target)
+
+- The install CTA anchor had `min-h-[36px]` instead of `min-h-touch`
+  (issue #319), under the 44px touch-target minimum (`DESIGN.md`: "at
+  least 44px tall and wide … on every tappable thing"), while the dismiss
+  button three lines below already used `min-h-touch min-w-touch`
+  correctly. Fixed to `min-h-touch`; `min-w-touch` wasn't needed here since
+  the CTA always renders a text label with its own horizontal padding, so
+  it can't collapse to an icon-only hit area the way the cases below did.
+  The same literal `min-h-[36px]` class was found still live in
+  `ShowDetailsForm.tsx`'s station-topic tag-picker buttons — a fourth
+  occurrence of the pattern this file already tracks three times over
+  (`AudienceRows` invite chip, `AddToCalendar` trigger,
+  `SiteHeader`/`NocturneShell` brand link), filed and fixed as issue #322
+  (its own note is below, under `src/components/ShowDetailsForm.tsx
+  (tag-picker touch target)`). Check for every remaining
+  `min-h-[36px]`/hand-rolled sub-44px class across the repo, not just the
+  one call site an issue happens to report.

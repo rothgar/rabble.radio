@@ -58,4 +58,10 @@ describe('AppInstallBanner', () => {
     expect(cta.getAttribute('href')).toBe(PLAY_OPT_IN_URL);
     expect(cta.textContent).toBe('Open Google Play');
   });
+
+  it('install CTA meets the 44px touch-target minimum', async () => {
+    setUserAgent('Mozilla/5.0 (iPhone; CPU iPhone OS 18_0 like Mac OS X)');
+    await act(async () => { render(<AppInstallBanner />); });
+    expect(screen.getByTestId('app-install-cta').className).toContain('min-h-touch');
+  });
 });

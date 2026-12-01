@@ -47,10 +47,20 @@ android {
         }
     }
 
+    // Native debug symbols for the Play bundle (the LiveKit SDK ships WebRTC
+    // .so files; without these Play's crash reports show raw addresses).
+    // Needs an NDK, which the nix shell does not include, so the release job
+    // opts in with -PandroidNativeSymbols=true -PandroidNdkVersion=<installed>
+    // (deploy-production.yml); a plain ./gradlew build stays NDK-free.
+    (project.findProperty("androidNdkVersion") as String?)?.let { ndkVersion = it }
+
     buildTypes {
         release {
             isMinifyEnabled = false
             signingConfig = signingConfigs.getByName("release")
+            if (project.findProperty("androidNativeSymbols") == "true") {
+                ndk { debugSymbolLevel = "SYMBOL_TABLE" }
+            }
         }
     }
     compileOptions {

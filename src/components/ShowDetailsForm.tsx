@@ -206,7 +206,7 @@ export function ShowDetailsForm({
                 disabled={disabled}
                 onClick={() => toggleTag(tag)}
                 className={
-                  'inline-flex min-h-[36px] items-center rounded-full border px-3 text-label font-medium transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--color-accent)] ' +
+                  'inline-flex min-h-touch min-w-touch items-center rounded-full border px-3 text-label font-medium transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--color-accent)] ' +
                   (selected
                     ? 'border-[var(--color-accent)] bg-[var(--color-accent)] text-white'
                     : 'border-[var(--color-border-strong)] bg-[var(--color-bg)] text-[var(--color-text-secondary)] hover:bg-[var(--color-surface-raised)] disabled:opacity-40')

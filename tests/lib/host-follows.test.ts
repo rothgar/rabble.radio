@@ -91,7 +91,6 @@ describe('resetHostFollowNotifications', () => {
 describe('takeDueHostFollows', () => {
   it('returns one due item per live followed host and marks them notified', async () => {
     const NOW = new Date('2026-11-07T00:00:00Z');
-    m.findMany.mockResolvedValueOnce([{ hostDid: 'did:h' }]);
     m.spaceFindMany.mockResolvedValueOnce([
       {
         id: 'sp1',
@@ -101,13 +100,14 @@ describe('takeDueHostFollows', () => {
         speakers: [],
       },
     ]);
+    m.findMany.mockResolvedValueOnce([{ hostDid: 'did:h' }]);
     const due = await takeDueHostFollows('did:a', NOW);
-    expect(m.findMany).toHaveBeenCalledWith({ where: { did: 'did:a', notifiedAt: null }, select: { hostDid: true } });
-    expect(m.spaceFindMany).toHaveBeenCalledWith(
-      expect.objectContaining({
-        where: { isLive: true, OR: [{ hostId: { in: ['did:h'] } }, { speakers: { some: { identity: { in: ['did:h'] } } } }] },
-      })
-    );
+    expect(m.spaceFindMany).toHaveBeenCalledWith(expect.objectContaining({ where: { isLive: true } }));
+    // Bounded by who is on air, not by how many hosts the viewer follows.
+    expect(m.findMany).toHaveBeenCalledWith({
+      where: { did: 'did:a', notifiedAt: null, hostDid: { in: ['did:h'] } },
+      select: { hostDid: true },
+    });
     expect(due).toEqual([
       { spaceId: 'sp1', title: 'Live now', host: { did: 'did:h', handle: 'h.test', displayName: null, avatarUrl: null } },
     ]);
@@ -125,7 +125,6 @@ describe('takeDueHostFollows', () => {
     const NOW = new Date('2026-11-20T00:00:00Z');
     // did:a follows did:guest. did:guest is live right now as a speaker on
     // did:owner's show, so did:guest never matches Space.hostId.
-    m.findMany.mockResolvedValueOnce([{ hostDid: 'did:guest' }]);
     m.spaceFindMany.mockResolvedValueOnce([
       {
         id: 'sp1',
@@ -135,10 +134,15 @@ describe('takeDueHostFollows', () => {
         speakers: [{ identity: 'did:guest' }],
       },
     ]);
+    m.findMany.mockResolvedValueOnce([{ hostDid: 'did:guest' }]);
     m.userFindMany.mockResolvedValueOnce([
       { did: 'did:guest', handle: 'guest.test', displayName: null, avatarUrl: null },
     ]);
     const due = await takeDueHostFollows('did:a', NOW);
+    expect(m.findMany).toHaveBeenCalledWith({
+      where: { did: 'did:a', notifiedAt: null, hostDid: { in: ['did:owner', 'did:guest'] } },
+      select: { hostDid: true },
+    });
     expect(due).toEqual([
       {
         spaceId: 'sp1',
@@ -152,17 +156,73 @@ describe('takeDueHostFollows', () => {
     });
   });
 
-  it('does not query spaces or write when nothing is followed', async () => {
-    m.findMany.mockResolvedValueOnce([]);
+  it('does not query follows or write when nothing is live', async () => {
+    m.spaceFindMany.mockResolvedValueOnce([]);
     expect(await takeDueHostFollows('did:a')).toEqual([]);
-    expect(m.spaceFindMany).not.toHaveBeenCalled();
+    expect(m.findMany).not.toHaveBeenCalled();
     expect(m.updateMany).not.toHaveBeenCalled();
   });
 
-  it('does not write when none of the followed hosts are live', async () => {
-    m.findMany.mockResolvedValueOnce([{ hostDid: 'did:h' }]);
-    m.spaceFindMany.mockResolvedValueOnce([]);
+  it('does not write when none of the on-air people are followed', async () => {
+    m.spaceFindMany.mockResolvedValueOnce([
+      {
+        id: 'sp1',
+        title: 'Live now',
+        hostId: 'did:h',
+        host: { did: 'did:h', handle: 'h.test', displayName: null, avatarUrl: null },
+        speakers: [],
+      },
+    ]);
+    m.findMany.mockResolvedValueOnce([]);
     expect(await takeDueHostFollows('did:a')).toEqual([]);
     expect(m.updateMany).not.toHaveBeenCalled();
+  });
+
+  it('keeps only the batches that already committed when a later updateMany batch fails', async () => {
+    // 95 due items force the final marking loop into two batches (90 + 5,
+    // BIND_CHUNK_SIZE). The first batch's updateMany succeeds and commits
+    // notifiedAt; the second rejects. The function must not throw past the
+    // committed batch (that would silently drop it from the response while
+    // its rows stay marked notified, issue #325/#326 review) and must not
+    // return the failed batch's items as if they were delivered.
+    const NOW = new Date('2026-12-01T00:00:00Z');
+    const spaces = Array.from({ length: 95 }, (_, i) => ({
+      id: `sp${i}`,
+      title: `Live ${i}`,
+      hostId: `did:h${i}`,
+      host: { did: `did:h${i}`, handle: `h${i}.test`, displayName: null, avatarUrl: null },
+      speakers: [],
+    }));
+    m.spaceFindMany.mockResolvedValueOnce(spaces);
+    m.findMany
+      .mockResolvedValueOnce(spaces.slice(0, 90).map((s) => ({ hostDid: s.hostId })))
+      .mockResolvedValueOnce(spaces.slice(90).map((s) => ({ hostDid: s.hostId })));
+    m.updateMany.mockResolvedValueOnce({ count: 90 }).mockRejectedValueOnce(new Error('boom'));
+
+    const due = await takeDueHostFollows('did:a', NOW);
+
+    expect(due).toHaveLength(90);
+    expect(due.map((d) => d.host.did)).toEqual(spaces.slice(0, 90).map((s) => s.hostId));
+    expect(m.updateMany).toHaveBeenCalledTimes(2);
+  });
+
+  it('keeps the on-air lookup bound by who is live, not by the viewer’s follow count', async () => {
+    // A viewer who follows hundreds of hosts (an ordinary account after
+    // Bluesky import, issue #240) used to spread that whole list into the
+    // live-space lookup's `in:` filter, twice, and cross D1's 98-bind
+    // limit. Now the live-space lookup takes no follow-shaped filter at all.
+    m.spaceFindMany.mockResolvedValueOnce([
+      {
+        id: 'sp1',
+        title: 'Live now',
+        hostId: 'did:h0',
+        host: { did: 'did:h0', handle: 'h0.test', displayName: null, avatarUrl: null },
+        speakers: [],
+      },
+    ]);
+    m.findMany.mockResolvedValueOnce([{ hostDid: 'did:h0' }]);
+    await takeDueHostFollows('did:a');
+    const [spaceArgs] = m.spaceFindMany.mock.calls[0];
+    expect(JSON.stringify(spaceArgs)).not.toContain('did:h0');
   });
 });

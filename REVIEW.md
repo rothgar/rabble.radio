@@ -218,6 +218,16 @@ to edge.
   guests (`inviteToStage` itself no longer calls it — it only records a
   pending invite). Whichever function grants the stage, it inherits this
   race.
+- `takeDueHostFollows` and `takeDueShowFollows` used to read the due set and
+  mark it notified in one `findMany`/`updateMany` pair each; fixing the D1
+  98-bind-parameter limit (issue #325, #326) split the marking step into one
+  `updateMany` per `BIND_CHUNK_SIZE`-sized batch (`src/lib/bind-limit.ts`),
+  so there can now be several round trips between the due set being read and
+  the last batch committing. That widens the exact read-then-write window
+  described above rather than shrinking it: check any future fix for that
+  race (the atomic-claim `UPDATE ... RETURNING` mentioned above) against the
+  batched marking loop too, not just the single-statement version this note
+  was written against.
 
 ## src/lib/atproto-runtime.ts (resolveDidMigrationTarget)
 

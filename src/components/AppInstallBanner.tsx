@@ -3,15 +3,16 @@
 // src/components/AppInstallBanner.tsx
 //
 // A slim strip under the site header on phones: "Get the Rabble app" with the
-// right link for the device (TestFlight on iPhone, the APK on Android).
-// Dismissing it is remembered per browser. Desktop browsers never see it;
-// they get the /downloads page instead.
+// right link for the device (TestFlight on iPhone; Google Play on Android
+// once a track is configured, the APK until then). Dismissing it is
+// remembered per browser. Desktop browsers never see it; they get the
+// /downloads page instead.
 
 import { useEffect, useState } from 'react';
 import type { ReactElement } from 'react';
 import Link from 'next/link';
 import { DeviceMobile, X } from '@phosphor-icons/react';
-import { appLinkFor, detectMobilePlatform, type MobilePlatform } from '@/lib/apps';
+import { ANDROID_PLAY_URL, appLinkFor, detectMobilePlatform, type MobilePlatform } from '@/lib/apps';
 
 export const APP_BANNER_DISMISSED_KEY = 'rabble-app-banner-dismissed';
 
@@ -42,7 +43,7 @@ export function AppInstallBanner(): ReactElement | null {
   };
 
   const label = platform === 'ios' ? 'Get the Rabble app for iPhone & iPad' : 'Get the Rabble app for Android';
-  const cta = platform === 'ios' ? 'Open TestFlight' : 'Download APK';
+  const cta = platform === 'ios' ? 'Open TestFlight' : ANDROID_PLAY_URL ? 'Open Google Play' : 'Download APK';
 
   return (
     <div

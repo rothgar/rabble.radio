@@ -1,12 +1,15 @@
 // src/lib/apps.ts
 //
 // Where the mobile apps live. iOS ships through a TestFlight public link
-// (anyone with the link can install, no approval step); Android is the debug
-// APK served by /downloads/[file] from R2. Both are safe to use in client
-// components.
+// (anyone with the link can install, no approval step); Android goes to its
+// Play Console opt-in link once one is configured, and falls back to the
+// debug APK served by /downloads/[file] from R2 until then. Both are safe to
+// use in client components.
 
 export const TESTFLIGHT_URL =
   process.env.NEXT_PUBLIC_TESTFLIGHT_URL || 'https://testflight.apple.com/join/nWFTbpJy';
+
+export const ANDROID_PLAY_URL = process.env.NEXT_PUBLIC_ANDROID_PLAY_URL || '';
 
 export const ANDROID_APK_PATH = '/downloads/rabble-android.apk';
 
@@ -22,5 +25,6 @@ export function detectMobilePlatform(userAgent: string, maxTouchPoints = 0): Mob
 }
 
 export function appLinkFor(platform: MobilePlatform): string {
-  return platform === 'ios' ? TESTFLIGHT_URL : ANDROID_APK_PATH;
+  if (platform === 'ios') return TESTFLIGHT_URL;
+  return ANDROID_PLAY_URL || ANDROID_APK_PATH;
 }

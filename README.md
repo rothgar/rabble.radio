@@ -126,10 +126,13 @@ skipped by the 30-day expiry sweep.
 
 ## Mobile test builds
 
-`GET /downloads/rabble-android.apk` streams the current Android debug build
-from the recordings bucket (key `builds/rabble-android.apk`). Upload a new
-build with `node scripts/upload-android-build.mjs` (reads the R2 token from
-`.env`), then install it on a phone from
+`/downloads` and the phone install banner send Android installs to the Play
+Console closed-testing link in `NEXT_PUBLIC_ANDROID_PLAY_URL` once it's set;
+until then, and always as a labelled sideload fallback, they fall back to
+`GET /downloads/rabble-android.apk`, which streams the current Android debug
+build from the recordings bucket (key `builds/rabble-android.apk`). Upload a
+new build with `node scripts/upload-android-build.mjs` (reads the R2 token
+from `.env`), then install it on a phone from
 `https://rabble.rodeo/downloads/rabble-android.apk` (allow "install unknown
 apps" for the browser). Every app build talks to `https://rabble.radio`
 unless built with `-PrabbleBaseUrl=...` (Android) or `RABBLE_BASE_URL`

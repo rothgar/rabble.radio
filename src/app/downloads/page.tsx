@@ -1,18 +1,22 @@
 // src/app/downloads/page.tsx
 //
-// Get the apps. iOS installs through TestFlight's public link; Android is a
-// direct APK download. Linked from the home page and the phone banner.
+// Get the apps. iOS installs through TestFlight's public link; Android goes
+// to its Google Play opt-in link once one is configured, falling back to a
+// direct APK download until then. Linked from the home page and the phone
+// banner.
 
 import type { Metadata } from 'next';
 import type { ReactElement } from 'react';
 import { SiteHeader } from '@/components/SiteHeader';
 import { AndroidBetaSignup } from '@/components/AndroidBetaSignup';
 import { Button, Card, PageLayout } from '@/components/ui';
-import { ANDROID_APK_PATH, TESTFLIGHT_URL } from '@/lib/apps';
+import { ANDROID_APK_PATH, ANDROID_PLAY_URL, TESTFLIGHT_URL, appLinkFor } from '@/lib/apps';
 
 export const metadata: Metadata = {
   title: 'Get the Rabble app',
-  description: 'Rabble Radio for iPhone and iPad (TestFlight) and Android (APK).',
+  description: ANDROID_PLAY_URL
+    ? 'Rabble Radio for iPhone and iPad (TestFlight) and Android (Google Play).'
+    : 'Rabble Radio for iPhone and iPad (TestFlight) and Android (APK).',
 };
 
 export default function DownloadsPage(): ReactElement {
@@ -45,14 +49,26 @@ export default function DownloadsPage(): ReactElement {
         <Card data-testid="download-android">
           <div className="flex flex-col gap-3">
             <h2 className="text-heading">Android</h2>
-            <ol className="list-decimal space-y-1 pl-5 text-body text-[var(--color-text-secondary)]">
-              <li>Download the APK below on your phone.</li>
-              <li>Open it and allow installs from your browser if asked.</li>
-              <li>Download again to update; it installs over the old build.</li>
-            </ol>
-            <Button href={ANDROID_APK_PATH} size="lg" variant="accent" data-testid="download-android-link">
-              Download the APK
+            {ANDROID_PLAY_URL ? (
+              <ol className="list-decimal space-y-1 pl-5 text-body text-[var(--color-text-secondary)]">
+                <li>Request access below, then open the link on your phone once approved.</li>
+                <li>Google Play installs the app and keeps it updated.</li>
+              </ol>
+            ) : (
+              <ol className="list-decimal space-y-1 pl-5 text-body text-[var(--color-text-secondary)]">
+                <li>Download the APK below on your phone.</li>
+                <li>Open it and allow installs from your browser if asked.</li>
+                <li>Download again to update; it installs over the old build.</li>
+              </ol>
+            )}
+            <Button href={appLinkFor('android')} size="lg" variant="accent" data-testid="download-android-link">
+              {ANDROID_PLAY_URL ? 'Join on Google Play' : 'Download the APK'}
             </Button>
+            {ANDROID_PLAY_URL ? (
+              <Button href={ANDROID_APK_PATH} size="md" variant="secondary" data-testid="download-android-apk-link">
+                Or sideload the APK
+              </Button>
+            ) : null}
           </div>
         </Card>
 
@@ -60,9 +76,9 @@ export default function DownloadsPage(): ReactElement {
           <div className="flex flex-col gap-3">
             <h2 className="text-heading">Android on Google Play</h2>
             <p className="text-body text-[var(--color-text-secondary)]">
-              We&apos;re setting up a closed beta on Google Play. Leave your email and
-              we&apos;ll add you once it opens — no automatic enrollment, a person reviews
-              every request.
+              {ANDROID_PLAY_URL
+                ? "Android is live on Google Play as a closed test. Leave your email and we'll add you once your request is reviewed — no automatic enrollment."
+                : "We're setting up a closed beta on Google Play. Leave your email and we'll add you once it opens — no automatic enrollment, a person reviews every request."}
             </p>
             <AndroidBetaSignup />
           </div>

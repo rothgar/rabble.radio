@@ -46,3 +46,9 @@ cloudflare-env.d.ts
 
 # Switchyard routing log (scripts/switchyard/compose.yml)
 scripts/switchyard/data/
+
+# Signing and publishing material, never committed (the repo is public)
+*.keystore
+*.jks
+rabble-play-*.json
+service-account*.json

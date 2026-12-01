@@ -538,6 +538,15 @@ export async function setSpaceLive(
   return withTags(row);
 }
 
+/** D1's own transient "internal error", as opposed to a real query failure. */
+function isTransientD1Error(err: unknown): boolean {
+  return (
+    err instanceof Error &&
+    err.name === 'DriverAdapterError' &&
+    /D1_ERROR: internal error/.test(err.message)
+  );
+}
+
 /**
  * Sweep stale spaces. Two passes:
  *
@@ -589,7 +598,7 @@ export async function expireStaleSpaces(
 
   // 1) Hard-TTL fallback for unscheduled active spaces.
   const graceCutoff = new Date(now.getTime() - EXPIRATION_GRACE_MS);
-  const fallback = await prisma.space.updateMany({
+  const fallbackQuery = {
     where: {
       status: SPACE_STATUS.ACTIVE,
       scheduledAt: null,
@@ -601,7 +610,20 @@ export async function expireStaleSpaces(
       isLive: false,
       status: SPACE_STATUS.EXPIRED,
     },
-  });
+  };
+  // issue #327: D1 occasionally answers a write with a transient internal
+  // error (seen once, prod, on the first cron tick after a deploy — every
+  // query opening that tick stalled together for 10+s). Uncaught, that
+  // throw aborted the whole sweep and skipped the occupancy pass below
+  // until the next tick. The query is a conditional UPDATE, safe to repeat,
+  // so one retry rides out the blip instead.
+  let fallback;
+  try {
+    fallback = await prisma.space.updateMany(fallbackQuery);
+  } catch (err) {
+    if (!isTransientD1Error(err)) throw err;
+    fallback = await prisma.space.updateMany(fallbackQuery);
+  }
   expired += fallback.count;
 
   // 2) Occupancy-based sweep for active/live spaces. Each space costs one

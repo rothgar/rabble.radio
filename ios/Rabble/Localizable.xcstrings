@@ -31,6 +31,9 @@
     "%@ is in the room": {
       "extractionState": "manual"
     },
+    "%@ is now hosting this show.": {
+      "extractionState": "manual"
+    },
     "%@ is on air": {
       "extractionState": "manual"
     },
@@ -92,6 +95,12 @@
       "extractionState": "manual"
     },
     "Banned": {
+      "extractionState": "manual"
+    },
+    "Become the host": {
+      "extractionState": "manual"
+    },
+    "Becoming the host…": {
       "extractionState": "manual"
     },
     "Browse shows by topic.": {
@@ -299,6 +308,9 @@
       "extractionState": "manual"
     },
     "Nobody in the audience yet.": {
+      "extractionState": "manual"
+    },
+    "Nobody is hosting this show yet.": {
       "extractionState": "manual"
     },
     "Not now": {

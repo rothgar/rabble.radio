@@ -160,6 +160,8 @@ jobs:
       - name: Pick the Play version code
         if: env.KEYSTORE_B64 != ''
         id: version
+        env:
+          ANDROID_VERSION_CODE_BASE: ${{ vars.ANDROID_VERSION_CODE_BASE }}
         run: echo "code=$(node scripts/lib/android-version.mjs)" >> "$GITHUB_OUTPUT"
       - name: Build the signed .aab
         if: env.KEYSTORE_B64 != ''

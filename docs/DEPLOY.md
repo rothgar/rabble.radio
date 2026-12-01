@@ -57,6 +57,7 @@ Repository variables:
 | `IOS_RUNNER` | Runner label for the iOS jobs. Unset means `xcode-27`, GitHub's hosted Xcode 27 image (`macos-latest` still ships Xcode 26, and from April 2027 App Store Connect refuses builds made with an SDK older than iOS 27, ITMS-90725). Set it to `self-hosted` after registering the Mac mini as a runner to build with its Xcode and its warm SPM cache. |
 | `GOOGLE_PLAY_PACKAGE_NAME` | Play application id for the upload. Unset means `radio.rabble.android`, the app's own `applicationId`. |
 | `GOOGLE_PLAY_TRACK` | Play testing track the `.aab` is released to. Unset means `internal` — a personal Play Console account needs a 12-tester closed (internal or closed) track run before open testing unlocks (`#97`'s triage comment); move it to `closed`/`open` once that's cleared. |
+| `ANDROID_VERSION_CODE_BASE` | Added to the workflow run number when picking the Play `versionCode`. Unset means 0. Only needed if the run number ever resets (a workflow file rename): set it above the last `versionCode` Play accepted. |
 
 Setting the secrets from this machine:
 
@@ -172,9 +173,12 @@ point at rabble.radio (`RABBLE_BASE_URL` in `ios/project.yml`).
 
 The same run's `android-release` job builds a signed `.aab` against
 `https://rabble.radio` with `./gradlew bundleRelease -PandroidVersionCode=<n>`
-(`<n>` from `scripts/lib/android-version.mjs`, hours since a fixed epoch, so
-a later run always outranks an earlier one — Play refuses a repeat
-`versionCode`) and keeps it as the `rabble-android-release-<sha>` run
+(`<n>` from `scripts/lib/android-version.mjs`: the workflow run number times
+100 plus the run attempt, so a later run or a retry always outranks an
+earlier one — Play refuses a repeat `versionCode` and warns when one jumps
+far above the last; if a workflow rename ever resets GitHub's run number, set
+the `ANDROID_VERSION_CODE_BASE` repository variable above the last accepted
+code) and keeps it as the `rabble-android-release-<sha>` run
 artifact — Play Console accepts only `.aab` uploads. Both the build and the
 upload are skipped, not failed, until the four `ANDROID_RELEASE_*` secrets
 above exist; the upload step itself (`scripts/upload-android-release.mjs`,

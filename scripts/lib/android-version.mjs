@@ -1,30 +1,33 @@
 // scripts/lib/android-version.mjs
 //
-// Default Play versionCode: minutes since a fixed epoch, times 100, plus the
-// GitHub Actions run attempt. Not a timestamp literal — Android's versionCode
-// is a 32-bit Int, and Play also caps it at 2100000000, so the iOS build
-// number's own scheme (`date -u +%Y%m%d%H%M`, ios/scripts/testflight.sh)
-// already overflows both. Minutes (not hours — reviewer finding t1: an hour
-// was coarse enough that a second v* tag pushed minutes later, a fresh
-// workflow run with its own GITHUB_RUN_ATTEMPT back at 1, landed in the same
-// bucket and recomputed the identical versionCode) stays under the ceiling
-// for about 40 years from the epoch below. The run attempt (1 on the first
-// try) is the tiebreaker within that: it only changes across a retry of the
-// *same* run (GitHub's "Re-run failed jobs"), not across two different runs,
-// so two separate tags landing in the very same calendar minute would still
-// collide — accepted as unreachable at this project's release cadence (a
-// human pushing tags), not solved by this scheme.
-
-const EPOCH_MS = Date.parse('2024-01-01T00:00:00Z');
-
-export function defaultVersionCode(now = Date.now(), runAttempt = 1) {
-  const minutes = Math.floor((now - EPOCH_MS) / 60_000);
-  return minutes * 100 + Math.min(Math.max(Math.floor(runAttempt), 1), 99);
+// Default Play versionCode: the GitHub Actions run number times 100, plus the
+// run attempt. Android's versionCode is a 32-bit Int and Play caps it at
+// 2100000000, and Play warns when a release's code is "significantly higher"
+// than the previous one, so it must be small and grow slowly: the run number
+// climbs by one per workflow run (unique across runs, so two tags pushed in
+// the same minute still differ), the attempt separates a "Re-run failed jobs"
+// of the same run from its first try, and a run's first attempt always
+// outranks every attempt of the run before it. Twenty million runs fit.
+//
+// GitHub resets the run number if the workflow file is renamed; if that ever
+// happens, pass a code above the last one Play accepted through
+// ANDROID_VERSION_CODE_BASE (added to the run number) and keep it there.
+export function defaultVersionCode(runNumber, runAttempt = 1, base = 0) {
+  const run = Math.max(Math.floor(Number(runNumber) || 0), 1);
+  const attempt = Math.min(Math.max(Math.floor(Number(runAttempt) || 1), 1), 99);
+  return (run + Math.max(Math.floor(Number(base) || 0), 0)) * 100 + attempt;
 }
 
 // Run directly (deploy-production.yml, to pass -PandroidVersionCode to
 // Gradle): print the default. Imported by a test instead: just the function.
 const { fileURLToPath } = await import('node:url');
 if (process.argv[1] === fileURLToPath(import.meta.url)) {
-  console.log(defaultVersionCode(Date.now(), Number(process.env.GITHUB_RUN_ATTEMPT) || 1));
+  if (!process.env.GITHUB_RUN_NUMBER) throw new Error('GITHUB_RUN_NUMBER is not set');
+  console.log(
+    defaultVersionCode(
+      process.env.GITHUB_RUN_NUMBER,
+      process.env.GITHUB_RUN_ATTEMPT,
+      process.env.ANDROID_VERSION_CODE_BASE,
+    ),
+  );
 }

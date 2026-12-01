@@ -14,6 +14,9 @@ data class PublicHost(
     val handle: String,
     val displayName: String? = null,
     val avatarUrl: String? = null,
+    /** True for the reserved system account that owns an unclaimed hostless
+     *  placeholder show (issue #265); any signed-in viewer can claim it. */
+    val isSystem: Boolean = false,
 ) {
     companion object {
         fun fromJson(o: JSONObject) = PublicHost(
@@ -21,6 +24,7 @@ data class PublicHost(
             handle = o.getString("handle"),
             displayName = o.optNullableString("displayName"),
             avatarUrl = o.optNullableString("avatarUrl"),
+            isSystem = o.optBoolean("isSystem", false),
         )
     }
 }

@@ -159,6 +159,10 @@
 
     <string name="show_error_load">Could not load this show.</string>
     <string name="show_notice_moved_to_audience">The host moved you back to the audience.</string>
+    <string name="show_hostless_notice">Nobody is hosting this show yet.</string>
+    <string name="show_become_host">Become the host</string>
+    <string name="show_becoming_host">Becoming the host…</string>
+    <string name="show_notice_host_changed">%1$s is now hosting this show.</string>
     <string name="show_error_connect">Could not connect to the room.</string>
     <string name="show_error_invite">Could not send the invite.</string>
     <string name="show_notice_on_stage">You\'re on stage.</string>

@@ -13,6 +13,7 @@ const {
   mockDeclineStageInvite,
   mockLeaveStage,
   mockRemoveFromStage,
+  mockClaimHost,
 } = vi.hoisted(() => ({
   mockGetCurrentUser: vi.fn(),
   mockInviteToStage: vi.fn(),
@@ -20,6 +21,7 @@ const {
   mockDeclineStageInvite: vi.fn(),
   mockLeaveStage: vi.fn(),
   mockRemoveFromStage: vi.fn(),
+  mockClaimHost: vi.fn(),
 }));
 
 vi.mock('@/lib/metrics', () => ({
@@ -55,6 +57,7 @@ vi.mock('@/lib/stage', () => ({
   declineStageInvite: mockDeclineStageInvite,
   leaveStage: mockLeaveStage,
   removeFromStage: mockRemoveFromStage,
+  claimHost: mockClaimHost,
   StageError: class StageError extends Error {
     code: string;
     status: number;
@@ -100,6 +103,7 @@ beforeEach(() => {
     roomName: 'space-sp1',
     identity: 'did:plc:listener',
   });
+  mockClaimHost.mockResolvedValue({ ok: true });
 });
 
 function buildRequest(body: unknown): NextRequest {
@@ -214,6 +218,36 @@ describe('POST /api/spaces/[id]/stage', () => {
       userDid: LISTENER.did,
       displayName: LISTENER.handle,
     });
+  });
+
+  it('claim action delegates to claimHost (issue #265)', async () => {
+    mockGetCurrentUser.mockResolvedValueOnce(LISTENER);
+    const { POST } = await import('@/app/api/spaces/[id]/stage/route');
+    const res = await POST(buildRequest({ action: 'claim' }), {
+      params: Promise.resolve({ id: 'sp1' }),
+    });
+    expect(res.status).toBe(200);
+    const body = await res.json();
+    expect(body.ok).toBe(true);
+    expect(mockClaimHost).toHaveBeenCalledWith({
+      spaceId: 'sp1',
+      userDid: LISTENER.did,
+    });
+  });
+
+  it('maps a claim race (StageError 409) to HTTP 409', async () => {
+    mockGetCurrentUser.mockResolvedValueOnce(LISTENER);
+    const { StageError } = await import('@/lib/stage');
+    mockClaimHost.mockRejectedValueOnce(
+      new StageError('already_claimed', 409, 'Someone else just became the host.')
+    );
+    const { POST } = await import('@/app/api/spaces/[id]/stage/route');
+    const res = await POST(buildRequest({ action: 'claim' }), {
+      params: Promise.resolve({ id: 'sp1' }),
+    });
+    expect(res.status).toBe(409);
+    const body = await res.json();
+    expect(body.error).toBe('already_claimed');
   });
 
   it('remove action returns an audience token for the target', async () => {

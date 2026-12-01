@@ -12,6 +12,7 @@ const {
   mockBroadcastRoomData,
   mockGetSpaceById,
   mockGetSpaceBySlug,
+  mockClaimHostSpace,
   mockPushHostFollowersOnAir,
 } = vi.hoisted(() => ({
   mockGetLiveKitClient: vi.fn(),
@@ -20,6 +21,7 @@ const {
   mockBroadcastRoomData: vi.fn(async () => true),
   mockGetSpaceById: vi.fn(),
   mockGetSpaceBySlug: vi.fn(),
+  mockClaimHostSpace: vi.fn(),
   mockPushHostFollowersOnAir: vi.fn(async () => ({ users: 0, delivered: 0 })),
 }));
 
@@ -87,9 +89,23 @@ vi.mock('@/lib/livekit', () => ({
   roomNameForSpace: (id: string) => `space-${id}`,
 }));
 
+const { FakeClaimHostError } = vi.hoisted(() => {
+  class FakeClaimHostError extends Error {
+    code: 'not_found' | 'already_claimed' | 'not_claimable';
+    constructor(code: 'not_found' | 'already_claimed' | 'not_claimable', message: string) {
+      super(message);
+      this.name = 'ClaimHostError';
+      this.code = code;
+    }
+  }
+  return { FakeClaimHostError };
+});
+
 vi.mock('@/lib/spaces', () => ({
   getSpaceById: mockGetSpaceById,
   getSpaceBySlug: mockGetSpaceBySlug,
+  claimHost: mockClaimHostSpace,
+  ClaimHostError: FakeClaimHostError,
 }));
 
 function makeSpace(overrides: Record<string, unknown> = {}) {
@@ -461,5 +477,57 @@ describe('listPendingInvites', () => {
     const sp2Invites = await stage.listPendingInvites('sp2');
     expect(sp2Invites).toHaveLength(1);
     expect(sp2Invites[0].targetIdentity).toBe('did:plc:listener2');
+  });
+});
+
+describe('claimHost (issue #265)', () => {
+  it('reassigns the space and notifies the room', async () => {
+    const stage = await import('@/lib/stage');
+    mockClaimHostSpace.mockResolvedValueOnce(makeSpace({ id: 'sp1', hostId: 'did:plc:claimer' }));
+
+    const result = await stage.claimHost({ spaceId: 'sp1', userDid: 'did:plc:claimer' });
+
+    expect(result).toEqual({ ok: true });
+    expect(mockClaimHostSpace).toHaveBeenCalledWith('sp1', 'did:plc:claimer');
+    expect(mockBroadcastRoomData).toHaveBeenCalledWith('space-sp1', {
+      type: 'host_changed',
+      spaceId: 'sp1',
+      identity: 'did:plc:claimer',
+    });
+  });
+
+  it('maps ClaimHostError(already_claimed) to StageError(409)', async () => {
+    const stage = await import('@/lib/stage');
+    mockClaimHostSpace.mockRejectedValueOnce(
+      new FakeClaimHostError('already_claimed', 'Someone else just became the host.')
+    );
+
+    await expect(stage.claimHost({ spaceId: 'sp1', userDid: 'did:plc:claimer' })).rejects.toMatchObject({
+      code: 'already_claimed',
+      status: 409,
+    });
+    expect(mockBroadcastRoomData).not.toHaveBeenCalled();
+  });
+
+  it('maps ClaimHostError(not_found) to StageError(404)', async () => {
+    const stage = await import('@/lib/stage');
+    mockClaimHostSpace.mockRejectedValueOnce(new FakeClaimHostError('not_found', 'Space not found: sp1'));
+
+    await expect(stage.claimHost({ spaceId: 'sp1', userDid: 'did:plc:claimer' })).rejects.toMatchObject({
+      code: 'not_found',
+      status: 404,
+    });
+  });
+
+  it('maps ClaimHostError(not_claimable) to StageError(409)', async () => {
+    const stage = await import('@/lib/stage');
+    mockClaimHostSpace.mockRejectedValueOnce(
+      new FakeClaimHostError('not_claimable', 'This show cannot be claimed right now.')
+    );
+
+    await expect(stage.claimHost({ spaceId: 'sp1', userDid: 'did:plc:claimer' })).rejects.toMatchObject({
+      code: 'not_claimable',
+      status: 409,
+    });
   });
 });

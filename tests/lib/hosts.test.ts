@@ -152,4 +152,18 @@ describe('getTopHosts', () => {
     expect(hosts.find((h) => h.host.did === 'did:plc:hostA')?.host.isSupporter).toBe(true);
     expect(hosts.find((h) => h.host.did === 'did:plc:hostB')?.host.isSupporter).toBe(false);
   });
+
+  it('never ranks the reserved system host (issue #265)', async () => {
+    mockSpaceFindMany.mockResolvedValueOnce([
+      space({
+        id: 'sys1',
+        hostId: 'did:rabble:system',
+        host: host('did:rabble:system', 'system.rabble.radio'),
+        listenerCount: 1000,
+      }),
+      space({ id: 'b1', hostId: 'did:plc:hostB', host: host('did:plc:hostB', 'bob.bsky.social') }),
+    ]);
+    const hosts = await getTopHosts(10, NOW);
+    expect(hosts.find((h) => h.host.did === 'did:rabble:system')).toBeUndefined();
+  });
 });

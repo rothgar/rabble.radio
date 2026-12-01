@@ -20,7 +20,7 @@
 // toast or refresh their participant list. Data messages are best-effort.
 
 import { getLiveKitClient, generateToken, roomNameForSpace, muteParticipant, removeParticipant, broadcastRoomData, type SpaceRole } from '@/lib/livekit';
-import { getSpaceById, getSpaceBySlug } from '@/lib/spaces';
+import { getSpaceById, getSpaceBySlug, claimHost as claimHostSpace, ClaimHostError } from '@/lib/spaces';
 import { recordLeave, recordStageChange } from '@/lib/metrics';
 import { pushHostFollowersOnAir } from '@/lib/push';
 import { prisma } from '@/lib/db';
@@ -142,6 +142,11 @@ export interface RemoveFromStageInput {
   spaceId: string;
   hostDid: string;
   targetIdentity: string;
+}
+
+export interface ClaimHostInput {
+  spaceId: string;
+  userDid: string;
 }
 
 /**
@@ -482,6 +487,32 @@ export async function removeFromStage(
     roomName: space.roomName,
     identity: input.targetIdentity,
   };
+}
+
+/**
+ * Claim a hostless placeholder show (issue #265): reassigns `Space.hostId`
+ * to the caller, first-come-first-served (spaces.ts#claimHost is the race
+ * guard). Unlike acceptStageInvite/leaveStage this mints no token: the
+ * caller isn't necessarily even connected to the room yet, so the client
+ * re-joins afterward through the normal join route, which now resolves
+ * them as the host.
+ */
+export async function claimHost(input: ClaimHostInput): Promise<{ ok: true }> {
+  let space;
+  try {
+    space = await claimHostSpace(input.spaceId, input.userDid);
+  } catch (err) {
+    if (err instanceof ClaimHostError) {
+      throw new StageError(err.code, err.code === 'not_found' ? 404 : 409, err.message);
+    }
+    throw err;
+  }
+  await broadcastRoomData(roomNameForSpace(space.id), {
+    type: 'host_changed',
+    spaceId: space.id,
+    identity: input.userDid,
+  });
+  return { ok: true };
 }
 
 export interface KickFromSpaceInput {

@@ -9,6 +9,9 @@
 //   - decline:  target declines a pending invite
 //   - leave:    speaker leaves stage (returns audience token)
 //   - remove:   host removes a speaker (body.targetIdentity, returns audience token)
+//   - claim:    claim a hostless placeholder show (issue #265), first come
+//               first served; the caller re-joins afterward to pick up the
+//               host role
 //
 // Requires authentication. Returns:
 //   { token, wsUrl, role, roomName, identity } on accept/leave/remove
@@ -25,6 +28,7 @@ import { NextResponse, type NextRequest } from 'next/server';
 import {
   acceptStageInvite,
   blockFromSpace,
+  claimHost,
   declineStageInvite,
   getPendingInvite,
   inviteToStage,
@@ -173,6 +177,10 @@ const ACTIONS: Record<string, ActionDef> = {
       return { ok: true };
     },
   },
+  claim: {
+    needsTarget: false,
+    run: ({ user, id }) => claimHost({ spaceId: id, userDid: user.did }),
+  },
 };
 
 export async function POST(
@@ -201,7 +209,7 @@ export async function POST(
     return jsonError(
       400,
       'validation_error',
-      "action must be one of 'invite', 'accept', 'decline', 'leave', 'remove', 'kick', 'block', 'mute', or 'unmute'."
+      "action must be one of 'invite', 'accept', 'decline', 'leave', 'remove', 'kick', 'block', 'mute', 'unmute', or 'claim'."
     );
   }
 

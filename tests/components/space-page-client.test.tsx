@@ -436,3 +436,99 @@ describe('SpacePageClient one-click listen', () => {
     window.history.replaceState({}, '', '/');
   });
 });
+
+describe('SpacePageClient claiming a hostless show (issue #265)', () => {
+  it('offers Become the host on a hostless, off-air show', () => {
+    renderPage(
+      <SpacePageClient
+        {...baseProps()}
+        isHost={false}
+        isHostless
+        isLive={false}
+        status="active"
+        reminded={false}
+      />
+    );
+    expect(screen.getByTestId('claim-host-button')).toHaveTextContent(/become the host/i);
+  });
+
+  it('never offers to follow or tip the reserved system host', () => {
+    renderPage(
+      <SpacePageClient
+        {...baseProps()}
+        isHost={false}
+        isHostless
+        isLive={false}
+        status="active"
+        reminded={false}
+      />
+    );
+    expect(screen.queryByTestId('follow-host-button')).toBeNull();
+    expect(screen.queryByTestId('tip-host-button')).toBeNull();
+  });
+
+  it('does not offer it once the show already has a host', () => {
+    renderPage(
+      <SpacePageClient {...baseProps()} isHost={false} isHostless={false} isLive={false} status="active" reminded={false} />
+    );
+    expect(screen.queryByTestId('claim-host-button')).toBeNull();
+  });
+
+  it('does not offer it to a signed-out visitor', () => {
+    renderPage(
+      <SpacePageClient
+        {...baseProps()}
+        isAuthenticated={false}
+        isHost={false}
+        isHostless
+        isLive={false}
+        status="active"
+        reminded={false}
+      />
+    );
+    expect(screen.queryByTestId('claim-host-button')).toBeNull();
+  });
+
+  it('claims the show then joins as its new host', async () => {
+    global.fetch = vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
+      const url = typeof input === 'string' ? input : input.toString();
+      if (url.endsWith('/stage') && init?.method === 'POST') {
+        const body = JSON.parse(String(init.body)) as { action?: string };
+        expect(body.action).toBe('claim');
+        return { ok: true, status: 200, json: async () => ({ ok: true }) } as unknown as Response;
+      }
+      if (url.endsWith('/join') && init?.method === 'POST') {
+        return {
+          ok: true,
+          status: 200,
+          json: async () => ({
+            token: 'jwt-token',
+            wsUrl: 'wss://livekit.example.com',
+            role: 'host',
+            roomName: 'space-room',
+            identity: 'did:plc:claimer',
+            handle: 'claimer.bsky.social',
+          }),
+        } as unknown as Response;
+      }
+      return { ok: true, status: 200, json: async () => ({ posts: [] }) } as unknown as Response;
+    }) as unknown as typeof fetch;
+
+    renderPage(
+      <SpacePageClient
+        {...baseProps()}
+        isHost={false}
+        isHostless
+        isLive={false}
+        status="active"
+        reminded={false}
+      />
+    );
+
+    fireEvent.click(screen.getByTestId('claim-host-button'));
+
+    await waitFor(() => {
+      expect(screen.getByTestId('space-room')).toBeInTheDocument();
+    });
+  });
+});

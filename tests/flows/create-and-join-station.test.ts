@@ -39,6 +39,12 @@ vi.mock('@/lib/session', () => ({
   getCurrentUser: vi.fn(async () => state.currentUser),
 }));
 
+// Neither HOST nor LISTENER is an admin in this flow (issue #265's per-hour
+// create limit and hostless-show gate are exercised in tests/api/spaces.test.ts).
+vi.mock('@/lib/admin', () => ({
+  isAdmin: () => false,
+}));
+
 vi.mock('@/lib/db', () => ({
   prisma: {
     user: {
@@ -56,6 +62,8 @@ vi.mock('@/lib/db', () => ({
     stageBlock: { findUnique: vi.fn(async () => null) },
     // The join route checks StageSpeaker; nobody is on stage in this flow.
     stageSpeaker: { findUnique: vi.fn(async () => null) },
+    // The per-hour create limit (issue #265): well under it throughout.
+    space: { count: vi.fn(async () => 0) },
   },
 }));
 

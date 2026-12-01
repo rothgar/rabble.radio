@@ -2,7 +2,7 @@
 //
 // Exercises the spaces service functions against a mocked Prisma client.
 
-import { describe, it, expect, vi, beforeEach } from 'vitest';
+import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 
 const {
   mockUserFindUnique,
@@ -22,9 +22,13 @@ const {
   mockSpaceUpdateMany: vi.fn(),
 }));
 
+const { mockEndShowSession } = vi.hoisted(() => ({
+  mockEndShowSession: vi.fn(async () => undefined),
+}));
+
 vi.mock('@/lib/metrics', () => ({
   startShowSession: vi.fn(async () => undefined),
-  endShowSession: vi.fn(async () => undefined),
+  endShowSession: mockEndShowSession,
   recordJoin: vi.fn(async () => undefined),
   recordLeave: vi.fn(async () => undefined),
   recordStageChange: vi.fn(async () => undefined),
@@ -61,12 +65,15 @@ vi.mock('@/lib/livekit', () => ({
 
 import {
   buildSpaceSlug,
+  claimHost,
+  ClaimHostError,
   createSpace,
   defaultShowTitle,
   findDefaultHostedSpace,
   getHostedSpaces,
   isDefaultShowTitle,
   reopenSpace,
+  setSpaceLive,
   updateSpace,
   expireStaleSpaces,
   getSpaces,
@@ -76,11 +83,14 @@ import {
   generateSlugSuffix,
   searchSpaces,
   setCalendarEvent,
+  toPublicHost,
   toPublicSpace,
   SPACE_STATUS,
   EMPTY_SPACE_TTL_MS,
+  SYSTEM_HOST_SPACE_TTL_MS,
   UNREADABLE_SPACE_TTL_MS,
 } from '@/lib/spaces';
+import { SYSTEM_HOST_DID } from '@/lib/system-host';
 
 const HOST_DID = 'did:plc:host123';
 
@@ -224,6 +234,22 @@ describe('createSpace', () => {
     );
     expect(mockSpaceCreate.mock.calls[1][0].data.isDefaultTitled).toBe(true);
   });
+
+  it('gives a hostless placeholder (issue #265) the 2-hour TTL, not the 10-minute one', async () => {
+    mockUserFindUnique.mockResolvedValueOnce(makeHost({ did: SYSTEM_HOST_DID }));
+    mockSpaceCreate.mockImplementationOnce(async ({ data }) =>
+      makeSpaceRow({ hostId: data.hostId, expiresAt: data.expiresAt })
+    );
+    const now = new Date('2025-01-02T00:00:00Z');
+
+    await createSpace(
+      { title: 'The big game', hostId: SYSTEM_HOST_DID },
+      { slugFactory: () => 'fixed-slug', now: () => now }
+    );
+
+    const args = mockSpaceCreate.mock.calls[0][0];
+    expect(args.data.expiresAt.getTime()).toBe(now.getTime() + SYSTEM_HOST_SPACE_TTL_MS);
+  });
 });
 
 describe('getSpaces', () => {
@@ -355,6 +381,7 @@ describe('expireStaleSpaces', () => {
   const NOW = new Date('2025-01-02T00:00:00Z');
 
   it('expires an empty active space empty for longer than the TTL', async () => {
+    mockSpaceFindMany.mockResolvedValueOnce([]); // no stale hostless placeholders (issue #265)
     mockSpaceUpdateMany.mockResolvedValueOnce({ count: 0 });
     const emptySince = new Date(NOW.getTime() - EMPTY_SPACE_TTL_MS - 1000);
     mockSpaceFindMany.mockResolvedValueOnce([
@@ -372,6 +399,7 @@ describe('expireStaleSpaces', () => {
   });
 
   it('starts the empty countdown the first time a room is observed empty', async () => {
+    mockSpaceFindMany.mockResolvedValueOnce([]); // no stale hostless placeholders (issue #265)
     mockSpaceUpdateMany.mockResolvedValueOnce({ count: 0 });
     mockSpaceFindMany.mockResolvedValueOnce([
       { id: 'sp1', emptySince: null },
@@ -388,6 +416,7 @@ describe('expireStaleSpaces', () => {
   });
 
   it('resets the countdown and records metrics when the room is occupied', async () => {
+    mockSpaceFindMany.mockResolvedValueOnce([]); // no stale hostless placeholders (issue #265)
     mockSpaceUpdateMany.mockResolvedValueOnce({ count: 0 });
     const emptySince = new Date(NOW.getTime() - EMPTY_SPACE_TTL_MS - 1000);
     mockSpaceFindMany.mockResolvedValueOnce([
@@ -409,6 +438,7 @@ describe('expireStaleSpaces', () => {
   });
 
   it('records occupancy metrics for an empty-but-not-yet-expired room', async () => {
+    mockSpaceFindMany.mockResolvedValueOnce([]); // no stale hostless placeholders (issue #265)
     mockSpaceUpdateMany.mockResolvedValueOnce({ count: 0 });
     mockSpaceFindMany.mockResolvedValueOnce([
       { id: 'sp1', emptySince: null },
@@ -424,6 +454,7 @@ describe('expireStaleSpaces', () => {
   });
 
   it('fails safe and does not expire when LiveKit is unreachable', async () => {
+    mockSpaceFindMany.mockResolvedValueOnce([]); // no stale hostless placeholders (issue #265)
     mockSpaceUpdateMany.mockResolvedValueOnce({ count: 0 });
     const emptySince = new Date(NOW.getTime() - EMPTY_SPACE_TTL_MS - 1000);
     mockSpaceFindMany.mockResolvedValueOnce([
@@ -438,6 +469,7 @@ describe('expireStaleSpaces', () => {
   });
 
   it('expires a live show LiveKit has been unreadable for longer than UNREADABLE_SPACE_TTL_MS', async () => {
+    mockSpaceFindMany.mockResolvedValueOnce([]); // no stale hostless placeholders (issue #265)
     mockSpaceUpdateMany.mockResolvedValueOnce({ count: 0 });
     mockSpaceFindMany.mockResolvedValueOnce([
       {
@@ -455,6 +487,210 @@ describe('expireStaleSpaces', () => {
       where: { id: 'sp-stuck' },
       data: { isLive: false, status: SPACE_STATUS.EXPIRED },
     });
+  });
+
+  it('ends a hostless placeholder (issue #265) past its 2-hour cap, live or not', async () => {
+    mockSpaceFindMany.mockResolvedValueOnce([
+      { id: 'sp-active', status: SPACE_STATUS.ACTIVE },
+      { id: 'sp-live', status: SPACE_STATUS.LIVE },
+    ]);
+    mockSpaceUpdateMany.mockResolvedValueOnce({ count: 1 }); // sp-active
+    mockSpaceUpdateMany.mockResolvedValueOnce({ count: 1 }); // sp-live
+    mockSpaceUpdateMany.mockResolvedValueOnce({ count: 0 }); // part-1 fallback
+    mockSpaceFindMany.mockResolvedValueOnce([]); // excluded from the occupancy sweep
+
+    const count = await expireStaleSpaces(NOW);
+
+    expect(count).toBe(2);
+    expect(mockSpaceUpdateMany).toHaveBeenNthCalledWith(1, {
+      where: { id: 'sp-active', hostId: SYSTEM_HOST_DID },
+      data: { isLive: false, status: SPACE_STATUS.EXPIRED },
+    });
+    expect(mockSpaceUpdateMany).toHaveBeenNthCalledWith(2, {
+      where: { id: 'sp-live', hostId: SYSTEM_HOST_DID },
+      data: { isLive: false, status: SPACE_STATUS.EXPIRED },
+    });
+    expect(mockSpaceFindMany).toHaveBeenNthCalledWith(1, {
+      where: {
+        hostId: SYSTEM_HOST_DID,
+        status: { in: [SPACE_STATUS.ACTIVE, SPACE_STATUS.LIVE] },
+        expiresAt: { lt: NOW },
+      },
+      select: { id: true, status: true },
+    });
+    // The regular occupancy sweep never sees a system-hosted row.
+    expect(mockSpaceFindMany).toHaveBeenNthCalledWith(2, {
+      where: { status: { in: [SPACE_STATUS.ACTIVE, SPACE_STATUS.LIVE] }, hostId: { not: SYSTEM_HOST_DID } },
+      select: { id: true, emptySince: true, updatedAt: true },
+    });
+  });
+
+  it('skips a row claimed between the read and the sweep\'s own update (issue #265)', async () => {
+    mockSpaceFindMany.mockResolvedValueOnce([{ id: 'sp-claimed-midsweep', status: SPACE_STATUS.ACTIVE }]);
+    // hostId no longer matches SYSTEM_HOST_DID by the time this runs: a claim won the race.
+    mockSpaceUpdateMany.mockResolvedValueOnce({ count: 0 });
+    mockSpaceUpdateMany.mockResolvedValueOnce({ count: 0 }); // part-1 fallback
+    mockSpaceFindMany.mockResolvedValueOnce([]);
+
+    const count = await expireStaleSpaces(NOW);
+
+    expect(count).toBe(0);
+    expect(mockEndShowSession).not.toHaveBeenCalled();
+  });
+
+  it('leaves a hostless placeholder alone before its cap, even empty and unread', async () => {
+    mockSpaceFindMany.mockResolvedValueOnce([]); // not past expiresAt yet
+    mockSpaceUpdateMany.mockResolvedValueOnce({ count: 0 });
+    mockSpaceFindMany.mockResolvedValueOnce([]);
+
+    const count = await expireStaleSpaces(NOW);
+
+    expect(count).toBe(0);
+    expect(mockSpaceUpdate).not.toHaveBeenCalled();
+  });
+});
+
+describe('setSpaceLive', () => {
+  const NOW = new Date('2025-01-02T00:00:00Z');
+
+  beforeEach(() => {
+    vi.useFakeTimers();
+    vi.setSystemTime(NOW);
+  });
+
+  afterEach(() => {
+    vi.useRealTimers();
+  });
+
+  it('gives a hostless placeholder (issue #265) a 2-hour cap while live, not no deadline', async () => {
+    mockSpaceFindUnique.mockResolvedValueOnce({ hostId: SYSTEM_HOST_DID });
+    mockSpaceUpdate.mockResolvedValueOnce(makeSpaceRow({ isLive: true, status: SPACE_STATUS.LIVE }));
+
+    await setSpaceLive('sp1', true);
+
+    expect(mockSpaceUpdate).toHaveBeenCalledWith({
+      where: { id: 'sp1' },
+      data: {
+        isLive: true,
+        status: SPACE_STATUS.LIVE,
+        expiresAt: new Date(NOW.getTime() + SYSTEM_HOST_SPACE_TTL_MS),
+        emptySince: null,
+      },
+      include: { host: true, tags: { select: { tag: true } } },
+    });
+  });
+
+  it('gives a hostless placeholder a 2-hour cap when it goes back off air, not the normal 24-hour one', async () => {
+    mockSpaceFindUnique.mockResolvedValueOnce({ hostId: SYSTEM_HOST_DID });
+    mockSpaceUpdate.mockResolvedValueOnce(makeSpaceRow({ isLive: false, status: SPACE_STATUS.ACTIVE }));
+
+    await setSpaceLive('sp1', false);
+
+    expect(mockSpaceUpdate).toHaveBeenCalledWith({
+      where: { id: 'sp1' },
+      data: {
+        isLive: false,
+        status: SPACE_STATUS.ACTIVE,
+        expiresAt: new Date(NOW.getTime() + SYSTEM_HOST_SPACE_TTL_MS),
+        emptySince: NOW,
+      },
+      include: { host: true, tags: { select: { tag: true } } },
+    });
+  });
+
+  it('leaves no deadline while a normally-hosted show is live', async () => {
+    mockSpaceFindUnique.mockResolvedValueOnce({ hostId: HOST_DID });
+    mockSpaceUpdate.mockResolvedValueOnce(makeSpaceRow({ isLive: true, status: SPACE_STATUS.LIVE }));
+
+    await setSpaceLive('sp1', true);
+
+    const args = mockSpaceUpdate.mock.calls[0][0];
+    expect(args.data.expiresAt).toBeNull();
+  });
+});
+
+describe('claimHost', () => {
+  it('reassigns a hostless placeholder (issue #265) to the claimer', async () => {
+    mockSpaceFindUnique.mockResolvedValueOnce(
+      makeSpaceRow({ hostId: SYSTEM_HOST_DID, status: SPACE_STATUS.ACTIVE })
+    );
+    mockSpaceUpdateMany.mockResolvedValueOnce({ count: 1 });
+    mockSpaceFindUnique.mockResolvedValueOnce(makeSpaceRow({ hostId: 'did:plc:claimer' }));
+
+    const result = await claimHost('sp1', 'did:plc:claimer', new Date('2025-01-02T00:00:00Z'));
+
+    expect(result.hostId).toBe('did:plc:claimer');
+    expect(mockSpaceUpdateMany).toHaveBeenCalledWith({
+      where: {
+        id: 'sp1',
+        hostId: SYSTEM_HOST_DID,
+        status: { in: [SPACE_STATUS.ACTIVE, SPACE_STATUS.LIVE] },
+      },
+      data: {
+        hostId: 'did:plc:claimer',
+        emptySince: new Date('2025-01-02T00:00:00Z'),
+        expiresAt: new Date(new Date('2025-01-02T00:00:00Z').getTime() + EMPTY_SPACE_TTL_MS),
+      },
+    });
+  });
+
+  it('reassigns a live hostless placeholder too', async () => {
+    mockSpaceFindUnique.mockResolvedValueOnce(
+      makeSpaceRow({ hostId: SYSTEM_HOST_DID, status: SPACE_STATUS.LIVE })
+    );
+    mockSpaceUpdateMany.mockResolvedValueOnce({ count: 1 });
+    mockSpaceFindUnique.mockResolvedValueOnce(makeSpaceRow({ hostId: 'did:plc:claimer' }));
+
+    const result = await claimHost('sp1', 'did:plc:claimer');
+    expect(result.hostId).toBe('did:plc:claimer');
+  });
+
+  it('throws not_found when the space does not exist', async () => {
+    mockSpaceFindUnique.mockResolvedValueOnce(null); // getSpaceById
+    mockSpaceFindUnique.mockResolvedValueOnce(null); // getSpaceBySlug fallback
+    await expect(claimHost('missing', 'did:plc:claimer')).rejects.toMatchObject({
+      code: 'not_found',
+    });
+    expect(mockSpaceUpdateMany).not.toHaveBeenCalled();
+  });
+
+  it('throws already_claimed when the space already has a real host', async () => {
+    mockSpaceFindUnique.mockResolvedValueOnce(makeSpaceRow({ hostId: 'did:plc:someone-else' }));
+    await expect(claimHost('sp1', 'did:plc:claimer')).rejects.toMatchObject({
+      code: 'already_claimed',
+    });
+    expect(mockSpaceUpdateMany).not.toHaveBeenCalled();
+  });
+
+  it('throws not_claimable for a hostless show still scheduled for later (issue #265)', async () => {
+    mockSpaceFindUnique.mockResolvedValueOnce(
+      makeSpaceRow({ hostId: SYSTEM_HOST_DID, status: SPACE_STATUS.SCHEDULED })
+    );
+    await expect(claimHost('sp1', 'did:plc:claimer')).rejects.toMatchObject({
+      code: 'not_claimable',
+    });
+    expect(mockSpaceUpdateMany).not.toHaveBeenCalled();
+  });
+
+  it('throws not_claimable for a hostless show already expired', async () => {
+    mockSpaceFindUnique.mockResolvedValueOnce(
+      makeSpaceRow({ hostId: SYSTEM_HOST_DID, status: SPACE_STATUS.EXPIRED })
+    );
+    await expect(claimHost('sp1', 'did:plc:claimer')).rejects.toMatchObject({
+      code: 'not_claimable',
+    });
+    expect(mockSpaceUpdateMany).not.toHaveBeenCalled();
+  });
+
+  it('throws already_claimed when two claims race and this one loses', async () => {
+    mockSpaceFindUnique.mockResolvedValueOnce(
+      makeSpaceRow({ hostId: SYSTEM_HOST_DID, status: SPACE_STATUS.ACTIVE })
+    );
+    mockSpaceUpdateMany.mockResolvedValueOnce({ count: 0 });
+
+    const err: unknown = await claimHost('sp1', 'did:plc:claimer').catch((e) => e);
+    expect(err).toBeInstanceOf(ClaimHostError);
+    expect(err).toMatchObject({ code: 'already_claimed' });
   });
 });
 
@@ -587,6 +823,24 @@ describe('toPublicSpace', () => {
       'https://rabble.example'
     );
     expect(tipped.host.isSupporter).toBe(true);
+  });
+
+  it('flags the reserved system host (issue #265), not a real one', () => {
+    const normal = toPublicSpace(makeSpaceRow({ tags: [] }) as never, 'https://rabble.example');
+    expect(normal.host.isSystem).toBe(false);
+
+    const hostless = toPublicSpace(
+      makeSpaceRow({ tags: [], hostId: SYSTEM_HOST_DID, host: makeHost({ did: SYSTEM_HOST_DID }) }) as never,
+      'https://rabble.example'
+    );
+    expect(hostless.host.isSystem).toBe(true);
+  });
+});
+
+describe('toPublicHost', () => {
+  it('flags the reserved system host (issue #265)', () => {
+    expect(toPublicHost(makeHost({ did: SYSTEM_HOST_DID })).isSystem).toBe(true);
+    expect(toPublicHost(makeHost()).isSystem).toBe(false);
   });
 });
 

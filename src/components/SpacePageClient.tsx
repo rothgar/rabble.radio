@@ -15,6 +15,7 @@ import { useActiveRoom } from '@/components/ActiveRoomProvider';
 import type { ShowDetails } from '@/components/ShowDetailsForm';
 import type { PublicRecording } from '@/components/RoomSidebar';
 import type { PublicReplay } from '@/types';
+import { Button } from '@/components/ui';
 import { NotifyMeButton } from '@/components/NotifyMeButton';
 import { FollowHostButton } from '@/components/FollowHostButton';
 import { ShowFollowButton } from '@/components/ShowFollowButton';
@@ -27,6 +28,9 @@ export interface SpacePageClientProps {
   spaceId: string;
   isAuthenticated: boolean;
   isHost: boolean;
+  /** True while this show's host is the reserved system account (issue
+   *  #265): any signed-in viewer can claim it. */
+  isHostless?: boolean;
   isLive: boolean;
   status?: string;
   scheduledAt?: string | null;
@@ -83,7 +87,8 @@ interface JoinResponse {
 export function SpacePageClient({
   spaceId,
   isAuthenticated,
-  isHost,
+  isHost: isHostProp,
+  isHostless = false,
   isLive,
   status,
   scheduledAt,
@@ -104,6 +109,12 @@ export function SpacePageClient({
 }: SpacePageClientProps): ReactElement {
   const [joining, setJoining] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  // Claiming a hostless placeholder (issue #265) flips this locally the
+  // moment the server confirms it, without waiting on a page reload: every
+  // `isHost`-gated bit of this component reads `isHost` below, not the prop.
+  const [claimed, setClaimed] = useState(false);
+  const [claiming, setClaiming] = useState(false);
+  const isHost = isHostProp || claimed;
   // The join session and the LiveKit connection itself live in
   // ActiveRoomProvider (root layout) so they survive navigating away from
   // this page; `joinedHere` is true once that session is for this space.
@@ -340,6 +351,24 @@ export function SpacePageClient({
     }
   }, [activeRoom, details.title, host, isHost, joining, live, setLive, shareableUrl, spaceId]);
 
+  // Claim a hostless placeholder (issue #265), then join as its new host:
+  // re-running the normal join flow is what picks up the host role, since
+  // the join route itself resolves it from the now-updated Space.hostId.
+  const handleClaim = useCallback(async () => {
+    if (claiming) return;
+    setClaiming(true);
+    setError(null);
+    try {
+      await postJson(`/api/spaces/${spaceId}/stage`, { action: 'claim' }, 'Could not become the host');
+      setClaimed(true);
+      await onJoin();
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'Could not become the host.');
+    } finally {
+      setClaiming(false);
+    }
+  }, [claiming, onJoin, spaceId]);
+
   useEffect(() => {
     if (!autoListen || joinedHere || joining) return;
     setAutoListen(false);
@@ -442,6 +471,24 @@ export function SpacePageClient({
             Thanks for the tip! It can take a moment to show up as verified.
           </p>
         ) : null}
+        {isHostless && isAuthenticated ? (
+          <div className="flex flex-col items-start gap-2 rounded-md border border-[var(--color-accent)] bg-[var(--color-accent-muted)] px-3 py-2">
+            <p className="text-sm text-[var(--color-text)]">
+              Nobody is hosting this show yet.
+            </p>
+            <Button
+              type="button"
+              onClick={() => {
+                void handleClaim();
+              }}
+              disabled={claiming}
+              size="sm"
+              data-testid="claim-host-button"
+            >
+              {claiming ? 'Becoming the host…' : 'Become the host'}
+            </Button>
+          </div>
+        ) : null}
         <div>
           <NotifyMeButton
             spaceId={spaceId}
@@ -461,7 +508,7 @@ export function SpacePageClient({
             />
           </div>
         ) : null}
-        {host.did ? (
+        {host.did && !isHostless ? (
           <div className="flex flex-wrap items-center gap-2">
             <FollowHostButton
               hostDid={host.did}

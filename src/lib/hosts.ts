@@ -6,6 +6,7 @@
 
 import { prisma } from '@/lib/db';
 import { SPACE_STATUS, spaceInclude, withTags, type SpaceWithHost } from '@/lib/spaces';
+import { isSystemHost } from '@/lib/system-host';
 
 export interface TopHost {
   /** Host profile (public fields only). */
@@ -48,6 +49,8 @@ export async function getTopHosts(
 
   const byHost = new Map<string, TopHost>();
   for (const s of spaces) {
+    // The reserved system host (issue #265) isn't a real host to rank.
+    if (isSystemHost(s.hostId)) continue;
     if (s.hostId === opts.excludeDid || opts.blockedDids?.has(s.hostId)) continue;
     let entry = byHost.get(s.hostId);
     if (!entry) {

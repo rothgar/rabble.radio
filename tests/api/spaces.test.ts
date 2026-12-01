@@ -32,6 +32,9 @@ const {
   mockBuildRecordingKey,
   mockLogger,
   mockPushHostFollowersOnScheduled,
+  mockIsAdmin,
+  mockEnsureSystemHostUser,
+  mockSpaceCount,
 } = vi.hoisted(() => ({
   mockCreateSpace: vi.fn(),
   mockGetSpaces: vi.fn(),
@@ -64,6 +67,9 @@ const {
     child: vi.fn(),
   },
   mockPushHostFollowersOnScheduled: vi.fn(),
+  mockIsAdmin: vi.fn(),
+  mockEnsureSystemHostUser: vi.fn(),
+  mockSpaceCount: vi.fn(),
 }));
 
 vi.mock('@/lib/spaces', () => ({
@@ -96,7 +102,19 @@ vi.mock('@/lib/db', () => ({
     user: {
       findUnique: mockFindUserByDid,
     },
+    space: {
+      count: mockSpaceCount,
+    },
   },
+}));
+
+vi.mock('@/lib/admin', () => ({
+  isAdmin: mockIsAdmin,
+}));
+
+vi.mock('@/lib/system-host', () => ({
+  ensureSystemHostUser: mockEnsureSystemHostUser,
+  SYSTEM_HOST_DID: 'did:rabble:system',
 }));
 
 vi.mock('@/lib/atproto', () => ({
@@ -198,6 +216,9 @@ beforeEach(() => {
     displayName: 'Alice',
     avatarUrl: 'https://cdn.example/avatar.png',
   });
+  // Default: a non-admin caller well under the per-hour create limit.
+  mockIsAdmin.mockReturnValue(false);
+  mockSpaceCount.mockResolvedValue(0);
 });
 
 describe('GET /api/spaces', () => {
@@ -939,6 +960,144 @@ describe('POST /api/spaces', () => {
     expect(mockCreateSpace).toHaveBeenCalledTimes(1);
     expect(mockSetSpaceLive).not.toHaveBeenCalled();
     expect(mockPublishLiveStatus).not.toHaveBeenCalled();
+  });
+
+  describe('hostless placeholder shows (issue #265)', () => {
+    it('rejects a non-admin with 403 and never creates the row', async () => {
+      mockGetCurrentUser.mockResolvedValueOnce({
+        did: 'did:plc:host123',
+        handle: 'alice.bsky.social',
+      });
+      mockIsAdmin.mockReturnValue(false);
+
+      const { POST } = await import('@/app/api/spaces/route');
+      const req = new NextRequest('http://localhost/api/spaces', {
+        method: 'POST',
+        headers: { 'content-type': 'application/json' },
+        body: JSON.stringify({ title: 'The big game', hostless: true }),
+      });
+      const res = await POST(req);
+      expect(res.status).toBe(403);
+      expect(mockEnsureSystemHostUser).not.toHaveBeenCalled();
+      expect(mockCreateSpace).not.toHaveBeenCalled();
+    });
+
+    it('lets an admin create one, hosted by the reserved system account', async () => {
+      mockGetCurrentUser.mockResolvedValueOnce({
+        did: 'did:plc:admin',
+        handle: 'owner.bsky.social',
+      });
+      mockIsAdmin.mockReturnValue(true);
+      mockCreateSpace.mockResolvedValueOnce(
+        makeSpaceRow({ title: 'The big game', hostId: 'did:rabble:system' })
+      );
+
+      const { POST } = await import('@/app/api/spaces/route');
+      const req = new NextRequest('http://localhost/api/spaces', {
+        method: 'POST',
+        headers: { 'content-type': 'application/json' },
+        body: JSON.stringify({ title: 'The big game' , hostless: true }),
+      });
+      const res = await POST(req);
+      expect(res.status).toBe(201);
+      expect(mockEnsureSystemHostUser).toHaveBeenCalled();
+      expect(mockCreateSpace).toHaveBeenCalledWith({
+        title: 'The big game',
+        description: null,
+        tags: [],
+        hostId: 'did:rabble:system',
+        scheduledAt: null,
+      });
+      // No reopen/startNow/calendar-publish machinery runs for it.
+      expect(mockPublishCalendarEvent).not.toHaveBeenCalled();
+      expect(mockPushHostFollowersOnScheduled).not.toHaveBeenCalled();
+    });
+
+    it('rejects combining hostless with startNow', async () => {
+      mockGetCurrentUser.mockResolvedValueOnce({
+        did: 'did:plc:admin',
+        handle: 'owner.bsky.social',
+      });
+      mockIsAdmin.mockReturnValue(true);
+
+      const { POST } = await import('@/app/api/spaces/route');
+      const req = new NextRequest('http://localhost/api/spaces', {
+        method: 'POST',
+        headers: { 'content-type': 'application/json' },
+        body: JSON.stringify({ title: 'The big game', hostless: true, startNow: true }),
+      });
+      const res = await POST(req);
+      expect(res.status).toBe(400);
+      expect(mockCreateSpace).not.toHaveBeenCalled();
+    });
+  });
+
+  describe('per-hour create limit (issue #265)', () => {
+    it('rejects a non-admin past the limit with 429', async () => {
+      mockGetCurrentUser.mockResolvedValueOnce({
+        did: 'did:plc:host123',
+        handle: 'alice.bsky.social',
+      });
+      mockSpaceCount.mockResolvedValueOnce(2);
+
+      const { POST } = await import('@/app/api/spaces/route');
+      const req = new NextRequest('http://localhost/api/spaces', {
+        method: 'POST',
+        headers: { 'content-type': 'application/json' },
+        body: JSON.stringify({ title: 'One too many' }),
+      });
+      const res = await POST(req);
+      expect(res.status).toBe(429);
+      const body = await res.json();
+      expect(body.error).toBe('rate_limited');
+      expect(mockCreateSpace).not.toHaveBeenCalled();
+    });
+
+    it('does not rate-limit an admin', async () => {
+      mockGetCurrentUser.mockResolvedValueOnce({
+        did: 'did:plc:admin',
+        handle: 'owner.bsky.social',
+      });
+      mockIsAdmin.mockReturnValue(true);
+      mockSpaceCount.mockResolvedValueOnce(99);
+      mockCreateSpace.mockResolvedValueOnce(makeSpaceRow({ title: 'Still fine' }));
+
+      const { POST } = await import('@/app/api/spaces/route');
+      const req = new NextRequest('http://localhost/api/spaces', {
+        method: 'POST',
+        headers: { 'content-type': 'application/json' },
+        body: JSON.stringify({ title: 'Still fine' }),
+      });
+      const res = await POST(req);
+      expect(res.status).toBe(201);
+      expect(mockSpaceCount).not.toHaveBeenCalled();
+    });
+
+    it('does not count toward the limit when reopening an existing show', async () => {
+      mockGetCurrentUser.mockResolvedValueOnce({
+        did: 'did:plc:host123',
+        handle: 'alice.bsky.social',
+      });
+      mockFindDefaultHostedSpace.mockResolvedValueOnce(makeSpaceRow({ id: 'sp1', isDefaultTitled: true }));
+      mockReopenSpace.mockResolvedValueOnce(makeSpaceRow({ id: 'sp1' }));
+      mockCreateHostToken.mockResolvedValueOnce({
+        token: 't',
+        wsUrl: 'wss://x',
+        roomName: 'space-sp1',
+        identity: 'did:plc:host123',
+      });
+
+      const { POST } = await import('@/app/api/spaces/route');
+      const req = new NextRequest('http://localhost/api/spaces', {
+        method: 'POST',
+        headers: { 'content-type': 'application/json' },
+        body: JSON.stringify({ startNow: true }),
+      });
+      const res = await POST(req);
+      expect(res.status).toBe(201);
+      expect(mockSpaceCount).not.toHaveBeenCalled();
+      expect(mockCreateSpace).not.toHaveBeenCalled();
+    });
   });
 });
 

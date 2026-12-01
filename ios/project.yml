@@ -25,10 +25,13 @@ targets:
   Rabble:
     type: application
     platform: iOS
-    sources: [Rabble]
+    sources: [Rabble, RabbleShared]
     dependencies:
       - package: LiveKit
         product: LiveKit
+      - target: RabbleWidgets
+        embed: true
+        codeSign: true
     info:
       path: Config/Info.plist
       properties:
@@ -46,6 +49,9 @@ targets:
           NSAllowsLocalNetworking: true
         RabbleBaseURL: $(RABBLE_BASE_URL)
         RabbleCrashSecret: $(RABBLE_CRASH_SECRET)
+        # Lets the room's Live Activity live in the Dynamic Island and Lock
+        # Screen while the app is backgrounded (issue #285).
+        NSSupportsLiveActivities: true
         ITSAppUsesNonExemptEncryption: false
     settings:
       base:
@@ -68,3 +74,20 @@ targets:
         PRODUCT_BUNDLE_IDENTIFIER: radio.rabble.ios.RabbleUITests
         TEST_TARGET_NAME: Rabble
         "CODE_SIGNING_ALLOWED[sdk=iphonesimulator*]": "NO"
+  # The room's Dynamic Island / Lock Screen Live Activity (issue #285): an
+  # ActivityKit widget extension, embedded in Rabble. RabbleShared holds the
+  # ActivityAttributes, App Intents and colour tokens both targets compile.
+  RabbleWidgets:
+    type: app-extension
+    platform: iOS
+    sources: [RabbleWidgets, RabbleShared]
+    info:
+      path: Config/RabbleWidgets-Info.plist
+      properties:
+        NSExtension:
+          NSExtensionPointIdentifier: com.apple.widgetkit-extension
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: radio.rabble.ios.RabbleWidgets
+        SKIP_INSTALL: "YES"
+        TARGETED_DEVICE_FAMILY: "1,2"

@@ -176,6 +176,10 @@ final class ShowModel: ObservableObject {
         room = .connected(ConnectedRoom(join: join, micOn: micOn, onAir: previous?.onAir ?? (show?.isLive ?? false)))
         refreshMembers()
         startPolling()
+        registerLiveActivityBridge()
+        if let current = room.connected {
+            LiveActivityController.shared.start(showId: showId, content: liveActivityContent(current))
+        }
     }
 
     func joinShow() {
@@ -198,6 +202,7 @@ final class ShowModel: ObservableObject {
         Task { await r.disconnect() }
         room = .idle
         Diagnostics.clearRoom()
+        LiveActivityController.shared.end()
     }
 
     func toggleMic() {
@@ -433,6 +438,37 @@ final class ShowModel: ObservableObject {
             members: current.members.count, anonymousListeners: current.anonymousListeners,
             invitePending: current.invitePending
         )
+        LiveActivityController.shared.update(content: liveActivityContent(current))
+    }
+
+    /// The Lock Screen / Dynamic Island's view of the room (issue #285): the
+    /// speaker is whoever is on stage and talking, falling back to the host,
+    /// then to whoever else is on stage.
+    private func liveActivityContent(_ current: ConnectedRoom) -> RabbleActivityAttributes.ContentState {
+        let onStageMembers = current.members.filter { $0.onStage }
+        let speaker = onStageMembers.first { $0.speaking } ?? onStageMembers.first { $0.isHost } ?? onStageMembers.first
+        return RabbleActivityAttributes.ContentState(
+            title: show?.title ?? "",
+            speakerName: speaker?.name ?? show?.host.label ?? String(localized: "Rabble"),
+            speakerAvatarURL: speaker?.avatarUrl ?? show?.host.avatarUrl,
+            onAir: current.onAir,
+            listening: current.listening,
+            onStage: current.onStage,
+            micOn: current.micOn
+        )
+    }
+
+    /// Lets the Live Activity's App Intents (running in this process) reach
+    /// this room's controls once it is the one connected.
+    private func registerLiveActivityBridge() {
+        LiveActivityBridge.shared.toggleMic = { [weak self] sid in
+            guard let self, self.showId == sid else { return }
+            self.toggleMic()
+        }
+        LiveActivityBridge.shared.leave = { [weak self] sid in
+            guard let self, self.showId == sid else { return }
+            self.leave()
+        }
     }
 
     /// Float a reaction chip up from the sender's avatar (or the bottom bar) for a few seconds.
@@ -568,6 +604,7 @@ final class ShowModel: ObservableObject {
         if room.connected != nil {
             room = .idle
             Diagnostics.clearRoom()
+            LiveActivityController.shared.end()
         }
     }
 }

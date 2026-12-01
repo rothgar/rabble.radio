@@ -51,5 +51,5 @@ but hear nothing.
 ## Store assets
 
 `store/` holds the Play Console listing: `play-icon-512.png`, the feature
-graphic and `screenshots/{phone,fold}` (taken with
+graphic and `screenshots/` (phone, and the three foldable shapes Play asks for) (taken with
 `scripts/store-screenshots.sh` against the local dev server's demo shows).

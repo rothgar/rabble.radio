@@ -33,7 +33,7 @@ shot() { # name [showId] [night]
   else
     $A shell am start -W -n radio.rabble.android/.MainActivity >/dev/null
   fi
-  sleep 7
+  sleep "${WAIT:-7}"
   $A exec-out screencap -p ${DISP:+-d $DISP} > "$OUT/$name.png"
   echo "$name: $(file "$OUT/$name.png" | grep -oE '[0-9]+ x [0-9]+')"
 }

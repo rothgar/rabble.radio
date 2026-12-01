@@ -12,6 +12,9 @@ import { SignJWT, importPKCS8 } from 'jose';
 
 const TOKEN_URL = 'https://oauth2.googleapis.com/token';
 const API = 'https://androidpublisher.googleapis.com/androidpublisher/v3';
+// Media uploads (the .aab bytes) go to Google's upload host; the plain API
+// host parses every body as JSON and answers 400 "Unexpected token. PK".
+const UPLOAD_API = 'https://androidpublisher.googleapis.com/upload/androidpublisher/v3';
 const SCOPE = 'https://www.googleapis.com/auth/androidpublisher';
 
 async function mintAccessToken(serviceAccountJson, fetchImpl) {
@@ -38,7 +41,7 @@ async function mintAccessToken(serviceAccountJson, fetchImpl) {
 }
 
 async function call(fetchImpl, token, method, path, body) {
-  const res = await fetchImpl(`${API}${path}`, {
+  const res = await fetchImpl(`${body instanceof Buffer ? UPLOAD_API : API}${path}`, {
     method,
     headers: {
       authorization: `Bearer ${token}`,

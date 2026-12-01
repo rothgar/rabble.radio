@@ -7,6 +7,7 @@ import { prisma } from '@/lib/db';
 import { getRoomParticipantSummary, roomNameForSpace } from '@/lib/livekit';
 import { normalizeTags } from '@/lib/tags';
 import { endShowSession } from '@/lib/metrics';
+import { isSystemHost, SYSTEM_HOST_DID } from '@/lib/system-host';
 import type { PublicHost, PublicReplay, PublicSpace } from '@/types';
 
 // Local model shapes that mirror the Prisma schema. We define them by hand so
@@ -144,6 +145,16 @@ export const EXPIRATION_GRACE_MS = 5 * 60 * 1000;
 export const UNREADABLE_SPACE_TTL_MS = 24 * 60 * 60 * 1000;
 
 /**
+ * How long a hostless placeholder (issue #265, the reserved system host in
+ * src/lib/system-host.ts) stays around: from creation if nobody ever claims
+ * it, or from going live if a claimer does, after which it ends like any
+ * other show. Replaces EMPTY_SPACE_TTL_MS/ACTIVE_SPACE_TTL_MS for a space
+ * while it's still system-hosted — it is exempt from the 10-minute empty
+ * room rule (expireStaleSpaces enforces this TTL directly instead).
+ */
+export const SYSTEM_HOST_SPACE_TTL_MS = 2 * 60 * 60 * 1000;
+
+/**
  * Generate a short, URL-safe random suffix (base36) for slug uniqueness.
  */
 export function generateSlugSuffix(length: number = SUFFIX_LENGTH): string {
@@ -244,12 +255,16 @@ export async function createSpace(
     : SPACE_STATUS.ACTIVE;
 
   // For immediate spaces, the room starts empty, so start the empty
-  // countdown now (it expires EMPTY_SPACE_TTL_MS later if nobody joins).
+  // countdown now (it expires EMPTY_SPACE_TTL_MS later if nobody joins) —
+  // SYSTEM_HOST_SPACE_TTL_MS instead for a hostless placeholder, which is
+  // exempt from that 10-minute rule (expireStaleSpaces enforces this TTL
+  // directly rather than via occupancy).
   // expiresAt is a hard upper-bound fallback for the sweep.
   // For scheduled spaces, leave expiresAt/emptySince null until they go live.
+  const ttlMs = isSystemHost(input.hostId) ? SYSTEM_HOST_SPACE_TTL_MS : EMPTY_SPACE_TTL_MS;
   const expiresAt = isFutureSchedule
     ? null
-    : new Date(now.getTime() + EMPTY_SPACE_TTL_MS);
+    : new Date(now.getTime() + ttlMs);
   const emptySince = isFutureSchedule ? null : now;
 
   const row = await prisma.space.create({
@@ -497,13 +512,18 @@ export async function setSpaceLive(
   const status: SpaceStatus = isLive
     ? SPACE_STATUS.LIVE
     : SPACE_STATUS.ACTIVE;
+  // A hostless placeholder (issue #265) keeps its 2-hour hard cap even
+  // while live, counted fresh from the moment it goes on air, instead of
+  // the normal "no deadline while live" rule below.
+  const current = await prisma.space.findUnique({ where: { id }, select: { hostId: true } });
+  const isSystemHosted = current !== null && isSystemHost(current.hostId);
   // Going live means the host is in the room, so it is occupied (no hard
   // deadline, emptySince null). Ending the live state re-arms the hard
   // fallback deadline and starts the empty countdown; the occupancy sweep
   // corrects emptySince if participants remain.
   const expiresAt = isLive
-    ? null
-    : new Date(now.getTime() + ACTIVE_SPACE_TTL_MS);
+    ? (isSystemHosted ? new Date(now.getTime() + SYSTEM_HOST_SPACE_TTL_MS) : null)
+    : new Date(now.getTime() + (isSystemHosted ? SYSTEM_HOST_SPACE_TTL_MS : ACTIVE_SPACE_TTL_MS));
   const emptySince = isLive ? null : now;
   const row = await prisma.space.update({
     where: { id },
@@ -537,6 +557,36 @@ export async function expireStaleSpaces(
 ): Promise<number> {
   let expired = 0;
 
+  // 0) Hard 2-hour cap for hostless placeholders (issue #265, the reserved
+  //    system host). They're excluded from both passes below — the only
+  //    thing that ends one that nobody claims (or that nobody goes live
+  //    in) is this check against `expiresAt`, independent of occupancy and
+  //    of `updatedAt` staleness, so it bites even while the room is being
+  //    actively read by the sweep below.
+  const systemHostStale = await prisma.space.findMany({
+    where: {
+      hostId: SYSTEM_HOST_DID,
+      status: { in: [SPACE_STATUS.ACTIVE, SPACE_STATUS.LIVE] },
+      expiresAt: { lt: now },
+    },
+    select: { id: true, status: true },
+  });
+  for (const row of systemHostStale) {
+    // Guarded the same way claimHost's own update is: a claim can land
+    // between the findMany above and this row's turn, and an unconditional
+    // update-by-id would stomp the new host's now-legitimate show back to
+    // EXPIRED. No match means it's no longer ours to expire.
+    const result = await prisma.space.updateMany({
+      where: { id: row.id, hostId: SYSTEM_HOST_DID },
+      data: { isLive: false, status: SPACE_STATUS.EXPIRED },
+    });
+    if (result.count === 0) continue;
+    if (row.status === SPACE_STATUS.LIVE) {
+      await endShowSession({ spaceId: row.id });
+    }
+    expired += 1;
+  }
+
   // 1) Hard-TTL fallback for unscheduled active spaces.
   const graceCutoff = new Date(now.getTime() - EXPIRATION_GRACE_MS);
   const fallback = await prisma.space.updateMany({
@@ -545,6 +595,7 @@ export async function expireStaleSpaces(
       scheduledAt: null,
       expiresAt: { lt: now },
       updatedAt: { lt: graceCutoff },
+      hostId: { not: SYSTEM_HOST_DID },
     },
     data: {
       isLive: false,
@@ -557,7 +608,10 @@ export async function expireStaleSpaces(
   //    LiveKit round trip, so they run concurrently; this is why the sweep
   //    lives on the cron trigger and not in the request path.
   const candidates = await prisma.space.findMany({
-    where: { status: { in: [SPACE_STATUS.ACTIVE, SPACE_STATUS.LIVE] } },
+    where: {
+      status: { in: [SPACE_STATUS.ACTIVE, SPACE_STATUS.LIVE] },
+      hostId: { not: SYSTEM_HOST_DID },
+    },
     select: { id: true, emptySince: true, updatedAt: true },
   });
   const unreadableCutoff = now.getTime() - UNREADABLE_SPACE_TTL_MS;
@@ -811,6 +865,67 @@ export async function resolveSpace(identifier: string): Promise<SpaceWithHost | 
   return getSpaceBySlug(identifier);
 }
 
+export class ClaimHostError extends Error {
+  code: 'not_found' | 'already_claimed' | 'not_claimable';
+  constructor(code: 'not_found' | 'already_claimed' | 'not_claimable', message: string) {
+    super(message);
+    this.name = 'ClaimHostError';
+    this.code = code;
+  }
+}
+
+/** Only a hostless placeholder that's actually on (or ready to go on) is claimable:
+ *  not one still `scheduled` for later, nor one already `expired`/`ended`. */
+const CLAIMABLE_SPACE_STATUSES: string[] = [SPACE_STATUS.ACTIVE, SPACE_STATUS.LIVE];
+
+/**
+ * Reassign a hostless placeholder (issue #265) to the first signed-in user
+ * who claims it. Only an `active` or `live` one is claimable — not one
+ * still `scheduled` for later (the admin's intended start shouldn't be
+ * pre-empted) nor one already `expired`/`ended`. D1 has no transactions, so
+ * the race guard is the conditional UPDATE itself (`WHERE hostId =
+ * SYSTEM_HOST_DID AND status IN (...)`): when two callers race, only the
+ * one whose statement the database applies first comes back with a
+ * non-zero count — from outside indistinguishable from a random pick
+ * between them (the owner's call, issue #265) — and the loser gets
+ * `ClaimHostError('already_claimed')`.
+ *
+ * Resets the empty-room countdown to the normal (non-system) window: once
+ * reassigned the space is a regular show and no longer exempt from it.
+ */
+export async function claimHost(
+  identifier: string,
+  newHostDid: string,
+  now: Date = new Date()
+): Promise<SpaceWithHost> {
+  const space = await resolveSpace(identifier);
+  if (!space) {
+    throw new ClaimHostError('not_found', `Space not found: ${identifier}`);
+  }
+  if (!isSystemHost(space.hostId)) {
+    throw new ClaimHostError('already_claimed', 'This show already has a host.');
+  }
+  if (!CLAIMABLE_SPACE_STATUSES.includes(space.status)) {
+    throw new ClaimHostError('not_claimable', 'This show cannot be claimed right now.');
+  }
+  const result = await prisma.space.updateMany({
+    where: { id: space.id, hostId: SYSTEM_HOST_DID, status: { in: CLAIMABLE_SPACE_STATUSES } },
+    data: {
+      hostId: newHostDid,
+      emptySince: now,
+      expiresAt: new Date(now.getTime() + EMPTY_SPACE_TTL_MS),
+    },
+  });
+  if (result.count === 0) {
+    throw new ClaimHostError('already_claimed', 'Someone else just became the host.');
+  }
+  const updated = await getSpaceById(space.id);
+  if (!updated) {
+    throw new ClaimHostError('not_found', `Space not found: ${identifier}`);
+  }
+  return updated;
+}
+
 // ---------- Public view helpers ----------
 
 export function toPublicHost(host: SpaceWithHost['host']): PublicHost {
@@ -820,6 +935,7 @@ export function toPublicHost(host: SpaceWithHost['host']): PublicHost {
     displayName: host.displayName ?? null,
     avatarUrl: host.avatarUrl ?? null,
     isSupporter: Boolean(host.firstTipAt),
+    isSystem: isSystemHost(host.did),
   };
 }
 

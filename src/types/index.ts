@@ -42,6 +42,9 @@ export interface PublicHost {
   avatarUrl: string | null;
   /** True once this host has received at least one verified Stripe tip. */
   isSupporter?: boolean;
+  /** True for the reserved system account that owns an unclaimed hostless
+   *  placeholder show (issue #265); any signed-in viewer can claim it. */
+  isSystem?: boolean;
 }
 
 /** A finished show's recording, playable without joining the room. */

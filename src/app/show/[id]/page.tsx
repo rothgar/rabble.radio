@@ -412,6 +412,7 @@ export default function SpacePage(): ReactElement {
           spaceId={view.id}
           isAuthenticated={Boolean(user)}
           isHost={isHost}
+          isHostless={view.host.isSystem === true}
           isLive={view.isLive}
           status={view.status}
           scheduledAt={view.scheduledAt}

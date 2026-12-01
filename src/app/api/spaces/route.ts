@@ -41,6 +41,8 @@ import {
 import { createHostToken } from '@/lib/livekit';
 import { pushHostFollowersOnScheduled } from '@/lib/push';
 import { getCurrentUser } from '@/lib/session';
+import { isAdmin } from '@/lib/admin';
+import { ensureSystemHostUser, SYSTEM_HOST_DID } from '@/lib/system-host';
 import { jsonError, readJson, requireUser } from '@/lib/api';
 import { decoratePublicSpaces } from '@/lib/space-extras';
 import { normalizeTags } from '@/lib/tags';
@@ -56,6 +58,11 @@ const SCHEDULE_MAX_DAYS = 30;
 const SCHEDULE_MAX_MS = SCHEDULE_MAX_DAYS * 24 * 60 * 60 * 1000;
 /** `scheduledAt` must align to this UTC minute boundary. */
 const SCHEDULE_BOUNDARY_MINUTES = 15;
+/** Non-admin callers can create at most this many shows per rolling hour
+ *  (owner's call, issue #265), to keep the "anyone can become the host of a
+ *  hostless show" feature from doubling as a spam-creation vector. */
+const CREATE_RATE_LIMIT_MAX = 2;
+const CREATE_RATE_LIMIT_WINDOW_MS = 60 * 60 * 1000;
 
 export async function GET(request: NextRequest): Promise<NextResponse> {
   // The stale-show sweep (one LiveKit round trip per active show) runs from
@@ -79,6 +86,9 @@ interface CreateSpaceBody {
   tags?: unknown;
   /** startNow only: reopen this show (id or slug) the caller hosts. */
   spaceId?: unknown;
+  /** Admin only (issue #265): create a hostless placeholder show instead of
+   *  one hosted by the caller. Cannot be combined with startNow. */
+  hostless?: unknown;
 }
 
 /**
@@ -101,6 +111,7 @@ export async function POST(request: NextRequest): Promise<NextResponse> {
   if (body instanceof NextResponse) return body;
 
   let startNow = false;
+  let hostless = false;
   let rawTitle = '';
   let title = '';
   let description: string | null = null;
@@ -113,6 +124,12 @@ export async function POST(request: NextRequest): Promise<NextResponse> {
       check(typeof body.startNow === 'boolean', 'startNow must be a boolean.');
       startNow = body.startNow;
     }
+
+    if (body.hostless !== undefined) {
+      check(typeof body.hostless === 'boolean', 'hostless must be a boolean.');
+      hostless = body.hostless;
+    }
+    check(!(hostless && startNow), 'Cannot combine hostless with startNow.');
 
     rawTitle = typeof body.title === 'string' ? body.title.trim() : '';
     title = rawTitle || (startNow ? defaultShowTitle(user.handle, user.displayName) : '');
@@ -161,6 +178,32 @@ export async function POST(request: NextRequest): Promise<NextResponse> {
   } catch (err) {
     if (err instanceof ValidationError) return validationErrorResponse(err);
     throw err;
+  }
+
+  // ---- Hostless placeholder (issue #265): admin only, its own path -------
+  // No reopen/startNow, and no Bluesky publish: both assume a real host's
+  // own session, which the reserved system host never has.
+  if (hostless) {
+    if (!isAdmin(user)) {
+      return jsonError(403, 'forbidden', 'Only an admin can create a hostless show.');
+    }
+    try {
+      await ensureSystemHostUser();
+      const space = await createSpace({
+        title,
+        description,
+        tags,
+        hostId: SYSTEM_HOST_DID,
+        scheduledAt,
+      });
+      return NextResponse.json(
+        { space: toPublicSpace(space, originFromRequest(request)) },
+        { status: 201 }
+      );
+    } catch (err) {
+      logger.error('spaces.create_hostless_failed', { err, did: user.did });
+      return jsonError(500, 'create_failed', 'Failed to create space.');
+    }
   }
 
   // ---- Reuse an existing show for a new session ---------------------------
@@ -226,6 +269,21 @@ export async function POST(request: NextRequest): Promise<NextResponse> {
 
   // ---- Create the row ---------------------------------------------------
   if (!space) {
+    if (!isAdmin(user)) {
+      const recentCount = await prisma.space.count({
+        where: {
+          hostId: user.did,
+          createdAt: { gte: new Date(Date.now() - CREATE_RATE_LIMIT_WINDOW_MS) },
+        },
+      });
+      if (recentCount >= CREATE_RATE_LIMIT_MAX) {
+        return jsonError(
+          429,
+          'rate_limited',
+          `You can create up to ${CREATE_RATE_LIMIT_MAX} shows per hour.`
+        );
+      }
+    }
     try {
       space = await createSpace({
         title,

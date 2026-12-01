@@ -178,7 +178,7 @@ The same run's `android-release` job builds a signed `.aab` against
 earlier one — Play refuses a repeat `versionCode` and warns when one jumps
 far above the last; if a workflow rename ever resets GitHub's run number, set
 the `ANDROID_VERSION_CODE_BASE` repository variable above the last accepted
-code) and keeps it as the `rabble-android-release-<sha>` run
+code; `versionName` is the release tag, so Settings → Apps shows `0.2.3 (1001)`) and keeps it as the `rabble-android-release-<sha>` run
 artifact — Play Console accepts only `.aab` uploads. Both the build and the
 upload are skipped, not failed, until the four `ANDROID_RELEASE_*` secrets
 above exist; the upload step itself (`scripts/upload-android-release.mjs`,

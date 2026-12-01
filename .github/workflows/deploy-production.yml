@@ -162,7 +162,13 @@ jobs:
         id: version
         env:
           ANDROID_VERSION_CODE_BASE: ${{ vars.ANDROID_VERSION_CODE_BASE }}
-        run: echo "code=$(node scripts/lib/android-version.mjs)" >> "$GITHUB_OUTPUT"
+        run: |
+          echo "code=$(node scripts/lib/android-version.mjs)" >> "$GITHUB_OUTPUT"
+          # versionName is the release tag (this run's on a tag push, else the
+          # newest v* on the remote), so Settings > Apps shows e.g. 0.2.3 (1001).
+          if [ "$GITHUB_REF_TYPE" = tag ]; then name=$GITHUB_REF_NAME; else
+            name=$(git ls-remote --tags origin 'v*' | sed 's,.*refs/tags/,,' | grep -v '\^{}' | sort -V | tail -1); fi
+          echo "name=${name#v}" >> "$GITHUB_OUTPUT"
       - name: Build the signed .aab
         if: env.KEYSTORE_B64 != ''
         working-directory: android
@@ -174,6 +180,7 @@ jobs:
         run: >-
           ./gradlew --no-daemon bundleRelease -PrabbleBaseUrl=https://rabble.radio
           -PandroidVersionCode=${{ steps.version.outputs.code }}
+          -PandroidVersionName=${{ steps.version.outputs.name }}
           -PandroidNativeSymbols=true
           -PandroidNdkVersion=$(ls "$ANDROID_HOME/ndk" | sort -V | tail -1)
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2

@@ -187,7 +187,7 @@
     "Host": {
       "extractionState": "manual"
     },
-    "Hosts you follow on Bluesky, and rooms your follows are in.": {
+    "Hosts you follow, and shows your follows are in.": {
       "extractionState": "manual"
     },
     "Invite": {
@@ -238,7 +238,7 @@
     "Listen to the recording of %@.": {
       "extractionState": "manual"
     },
-    "Listen without an account. You count toward the listener total but stay invisible; sign in with Bluesky to take the stage.": {
+    "Listen without an account. You count toward the listener total but stay invisible; sign in to take the stage.": {
       "extractionState": "manual"
     },
     "Listener": {
@@ -352,7 +352,7 @@
     "ON STAGE": {
       "extractionState": "manual"
     },
-    "On-air and upcoming shows from Bluesky hosts.": {
+    "On-air and upcoming shows.": {
       "extractionState": "manual"
     },
     "Open": {
@@ -499,16 +499,16 @@
     "Sign in to get notified": {
       "extractionState": "manual"
     },
+    "Sign in to host a show. Listening never needs an account.": {
+      "extractionState": "manual"
+    },
     "Sign in to start a show": {
       "extractionState": "manual"
     },
+    "Sign in to start the first one.": {
+      "extractionState": "manual"
+    },
     "Sign in with Bluesky": {
-      "extractionState": "manual"
-    },
-    "Sign in with Bluesky to host a show. Listening never needs an account.": {
-      "extractionState": "manual"
-    },
-    "Sign in with Bluesky to start the first one.": {
       "extractionState": "manual"
     },
     "Something went wrong": {

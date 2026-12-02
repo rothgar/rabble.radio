@@ -1,9 +1,9 @@
 # Rabble
 
-Live audio spaces for Bluesky. Create a room, publish a "live" status record,
-gather speakers on stage, and let the audience listen in. Built on
-[Next.js 15](https://nextjs.org/) + [LiveKit](https://livekit.io/), deployed on
-Cloudflare Workers.
+Live audio spaces for the AT Protocol. Create a room, publish a "live"
+status record, gather speakers on stage, and let the audience listen in.
+Built on [Next.js 15](https://nextjs.org/) + [LiveKit](https://livekit.io/),
+deployed on Cloudflare Workers.
 
 This repo currently covers the MVP:
 

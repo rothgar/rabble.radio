@@ -29,9 +29,8 @@ export default function AboutPage(): ReactElement {
         <header className="flex flex-col gap-2">
           <h1 className="text-display">About</h1>
           <p className="text-body text-[var(--color-text-secondary)]">
-            Rabble Radio is live audio shows for Bluesky: sign in with your
-            Bluesky account, and listen to anyone on air right now — no
-            account needed to tune in.
+            Rabble Radio is live audio shows: sign in with your account, and
+            listen to anyone on air right now — no account needed to tune in.
           </p>
         </header>
 
@@ -39,7 +38,7 @@ export default function AboutPage(): ReactElement {
           <div className="flex flex-col gap-2">
             <h2 className="text-heading">How it works</h2>
             <p className="text-body text-[var(--color-text-secondary)]">
-              A <strong>host</strong> is a Bluesky account that creates a{' '}
+              A <strong>host</strong> is an account that creates a{' '}
               <strong>station</strong> — the durable place a show comes back
               to, like a radio station&apos;s call sign. A <strong>show</strong>{' '}
               is one live run of that station: the host and anyone they bring

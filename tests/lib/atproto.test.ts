@@ -441,7 +441,7 @@ describe('buildAppProfileRecord', () => {
   it('builds a community.lexicon.app.profile record', () => {
     const record = buildAppProfileRecord({
       name: 'Rabble',
-      description: 'Live audio spaces for Bluesky.',
+      description: 'Live audio spaces for the AT Protocol.',
       links: [{ uri: 'https://rabble.radio', label: 'Website' }],
       platforms: [APP_PROFILE_PLATFORM.web],
     });

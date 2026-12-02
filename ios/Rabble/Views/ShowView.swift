@@ -396,7 +396,7 @@ private struct RoomPanel: View {
                 .wideButton()
                 Text(model.reminded
                      ? "We'll notify you when the host goes on air. Tap again to cancel. Checks run when the app wakes up, about every 15 minutes."
-                     : "Get a notification on this phone when the host goes on air.")
+                     : "Get a notification when the host goes on air.")
                     .font(RabbleFont.style(.caption)).foregroundStyle(RabbleColors.textTertiary)
             } else {
                 Button("Sign in to get notified", action: onLogin).buttonStyle(.bordered).wideButton()

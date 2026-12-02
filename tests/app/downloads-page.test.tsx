@@ -26,6 +26,12 @@ describe('/downloads', () => {
     expect(screen.getByTestId('download-android-link').getAttribute('href')).toBe('/downloads/rabble-android.apk');
   });
 
+  it('describes hosting and installing without naming a device', () => {
+    render(<DownloadsPage />);
+    expect(screen.getByText(/^Listen, react, and take the stage from anywhere/)).toBeTruthy();
+    expect(screen.getByText(/Download the APK below onto the Android device you'll listen on\./)).toBeTruthy();
+  });
+
   it('offers the Android Play Store beta sign-up', () => {
     render(<DownloadsPage />);
     expect(screen.getByTestId('download-android-beta')).toBeTruthy();
@@ -38,5 +44,6 @@ describe('/downloads', () => {
     render(<Page />);
     expect(screen.getByTestId('download-android-link').getAttribute('href')).toBe(PLAY_OPT_IN_URL);
     expect(screen.getByTestId('download-android-apk-link').getAttribute('href')).toBe('/downloads/rabble-android.apk');
+    expect(screen.getByText(/open the link on the device you'll listen on once approved\./)).toBeTruthy();
   });
 });

@@ -197,7 +197,7 @@ struct HomeView: View {
 
     private var startCard: some View {
         VStack(alignment: .leading, spacing: 12) {
-            Text("Go live from your phone").font(RabbleFont.style(.headline))
+            Text("Go live from anywhere").font(RabbleFont.style(.headline))
             Text(me != nil
                  ? "Open a studio, invite people to the stage, then press On air when you're ready. You can name the show once you're in."
                  : "Sign in to host a show. Listening never needs an account.")

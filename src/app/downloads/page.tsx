@@ -27,7 +27,7 @@ export default function DownloadsPage(): ReactElement {
         <header className="flex flex-col gap-2">
           <h1 className="text-display">Get the Rabble app</h1>
           <p className="text-body text-[var(--color-text-secondary)]">
-            Listen, react, and take the stage from your phone. Both apps are test
+            Listen, react, and take the stage from anywhere. Both apps are test
             builds right now, updated often.
           </p>
         </header>
@@ -51,12 +51,12 @@ export default function DownloadsPage(): ReactElement {
             <h2 className="text-heading">Android</h2>
             {ANDROID_PLAY_URL ? (
               <ol className="list-decimal space-y-1 pl-5 text-body text-[var(--color-text-secondary)]">
-                <li>Request access below, then open the link on your phone once approved.</li>
+                <li>Request access below, then open the link on the device you&apos;ll listen on once approved.</li>
                 <li>Google Play installs the app and keeps it updated.</li>
               </ol>
             ) : (
               <ol className="list-decimal space-y-1 pl-5 text-body text-[var(--color-text-secondary)]">
-                <li>Download the APK below on your phone.</li>
+                <li>Download the APK below onto the Android device you&apos;ll listen on.</li>
                 <li>Open it and allow installs from your browser if asked.</li>
                 <li>Download again to update; it installs over the old build.</li>
               </ol>

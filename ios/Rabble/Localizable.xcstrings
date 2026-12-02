@@ -160,7 +160,7 @@
     "FOR YOU": {
       "extractionState": "manual"
     },
-    "Get a notification on this phone when the host goes on air.": {
+    "Get a notification when the host goes on air.": {
       "extractionState": "manual"
     },
     "Get notified whenever %@ goes on air, on any show, not just this one.": {
@@ -169,7 +169,7 @@
     "Get notified whenever %@ goes on air.": {
       "extractionState": "manual"
     },
-    "Go live from your phone": {
+    "Go live from anywhere": {
       "extractionState": "manual"
     },
     "Go off air": {

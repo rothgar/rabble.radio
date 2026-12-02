@@ -11,9 +11,9 @@ struct ToggleMicIntent: AppIntent {
     static var description = IntentDescription("Mute or unmute your microphone.")
 
     @Parameter(title: "Show")
-    var showId: String = ""
+    var showId: String
 
-    init() {}
+    init() { self.showId = "" }
     init(showId: String) { self.showId = showId }
 
     func perform() async throws -> some IntentResult {
@@ -27,9 +27,9 @@ struct LeaveShowIntent: AppIntent {
     static var description = IntentDescription("Leave the room.")
 
     @Parameter(title: "Show")
-    var showId: String = ""
+    var showId: String
 
-    init() {}
+    init() { self.showId = "" }
     init(showId: String) { self.showId = showId }
 
     func perform() async throws -> some IntentResult {

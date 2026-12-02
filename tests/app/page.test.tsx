@@ -108,6 +108,18 @@ describe('HomePage signed in', () => {
     expect(screen.getByTestId('home-on-air-empty')).toBeTruthy();
   });
 
+  it('hides On air now (not an empty state) when its only live show is already in For you', async () => {
+    const friend = { did: 'did:f', handle: 'f', displayName: null, avatarUrl: null };
+    m.getSpacesForUser.mockResolvedValue([LIVE]);
+    m.decoratePublicSpaces.mockImplementation(async (s: PublicSpace[]) =>
+      s.map((x) => ({ ...x, hostFollowed: false, followedInRoom: [friend] }))
+    );
+    render(await HomeBody());
+    expect(screen.getByTestId('home-for-you').querySelectorAll('[data-testid^="show-list-card-"]')).toHaveLength(1);
+    expect(screen.queryByTestId('home-on-air')).toBeNull();
+    expect(screen.queryByTestId('home-on-air-empty')).toBeNull();
+  });
+
   it('hides the viewer\'s own show and a blocked host\'s show from Popular, and the blocked host from the strip', async () => {
     const mine = show({ id: 'mine', title: 'My Replay', totalListeners: 100, host: { did: 'did:v', handle: 'viewer.test', displayName: null, avatarUrl: null } });
     const blockedShow = show({ id: 'blocked-show', title: 'Blocked Replay', totalListeners: 100, host: { did: 'did:blocked', handle: 'blocked.test', displayName: null, avatarUrl: null } });

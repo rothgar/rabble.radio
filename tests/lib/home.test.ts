@@ -50,8 +50,10 @@ describe('buildHomeSections', () => {
     const blocked = { did: 'did:blocked', handle: 'blocked', displayName: null, avatarUrl: null };
     const { popular, onAir, forYou } = buildHomeSections(
       [
-        show({ id: 'mine', host: me, totalListeners: 100 }),
-        show({ id: 'mine-live', isLive: true, status: 'live', host: me, hostFollowed: true, listenerCount: 5 }),
+        // Followed (not live): own-show exclusion from Popular must hold even though it's also a For you candidate.
+        show({ id: 'mine', host: me, hostFollowed: true, totalListeners: 100 }),
+        // Live (not followed): proves On air doesn't apply the own-show exclusion either.
+        show({ id: 'mine-live', isLive: true, status: 'live', host: me, listenerCount: 5 }),
         show({ id: 'blocked-show', host: blocked, totalListeners: 100 }),
         show({ id: 'other', totalListeners: 1 }),
       ],
@@ -60,6 +62,41 @@ describe('buildHomeSections', () => {
     );
     expect(popular.map((s) => s.id)).toEqual(['other']);
     expect(onAir.map((s) => s.id)).toEqual(['mine-live']);
-    expect(forYou.map((s) => s.id)).toEqual(['mine-live']);
+    expect(forYou.map((s) => s.id)).toEqual(['mine']);
+  });
+
+  it('never puts the same show in two sections', () => {
+    const friend = { did: 'did:f', handle: 'f', displayName: null, avatarUrl: null };
+    const { forYou, onAir, popular } = buildHomeSections([
+      // Off air and by a followed host: a For you candidate and a Popular candidate.
+      show({ id: 'replay-of-followed', hostFollowed: true, totalListeners: 50 }),
+      // On air and followed in the room: a For you candidate and an On air candidate.
+      show({ id: 'live-of-followed', isLive: true, status: 'live', followedInRoom: [friend], listenerCount: 4 }),
+      show({ id: 'plain-replay', totalListeners: 10 }),
+    ]);
+    const ids = [...forYou, ...onAir, ...popular].map((s) => s.id);
+    expect(ids).toEqual(['live-of-followed', 'replay-of-followed', 'plain-replay']);
+    expect(popular.map((s) => s.id)).toEqual(['plain-replay']);
+  });
+
+  it('keeps the On air empty state honest when the only live show went to For you', () => {
+    const friend = { did: 'did:f', handle: 'f', displayName: null, avatarUrl: null };
+    const { onAir, anyLive } = buildHomeSections([
+      show({ id: 'live-of-followed', isLive: true, status: 'live', followedInRoom: [friend] }),
+    ]);
+    expect(onAir).toEqual([]);
+    expect(anyLive).toBe(true);
+  });
+
+  it('falls Popular back to a For-you show that misses the For-you cap', () => {
+    const manyFollowed = Array.from({ length: 6 }, (_, i) =>
+      show({ id: `f${i}`, hostFollowed: true, totalListeners: 100 - i })
+    );
+    const { forYou, popular } = buildHomeSections([
+      ...manyFollowed,
+      show({ id: 'f6', hostFollowed: true, totalListeners: 1 }),
+    ]);
+    expect(forYou).toHaveLength(6);
+    expect(popular.map((s) => s.id)).toContain('f6');
   });
 });

@@ -534,27 +534,32 @@ to edge.
   real suite runs. Check that invariant still holds before seeding an open
   session here.
 
-## .github/workflows/deploy.yml (ios job: generic-destination archive needs a clean simulator list)
+## .github/workflows/deploy.yml (ios job: generic-destination archive diagnostics)
 
-- `xcrun simctl delete unavailable` runs on the hosted `xcode-27` runner only
-  (`if: vars.IOS_RUNNER == ''`), right after "Pick the newest Xcode", to clear
-  devices whose runtime the newly-selected Xcode doesn't actually have on disk
-  (a watchOS-27-0 pairing with runtime `(null)`, left by the image's
-  per-Xcode default device set): `xcodebuild archive -destination
-  'generic/platform=iOS'` has to resolve "Any iOS Device" against every
-  device simctl lists, and fails with "undefined_arch"/"is missing
-  operatingSystemVersion" if one of them is broken this way (issue #316).
-  `ios-tests`'s XCUITest run never hits this because it names one simulator
-  by destination instead of resolving generically. The skip for self-hosted
-  assumes the Mac mini keeps one Xcode and a clean device set — true today
-  per docs/DEPLOY.md, but nothing here enforces or tests it, since nothing in
-  this job ever runs against `IOS_RUNNER=self-hosted` in CI: if the mini ever
-  picks up a stale/unavailable device of its own (e.g. an Xcode upgrade drops
-  a runtime it still has a paired simulator for), this same archive failure
-  returns there with no signal until the next real deploy. Whoever next
-  touches this job should either make the prune unconditional (it is a no-op
-  with nothing to delete) or confirm the mini's device set is actually clean
-  before trusting the self-hosted skip again.
+- The `xcrun simctl delete unavailable` step this section used to describe
+  (added for issue #316) was removed in #336: the triage on that issue found
+  it logged zero nil-architecture devices on the runs it was credited with
+  fixing, and the archive failed identically with or without it, so the
+  nil-architecture device set was never the cause. The real archive failure
+  is still open — `ios/scripts/testflight.sh`'s `xcodebuild archive` was
+  piping through a lossy `grep` and swallowing its exit status with
+  `|| true`, so no run ever logged the actual `error:` line. #336 fixed the
+  diagnostics (a `-resultBundlePath` and the real exit code, plus the
+  `.xcresult` uploaded as an artifact like `ios-tests` already does) without
+  touching the archive step itself; whoever reads the next failing
+  `ios/**` deploy's uploaded `.xcresult` is the one who finds the actual
+  cause.
+
+## ios/scripts/testflight.sh (zsh `pipestatus` after a `||` fallback)
+
+- Don't read `$pipestatus` after a pipeline that ends `| grep ... || true`
+  (or any `|| <fallback command>`): in zsh, running the fallback is itself a
+  one-element pipeline, so it overwrites `$pipestatus` with its own exit
+  code (`true` → 0) before the next line can read it — a failing
+  `xcodebuild` silently reports success. Found while fixing #336, where this
+  was exactly the bug the diagnostics fix was meant to remove, just moved
+  into the fix itself. Bracket the pipeline in `set +e` / `set -e` instead
+  and read `$pipestatus[1]` right after, with no `||` anywhere in between.
 
 ## src/app/.well-known/security.txt/route.ts (EXPIRES staleness)
 

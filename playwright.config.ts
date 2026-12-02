@@ -11,6 +11,17 @@ const systemChromium = (() => {
 
 export default defineConfig({
   testDir: './tests/e2e',
+  // The webServer below only waits on '/' before the suite starts: '/show/[id]'
+  // and the join route are each still cold the first time a test hits them
+  // (Next dev compiles per-route, and createRoom() in src/lib/livekit.ts pays
+  // for its first round trip to LiveKit too — the same cost deploy.yml's
+  // ios-tests job warms up explicitly before XCTest boots, issue #212). A CI
+  // step could start `pnpm dev` itself and curl-warm those routes ahead of
+  // time (reuseExistingServer below would let this webServer reuse it, no
+  // port collision), but a retry is simpler: it hits the route already
+  // compiled from the failed attempt, same as deploy.yml's own warm()
+  // retries.
+  retries: process.env.CI ? 2 : 0,
   use: {
     baseURL: 'http://localhost:3000',
     launchOptions: systemChromium ? { executablePath: systemChromium } : undefined,

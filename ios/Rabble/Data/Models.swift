@@ -517,3 +517,4 @@ struct UserSummary: Decodable, Hashable {
 struct UsersResponse: Decodable { var users: [UserSummary] = [] }
 struct RemindResponse: Decodable { var reminded: Bool? }
 struct FollowResponse: Decodable { var following: Bool? }
+struct DeviceRegistrationResponse: Decodable { var count: Int = 0 }

@@ -33,7 +33,9 @@ enum Reminders {
     }
 
     static func requestPermission() async -> Bool {
-        (try? await UNUserNotificationCenter.current().requestAuthorization(options: [.alert, .sound])) ?? false
+        let granted = (try? await UNUserNotificationCenter.current().requestAuthorization(options: [.alert, .sound])) ?? false
+        if granted { Push.registerForRemoteNotifications() }
+        return granted
     }
 
     static func canPost() async -> Bool {

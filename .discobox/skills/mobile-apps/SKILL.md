@@ -22,7 +22,7 @@ mobile-only route.
 | Room state | inside `ui/ShowScreen.kt` (`RoomState`) | `Views/ShowModel.swift` (`ShowModel`, `ConnectedRoom`) |
 | Navigation | `MainActivity.kt` (`NavHost`, `Routes`) | `Views/Navigation.swift` (`Route`, `Navigator`) |
 | Audio | LiveKit Android SDK | LiveKit Swift SDK; `Views/Players.swift` for music and replay |
-| Reminders | `Reminders.kt` (WorkManager, every 15 min) | `Reminders.swift` (BGAppRefresh + foreground) |
+| Reminders | `Reminders.kt` (WorkManager, every 15 min; push pending, issue #375) | `Reminders.swift` (FCM push via `Push.swift`, BGAppRefresh + foreground poll as fallback) |
 | Feedback | `ui/FeedbackDialog.kt`, `data/Diagnostics.kt` | `Views/FeedbackView.swift`, `Data/Diagnostics.swift` |
 | Sign-in | `ui/LoginScreen.kt` (WebView) | `Views/LoginView.swift` (WKWebView) |
 
@@ -92,7 +92,7 @@ follow-up issue labelled for the other platforms (repository rule).
 | Music | `PATCH /api/spaces/<id>` `{musicMood}` (host) | show refresh | Pre-show mood picker (host, off air). Each phone plays the mood's tracks (`/music/<file>`, list in `Music.kt` / `Music.swift`) locally and yields when someone publishes audio; nothing enters the room or the recording. |
 | Show details | `PATCH /api/spaces/<id>` `{title, description, tags}` (host) | show refresh | Tags are the fixed category list in `src/lib/tags.ts`, mirrored in `Tags.kt` / `Tags` in `Theme.swift`. |
 | Replay | `GET /api/spaces/<id>` → `replay.audioUrl` | – | Native audio player with the clock format `m:ss` / `h:mm:ss`. |
-| Notify me | `POST /api/spaces/<id>/remind` `{on}`; `GET /api/me/reminders?due=1` | polled | The server keeps reminders. The app polls on a 15-minute floor plus on foreground, posts a local notification per due show, tapping it opens the room. A `🔔` suffix on the card pill marks reminded shows. |
+| Notify me | `POST /api/spaces/<id>/remind` `{on}`; `GET /api/me/reminders?due=1` | polled; iOS also gets FCM push (`POST`/`DELETE /api/push/device`, issue #374, #376) | The server keeps reminders and pushes to every registered device when a show it cares about goes on air. iOS registers its FCM token (`Push.swift`) once notification permission is granted; the existing `UNUserNotificationCenterDelegate` displays the push and routes a tap to the room from `showId` the same as a local reminder, in any app state. The 15-minute-floor-plus-foreground poll still runs as the fallback. Android still polls only (issue #375). A `🔔` suffix on the card pill marks reminded shows. |
 | Feedback | `POST /api/feedback` | – | Context shape above. Keep the keys stable: the feedback-intake skill and the admin page read them. |
 | Theme | local preference | – | System / Light / Dark cycling in that order. Keys: web `rabble-theme`, Android prefs `theme`, iOS `@AppStorage("appearance")`. |
 | Profiles | `GET /api/users?identities=` | – | Resolve LiveKit identities to names and avatars in one batch per membership change; never per tile. |

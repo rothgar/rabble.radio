@@ -105,6 +105,12 @@ room UI, reactions, raised hands and stage controls are all in it.
 
 ## Screenshots (headless Chromium)
 
+For a flow `pnpm test:e2e` already covers (home, below), run that instead of
+screenshotting by hand: `playwright.config.ts` drives the box's own
+`chromium` against the `web` boot service and checks both light and dark in
+one run. Reach for manual screenshots for everything the suite doesn't cover
+yet.
+
 `chromium` is installed in the box (the `browser` feature; if it is not there
 yet, wait a minute). Phone width first, then desktop; light and dark:
 
@@ -115,9 +121,7 @@ shot() { # shot OUT.png URL [extra chromium flags]
     --window-size=390,844 --virtual-time-budget=8000 \
     --screenshot="$out" "$@" "$url" 2>/dev/null
 }
-shot /tmp/home-light.png http://localhost:3000/
-shot /tmp/home-dark.png  http://localhost:3000/ --force-dark-mode
-shot /tmp/show.png       "http://localhost:3000/show/$(pnpm exec wrangler d1 execute rabble-dev --local --json --command "select id from Space limit 1" | jq -r '.[0].results[0].id')"
+shot /tmp/show.png "http://localhost:3000/show/$(pnpm exec wrangler d1 execute rabble-dev --local --json --command "select id from Space limit 1" | jq -r '.[0].results[0].id')"
 ```
 
 Then read the PNGs (your harness shows images) and check what the issue is

@@ -108,6 +108,15 @@ model Space {
   /// watcher's retry limit, `announcedAt` is stamped anyway so a broken
   /// credential cannot keep retrying forever.
   announceAttempts Int @default(0)
+  /// Who may join this show's room (issue #331): "public" (default, anyone),
+  /// "followers" (only people who follow the host on Bluesky), "following"
+  /// (only people the host follows) or "invited" (only the DIDs named in
+  /// ShowInvite). Checked at join time
+  /// (src/lib/audience.ts#canJoinRestrictedSpace); anonymous listeners are
+  /// never admitted to a non-"public" show. A non-"public" show is also kept
+  /// out of search, the show list and the public leaderboards
+  /// (visibleSpacesWhere in src/lib/spaces.ts) and cannot be scheduled.
+  audience       String    @default("public")
   createdAt      DateTime  @default(now())
   updatedAt      DateTime  @updatedAt
 
@@ -122,6 +131,7 @@ model Space {
   blocks     StageBlock[]
   reminders  ShowReminder[]
   followers  ShowFollow[]
+  showInvites ShowInvite[]
 
   @@index([hostId])
   @@index([isLive])
@@ -427,6 +437,23 @@ model ShowReminder {
   did        String
   createdAt  DateTime  @default(now())
   notifiedAt DateTime?
+
+  space Space @relation(fields: [spaceId], references: [id], onDelete: Cascade)
+
+  @@id([spaceId, did])
+  @@index([did])
+}
+
+/// A host's named allowlist entry for an "invited"-audience show (issue
+/// #331): the DID the host invited, chosen via the typeahead at invite
+/// time. `handle` is a display-label snapshot only — admission
+/// (`canJoinRestrictedSpace`, src/lib/audience.ts) keys off `did`, never
+/// `handle`, so a later Bluesky handle change can't let someone else in.
+model ShowInvite {
+  spaceId   String
+  did       String
+  handle    String?
+  createdAt DateTime @default(now())
 
   space Space @relation(fields: [spaceId], references: [id], onDelete: Cascade)
 

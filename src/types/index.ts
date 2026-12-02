@@ -117,4 +117,14 @@ export interface PublicSpace {
   showFollowed?: boolean;
   /** Signed-in viewers: people they follow who are in the room right now. */
   followedInRoom?: PublicHost[];
+  /** Who may join (issue #331): "public" (default), "followers", "following" or "invited". */
+  audience?: string;
+  /** Host-only: the named allowlist for an "invited" show. */
+  inviteDids?: ShowInviteEntry[];
+}
+
+/** One entry in an "invited"-audience show's allowlist (issue #331). */
+export interface ShowInviteEntry {
+  did: string;
+  handle: string | null;
 }

@@ -54,9 +54,14 @@ struct MeView: View {
     }
 
     private func logout() {
-        env.session.clear()
-        env.sessionVersion += 1
-        nav.popToRoot()
+        Task {
+            // Forget the device's token before the session cookie clears:
+            // the unregister route is signed-in only.
+            await Push.unregister(api: env.api)
+            env.session.clear()
+            env.sessionVersion += 1
+            nav.popToRoot()
+        }
     }
 
     /// Reopen `showId` (or the default show when nil) and jump into it.

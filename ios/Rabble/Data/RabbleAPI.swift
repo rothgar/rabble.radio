@@ -169,6 +169,19 @@ final class RabbleAPI {
         try await request(DueRemindersResponse.self, path: "/api/me/reminders?due=1").due
     }
 
+    /// Register this device's FCM token for push (issue #376). Returns how many devices the account now has.
+    @discardableResult
+    func registerDevice(token: String, platform: String, appVersion: String?) async throws -> Int {
+        var body: [String: Any] = ["token": token, "platform": platform]
+        if let appVersion { body["appVersion"] = appVersion }
+        return try await request(DeviceRegistrationResponse.self, path: "/api/push/device", method: "POST", json: body).count
+    }
+
+    /// Forget a device's FCM token. Call this before the session cookie is cleared on log out: the route is signed-in only.
+    func unregisterDevice(token: String) async throws {
+        _ = try await raw(path: "/api/push/device", method: "DELETE", json: ["token": token])
+    }
+
     /// Admin only: platform overview counts and the user list to moderate. 404s for non-admins.
     func adminOverview() async throws -> AdminOverviewResponse {
         try await request(AdminOverviewResponse.self, path: "/api/admin/overview")

@@ -12,6 +12,12 @@ packages:
   LiveKit:
     url: https://github.com/livekit/client-sdk-swift
     from: "2.0.0"
+  Firebase:
+    url: https://github.com/firebase/firebase-ios-sdk
+    # Pinned exact, not a `from:` range like LiveKit's: a transitive bump
+    # resolving over SPM slows `ios-tests` (docs/DEPLOY.md's Mac mini SPM
+    # cache is the mitigation), so a bump is a deliberate PR, not a surprise.
+    exactVersion: "13.2.0"
 settings:
   base:
     SWIFT_VERSION: "5.9"
@@ -29,6 +35,10 @@ targets:
     dependencies:
       - package: LiveKit
         product: LiveKit
+      - package: Firebase
+        product: FirebaseCore
+      - package: Firebase
+        product: FirebaseMessaging
       - target: RabbleWidgets
         embed: true
         codeSign: true
@@ -38,7 +48,7 @@ targets:
         CFBundleDisplayName: Rabble
         UILaunchScreen: { UIColorName: LaunchBackground }
         UIAppFonts: [Fraunces72ptSoft-Black.ttf, Inter-Regular.ttf, Inter-Medium.ttf, Inter-SemiBold.ttf, Inter-Bold.ttf]
-        UIBackgroundModes: [audio, fetch]
+        UIBackgroundModes: [audio, fetch, remote-notification]
         BGTaskSchedulerPermittedIdentifiers: [radio.rabble.ios.reminders]
         NSMicrophoneUsageDescription: Rabble uses the microphone when you speak on stage.
         # Never used, but the LiveKit SDK links AVCaptureDevice and App Store
@@ -56,6 +66,7 @@ targets:
     settings:
       base:
         PRODUCT_BUNDLE_IDENTIFIER: radio.rabble.ios
+        CODE_SIGN_ENTITLEMENTS: Config/Rabble.entitlements
         RABBLE_BASE_URL: https://rabble.radio
         # Sent as X-Rabble-App-Secret on POST /api/crashes (issue #184), which
         # the server checks against its own CRASH_REPORT_SECRET once the

@@ -11,7 +11,7 @@ struct LoginView: View {
 
     var body: some View {
         NavigationStack {
-            LoginWebView(baseURL: env.baseURL, session: env.session, onDone: onDone)
+            LoginWebView(baseURL: env.baseURL, session: env.session, api: env.api, onDone: onDone)
                 .ignoresSafeArea(edges: .bottom)
                 .navigationTitle("Sign in with Bluesky")
                 .navigationBarTitleDisplayMode(.inline)
@@ -26,6 +26,7 @@ struct LoginView: View {
 struct LoginWebView: UIViewRepresentable {
     let baseURL: URL
     let session: SessionStore
+    let api: RabbleAPI
     let onDone: () -> Void
 
     func makeCoordinator() -> Coordinator { Coordinator(self) }
@@ -54,6 +55,7 @@ struct LoginWebView: UIViewRepresentable {
                 await parent.session.sync(from: webView.configuration.websiteDataStore.httpCookieStore)
                 if !done, parent.session.hasSession {
                     done = true
+                    Push.sync(api: parent.api, session: parent.session)
                     parent.onDone()
                 }
             }

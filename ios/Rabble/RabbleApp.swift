@@ -15,6 +15,7 @@ struct RabbleApp: App {
         Diagnostics.start()
         CrashReporter.install()
         Reminders.register(env: env)
+        Push.start(api: env.api, session: env.session)
         Task { @MainActor in
             await CrashReporter.sendPendingReport(env: env)
         }
@@ -29,7 +30,17 @@ struct RabbleApp: App {
         }
         .onChange(of: scenePhase) { _, phase in
             if phase == .active {
-                Task { await Reminders.poll(env: env) }
+                Task {
+                    await Reminders.poll(env: env)
+                    // Notification permission can already be granted outside
+                    // requestPermission() itself — from a previous install, iOS
+                    // Settings, or (every installed user) the pre-existing
+                    // local-only reminders. registerForRemoteNotifications()
+                    // is cheap and idempotent, so check again on every
+                    // foreground rather than only at the moment permission is
+                    // freshly granted.
+                    if await Reminders.canPost() { Push.registerForRemoteNotifications() }
+                }
             } else if phase == .background {
                 Reminders.schedule()
             }
@@ -75,11 +86,24 @@ final class AppDelegate: NSObject, UIApplicationDelegate, UNUserNotificationCent
         return true
     }
 
+    func application(_ application: UIApplication, didRegisterForRemoteNotificationsWithDeviceToken deviceToken: Data) {
+        guard let env = AppDelegate.env else { return }
+        Push.didRegister(apnsToken: deviceToken, api: env.api, session: env.session)
+    }
+
+    func application(_ application: UIApplication, didFailToRegisterForRemoteNotificationsWithError error: Error) {
+        Diagnostics.event("push_apns_registration_failed", error.localizedDescription)
+    }
+
     func userNotificationCenter(_ center: UNUserNotificationCenter, didReceive response: UNNotificationResponse) async {
         let showId = response.notification.request.content.userInfo[Reminders.showIdKey] as? String
         await MainActor.run { AppDelegate.env?.pendingShowId = showId }
     }
 
+    /// Already covers an FCM-delivered push (issue #376) in every app state:
+    /// once it reaches the device as APNs with an alert, UNUserNotificationCenter
+    /// treats it exactly like the local reminder notification below, no
+    /// Firebase-side foreground handling needed.
     func userNotificationCenter(_ center: UNUserNotificationCenter, willPresent notification: UNNotification) async -> UNNotificationPresentationOptions {
         [.banner, .sound]
     }

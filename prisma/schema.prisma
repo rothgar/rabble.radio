@@ -523,6 +523,22 @@ model PushSubscription {
   @@index([did])
 }
 
+/// An Android or iOS app's FCM registration (one per device per user),
+/// sent through the same sendPushToUser fan-out as PushSubscription and
+/// subject to the same failure-counting and unregistered-token cleanup.
+model DeviceToken {
+  id         String    @id @default(cuid())
+  did        String
+  token      String    @unique
+  platform   String
+  appVersion String?
+  failures   Int       @default(0)
+  createdAt  DateTime  @default(now())
+  lastUsedAt DateTime?
+
+  @@index([did])
+}
+
 /// Cached Bluesky follow list for a signed-in user (DIDs as a JSON array),
 /// refreshed from the public AppView at most once an hour. Lets the home
 /// page surface shows by people they follow and rooms their follows are in.

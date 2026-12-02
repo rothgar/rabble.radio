@@ -9,6 +9,9 @@ const m = vi.hoisted(() => ({
   removeSubscription: vi.fn(),
   countSubscriptions: vi.fn(),
   vapidPublicKey: vi.fn(),
+  saveDeviceToken: vi.fn(),
+  removeDeviceToken: vi.fn(),
+  countDeviceTokens: vi.fn(),
 }));
 
 vi.mock('@/lib/session', () => ({ getCurrentUser: m.getCurrentUser }));
@@ -20,12 +23,16 @@ vi.mock('@/lib/push', async () => {
     removeSubscription: m.removeSubscription,
     countSubscriptions: m.countSubscriptions,
     vapidPublicKey: m.vapidPublicKey,
+    saveDeviceToken: m.saveDeviceToken,
+    removeDeviceToken: m.removeDeviceToken,
+    countDeviceTokens: m.countDeviceTokens,
   };
 });
 vi.mock('@/lib/db', () => ({ prisma: {} }));
 
 import { GET as vapidGet } from '@/app/api/push/vapid/route';
 import { DELETE, GET, POST } from '@/app/api/push/subscribe/route';
+import { DELETE as deviceDelete, POST as devicePost } from '@/app/api/push/device/route';
 
 const USER = { did: 'did:plc:a', handle: 'alice.test' };
 const SUB = { endpoint: 'https://push.example/abc', keys: { p256dh: 'p', auth: 'a' }, expirationTime: null };
@@ -37,12 +44,21 @@ function req(method: string, body?: unknown): NextRequest {
   });
 }
 
+function deviceReq(method: string, body?: unknown): NextRequest {
+  return new NextRequest('http://localhost/api/push/device', {
+    method,
+    ...(body !== undefined ? { body: JSON.stringify(body), headers: { 'content-type': 'application/json' } } : {}),
+  });
+}
+
 beforeEach(() => {
   vi.clearAllMocks();
   m.getCurrentUser.mockResolvedValue(USER);
   m.vapidPublicKey.mockReturnValue('pub');
   m.countSubscriptions.mockResolvedValue(1);
   m.saveSubscription.mockResolvedValue({ id: 's1' });
+  m.countDeviceTokens.mockResolvedValue(1);
+  m.saveDeviceToken.mockResolvedValue({ id: 'd1' });
 });
 
 describe('GET /api/push/vapid', () => {
@@ -83,5 +99,33 @@ describe('/api/push/subscribe', () => {
     m.removeSubscription.mockResolvedValue(1);
     expect(await (await DELETE(req('DELETE', { endpoint: SUB.endpoint }))).json()).toEqual({ removed: 1 });
     expect(await (await GET()).json()).toEqual({ count: 1 });
+  });
+});
+
+describe('/api/push/device', () => {
+  it('requires a session on every method', async () => {
+    m.getCurrentUser.mockResolvedValue(null);
+    expect((await devicePost(deviceReq('POST', { token: 't', platform: 'android' }))).status).toBe(401);
+    expect((await deviceDelete(deviceReq('DELETE', { token: 't' }))).status).toBe(401);
+  });
+
+  it('registers a valid device token', async () => {
+    const res = await devicePost(deviceReq('POST', { token: 't', platform: 'android', appVersion: '1.0' }));
+    expect(res.status).toBe(200);
+    expect(await res.json()).toEqual({ id: 'd1', count: 1 });
+    expect(m.saveDeviceToken).toHaveBeenCalledWith(USER.did, { token: 't', platform: 'android', appVersion: '1.0' });
+  });
+
+  it('rejects bad bodies', async () => {
+    expect((await devicePost(deviceReq('POST', { token: 't', platform: 'windows' }))).status).toBe(400);
+    expect((await devicePost(deviceReq('POST', { platform: 'android' }))).status).toBe(400);
+    expect((await devicePost(new NextRequest('http://localhost/x', { method: 'POST', body: '{' }))).status).toBe(400);
+    expect((await deviceDelete(deviceReq('DELETE', {}))).status).toBe(400);
+  });
+
+  it('removes a device token and reports the count', async () => {
+    m.removeDeviceToken.mockResolvedValue(1);
+    expect(await (await deviceDelete(deviceReq('DELETE', { token: 't' }))).json()).toEqual({ removed: 1 });
+    expect(m.removeDeviceToken).toHaveBeenCalledWith(USER.did, 't');
   });
 });

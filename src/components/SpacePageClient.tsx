@@ -465,7 +465,7 @@ export function SpacePageClient({
               void onJoin();
             }}
             disabled={joining}
-            className="inline-flex min-h-touch items-center justify-center self-start rounded-[var(--radius-md)] border border-[var(--color-border-strong)] px-4 text-sm font-medium text-[var(--color-text)] hover:bg-[var(--color-surface-raised)] disabled:opacity-50"
+            className="inline-flex min-h-touch items-center justify-center self-start rounded-[var(--radius-md)] border border-[var(--color-border-strong)] px-4 text-sm font-medium text-[var(--color-text)] transition-colors duration-150 hover:bg-[var(--color-surface-raised)] active:opacity-80 disabled:opacity-50"
             data-testid="join-button"
           >
             {joining ? 'Opening…' : 'Open the studio'}
@@ -617,14 +617,14 @@ export function SpacePageClient({
               void onJoin();
             }}
             disabled={joining}
-            className="inline-flex min-h-touch items-center justify-center rounded-[var(--radius-md)] bg-[var(--color-accent)] px-4 text-sm font-semibold text-white hover:bg-[var(--color-accent-hover)] disabled:opacity-50"
+            className="inline-flex min-h-touch items-center justify-center rounded-[var(--radius-md)] bg-[var(--color-accent)] px-4 text-sm font-semibold text-white transition-colors duration-150 hover:bg-[var(--color-accent-hover)] active:opacity-80 disabled:opacity-50"
             data-testid="listen-button"
           >
             {joining ? 'Connecting…' : 'Listen'}
           </button>
           <a
             href={`/login?next=${encodeURIComponent(`/show/${spaceId}`)}`}
-            className="inline-flex min-h-touch items-center justify-center rounded-[var(--radius-md)] border border-[var(--color-border-strong)] px-4 text-sm font-medium text-[var(--color-text)] hover:bg-[var(--color-surface-raised)]"
+            className="inline-flex min-h-touch items-center justify-center rounded-[var(--radius-md)] border border-[var(--color-border-strong)] px-4 text-sm font-medium text-[var(--color-text)] transition-colors duration-150 hover:bg-[var(--color-surface-raised)] active:opacity-80"
             data-testid="space-signin-link"
           >
             Sign in
@@ -661,7 +661,7 @@ export function SpacePageClient({
               void onJoin();
             }}
             disabled={joining}
-            className="rounded-[var(--radius-md)] bg-[var(--color-accent)] px-4 py-2 text-sm font-medium text-white hover:bg-[var(--color-accent-hover)] disabled:opacity-50"
+            className="rounded-[var(--radius-md)] bg-[var(--color-accent)] px-4 py-2 text-sm font-medium text-white transition-colors duration-150 hover:bg-[var(--color-accent-hover)] active:opacity-80 disabled:opacity-50"
             data-testid="join-button"
           >
             {joining ? 'Joining…' : 'Join the show'}

@@ -42,7 +42,7 @@ export interface BottomControlBarProps {
  * length, with centered, truncated text so nothing misaligns on mobile.
  */
 const ACTION_BTN =
-  'inline-flex min-h-touch min-w-0 flex-1 items-center justify-center gap-2 rounded-full px-3 py-2 text-sm font-semibold transition-colors focus:outline-none focus-visible:ring-2 focus-visible:ring-[var(--color-accent)]';
+  'inline-flex min-h-touch min-w-0 flex-1 items-center justify-center gap-2 rounded-full px-3 py-2 text-sm font-semibold transition-colors duration-150 active:opacity-80 focus:outline-none focus-visible:ring-2 focus-visible:ring-[var(--color-accent)]';
 
 const ACTION_BTN_SECONDARY =
   'border border-[var(--color-divider)] bg-[var(--color-surface)] text-[var(--color-text)] hover:bg-[var(--color-ink-muted)]';

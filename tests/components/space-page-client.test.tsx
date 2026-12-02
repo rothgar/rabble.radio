@@ -423,6 +423,59 @@ describe('SpacePageClient scheduled and replay branches', () => {
   });
 });
 
+describe('SpacePageClient button press/hover feedback (DESIGN.md Motion & Micro-interaction)', () => {
+  it('gives the host "Open the studio" button hover/press transition classes', () => {
+    renderPage(
+      <SpacePageClient
+        {...baseProps()}
+        isHost
+        isLive={false}
+        status="active"
+        replay={{
+          recordingId: 'rec1',
+          audioUrl: '/api/recordings/rec1/audio',
+          contentType: 'audio/mp4',
+          startedAt: '2026-11-07T00:00:00.000Z',
+          endedAt: null,
+          durationSeconds: null,
+          sizeBytes: null,
+        }}
+      />
+    );
+    const className = screen.getByTestId('join-button').className;
+    expect(className).toContain('transition-colors');
+    expect(className).toContain('active:opacity-80');
+  });
+
+  it('gives the "Join the show" button hover/press transition classes', async () => {
+    renderPage(<SpacePageClient {...baseProps()} isHost={false} />);
+    await waitFor(() => {
+      expect(screen.getByTestId('join-button')).toBeInTheDocument();
+    });
+    const className = screen.getByTestId('join-button').className;
+    expect(className).toContain('transition-colors');
+    expect(className).toContain('active:opacity-80');
+  });
+
+  it('gives the anonymous "Listen" button hover/press transition classes', () => {
+    renderPage(
+      <SpacePageClient {...baseProps()} isAuthenticated={false} isHost={false} />
+    );
+    const className = screen.getByTestId('listen-button').className;
+    expect(className).toContain('transition-colors');
+    expect(className).toContain('active:opacity-80');
+  });
+
+  it('gives the adjacent "Sign in" link the same hover/press transition classes', () => {
+    renderPage(
+      <SpacePageClient {...baseProps()} isAuthenticated={false} isHost={false} />
+    );
+    const className = screen.getByTestId('space-signin-link').className;
+    expect(className).toContain('transition-colors');
+    expect(className).toContain('active:opacity-80');
+  });
+});
+
 describe('SpacePageClient tip redirect', () => {
   it('shows a thank-you banner once and strips ?tip=success from the URL', () => {
     window.history.replaceState({}, '', '/show/sp-auto-join?tip=success');

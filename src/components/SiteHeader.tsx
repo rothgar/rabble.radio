@@ -10,11 +10,23 @@ import { ThemeToggle } from '@/components/ThemeToggle';
 import { AppInstallBanner } from '@/components/AppInstallBanner';
 import { Button, Wordmark } from '@/components/ui';
 
-interface Me {
+export interface Me {
   did: string;
   handle: string;
   displayName?: string | null;
   avatarUrl?: string | null;
+}
+
+export interface SiteHeaderProps {
+  /**
+   * The signed-in user as already known server-side when this page was
+   * rendered (from the same session cookie), or `null` for a confirmed
+   * anonymous visitor. Omitted on a page that can't read the session itself
+   * (src/app/show/[id]/page.tsx stays a client component to avoid bundling
+   * Prisma into it, see that file): the header then starts out not knowing
+   * either way and waits for `/api/me`.
+   */
+  initialMe?: Me | null;
 }
 
 /**
@@ -22,24 +34,41 @@ interface Me {
  * brand and navigation, plus the signed-in user's profile picture with a
  * logout menu (or a sign-in action when anonymous).
  */
-export function SiteHeader(): ReactElement {
-  const [me, setMe] = useState<Me | null>(null);
+export function SiteHeader({ initialMe }: SiteHeaderProps = {}): ReactElement {
+  const [me, setMe] = useState<Me | null | undefined>(initialMe);
 
   useEffect(() => {
     let cancelled = false;
+
+    type FetchResult = { known: false } | { known: true; me: Me | null };
+
+    const toResult = async (res: Response): Promise<FetchResult> => {
+      if (res.status === 401) return { known: true, me: null };
+      // A 404 (session cookie's DID has no User row, e.g. #359) or a
+      // 5xx says nothing about whether this visitor is signed in — only a
+      // 401 does. Leave whatever's already known (the server seed, or
+      // still pending) alone rather than flipping it to "Sign in".
+      if (!res.ok) return { known: false };
+      const data: Me = await res.json();
+      return { known: true, me: data };
+    };
+
     fetch('/api/me', { credentials: 'include' })
-      .then((res) => (res.status === 401 ? null : res.json()))
-      .then((data: Me | null) => {
-        if (cancelled) return;
+      .then(toResult)
+      .then((result) => {
+        if (cancelled || !result.known) return;
+        const data = result.me;
         setMe(data && data.did && data.handle ? data : null);
       })
       .catch(() => {
-        if (!cancelled) setMe(null);
+        // Network error: unrelated to session validity, keep what we know.
       });
     return () => {
       cancelled = true;
     };
   }, []);
+
+  const pending = me === undefined;
 
   return (
     <>
@@ -58,7 +87,7 @@ export function SiteHeader(): ReactElement {
       <nav className="flex items-center gap-3">
         <ThemeToggle />
         <FeedbackButton className="hidden sm:inline-flex" />
-        {me ? (
+        {pending ? null : me ? (
           <>
             <StartShowButton size="sm" />
             <UserMenu

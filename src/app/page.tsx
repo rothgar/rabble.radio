@@ -17,7 +17,7 @@ import { buildHomeSections } from '@/lib/home';
 import { getTopHosts, type TopHost } from '@/lib/hosts';
 import { getBlockedDids } from '@/lib/blocks';
 import { primaryTagOf, YOUTUBE_CATEGORIES } from '@/lib/tags';
-import { SiteHeader } from '@/components/SiteHeader';
+import { SiteHeader } from '@/components/SiteHeaderServer';
 import { Footer } from '@/components/Footer';
 import { StartShowButton } from '@/components/StartShowButton';
 import { ShowListCard } from '@/components/ShowListCard';

@@ -7,7 +7,7 @@
 
 import type { Metadata } from 'next';
 import type { ReactElement } from 'react';
-import { SiteHeader } from '@/components/SiteHeader';
+import { SiteHeader } from '@/components/SiteHeaderServer';
 import { AndroidBetaSignup } from '@/components/AndroidBetaSignup';
 import { Button, Card, PageLayout } from '@/components/ui';
 import { ANDROID_APK_PATH, ANDROID_PLAY_URL, TESTFLIGHT_URL, appLinkFor } from '@/lib/apps';

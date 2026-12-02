@@ -49,7 +49,7 @@ vi.mock('@/lib/recording', () => ({
 vi.mock('@/lib/feed-token', () => ({
   getOrCreateFollowingFeedToken: m.getOrCreateFollowingFeedToken,
 }));
-vi.mock('@/components/SiteHeader', () => ({
+vi.mock('@/components/SiteHeaderServer', () => ({
   SiteHeader: () => <header data-testid="site-header" />,
 }));
 vi.mock('@/components/StartShowButton', () => ({

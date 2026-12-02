@@ -22,7 +22,7 @@ vi.mock('@/lib/session', () => ({
   getCurrentUser: mockGetCurrentUser,
 }));
 
-vi.mock('@/components/SiteHeader', () => ({
+vi.mock('@/components/SiteHeaderServer', () => ({
   SiteHeader: () => <header data-testid="site-header" />,
 }));
 

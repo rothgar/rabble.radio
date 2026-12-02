@@ -17,7 +17,7 @@ import { getCurrentUser } from '@/lib/session';
 import { decoratePublicSpaces } from '@/lib/space-extras';
 import { CATEGORY_PROMPTS, isValidTag, YOUTUBE_CATEGORIES } from '@/lib/tags';
 import { StationShowCard } from '@/components/StationShowCard';
-import { SiteHeader } from '@/components/SiteHeader';
+import { SiteHeader } from '@/components/SiteHeaderServer';
 import { Footer } from '@/components/Footer';
 import { PageLayout } from '@/components/ui';
 

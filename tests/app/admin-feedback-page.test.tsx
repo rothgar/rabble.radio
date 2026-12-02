@@ -15,7 +15,7 @@ const { mockGetCurrentUser, mockListFeedback, mockIsAdmin, mockNotFound } = vi.h
 vi.mock('@/lib/session', () => ({ getCurrentUser: mockGetCurrentUser }));
 vi.mock('@/lib/feedback', () => ({ listFeedback: mockListFeedback, isFeedbackAdmin: mockIsAdmin }));
 vi.mock('next/navigation', () => ({ notFound: mockNotFound }));
-vi.mock('@/components/SiteHeader', () => ({ SiteHeader: () => <header data-testid="site-header" /> }));
+vi.mock('@/components/SiteHeaderServer', () => ({ SiteHeader: () => <header data-testid="site-header" /> }));
 
 import AdminFeedbackPage from '@/app/admin/feedback/page';
 

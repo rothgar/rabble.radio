@@ -9,7 +9,7 @@ import type { ReactElement } from 'react';
 import { getCurrentUser } from '@/lib/session';
 import { isReportAdmin, listReports, type ReportRow } from '@/lib/reports';
 import { formatUtcDateTime } from '@/lib/format';
-import { SiteHeader } from '@/components/SiteHeader';
+import { SiteHeader } from '@/components/SiteHeaderServer';
 import { Card, PageLayout } from '@/components/ui';
 
 export const dynamic = 'force-dynamic';

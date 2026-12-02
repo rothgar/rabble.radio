@@ -25,8 +25,8 @@ vi.mock('@/lib/session', () => ({
   getCurrentUser: mockGetCurrentUser,
 }));
 
-// SiteHeader is a client component that calls /api/me on mount.
-vi.mock('@/components/SiteHeader', () => ({
+// SiteHeader reads the session itself; isolate this page's test from it.
+vi.mock('@/components/SiteHeaderServer', () => ({
   SiteHeader: () => <header data-testid="site-header" />,
 }));
 

@@ -72,7 +72,7 @@ describe('prefers-reduced-motion: reduce', () => {
     vi.doMock('@/lib/space-extras', () => ({ decoratePublicSpaces: vi.fn() }));
     vi.doMock('@/lib/hosts', () => ({ getTopHosts: vi.fn() }));
     vi.doMock('@/lib/blocks', () => ({ getBlockedDids: vi.fn() }));
-    vi.doMock('@/components/SiteHeader', () => ({ SiteHeader: () => null }));
+    vi.doMock('@/components/SiteHeaderServer', () => ({ SiteHeader: () => null }));
     vi.doMock('@/components/StartShowMenu', () => ({ StartShowMenu: () => null }));
     vi.doMock('@/components/SearchBox', () => ({ SearchBox: () => null }));
     const { HomeSkeleton } = await import('@/app/page');

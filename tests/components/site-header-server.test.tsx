@@ -1,0 +1,54 @@
+// tests/components/site-header-server.test.tsx
+//
+// SiteHeaderServer seeds SiteHeader's initial auth state from the session
+// cookie (#359). This covers the mapping only; SiteHeader's own rendering
+// is covered by tests/components/site-header.test.tsx.
+
+import type { ReactElement } from 'react';
+import { beforeEach, describe, expect, it, vi } from 'vitest';
+
+const mockGetCurrentUser = vi.fn();
+
+vi.mock('@/lib/session', () => ({ getCurrentUser: mockGetCurrentUser }));
+
+beforeEach(() => {
+  mockGetCurrentUser.mockReset();
+});
+
+describe('SiteHeader (server)', () => {
+  it('seeds a signed-in user from getCurrentUser', async () => {
+    mockGetCurrentUser.mockResolvedValue({
+      did: 'did:h',
+      handle: 'host.test',
+      displayName: 'Host',
+    });
+    const { SiteHeader } = await import('@/components/SiteHeaderServer');
+
+    const el = (await SiteHeader()) as ReactElement<{ initialMe: unknown }>;
+
+    expect(el.props.initialMe).toEqual({
+      did: 'did:h',
+      handle: 'host.test',
+      displayName: 'Host',
+      avatarUrl: null,
+    });
+  });
+
+  it('seeds a confirmed anonymous visitor as null, not undefined', async () => {
+    mockGetCurrentUser.mockResolvedValue(null);
+    const { SiteHeader } = await import('@/components/SiteHeaderServer');
+
+    const el = (await SiteHeader()) as ReactElement<{ initialMe: unknown }>;
+
+    expect(el.props.initialMe).toBeNull();
+  });
+
+  it('degrades to unseeded rather than throwing when the session lookup fails', async () => {
+    mockGetCurrentUser.mockRejectedValue(new Error('D1 unavailable'));
+    const { SiteHeader } = await import('@/components/SiteHeaderServer');
+
+    const el = (await SiteHeader()) as ReactElement<{ initialMe: unknown }>;
+
+    expect(el.props.initialMe).toBeNull();
+  });
+});

@@ -1299,6 +1299,30 @@ to edge.
   `isRestrictedAudience(space.audience)` guard — check for a new one before
   assuming only the live route's "start" action needs it.
 
+## src/components/SiteHeaderServer.tsx (importing a dynamic-API component silently converts a static page)
+
+- `cookies()` (and anything that transitively calls it, like
+  `getCurrentUser()`) is a Next.js dynamic API: using it anywhere in a
+  route's render tree opts the whole route out of static generation, with
+  no lint, type or test failure to flag it. Issue #359 pointed
+  `src/app/about/page.tsx`, `src/app/downloads/page.tsx` and
+  `src/app/privacy/page.tsx` at this file instead of the unseeded
+  `SiteHeader` — the only three of the twelve pages rendering `<SiteHeader
+  />` that had no `getCurrentUser()`/`force-dynamic` of their own already —
+  converting them from build-time-prerendered to per-request dynamic, each
+  now also running a `getCurrentUser()` D1 lookup for a signed-in visitor.
+  `about/page.tsx`'s own header comment calls it a "Static about page"
+  (#211) and `privacy/page.tsx`'s calls out that it must stay reachable for
+  Play Console / App Store Connect review — accepted here since the two
+  calls are mutually exclusive per request (`getCurrentUser` only touches
+  D1 once a session cookie is present) and the call is wrapped
+  (`.catch(() => null)`) so a session/DB failure degrades to the unseeded
+  client fetch instead of 500ing the page. Check any future caller of this
+  file (or of `getCurrentUser`/`cookies()`/`headers()` directly) against
+  the page's own header comment for a "static"/"stable" claim before
+  assuming a shared-component swap is free, and keep it wrapped so a
+  failure degrades rather than crashes.
+
 ## src/app/api/auth/bluesky/callback/route.ts (classifying a cancelled sign-in)
 
 - Don't classify an OAuth callback failure from anything in the request

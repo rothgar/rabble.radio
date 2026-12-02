@@ -8,7 +8,7 @@
 
 import type { Metadata } from 'next';
 import type { ReactElement } from 'react';
-import { SiteHeader } from '@/components/SiteHeader';
+import { SiteHeader } from '@/components/SiteHeaderServer';
 import { Footer } from '@/components/Footer';
 import { Card, PageLayout } from '@/components/ui';
 import { RECORDING_TTL_DAYS } from '@/lib/recording';

@@ -194,6 +194,23 @@ class RabbleApi(
         return (0 until arr.length()).map { DueReminder.fromJson(arr.getJSONObject(it)) }
     }
 
+    /** Register this device's FCM token for push delivery (#375). Returns how many devices/browsers the account now has. */
+    suspend fun registerDevice(token: String, appVersion: String): Int =
+        request(
+            post(
+                "/api/push/device",
+                JSONObject().put("token", token).put("platform", "android").put("appVersion", appVersion),
+            )
+        ).optInt("count", 0)
+
+    /**
+     * Forget this device's token, e.g. on log out. [cookie] lets the caller pass a cookie
+     * snapshot taken before it clears the session, so this still reaches the server as that
+     * session even though the clear can otherwise win the race with this request's dispatch.
+     */
+    suspend fun unregisterDevice(token: String, cookie: String? = null): Boolean =
+        request(delete("/api/push/device", JSONObject().put("token", token), cookie)).optBoolean("removed", false)
+
     /** Admin only: platform overview counts and the user list to moderate. 404s for non-admins. */
     suspend fun adminOverview(): AdminOverviewResponse =
         AdminOverviewResponse.fromJson(request(get("/api/admin/overview")))
@@ -222,12 +239,15 @@ class RabbleApi(
     private fun patch(path: String, body: JSONObject): Request =
         Request.Builder().url("$baseUrl$path").patch(body.toString().toRequestBody(jsonType)).withSession().build()
 
+    private fun delete(path: String, body: JSONObject, cookie: String? = null): Request =
+        Request.Builder().url("$baseUrl$path").delete(body.toString().toRequestBody(jsonType)).withSession(cookie).build()
+
     private fun get(path: String): Request =
         Request.Builder().url("$baseUrl$path").get().withSession().build()
 
-    private fun Request.Builder.withSession(): Request.Builder = apply {
+    private fun Request.Builder.withSession(cookieOverride: String? = null): Request.Builder = apply {
         header("Accept", "application/json")
-        session.cookieHeader()?.let { header("Cookie", it) }
+        (cookieOverride ?: session.cookieHeader())?.let { header("Cookie", it) }
     }
 
     private suspend fun request(req: Request): JSONObject =

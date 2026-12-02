@@ -22,6 +22,7 @@ class RabbleApp : Application() {
         sendPendingCrashReport()
         Reminders.ensureChannel(this)
         Reminders.schedule(this)
+        PushRegistration.register(this)
     }
 
     private fun crashFile(): File = File(filesDir, "pending-crash.json")

@@ -258,6 +258,8 @@ jobs:
     # App Store Connect secrets exist; see docs/DEPLOY.md.
     if: needs.changes.outputs.ios == 'true' && vars.IOS_TESTFLIGHT == 'true'
     runs-on: ${{ vars.IOS_RUNNER || 'xcode-27' }}
+    env:
+      GOOGLE_SERVICES_PLIST: ${{ secrets.GOOGLE_SERVICES_PLIST }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - name: Pick the newest Xcode on a GitHub-hosted runner
@@ -272,6 +274,9 @@ jobs:
         run: |
           umask 077
           printf '%s\n' "$ASC_PRIVATE_KEY" > "$RUNNER_TEMP/AuthKey.p8"
+      - name: Install the Firebase config
+        if: env.GOOGLE_SERVICES_PLIST != ''
+        run: printf '%s' "$GOOGLE_SERVICES_PLIST" > ios/Rabble/GoogleService-Info.plist
       - name: Archive and upload
         working-directory: ios
         env:

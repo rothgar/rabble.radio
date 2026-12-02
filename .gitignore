@@ -57,3 +57,4 @@ service-account*.json
 
 # Firebase config for the Android app (docs/DEPLOY.md, GOOGLE_SERVICES_JSON)
 google-services.json
+GoogleService-Info.plist

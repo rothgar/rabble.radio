@@ -598,8 +598,8 @@ export function SpacePageClient({
       >
         <p>
           Listen without an account. You will count toward the listener total
-          but will not appear in the room; sign in with Bluesky to raise your
-          hand, react, or take the stage.
+          but will not appear in the show; sign in to raise your hand, react,
+          or take the stage.
         </p>
         {error ? (
           <p

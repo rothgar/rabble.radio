@@ -41,7 +41,7 @@ function LoginForm(): ReactElement {
     <form onSubmit={onSubmit} className="flex flex-col gap-4">
       <div>
         <label htmlFor="handle" className="mb-1.5 block text-sm font-medium text-[var(--color-text-secondary)]">
-          Bluesky handle
+          Handle
         </label>
         <HandleInput id="handle" value={handle} onChange={setTyped} autoFocus disabled={loading} />
       </div>
@@ -66,7 +66,7 @@ export default function LoginPage(): ReactElement {
         </div>
 
         <h1 className="mb-1 text-xl font-semibold text-[var(--color-text)]">Sign in</h1>
-        <p className="mb-6 text-sm text-[var(--color-text-secondary)]">Enter your Bluesky handle to continue.</p>
+        <p className="mb-6 text-sm text-[var(--color-text-secondary)]">Enter your handle to continue.</p>
 
         <Suspense fallback={<div className="h-24" />}>
           <LoginForm />

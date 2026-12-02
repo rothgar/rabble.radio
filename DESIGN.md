@@ -336,10 +336,10 @@ components:
 
 # rabble radio
 
-Live audio shows for Bluesky: a host and co-hosts on a stage, listeners in an
-audience, reactions floating up from avatars. The product is a small radio
-station, not a conference tool, and the design should feel like a station: a
-printed flyer, a record sleeve, a sticker on a lamppost.
+Live audio shows for the AT Protocol: a host and co-hosts on a stage,
+listeners in an audience, reactions floating up from avatars. The product is
+a small radio station, not a conference tool, and the design should feel
+like a station: a printed flyer, a record sleeve, a sticker on a lamppost.
 
 This file is the design brief for people and agents writing UI. The tokens
 above are the normative values. The web implementation of every token is a
@@ -552,7 +552,11 @@ invite ("No shows on air right now. Start one?"); errors say what went wrong
 and what to do, in the interface's voice, without apology. Numbers that
 matter (listeners on air, minutes left) may be set in the display face; small
 metadata stays in Inter. Lists of three or more take the serial comma before
-the conjunction, `and` or `or` alike.
+the conjunction, `and` or `or` alike. Hosts and listeners sign in through
+different account platforms (Bluesky, Blacksky, Eurosky); name the platform
+only on the sign-in control itself and in a label or link that points
+straight at it, never in audience/host/listener copy ("sign in", not "sign
+in with Bluesky").
 
 ## Components
 

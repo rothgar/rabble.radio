@@ -285,7 +285,7 @@ export function CreateSpaceForm(): ReactElement {
           maxLength={200}
           value={title}
           onChange={(e) => setTitle(e.target.value)}
-          placeholder="e.g. Weekly Bluesky Builders Roundup"
+          placeholder="e.g. Weekly Builders Roundup"
           className="rounded-md border border-[var(--color-border)] bg-[var(--color-surface)] px-3 py-2 text-sm text-[var(--color-text)] placeholder-[var(--color-text-tertiary)] focus:border-[var(--color-accent-2)] focus:outline-none"
           data-testid="title-input"
         />

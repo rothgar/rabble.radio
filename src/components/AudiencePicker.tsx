@@ -27,8 +27,8 @@ export interface AudiencePickerProps {
 
 const OPTIONS: Array<{ value: string; label: string; hint: string }> = [
   { value: 'public', label: 'Everyone', hint: 'Anyone can join' },
-  { value: 'followers', label: 'Your followers', hint: 'People who follow you on Bluesky' },
-  { value: 'following', label: 'People you follow', hint: 'People you follow on Bluesky' },
+  { value: 'followers', label: 'Your followers', hint: 'People who follow you' },
+  { value: 'following', label: 'People you follow', hint: 'People you follow' },
   { value: 'invited', label: 'People you invite', hint: 'Only the people you name below' },
 ];
 
@@ -102,7 +102,7 @@ export function AudiencePicker({
             onPick={addInvitee}
             disabled={disabled}
             required={false}
-            placeholder="Search a Bluesky handle"
+            placeholder="Search a handle"
           />
           {invitees.length > 0 ? (
             <ul className="flex flex-wrap gap-2" data-testid="audience-invitee-list">
@@ -126,7 +126,7 @@ export function AudiencePicker({
             </ul>
           ) : (
             <p className="text-xs text-[var(--color-text-tertiary)]">
-              Nobody invited yet — search for a Bluesky handle above.
+              Nobody invited yet — search for a handle above.
             </p>
           )}
         </div>

@@ -26,7 +26,7 @@ import {
 
 const PROFILE: AppProfileInput = {
   name: 'Rabble',
-  description: 'Live audio spaces for Bluesky.',
+  description: 'Live audio spaces for the AT Protocol.',
   links: [
     { uri: 'https://rabble.radio', label: 'Website' },
     { uri: 'https://github.com/rothgar/rabble.radio', label: 'GitHub' },

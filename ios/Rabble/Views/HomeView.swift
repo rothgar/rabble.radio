@@ -126,12 +126,12 @@ struct HomeView: View {
         ScrollView {
             LazyVStack(alignment: .leading, spacing: 12) {
                 Text("Shows").font(RabbleFont.style(.largeTitle, .bold))
-                Text("On-air and upcoming shows from Bluesky hosts.").foregroundStyle(RabbleColors.textSecondary)
+                Text("On-air and upcoming shows.").foregroundStyle(RabbleColors.textSecondary)
                 startCard
                 if shows.isEmpty {
                     VStack(spacing: 8) {
                         Text("No shows yet.").font(RabbleFont.style(.title3, .semibold))
-                        Text(me != nil ? "Start one and invite people to the stage." : "Sign in with Bluesky to start the first one.")
+                        Text(me != nil ? "Start one and invite people to the stage." : "Sign in to start the first one.")
                             .foregroundStyle(RabbleColors.textSecondary)
                     }
                     .frame(maxWidth: .infinity)
@@ -139,7 +139,7 @@ struct HomeView: View {
                 }
                 if !forYou.isEmpty {
                     SectionLabel(text: Text("FOR YOU")).padding(.top, 8)
-                    Text("Hosts you follow on Bluesky, and rooms your follows are in.").font(RabbleFont.style(.caption)).foregroundStyle(RabbleColors.textSecondary)
+                    Text("Hosts you follow, and shows your follows are in.").font(RabbleFont.style(.caption)).foregroundStyle(RabbleColors.textSecondary)
                     LazyVGrid(columns: showCardGridColumns, alignment: .leading, spacing: 12) {
                         ForEach(forYou) { show in showLink(show) }
                     }
@@ -200,7 +200,7 @@ struct HomeView: View {
             Text("Go live from your phone").font(RabbleFont.style(.headline))
             Text(me != nil
                  ? "Open a studio, invite people to the stage, then press On air when you're ready. You can name the show once you're in."
-                 : "Sign in with Bluesky to host a show. Listening never needs an account.")
+                 : "Sign in to host a show. Listening never needs an account.")
                 .font(RabbleFont.style(.caption))
                 .foregroundStyle(RabbleColors.textSecondary)
             if me != nil {

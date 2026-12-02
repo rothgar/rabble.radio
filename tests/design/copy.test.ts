@@ -1,0 +1,131 @@
+// tests/design/copy.test.ts
+//
+// Guard against #368 (don't emphasize Bluesky): hosts and listeners can sign
+// in through Bluesky, Blacksky or Eurosky, so copy that singles out Bluesky
+// is wrong for the others. The platform name stays only on the sign-in
+// control and on a label or link that points straight at a real Bluesky
+// destination (DESIGN.md's Voice & Content Strategy). Everything else here
+// is an explicit allowlist of the few remaining, deliberate mentions; a new
+// one needs the same judgment call, not just an entry added to make this
+// pass.
+
+import { describe, expect, it } from 'vitest';
+import { readFileSync, readdirSync, statSync } from 'node:fs';
+import { join } from 'node:path';
+import ts from 'typescript';
+
+const root = join(__dirname, '..', '..');
+
+function walkSourceFiles(dir: string): string[] {
+  const out: string[] = [];
+  for (const name of readdirSync(dir)) {
+    const p = join(dir, name);
+    if (statSync(p).isDirectory()) {
+      out.push(...walkSourceFiles(p));
+    } else if (/\.(ts|tsx)$/.test(name)) {
+      out.push(p);
+    }
+  }
+  return out;
+}
+
+const LITERAL_KINDS = new Set<ts.SyntaxKind>([
+  ts.SyntaxKind.StringLiteral,
+  ts.SyntaxKind.NoSubstitutionTemplateLiteral,
+  ts.SyntaxKind.TemplateHead,
+  ts.SyntaxKind.TemplateMiddle,
+  ts.SyntaxKind.TemplateTail,
+  ts.SyntaxKind.JsxText,
+]);
+
+interface Mention {
+  // Keyed by file + literal text, not line, so an unrelated edit that
+  // shifts a line number elsewhere in the file can't turn an allowlisted
+  // mention into a false "new offender".
+  key: string;
+  where: string;
+}
+
+function findBlueskyMentions(file: string): Mention[] {
+  const relative = file.slice(root.length + 1);
+  const source = readFileSync(file, 'utf8');
+  const sourceFile = ts.createSourceFile(
+    relative,
+    source,
+    ts.ScriptTarget.Latest,
+    true,
+    file.endsWith('.tsx') ? ts.ScriptKind.TSX : ts.ScriptKind.TS
+  );
+  const mentions: Mention[] = [];
+
+  function visit(node: ts.Node): void {
+    if (LITERAL_KINDS.has(node.kind)) {
+      // Module specifiers (`import … from '@/lib/bluesky-typeahead'`) are
+      // code, not copy: skip them rather than allowlisting every import.
+      const isModuleSpecifier =
+        (ts.isImportDeclaration(node.parent) || ts.isExportDeclaration(node.parent)) &&
+        node.parent.moduleSpecifier === node;
+      if (!isModuleSpecifier) {
+        const text = node.kind === ts.SyntaxKind.JsxText ? node.getText(sourceFile) : (node as ts.LiteralLikeNode).text;
+        if (/bluesky/i.test(text)) {
+          const trimmed = text.trim();
+          const { line } = sourceFile.getLineAndCharacterOfPosition(node.getStart(sourceFile));
+          mentions.push({ key: `${relative} ${trimmed}`, where: `${relative}:${line + 1} ${trimmed}` });
+        }
+      }
+    }
+    ts.forEachChild(node, visit);
+  }
+  visit(sourceFile);
+  return mentions;
+}
+
+// Each entry is `<file> <literal text>` for one of the mentions
+// `findBlueskyMentions` reports: the sign-in control itself, and
+// labels/ids that name a real bsky.app destination (DESIGN.md's Voice &
+// Content Strategy).
+const WEB_ALLOWLIST = new Set<string>([
+  'src/app/login/page.tsx Bluesky',
+  'src/app/login/page.tsx /api/auth/bluesky',
+  'src/app/login/page.tsx Sign in with Bluesky',
+  'src/components/AudienceBubbles.tsx on Bluesky',
+  'src/components/HostCard.tsx View on Bluesky',
+  'src/components/ShareButtons.tsx share-bluesky-button',
+  'src/components/ShareEntry.tsx share-entry-bluesky',
+  'src/components/ShareEntry.tsx Share on Bluesky',
+  'src/components/ShareEntry.tsx Copy link or share on Bluesky',
+]);
+
+describe('user-facing copy does not name Bluesky', () => {
+  const files = [...walkSourceFiles(join(root, 'src', 'app')), ...walkSourceFiles(join(root, 'src', 'components'))];
+
+  it('found source files to check', () => {
+    expect(files.length).toBeGreaterThan(0);
+  });
+
+  it('web copy', () => {
+    const offenders = files
+      .flatMap(findBlueskyMentions)
+      .filter(({ key }) => !WEB_ALLOWLIST.has(key))
+      .map(({ where }) => where);
+    expect(offenders).toEqual([]);
+  });
+
+  it('Android strings.xml', () => {
+    const xml = readFileSync(join(root, 'android', 'app', 'src', 'main', 'res', 'values', 'strings.xml'), 'utf8');
+    const offenders: string[] = [];
+    for (const match of xml.matchAll(/<string name="([^"]+)">(.*?)<\/string>/gs)) {
+      const [, name, value] = match;
+      if (/bluesky/i.test(value) && name !== 'login_title') {
+        offenders.push(`${name}: ${value}`);
+      }
+    }
+    expect(offenders).toEqual([]);
+  });
+
+  it('iOS Localizable.xcstrings', () => {
+    const catalog = JSON.parse(readFileSync(join(root, 'ios', 'Rabble', 'Localizable.xcstrings'), 'utf8'));
+    const offenders = Object.keys(catalog.strings).filter((key) => /bluesky/i.test(key) && key !== 'Sign in with Bluesky');
+    expect(offenders).toEqual([]);
+  });
+});

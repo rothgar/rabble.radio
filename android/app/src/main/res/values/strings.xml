@@ -136,14 +136,14 @@
     <string name="home_error_load">Could not load shows.</string>
     <string name="home_error_start">Could not start a show.</string>
     <string name="home_title">Shows</string>
-    <string name="home_subtitle">On-air and upcoming shows from Bluesky hosts.</string>
+    <string name="home_subtitle">On-air and upcoming shows.</string>
     <string name="home_searching_ellipsis">Searching…</string>
     <string name="home_search_empty">No shows, topics, or hosts match “%1$s”.</string>
     <string name="home_no_shows">No shows yet.</string>
     <string name="home_no_shows_signed_in">Start one and invite people to the stage.</string>
-    <string name="home_no_shows_signed_out">Sign in with Bluesky to start the first one.</string>
+    <string name="home_no_shows_signed_out">Sign in to start the first one.</string>
     <string name="home_section_for_you">FOR YOU</string>
-    <string name="home_for_you_subtitle">Hosts you follow on Bluesky, and rooms your follows are in.</string>
+    <string name="home_for_you_subtitle">Hosts you follow, and shows your follows are in.</string>
     <string name="home_section_on_air">ON AIR NOW</string>
     <string name="home_section_popular">POPULAR SHOWS</string>
     <string name="home_section_popular_mixed">POPULAR · OFF AIR &amp; UPCOMING</string>
@@ -153,7 +153,7 @@
     <string name="home_search_placeholder">Search shows, topics, hosts…</string>
     <string name="start_show_title">Go live from your phone</string>
     <string name="start_show_body_signed_in">Open a studio, invite people to the stage, then press On air when you\'re ready. You can name the show once you\'re in.</string>
-    <string name="start_show_body_signed_out">Sign in with Bluesky to host a show. Listening never needs an account.</string>
+    <string name="start_show_body_signed_out">Sign in to host a show. Listening never needs an account.</string>
     <string name="home_sign_in_to_start">Sign in to start a show</string>
     <string name="theme_appearance_desc">Appearance: %1$s</string>
 
@@ -203,7 +203,7 @@
     <string name="show_follow_on_body">We\'ll tell you whenever %1$s goes on air. Tap again to stop.</string>
     <string name="show_follow_off_body">Get notified whenever %1$s goes on air.</string>
     <string name="show_enter_studio">Invited to the stage? Enter the studio</string>
-    <string name="show_anon_listen_body">Listen without an account. You count toward the listener total but stay invisible; sign in with Bluesky to take the stage.</string>
+    <string name="show_anon_listen_body">Listen without an account. You count toward the listener total but stay invisible; sign in to take the stage.</string>
     <string name="show_join_live_body">The show is on air. Joining puts you in the audience.</string>
     <string name="show_join_offair_body">The host is off air. You can join and wait in the studio; audio starts when they go on air.</string>
     <string name="show_status_anonymous">Listening anonymously</string>

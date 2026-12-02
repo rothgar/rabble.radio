@@ -1,11 +1,11 @@
 // src/app/page.tsx
 //
-// The home page. Signed out: a short pitch, "Sign in with Bluesky", a
+// The home page. Signed out: a short pitch, "Sign in", a
 // "Start a show" that routes through login, and a clear "just listen, no
 // account needed" path. Everyone: shows ranked by what is happening now
-// (on air, biggest rooms first), then popular shows and hosts, then the
+// (on air, biggest shows first), then popular shows and hosts, then the
 // stations index. Signed in: a "For you" section first, built from the
-// viewer's Bluesky follows (hosts they follow, and rooms their follows
+// viewer's follows (hosts they follow, and shows their follows
 // are in right now).
 
 import { Suspense, type ReactElement } from 'react';
@@ -83,7 +83,7 @@ export function HomeSkeleton(): ReactElement {
   return (
     <div className="flex flex-col gap-8" data-testid="home-skeleton" aria-busy="true" aria-live="polite">
       <header className="flex flex-col gap-3 rounded-lg border border-[var(--color-border)] bg-[var(--color-surface)] p-5 sm:p-6">
-        <h1 className="text-display font-bold tracking-tight">Live audio shows for Bluesky</h1>
+        <h1 className="text-display font-bold tracking-tight">Live audio shows</h1>
         <p className="max-w-prose text-body text-[var(--color-text-secondary)]">
           Listen to anyone on air right now, no account needed. Finding what&apos;s on…
         </p>
@@ -155,7 +155,7 @@ export async function HomeBody(): Promise<ReactElement> {
             <div>
               <h1 className="text-display font-bold tracking-tight">Shows</h1>
               <p className="mt-1 text-label text-[var(--color-text-secondary)]">
-                Live audio from people on Bluesky. Tap Listen to join a room.
+                On-air and upcoming shows. Tap Listen to join.
               </p>
             </div>
             <StartShowButton size="lg" />
@@ -166,9 +166,9 @@ export async function HomeBody(): Promise<ReactElement> {
             data-testid="home-signed-out"
           >
             <div>
-              <h1 className="text-display font-bold tracking-tight">Live audio shows for Bluesky</h1>
+              <h1 className="text-display font-bold tracking-tight">Live audio shows</h1>
               <p className="mt-2 max-w-prose text-body text-[var(--color-text-secondary)]">
-                Listen to anyone on air right now, no account needed. Sign in with Bluesky to react, take the stage,
+                Listen to anyone on air right now, no account needed. Sign in to react, take the stage,
                 get notified about shows, or host your own.
               </p>
             </div>
@@ -179,7 +179,7 @@ export async function HomeBody(): Promise<ReactElement> {
                 </Button>
               ) : null}
               <Button href="/login?next=%2F" size="lg" variant={firstLive ? 'secondary' : 'primary'} data-testid="home-signin">
-                Sign in with Bluesky
+                Sign in
               </Button>
               <Button href="/login?next=%2Fme" size="lg" variant="ghost" data-testid="home-start-show">
                 Start a show
@@ -189,7 +189,7 @@ export async function HomeBody(): Promise<ReactElement> {
               </Button>
             </div>
             <p className="text-caption text-[var(--color-text-tertiary)]">
-              Starting a show needs a Bluesky account. Listening never does.
+              Starting a show needs an account. Listening never does.
             </p>
           </header>
         )}
@@ -198,7 +198,7 @@ export async function HomeBody(): Promise<ReactElement> {
 
         {user && forYou.length > 0 ? (
           <section className="flex flex-col gap-3" data-testid="home-for-you">
-            <SectionHeading title="For you" hint="Hosts you follow on Bluesky, and rooms your follows are in right now." />
+            <SectionHeading title="For you" hint="Hosts you follow, and shows your follows are in right now." />
             <div className="flex flex-col gap-2">
               {forYou.map((s) => (
                 <ShowListCard key={s.id} space={s} />

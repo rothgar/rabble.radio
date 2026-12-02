@@ -50,12 +50,12 @@ const fraunces = Fraunces({
 export const metadata: Metadata = {
   metadataBase: appUrl,
   title: 'Rabble',
-  description: 'Rabble Radio — live audio shows for Bluesky',
+  description: 'Rabble Radio — live audio shows',
   openGraph: {
     type: 'website',
     siteName: 'Rabble',
     title: 'Rabble',
-    description: 'Rabble Radio — live audio shows for Bluesky',
+    description: 'Rabble Radio — live audio shows',
     url: appUrl.origin,
     images: [{ url: '/og-default.png', width: 1200, height: 630 }],
   },

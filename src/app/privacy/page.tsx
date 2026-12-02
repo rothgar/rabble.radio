@@ -39,13 +39,13 @@ export default function PrivacyPage(): ReactElement {
 
         <Card data-testid="privacy-account">
           <div className="flex flex-col gap-2">
-            <h2 className="text-heading">Your Bluesky account</h2>
+            <h2 className="text-heading">Your account</h2>
             <p className="text-body text-[var(--color-text-secondary)]">
-              Signing in uses Bluesky&apos;s OAuth: we store the resulting
-              session (tied to your Bluesky DID), your handle, and the public
-              profile info Bluesky returns (display name, avatar). We never
-              see or store your Bluesky password. Signing out ends the
-              session; deleting your account removes it.
+              Signing in uses your account provider&apos;s OAuth: we store the
+              resulting session (tied to your AT Protocol DID), your handle,
+              and the public profile info your account provider returns
+              (display name, avatar). We never see or store your password.
+              Signing out ends the session; deleting your account removes it.
             </p>
           </div>
         </Card>

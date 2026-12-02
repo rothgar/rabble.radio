@@ -440,7 +440,7 @@ private struct RoomPanel: View {
                     .frame(minHeight: 44)
             }
         } else if !model.signedIn {
-            Text("Listen without an account. You count toward the listener total but stay invisible; sign in with Bluesky to take the stage.")
+            Text("Listen without an account. You count toward the listener total but stay invisible; sign in to take the stage.")
                 .foregroundStyle(RabbleColors.textSecondary)
             HStack(spacing: 8) {
                 Button("Listen") { model.joinShow() }.buttonStyle(.borderedProminent).wideButton()

@@ -60,6 +60,13 @@ describe('<BottomControlBar />', () => {
     }
   });
 
+  it('gives the on-air toggle the standard pressed-state feedback (DESIGN.md Motion & Micro-interaction: a pressed control drops to 80% opacity)', () => {
+    render(
+      <BottomControlBar role="host" {...baseProps()} onAir={false} onToggleOnAir={vi.fn()} />
+    );
+    expect(screen.getByTestId('bottom-bar-on-air').className).toContain('active:opacity-80');
+  });
+
   it('anonymous listeners get a sign-in link instead of raise hand', () => {
     render(
       <BottomControlBar

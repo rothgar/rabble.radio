@@ -40,6 +40,18 @@ code, and mistakes already made there.
   dialogs) before `Button` covered this case; a second hand-rolled dialog
   (`SpeakerCard`'s report dialog) repeated the same drift until issue #11's
   review caught it. Check a new dialog's buttons against `Button` first.
+- The same hand-rolling means a motion fix lands as N copies instead of one.
+  Issue #352 gave `ACTION_BTN` (used well beyond the leave dialog — the
+  on-air, mic, leave and raise-hand controls) and the four hand-rolled
+  join/listen/sign-in elements in `SpacePageClient.tsx` (the "Open the
+  studio", "Listen" and "Join the show" buttons, plus the "Sign in" link
+  beside "Listen") (`transition-colors duration-150 active:opacity-80`)
+  individually, because none of them compose `Button`, which already
+  carries that pattern on every variant. A future motion-token change (or
+  the next missed property) has to be found and fixed in all five places;
+  migrating them to `Button` would get it for free. Check whether a
+  hand-rolled button in this file can move to `Button` before patching
+  another property onto it.
 - A portaled dialog's own `onKeyDown` only ever fires for an Escape pressed
   while focus is already somewhere inside its subtree. Neither dialog here
   moves focus into itself when it opens (no `autoFocus`/`ref.focus()` — it

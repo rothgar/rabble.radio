@@ -12,6 +12,12 @@
 # user-facing version. SKIP_UPLOAD=1 archives and exports without uploading.
 # RABBLE_CI=1 (GitHub Actions) signs in a temporary keychain instead of the
 # login keychain; ASC_KEY_PATH then points at the key the workflow wrote.
+# It also imports the team's persistent Apple Development certificate
+# (IOS_SIGNING_CERT_P12, base64, and IOS_SIGNING_CERT_PASSWORD) so automatic
+# signing reuses it instead of minting a fresh "Created via API" certificate
+# every run (issue #346) — the account has a certificate cap, and
+# -allowProvisioningUpdates only skips minting when a valid match is already
+# in the keychain it's building with.
 set -euo pipefail
 cd "$(dirname "$0")/.."
 
@@ -24,17 +30,28 @@ ASC_KEY_PATH="${ASC_KEY_PATH:-$HOME/.appstoreconnect/private_keys/AuthKey_${ASC_
 
 if [[ "${RABBLE_CI:-0}" == 1 ]]; then
   # CI (.github/workflows/deploy.yml): a throwaway keychain for this run, so
-  # nothing a runner leaves behind can sign later. Cloud-managed signing
-  # through the API key needs no certificate in it; Xcode only needs one
-  # that is unlocked and default.
+  # nothing a runner leaves behind can sign later. It starts empty, so
+  # automatic signing has nothing to reuse unless we import the team's
+  # persistent certificate into it first — never fall back to letting
+  # -allowProvisioningUpdates mint a new one.
+  : "${IOS_SIGNING_CERT_P12:?set IOS_SIGNING_CERT_P12 (base64 of the persistent Apple Development certificate .p12, docs/DEPLOY.md)}"
+  : "${IOS_SIGNING_CERT_PASSWORD:?set IOS_SIGNING_CERT_PASSWORD (the .p12's export password)}"
   KEYCHAIN="${RUNNER_TEMP:-${TMPDIR:-/tmp}}/rabble-ci.keychain-db"
   KEYCHAIN_PW="$(openssl rand -hex 24)"
+  CERT_FILE="${RUNNER_TEMP:-${TMPDIR:-/tmp}}/rabble-signing-cert.p12"
+  trap 'rm -f "$CERT_FILE"; security delete-keychain "$KEYCHAIN" >/dev/null 2>&1 || true' EXIT
   security create-keychain -p "$KEYCHAIN_PW" "$KEYCHAIN"
   security set-keychain-settings -lut 7200 "$KEYCHAIN"
   security unlock-keychain -p "$KEYCHAIN_PW" "$KEYCHAIN"
+  # openssl, not `base64 -d`: this runs on real macOS, where /usr/bin/base64
+  # is the BSD build and only accepts -D (capital) to decode.
+  (umask 077; printf '%s' "$IOS_SIGNING_CERT_P12" | openssl base64 -d -A > "$CERT_FILE")
+  security import "$CERT_FILE" -k "$KEYCHAIN" -P "$IOS_SIGNING_CERT_PASSWORD" \
+    -T /usr/bin/codesign -T /usr/bin/security
+  rm -f "$CERT_FILE"
+  security set-key-partition-list -S apple-tool:,apple:,codesign: -s -k "$KEYCHAIN_PW" "$KEYCHAIN" >/dev/null
   security list-keychains -d user -s "$KEYCHAIN" $(security list-keychains -d user | tr -d '"')
   security default-keychain -s "$KEYCHAIN"
-  trap 'security delete-keychain "$KEYCHAIN" >/dev/null 2>&1 || true' EXIT
 else
   # Each ssh login has its own security session, so the login keychain must be
   # unlocked in this very session for Xcode to store and use signing keys. Run

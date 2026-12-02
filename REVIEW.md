@@ -592,6 +592,19 @@ to edge.
   into the fix itself. Bracket the pipeline in `set +e` / `set -e` instead
   and read `$pipestatus[1]` right after, with no `||` anywhere in between.
 
+## ios/scripts/testflight.sh (GNU vs BSD `base64` flags)
+
+- This script runs only on macOS, where `/usr/bin/base64` is the BSD build:
+  it accepts `-D` to decode, not GNU coreutils' lower-case `-d`, and has no
+  `-w`/line-wrap flag at all. Issue #346's CI-side certificate import first
+  used `base64 -d`, which exits "invalid option -- d" on every real run
+  under `set -euo pipefail`, aborting before the certificate is ever
+  imported — caught in review before merge. `openssl base64 -d -A`/`openssl
+  base64 -A` decode and encode identically on GNU and BSD and are already a
+  dependency on this path (`openssl rand -hex` a few lines above); use
+  those, not `base64`, for anything this script or its docs tell a human to
+  run on a Mac.
+
 ## src/app/.well-known/security.txt/route.ts (EXPIRES staleness)
 
 - `EXPIRES` is a hardcoded literal (RFC 9116 requires it), refreshed by

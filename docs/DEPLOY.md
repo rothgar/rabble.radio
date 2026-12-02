@@ -48,6 +48,7 @@ Repository secrets (Settings, Secrets and variables, Actions):
 | `ANDROID_RELEASE_KEYSTORE_B64`, `ANDROID_RELEASE_KEY_ALIAS`, `ANDROID_RELEASE_KEYSTORE_PASSWORD`, `ANDROID_RELEASE_KEY_PASSWORD` | android-release (production only), optional | The upload key Play Console expects, generated once with `keytool -genkeypair -v -keystore release.keystore -alias rabble -keyalg RSA -keysize 2048 -validity 10000` and kept outside git; the base64 of that file plus the alias and the two passwords chosen at generation time. Until all four exist the `android-release` job's steps are skipped, not failed. |
 | `GOOGLE_PLAY_SERVICE_ACCOUNT_JSON` | android-release (production only), optional | The JSON key of a service account made in Google Cloud Console, not Play Console (its old **Setup → API access** page is gone): in a Cloud project owned by the Play account, enable the **Google Play Android Developer API**, create a service account under **IAM & Admin → Service Accounts** (no Cloud roles needed), then **Keys → Add key → JSON**. Link it once in Play Console under **Users and permissions → Invite new users** with the account's `…iam.gserviceaccount.com` email and **Release** permissions on the app. Pasted whole as the secret; nothing is ever written to disk on the runner. Until it exists the Play upload step is skipped, not failed, and the `.aab` stays a run artifact only. |
 | `ASC_KEY_ID`, `ASC_ISSUER_ID`, `ASC_PRIVATE_KEY` | ios | The App Store Connect API key already used by `scripts/ios-testflight.sh`: the two ids from `~/.config/rabble/testflight.env` on the Mac mini and the contents of `AuthKey_<id>.p8`. The key must have the **Admin** role; App Manager keys fail cloud signing. |
+| `IOS_SIGNING_CERT_P12`, `IOS_SIGNING_CERT_PASSWORD` | ios | The team's one persistent Apple Development certificate, so the throwaway CI keychain reuses it instead of `-allowProvisioningUpdates` minting a new "Created via API" certificate every run and hitting the account's certificate cap (issue #346). Export it once from a Mac that holds it (Keychain Access, the certificate plus its private key, **Export Items…** as a `.p12`); `openssl base64 -A -in cert.p12` is the secret (macOS `base64` has no `-w`), the export password is the other. Missing either fails the `ios` job with a clear message rather than minting a replacement. |
 
 Repository variables:
 
@@ -75,6 +76,8 @@ gh variable set GOOGLE_PLAY_TRACK --body internal
 gh secret set ASC_KEY_ID --body "$ASC_KEY_ID"
 gh secret set ASC_ISSUER_ID --body "$ASC_ISSUER_ID"
 gh secret set ASC_PRIVATE_KEY < AuthKey_XXXXXXXXXX.p8
+gh secret set IOS_SIGNING_CERT_P12 --body "$(openssl base64 -A -in cert.p12)"
+gh secret set IOS_SIGNING_CERT_PASSWORD   # paste the .p12 export password
 gh variable set IOS_TESTFLIGHT --body true
 ```
 

@@ -9,6 +9,12 @@ const m = vi.hoisted(() => ({
   count: vi.fn(),
   findMany: vi.fn(),
   update: vi.fn(),
+  deviceUpsert: vi.fn(),
+  deviceFindUnique: vi.fn(),
+  deviceDeleteMany: vi.fn(),
+  deviceCount: vi.fn(),
+  deviceFindMany: vi.fn(),
+  deviceUpdate: vi.fn(),
   reminderFindMany: vi.fn(),
   reminderUpdateMany: vi.fn(),
   hostFollowFindMany: vi.fn(),
@@ -18,6 +24,8 @@ const m = vi.hoisted(() => ({
   resetHostFollowNotifications: vi.fn(async () => undefined),
   resetShowFollowNotifications: vi.fn(async () => undefined),
   buildPushPayload: vi.fn(),
+  sendFcmMessage: vi.fn(),
+  fcmConfigured: vi.fn(),
 }));
 
 vi.mock('@/lib/db', () => ({
@@ -30,6 +38,14 @@ vi.mock('@/lib/db', () => ({
       findMany: m.findMany,
       update: m.update,
     },
+    deviceToken: {
+      upsert: m.deviceUpsert,
+      findUnique: m.deviceFindUnique,
+      deleteMany: m.deviceDeleteMany,
+      count: m.deviceCount,
+      findMany: m.deviceFindMany,
+      update: m.deviceUpdate,
+    },
     showReminder: { findMany: m.reminderFindMany, updateMany: m.reminderUpdateMany },
     hostFollow: { findMany: m.hostFollowFindMany, updateMany: m.hostFollowUpdateMany },
     showFollow: { findMany: m.showFollowFindMany, updateMany: m.showFollowUpdateMany },
@@ -38,16 +54,20 @@ vi.mock('@/lib/db', () => ({
 vi.mock('@/lib/host-follows', () => ({ resetHostFollowNotifications: m.resetHostFollowNotifications }));
 vi.mock('@/lib/show-follows', () => ({ resetShowFollowNotifications: m.resetShowFollowNotifications }));
 vi.mock('@block65/webcrypto-web-push', () => ({ buildPushPayload: m.buildPushPayload }));
+vi.mock('@/lib/fcm', () => ({ sendFcmMessage: m.sendFcmMessage, fcmConfigured: m.fcmConfigured }));
 
 import {
+  parseDeviceToken,
   parseSubscription,
   pushHostFollowersOnAir,
   pushHostFollowersOnScheduled,
   pushRemindersOnAir,
   pushShowFollowersOnAir,
   PushValidationError,
+  saveDeviceToken,
   saveSubscription,
   sendPushToUser,
+  sendToDevice,
   sendToSubscription,
   vapidConfig,
 } from '@/lib/push';
@@ -55,12 +75,17 @@ import { BIND_CHUNK_SIZE } from '@/lib/bind-limit';
 
 const ENV = { VAPID_SUBJECT: 'mailto:x@y', VAPID_PUBLIC_KEY: 'pub', VAPID_PRIVATE_KEY: 'priv' };
 const SUB = { id: 's1', endpoint: 'https://push.example/abc', p256dh: 'p', auth: 'a', failures: 0 };
+const DEVICE = { id: 'd1', token: 'device-token', platform: 'android' as const, failures: 0 };
 
 beforeEach(() => {
   vi.clearAllMocks();
   m.buildPushPayload.mockResolvedValue({ method: 'POST', headers: {}, body: new Uint8Array() });
   m.update.mockResolvedValue({});
   m.deleteMany.mockResolvedValue({ count: 1 });
+  m.deviceUpdate.mockResolvedValue({});
+  m.deviceDeleteMany.mockResolvedValue({ count: 1 });
+  m.fcmConfigured.mockReturnValue(true);
+  m.deviceFindMany.mockResolvedValue([]);
 });
 
 describe('vapidConfig / parseSubscription', () => {
@@ -76,6 +101,35 @@ describe('vapidConfig / parseSubscription', () => {
       endpoint: 'https://x',
       keys: { p256dh: 'p', auth: 'a' },
       expirationTime: 5,
+    });
+  });
+
+  it('validates device tokens', () => {
+    expect(() => parseDeviceToken({ platform: 'android' })).toThrow(PushValidationError);
+    expect(() => parseDeviceToken({ token: 't', platform: 'windows' })).toThrow(PushValidationError);
+    expect(() => parseDeviceToken({ token: 'x'.repeat(4097), platform: 'android' })).toThrow(PushValidationError);
+    expect(parseDeviceToken({ token: 't', platform: 'ios', appVersion: '1.2' })).toEqual({
+      token: 't',
+      platform: 'ios',
+      appVersion: '1.2',
+    });
+    expect(parseDeviceToken({ token: 't', platform: 'android' })).toEqual({
+      token: 't',
+      platform: 'android',
+      appVersion: null,
+    });
+  });
+
+  it('clamps appVersion the same way feedback and crash reports do, without rejecting the request', () => {
+    expect(parseDeviceToken({ token: 't', platform: 'android', appVersion: 'x'.repeat(200) })).toEqual({
+      token: 't',
+      platform: 'android',
+      appVersion: 'x'.repeat(100),
+    });
+    expect(parseDeviceToken({ token: 't', platform: 'android', appVersion: '  ' })).toEqual({
+      token: 't',
+      platform: 'android',
+      appVersion: null,
     });
   });
 });
@@ -105,6 +159,36 @@ describe('saveSubscription', () => {
       expect.objectContaining({
         where: { endpoint: 'https://x' },
         update: { did: 'did:a', p256dh: 'p', auth: 'a', userAgent: 'UA', failures: 0 },
+      })
+    );
+  });
+});
+
+describe('saveDeviceToken', () => {
+  it('caps new tokens per account but still lets an owned one refresh', async () => {
+    m.deviceFindUnique.mockResolvedValue(null);
+    m.deviceCount.mockResolvedValue(20);
+    await expect(
+      saveDeviceToken('did:a', { token: 'new', platform: 'android', appVersion: null })
+    ).rejects.toMatchObject({ name: 'PushValidationError' });
+    expect(m.deviceUpsert).not.toHaveBeenCalled();
+
+    m.deviceFindUnique.mockResolvedValue({ did: 'did:a' });
+    m.deviceUpsert.mockResolvedValue({ id: 'd1' });
+    await saveDeviceToken('did:a', { token: 'new', platform: 'android', appVersion: null });
+    expect(m.deviceUpsert).toHaveBeenCalledTimes(1);
+  });
+
+  it('upserts by token and re-owns it for the current user (unguessable FCM tokens, same trust model as web push)', async () => {
+    m.deviceFindUnique.mockResolvedValue({ did: 'did:b' });
+    m.deviceCount.mockResolvedValue(0);
+    m.deviceUpsert.mockResolvedValue({ id: 'd1' });
+    const out = await saveDeviceToken('did:a', { token: 'shared', platform: 'ios', appVersion: '2.0' });
+    expect(out).toEqual({ id: 'd1' });
+    expect(m.deviceUpsert).toHaveBeenCalledWith(
+      expect.objectContaining({
+        where: { token: 'shared' },
+        update: { did: 'did:a', platform: 'ios', appVersion: '2.0', failures: 0 },
       })
     );
   });
@@ -145,9 +229,63 @@ describe('sendToSubscription', () => {
   });
 });
 
+describe('sendToDevice', () => {
+  it('sends through sendFcmMessage and records success', async () => {
+    m.sendFcmMessage.mockResolvedValue('sent');
+    const ok = await sendToDevice(DEVICE, { title: 'T', body: 'B', url: 'u' }, ENV);
+    expect(ok).toBe(true);
+    expect(m.sendFcmMessage).toHaveBeenCalledWith(
+      { token: 'device-token', platform: 'android' },
+      { title: 'T', body: 'B', url: 'u' },
+      ENV,
+      expect.any(Function)
+    );
+    expect(m.deviceUpdate).toHaveBeenCalledWith(
+      expect.objectContaining({ data: expect.objectContaining({ failures: 0 }) })
+    );
+  });
+
+  it('deletes the token when FCM reports it unregistered', async () => {
+    m.sendFcmMessage.mockResolvedValue('unregistered');
+    expect(await sendToDevice(DEVICE, { title: 'T', body: 'B', url: 'u' }, ENV)).toBe(false);
+    expect(m.deviceDeleteMany).toHaveBeenCalledWith({ where: { id: 'd1' } });
+  });
+
+  it('counts failures and drops the row at the same limit as web push', async () => {
+    m.sendFcmMessage.mockResolvedValue('failed');
+    expect(await sendToDevice(DEVICE, { title: 'T', body: 'B', url: 'u' }, ENV)).toBe(false);
+    expect(m.deviceUpdate).toHaveBeenCalledWith({ where: { id: 'd1' }, data: { failures: 1 } });
+    expect(await sendToDevice({ ...DEVICE, failures: 4 }, { title: 'T', body: 'B', url: 'u' }, ENV)).toBe(false);
+    expect(m.deviceDeleteMany).toHaveBeenCalledWith({ where: { id: 'd1' } });
+  });
+
+  it('is a no-op without FCM configuration — never counted as a failure', async () => {
+    m.fcmConfigured.mockReturnValue(false);
+    expect(await sendToDevice(DEVICE, { title: 'T', body: 'B', url: 'u' }, {})).toBe(false);
+    expect(m.sendFcmMessage).not.toHaveBeenCalled();
+    expect(m.deviceUpdate).not.toHaveBeenCalled();
+    expect(m.deviceDeleteMany).not.toHaveBeenCalled();
+  });
+});
+
 describe('sendPushToUser / pushRemindersOnAir', () => {
   it('fans out to every browser of the user', async () => {
     m.findMany.mockResolvedValue([SUB, { ...SUB, id: 's2', endpoint: 'https://push.example/def' }]);
+    const fetchImpl = vi.fn(async () => new Response(null, { status: 201 })) as unknown as typeof fetch;
+    expect(await sendPushToUser('did:a', { title: 'T', body: 'B', url: 'u' }, ENV, fetchImpl)).toBe(2);
+  });
+
+  it('fans out to a device-token-only user with no browser subscriptions', async () => {
+    m.findMany.mockResolvedValue([]);
+    m.deviceFindMany.mockResolvedValue([DEVICE]);
+    m.sendFcmMessage.mockResolvedValue('sent');
+    expect(await sendPushToUser('did:a', { title: 'T', body: 'B', url: 'u' }, ENV)).toBe(1);
+  });
+
+  it('fans out to both browsers and devices together', async () => {
+    m.findMany.mockResolvedValue([SUB]);
+    m.deviceFindMany.mockResolvedValue([DEVICE]);
+    m.sendFcmMessage.mockResolvedValue('sent');
     const fetchImpl = vi.fn(async () => new Response(null, { status: 201 })) as unknown as typeof fetch;
     expect(await sendPushToUser('did:a', { title: 'T', body: 'B', url: 'u' }, ENV, fetchImpl)).toBe(2);
   });
@@ -167,11 +305,28 @@ describe('sendPushToUser / pushRemindersOnAir', () => {
     expect(out).toEqual({ users: 2, delivered: 1 });
     expect(m.buildPushPayload).toHaveBeenCalledWith(
       expect.objectContaining({
-        data: { title: 'Morning is on air', body: 'Host just went live on Rabble Radio.', url: 'https://rabble.rodeo/show/sp1', tag: 'rabble-sp1' },
+        data: { title: 'Morning is on air', body: 'Host just went live on Rabble Radio.', url: 'https://rabble.rodeo/show/sp1', showId: 'sp1', tag: 'rabble-sp1' },
       }),
       expect.anything(),
       expect.anything()
     );
+    expect(m.reminderUpdateMany).toHaveBeenCalledWith({
+      where: { spaceId: 'sp1', did: { in: ['did:a'] } },
+      data: { notifiedAt: expect.any(Date) },
+    });
+  });
+
+  it('marks a reminder notified for a device-token-only user with no browser subscription', async () => {
+    m.reminderFindMany.mockResolvedValue([{ did: 'did:a' }]);
+    m.findMany.mockResolvedValue([]);
+    m.deviceFindMany.mockResolvedValue([DEVICE]);
+    m.sendFcmMessage.mockResolvedValue('sent');
+    const out = await pushRemindersOnAir(
+      { id: 'sp1', title: 'Morning', host: { handle: 'h.test', displayName: 'Host' } },
+      'https://rabble.rodeo',
+      ENV
+    );
+    expect(out).toEqual({ users: 1, delivered: 1 });
     expect(m.reminderUpdateMany).toHaveBeenCalledWith({
       where: { spaceId: 'sp1', did: { in: ['did:a'] } },
       data: { notifiedAt: expect.any(Date) },
@@ -216,7 +371,7 @@ describe('pushHostFollowersOnAir', () => {
     expect(m.resetHostFollowNotifications).toHaveBeenCalledWith('did:host');
     expect(m.buildPushPayload).toHaveBeenCalledWith(
       expect.objectContaining({
-        data: { title: 'Host is on air', body: 'Morning just went live on Rabble Radio.', url: 'https://rabble.rodeo/show/sp1', tag: 'rabble-host-did:host' },
+        data: { title: 'Host is on air', body: 'Morning just went live on Rabble Radio.', url: 'https://rabble.rodeo/show/sp1', showId: 'sp1', tag: 'rabble-host-did:host' },
       }),
       expect.anything(),
       expect.anything()
@@ -337,6 +492,7 @@ describe('pushShowFollowersOnAir', () => {
           title: 'The Weekly Show is on air',
           body: 'Host just went live on Rabble Radio.',
           url: 'https://rabble.rodeo/show/sp1',
+          showId: 'sp1',
           tag: 'rabble-show-sp1',
         },
       }),

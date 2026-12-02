@@ -1412,3 +1412,21 @@ to edge.
   `ios-tests` job, and this job. Harmless while all three agree, but a
   fourth copy or a drift between them won't be caught by anything — check
   all three before changing one.
+
+## src/lib/fcm.ts (isUnregistered needs the structured FcmError, not a bare status)
+
+- A plain HTTP 404 from `POST /v1/projects/{project_id}/messages:send` is
+  not proof the device token is dead — a wrong or stale project id in
+  `FIREBASE_SERVICE_ACCOUNT_JSON` 404s on every single send through that
+  endpoint too, and that response carries no FcmError at all. `sendToDevice`
+  (`src/lib/push.ts`) wires an `'unregistered'` outcome straight to
+  `prisma.deviceToken.deleteMany`, with none of `'failed'`'s 5-strikes
+  grace period (`bumpDeviceFailure`, `PUSH_MAX_FAILURES`) — so trusting the
+  bare status code would wipe every `DeviceToken` row on the first push
+  fan-out after a config typo, silently. Only the structured
+  `error.details[].errorCode === 'UNREGISTERED'` the v1 API documents for a
+  dead token (https://firebase.google.com/docs/reference/fcm/rest/v1/ErrorCode)
+  is trusted; a bare 404 with no such detail is `'failed'` like any other
+  rejection. Check any future change to `isUnregistered()` keeps requiring
+  that structured detail rather than reaching for the HTTP status as a
+  shortcut.

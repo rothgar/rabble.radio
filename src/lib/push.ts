@@ -14,11 +14,13 @@ import { logger } from '@/lib/logger';
 import { resetHostFollowNotifications } from '@/lib/host-follows';
 import { resetShowFollowNotifications } from '@/lib/show-follows';
 import { chunk, BIND_CHUNK_SIZE } from '@/lib/bind-limit';
+import { fcmConfigured, sendFcmMessage, type DevicePlatform } from '@/lib/fcm';
 
 export type PushPayload = {
   title: string;
   body: string;
   url: string;
+  showId?: string;
   tag?: string;
 };
 
@@ -106,6 +108,66 @@ export async function countSubscriptions(did: string): Promise<number> {
   return prisma.pushSubscription.count({ where: { did } });
 }
 
+export interface DeviceTokenInput {
+  token: string;
+  platform: DevicePlatform;
+  appVersion?: string | null;
+}
+
+/** FCM registration tokens run a few hundred bytes; this is generous headroom, not a real-world length. */
+const DEVICE_TOKEN_MAX = 4096;
+/** Same cap as the `appVersion` field saveFeedback (src/lib/feedback.ts) and POST /api/crashes already clamp to. */
+const APP_VERSION_MAX = 100;
+
+export function parseDeviceToken(input: unknown): DeviceTokenInput {
+  const o = (input ?? {}) as { token?: unknown; platform?: unknown; appVersion?: unknown };
+  if (typeof o.token !== 'string' || !o.token) {
+    throw new PushValidationError('token is required.');
+  }
+  if (o.token.length > DEVICE_TOKEN_MAX) {
+    throw new PushValidationError(`token must be at most ${DEVICE_TOKEN_MAX} characters.`);
+  }
+  if (o.platform !== 'android' && o.platform !== 'ios') {
+    throw new PushValidationError('platform must be "android" or "ios".');
+  }
+  const appVersion = typeof o.appVersion === 'string' ? o.appVersion.trim().slice(0, APP_VERSION_MAX) : '';
+  return {
+    token: o.token,
+    platform: o.platform,
+    appVersion: appVersion || null,
+  };
+}
+
+/** Most device tokens one account may hold — same cap as browser subscriptions. */
+export const MAX_DEVICE_TOKENS_PER_USER = MAX_SUBSCRIPTIONS_PER_USER;
+
+/** Store (or re-own) an FCM device token for a user. */
+export async function saveDeviceToken(did: string, input: DeviceTokenInput): Promise<{ id: string }> {
+  const existing = await prisma.deviceToken.findUnique({
+    where: { token: input.token },
+    select: { did: true },
+  });
+  if (existing?.did !== did && (await countDeviceTokens(did)) >= MAX_DEVICE_TOKENS_PER_USER) {
+    throw new PushValidationError(`At most ${MAX_DEVICE_TOKENS_PER_USER} device tokens per account.`);
+  }
+  const row = await prisma.deviceToken.upsert({
+    where: { token: input.token },
+    create: { did, token: input.token, platform: input.platform, appVersion: input.appVersion },
+    update: { did, platform: input.platform, appVersion: input.appVersion, failures: 0 },
+    select: { id: true },
+  });
+  return row;
+}
+
+export async function removeDeviceToken(did: string, token: string): Promise<number> {
+  const res = await prisma.deviceToken.deleteMany({ where: { did, token } });
+  return res.count;
+}
+
+export async function countDeviceTokens(did: string): Promise<number> {
+  return prisma.deviceToken.count({ where: { did } });
+}
+
 interface StoredSubscription {
   id: string;
   endpoint: string;
@@ -167,19 +229,68 @@ async function bumpFailure(sub: StoredSubscription): Promise<void> {
     .catch(() => undefined);
 }
 
-/** Send to every browser a user subscribed. Returns how many accepted. */
+interface StoredDeviceToken {
+  id: string;
+  token: string;
+  platform: DevicePlatform;
+  failures: number;
+}
+
+/** Send one message to one device. Returns true on acceptance. */
+export async function sendToDevice(
+  dev: StoredDeviceToken,
+  payload: PushPayload,
+  env: Record<string, string | undefined> = process.env,
+  fetchImpl: typeof fetch = fetch
+): Promise<boolean> {
+  if (!fcmConfigured(env)) return false;
+  const outcome = await sendFcmMessage({ token: dev.token, platform: dev.platform }, payload, env, fetchImpl);
+  if (outcome === 'unregistered') {
+    await prisma.deviceToken.deleteMany({ where: { id: dev.id } }).catch(() => undefined);
+    return false;
+  }
+  if (outcome === 'failed') {
+    await bumpDeviceFailure(dev);
+    return false;
+  }
+  await prisma.deviceToken
+    .update({ where: { id: dev.id }, data: { failures: 0, lastUsedAt: new Date() } })
+    .catch(() => undefined);
+  return true;
+}
+
+async function bumpDeviceFailure(dev: StoredDeviceToken): Promise<void> {
+  const failures = dev.failures + 1;
+  if (failures >= PUSH_MAX_FAILURES) {
+    await prisma.deviceToken.deleteMany({ where: { id: dev.id } }).catch(() => undefined);
+    return;
+  }
+  await prisma.deviceToken.update({ where: { id: dev.id }, data: { failures } }).catch(() => undefined);
+}
+
+/** Send to every browser and device a user registered. Returns how many accepted. */
 export async function sendPushToUser(
   did: string,
   payload: PushPayload,
   env: Record<string, string | undefined> = process.env,
   fetchImpl: typeof fetch = fetch
 ): Promise<number> {
-  const subs = await prisma.pushSubscription.findMany({
-    where: { did },
-    select: { id: true, endpoint: true, p256dh: true, auth: true, failures: true },
-  });
-  if (subs.length === 0) return 0;
-  const results = await Promise.all(subs.map((s) => sendToSubscription(s, payload, env, fetchImpl)));
+  const [subs, devices] = await Promise.all([
+    prisma.pushSubscription.findMany({
+      where: { did },
+      select: { id: true, endpoint: true, p256dh: true, auth: true, failures: true },
+    }),
+    prisma.deviceToken.findMany({
+      where: { did },
+      select: { id: true, token: true, platform: true, failures: true },
+    }),
+  ]);
+  const results = await Promise.all([
+    ...subs.map((s) => sendToSubscription(s, payload, env, fetchImpl)),
+    ...devices.map((d) =>
+      sendToDevice({ ...d, platform: d.platform as DevicePlatform }, payload, env, fetchImpl)
+    ),
+  ]);
   return results.filter(Boolean).length;
 }
 
@@ -205,6 +316,7 @@ export async function pushRemindersOnAir(
       title: `${space.title} is on air`,
       body: `${hostName} just went live on Rabble Radio.`,
       url: `${origin}/show/${encodeURIComponent(space.id)}`,
+      showId: space.id,
       tag: `rabble-${space.id}`,
     };
     const counts = await Promise.all(reminders.map((r) => sendPushToUser(r.did, payload, env, fetchImpl)));
@@ -271,6 +383,7 @@ export async function pushHostFollowersOnAir(
       title: `${hostName} is on air`,
       body: `${space.title} just went live on Rabble Radio.`,
       url: `${origin}/show/${encodeURIComponent(space.id)}`,
+      showId: space.id,
       tag: `rabble-host-${space.host.did}`,
     };
     const counts = await Promise.all(follows.map((f) => sendPushToUser(f.did, payload, env, fetchImpl)));
@@ -350,6 +463,7 @@ export async function pushHostFollowersOnScheduled(
       title: `${hostName} scheduled a show`,
       body: `${space.title}, ${when}`,
       url: `${origin}/show/${encodeURIComponent(space.id)}`,
+      showId: space.id,
       tag: `rabble-scheduled-${space.id}`,
     };
     const counts = await Promise.all(follows.map((f) => sendPushToUser(f.did, payload, env, fetchImpl)));
@@ -393,6 +507,7 @@ export async function pushShowFollowersOnAir(
       title: `${space.title} is on air`,
       body: `${hostName} just went live on Rabble Radio.`,
       url: `${origin}/show/${encodeURIComponent(space.id)}`,
+      showId: space.id,
       tag: `rabble-show-${space.id}`,
     };
     const counts = await Promise.all(follows.map((f) => sendPushToUser(f.did, payload, env, fetchImpl)));

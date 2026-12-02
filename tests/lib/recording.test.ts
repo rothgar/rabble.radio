@@ -219,6 +219,39 @@ describe('getPublishedEpisodesForFollowedHosts', () => {
     expect(episodes).toEqual([]);
     expect(m.findMany).not.toHaveBeenCalled();
   });
+
+  it('chunks a listener following more than BIND_CHUNK_SIZE hosts, merging and re-sorting the result (issue #355)', async () => {
+    // Bluesky-follow import has no cap (issue #240), so an active account's
+    // HostFollow count routinely crosses D1's 98-bind-parameter limit;
+    // spreading the whole list into one `in:` filter 500s /api/me with
+    // Prisma's P2029 ("query parameter limit...exceeded") the instant it
+    // does, reading as signed out everywhere (#355).
+    const hostDids = Array.from({ length: 120 }, (_, i) => `did:plc:h${i}`);
+    m.findMany
+      .mockResolvedValueOnce([
+        {
+          ...row({ hostDid: 'did:plc:h1', published: 1, startedAt: '2026-11-01T10:00:00.000Z' }),
+          space: { id: 'sp-older', title: 'Older', description: null, tags: [] },
+        },
+      ])
+      .mockResolvedValueOnce([
+        {
+          ...row({ hostDid: 'did:plc:h99', published: 1, startedAt: '2026-11-05T10:00:00.000Z' }),
+          space: { id: 'sp-newer', title: 'Newer', description: null, tags: [] },
+        },
+      ]);
+
+    const episodes = await getPublishedEpisodesForFollowedHosts(hostDids);
+
+    expect(m.findMany).toHaveBeenCalledTimes(2);
+    const batches = m.findMany.mock.calls.map((call) => (call[0] as { where: { hostDid: { in: string[] } } }).where.hostDid.in);
+    expect(batches[0]).toHaveLength(90);
+    expect(batches[1]).toHaveLength(30);
+    expect(batches.flat()).toEqual(hostDids);
+    // Merged across both chunks and re-sorted newest first, not left in
+    // per-chunk order.
+    expect(episodes.map((e) => e.space.id)).toEqual(['sp-newer', 'sp-older']);
+  });
 });
 
 describe('expireOldRecordings', () => {

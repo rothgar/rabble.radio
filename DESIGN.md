@@ -551,7 +551,8 @@ a replay; never a room, a space, a session, a participant. Empty states
 invite ("No shows on air right now. Start one?"); errors say what went wrong
 and what to do, in the interface's voice, without apology. Numbers that
 matter (listeners on air, minutes left) may be set in the display face; small
-metadata stays in Inter.
+metadata stays in Inter. Lists of three or more take the serial comma before
+the conjunction, `and` or `or` alike.
 
 ## Components
 

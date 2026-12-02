@@ -76,7 +76,7 @@ export function SearchBox(): ReactElement {
           value={query}
           onChange={onChange}
           placeholder="Search shows, topics, hosts…"
-          aria-label="Search shows, topics and hosts"
+          aria-label="Search shows, topics, and hosts"
           data-testid="home-search-input"
           className="h-11 w-full rounded-sm border border-[var(--color-border-strong)] bg-[var(--color-bg)] py-2 pl-10 pr-11 text-body text-[var(--color-text)] placeholder-[var(--color-text-tertiary)] focus:border-[var(--color-accent)] focus:outline-none focus:ring-1 focus:ring-[var(--color-accent)]"
         />
@@ -102,7 +102,7 @@ export function SearchBox(): ReactElement {
               className="rounded-lg border border-dashed border-[var(--color-border-strong)] p-4 text-body text-[var(--color-text-secondary)]"
               data-testid="home-search-empty"
             >
-              No shows, topics or hosts match &ldquo;{trimmed}&rdquo;.
+              No shows, topics, or hosts match &ldquo;{trimmed}&rdquo;.
             </p>
           ) : (
             (results ?? []).map((s) => <ShowListCard key={s.id} space={s} />)

@@ -75,8 +75,8 @@
     <string name="feedback_category_idea">Suggestion</string>
     <string name="feedback_category_other">Other</string>
     <string name="feedback_sent_title">Thanks, got it</string>
-    <string name="feedback_sent_body">Your report was saved with the screen, room state and device details we captured. No audio is recorded.</string>
-    <string name="feedback_prompt">What went wrong? We attach your screen, room state, device, display and network details so we can reproduce it.</string>
+    <string name="feedback_sent_body">Your report was saved with the screen, room state, and device details we captured. No audio is recorded.</string>
+    <string name="feedback_prompt">What went wrong? We attach your screen, room state, device, display, and network details so we can reproduce it.</string>
     <string name="feedback_details_label">Details</string>
     <string name="feedback_details_placeholder">What did you expect, and what happened instead?</string>
     <string name="feedback_error_required">Tell us what happened first.</string>
@@ -138,7 +138,7 @@
     <string name="home_title">Shows</string>
     <string name="home_subtitle">On-air and upcoming shows from Bluesky hosts.</string>
     <string name="home_searching_ellipsis">Searching…</string>
-    <string name="home_search_empty">No shows, topics or hosts match “%1$s”.</string>
+    <string name="home_search_empty">No shows, topics, or hosts match “%1$s”.</string>
     <string name="home_no_shows">No shows yet.</string>
     <string name="home_no_shows_signed_in">Start one and invite people to the stage.</string>
     <string name="home_no_shows_signed_out">Sign in with Bluesky to start the first one.</string>
@@ -149,7 +149,7 @@
     <string name="home_section_popular_mixed">POPULAR · OFF AIR &amp; UPCOMING</string>
     <string name="home_section_stations">STATIONS</string>
     <string name="home_stations_subtitle">Browse shows by topic.</string>
-    <string name="home_search_label">Search shows, topics and hosts</string>
+    <string name="home_search_label">Search shows, topics, and hosts</string>
     <string name="home_search_placeholder">Search shows, topics, hosts…</string>
     <string name="start_show_title">Go live from your phone</string>
     <string name="start_show_body_signed_in">Open a studio, invite people to the stage, then press On air when you\'re ready. You can name the show once you\'re in.</string>

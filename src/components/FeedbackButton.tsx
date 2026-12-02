@@ -156,7 +156,7 @@ export function FeedbackButton({
                     </h2>
                     {!sent ? (
                       <p className="mt-1 text-caption text-[var(--color-text-secondary)]">
-                        What went wrong? We attach your page, browser, connection and room state so
+                        What went wrong? We attach your page, browser, connection, and room state so
                         we can reproduce it. No audio is recorded.
                       </p>
                     ) : null}

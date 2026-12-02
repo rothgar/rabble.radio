@@ -42,7 +42,7 @@ export default function PrivacyPage(): ReactElement {
             <h2 className="text-heading">Your Bluesky account</h2>
             <p className="text-body text-[var(--color-text-secondary)]">
               Signing in uses Bluesky&apos;s OAuth: we store the resulting
-              session (tied to your Bluesky DID), your handle and the public
+              session (tied to your Bluesky DID), your handle, and the public
               profile info Bluesky returns (display name, avatar). We never
               see or store your Bluesky password. Signing out ends the
               session; deleting your account removes it.

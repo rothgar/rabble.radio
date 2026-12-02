@@ -1299,28 +1299,6 @@ to edge.
   `isRestrictedAudience(space.audience)` guard — check for a new one before
   assuming only the live route's "start" action needs it.
 
-## android/.../data/RabbleApi.kt (me retry widens an existing CancellationException swallow)
-
-- Issue #355 gave `RabbleApi.me()` up to 3 attempts against a `404
-  user_not_found` (a session whose user row hasn't replicated yet), each
-  retry a real ~300ms `delay()`. The retry loop itself is fine —
-  `delay()`'s `CancellationException` isn't caught by the `catch (e:
-  ApiException)` clause, so a genuine cancellation still propagates out of
-  `me()` — but three call sites wrap it as `runCatching { api.me()
-  }.getOrNull()` (`ShowScreen.kt:362`, `StationScreen.kt:60`,
-  `HomeScreen.kt:131`), which is exactly the bug class the `HomeScreen.kt
-  (debounced search: don't swallow CancellationException)` note above
-  already tracks for `api.search`: `runCatching` catches every `Throwable`,
-  `CancellationException` included. Before this change a cancelled `me()`
-  call had one network round trip's worth of exposure to that swallow; the
-  retry can now span up to 3 requests and 2 real delays, making a screen
-  leaving / a `LaunchedEffect` restarting mid-retry meaningfully more likely
-  to hit it. Not fixed here (it predates this issue and the three call
-  sites are outside its scope), but any future change to `me()`'s retry
-  count or delay, or a new caller added the same `runCatching` way, should
-  treat these three call sites as due for the same rethrow-`CancellationException`-first
-  fix `HomeScreen.kt`'s search effect already has.
-
 ## src/app/api/auth/bluesky/callback/route.ts (classifying a cancelled sign-in)
 
 - Don't classify an OAuth callback failure from anything in the request
@@ -1345,3 +1323,30 @@ to edge.
   back to them. Any future "is this failure the user's own choice"
   classification needs a signal the requester doesn't control, not string
   matching on the request or on an error built from it.
+
+## src/lib/recording.ts (getPublishedEpisodesForFollowedHosts: a chunked *read* with orderBy+take needs a merge-resort-recap, not just batching)
+
+- Every bind-limit fix this file's siblings describe (`src/lib/host-follows.ts,
+  src/lib/show-follows.ts and src/lib/push.ts`, `src/lib/audience.ts`) chunks a
+  *write* (`updateMany`/`createMany`), where the chunks' order never matters:
+  each batch commits independently and nothing downstream cares which batch a
+  row came from. `getPublishedEpisodesForFollowedHosts` is the first chunked
+  *read* carrying its own `orderBy: { startedAt: 'desc' }` and `take:
+  FOLLOWING_FEED_EPISODE_LIMIT` — issue #355's reproduction (a demo user given
+  120 `HostFollow` rows, since the Bluesky-follow import has no cap, issue
+  #240) hit D1's 98-bind-parameter limit here (Prisma `P2029`) the same way
+  #325/#326 did for host-follows.ts, 500ing `GET /api/me` and reading as
+  signed out everywhere. Simply chunking the `hostDid: { in: … }` filter with
+  `chunk()`/`BIND_CHUNK_SIZE` and concatenating each chunk's rows would be
+  wrong here: each chunk's own `take` only caps *that chunk's* top N, so the
+  concatenated list is sorted within each chunk but not across them, and
+  truncating it at `FOLLOWING_FEED_EPISODE_LIMIT` could drop a newer episode
+  from a later chunk in favor of an older one from an earlier chunk. The fix
+  keeps each chunk's own `take: FOLLOWING_FEED_EPISODE_LIMIT` (provably
+  enough — no single chunk can ever contribute more than the final cap's
+  worth of rows to the true global top-N), then merges every chunk's rows,
+  re-sorts the merged list by `startedAt` descending, and re-slices to
+  `FOLLOWING_FEED_EPISODE_LIMIT`. Any future chunking fix for a query that
+  carries its own `orderBy`/`take` needs this same merge-resort-recap step,
+  not just the batch-and-concatenate shape that's correct for an unordered
+  write.

@@ -15,6 +15,7 @@
 // sweep.
 
 import { prisma } from '@/lib/db';
+import { chunk, BIND_CHUNK_SIZE } from '@/lib/bind-limit';
 import {
   deleteObject,
   getObjectSize,
@@ -228,18 +229,33 @@ export async function getPublishedEpisodesForSpace(
 /** Caps the aggregated "shows I follow" feed (issue #241): a listener can follow thousands of hosts. */
 const FOLLOWING_FEED_EPISODE_LIMIT = 300;
 
-/** Published, playable recordings across every host in `hostDids`, newest first. */
+/**
+ * Published, playable recordings across every host in `hostDids`, newest
+ * first. Chunked so a listener following more than `BIND_CHUNK_SIZE` hosts
+ * (silent Bluesky-follow import has no cap, issue #240/#355) doesn't cross
+ * D1's 98-bind-parameter limit the way #325/#326 did for host-follows.ts —
+ * each chunk takes its own top `FOLLOWING_FEED_EPISODE_LIMIT`, enough to
+ * guarantee the true top `FOLLOWING_FEED_EPISODE_LIMIT` across every chunk
+ * survives the merge, then the merged rows are re-sorted and re-capped.
+ */
 export async function getPublishedEpisodesForFollowedHosts(
   hostDids: string[]
 ): Promise<PublishedEpisode[]> {
   if (hostDids.length === 0) return [];
-  const rows = await prisma.recording.findMany({
-    where: { hostDid: { in: hostDids }, published: true, status: 'available' },
-    orderBy: { startedAt: 'desc' },
-    include: publishedEpisodeInclude,
-    take: FOLLOWING_FEED_EPISODE_LIMIT,
-  });
-  return rows.map((r) => rowToPublishedEpisode(r as unknown as Parameters<typeof rowToPublishedEpisode>[0]));
+  const episodes: PublishedEpisode[] = [];
+  for (const batch of chunk(hostDids, BIND_CHUNK_SIZE)) {
+    const rows = await prisma.recording.findMany({
+      where: { hostDid: { in: batch }, published: true, status: 'available' },
+      orderBy: { startedAt: 'desc' },
+      include: publishedEpisodeInclude,
+      take: FOLLOWING_FEED_EPISODE_LIMIT,
+    });
+    episodes.push(
+      ...rows.map((r) => rowToPublishedEpisode(r as unknown as Parameters<typeof rowToPublishedEpisode>[0]))
+    );
+  }
+  episodes.sort((a, b) => b.recording.startedAt.getTime() - a.recording.startedAt.getTime());
+  return episodes.slice(0, FOLLOWING_FEED_EPISODE_LIMIT);
 }
 
 /**

@@ -218,7 +218,7 @@ export async function POST(request: NextRequest): Promise<NextResponse> {
     if (body.audience !== undefined) {
       check(
         isValidAudience(body.audience),
-        'audience must be "public", "followers", "following" or "invited".'
+        'audience must be "public", "followers", "following", or "invited".'
       );
       audience = body.audience;
     }

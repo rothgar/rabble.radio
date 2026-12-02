@@ -27,7 +27,7 @@ export default function DownloadsPage(): ReactElement {
         <header className="flex flex-col gap-2">
           <h1 className="text-display">Get the Rabble app</h1>
           <p className="text-body text-[var(--color-text-secondary)]">
-            Listen, react and take the stage from your phone. Both apps are test
+            Listen, react, and take the stage from your phone. Both apps are test
             builds right now, updated often.
           </p>
         </header>

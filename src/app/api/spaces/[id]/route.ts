@@ -212,7 +212,7 @@ export async function PATCH(
     if (body.audience !== undefined) {
       check(
         isValidAudience(body.audience),
-        'audience must be "public", "followers", "following" or "invited".'
+        'audience must be "public", "followers", "following", or "invited".'
       );
       patch.audience = body.audience;
     }

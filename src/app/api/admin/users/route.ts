@@ -34,7 +34,7 @@ export async function POST(request: NextRequest): Promise<NextResponse> {
   const did = str(body.did);
   const action = str(body.action);
   if (!did || (action !== 'ban' && action !== 'unban' && action !== 'kick')) {
-    return jsonError(400, 'validation_error', "did is required and action must be 'ban', 'unban' or 'kick'.");
+    return jsonError(400, 'validation_error', "did is required and action must be 'ban', 'unban', or 'kick'.");
   }
   if (action === 'ban' && did === user?.did) {
     return jsonError(400, 'validation_error', 'You cannot ban yourself.');

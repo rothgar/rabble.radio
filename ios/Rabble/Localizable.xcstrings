@@ -301,7 +301,7 @@
     "No shows yet.": {
       "extractionState": "manual"
     },
-    "No shows, topics or hosts match \\u{201C}%@\\u{201D}.": {
+    "No shows, topics, or hosts match \\u{201C}%@\\u{201D}.": {
       "extractionState": "manual"
     },
     "No users yet.": {
@@ -448,7 +448,7 @@
     "Search": {
       "extractionState": "manual"
     },
-    "Search shows, topics and hosts": {
+    "Search shows, topics, and hosts": {
       "extractionState": "manual"
     },
     "Search shows, topics, hosts…": {
@@ -610,7 +610,7 @@
     "What did you expect, and what happened instead?": {
       "extractionState": "manual"
     },
-    "What went wrong? We attach your screen, room state, device, display and network details so we can reproduce it.": {
+    "What went wrong? We attach your screen, room state, device, display, and network details so we can reproduce it.": {
       "extractionState": "manual"
     },
     "What's the show about?": {
@@ -661,7 +661,7 @@
     "Your following feed": {
       "extractionState": "manual"
     },
-    "Your report was saved with the screen, room state and device details we captured. No audio is recorded.": {
+    "Your report was saved with the screen, room state, and device details we captured. No audio is recorded.": {
       "extractionState": "manual"
     }
   },

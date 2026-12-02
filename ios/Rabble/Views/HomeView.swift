@@ -37,7 +37,7 @@ struct HomeView: View {
                     } label: {
                         Image(systemName: "magnifyingglass")
                     }
-                    .accessibilityLabel("Search shows, topics and hosts")
+                    .accessibilityLabel("Search shows, topics, and hosts")
                     appearanceButton
                     FeedbackButton(showId: nil)
                     if let me {

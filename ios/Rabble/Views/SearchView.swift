@@ -72,7 +72,7 @@ struct SearchView: View {
                 .frame(maxWidth: .infinity)
             Spacer()
         } else if let shows, shows.isEmpty {
-            Text("No shows, topics or hosts match \u{201C}\(trimmedQuery)\u{201D}.")
+            Text("No shows, topics, or hosts match \u{201C}\(trimmedQuery)\u{201D}.")
                 .foregroundStyle(RabbleColors.textSecondary)
                 .multilineTextAlignment(.center)
                 .padding(24)

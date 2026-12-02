@@ -224,7 +224,7 @@ export async function HomeBody(): Promise<ReactElement> {
 
         {popular.length > 0 ? (
           <section className="flex flex-col gap-3" data-testid="home-popular">
-            <SectionHeading title="Popular shows" hint="Replays, upcoming shows and studios, by all-time engagement." />
+            <SectionHeading title="Popular shows" hint="Replays, upcoming shows, and studios, by all-time engagement." />
             <div className="flex flex-col gap-2">
               {popular.map((s) => (
                 <ShowListCard key={s.id} space={s} />

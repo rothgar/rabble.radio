@@ -35,11 +35,11 @@ struct FeedbackSheet: View {
             ScrollView {
                 VStack(alignment: .leading, spacing: 12) {
                     if sent {
-                        Text("Your report was saved with the screen, room state and device details we captured. No audio is recorded.")
+                        Text("Your report was saved with the screen, room state, and device details we captured. No audio is recorded.")
                             .foregroundStyle(RabbleColors.textSecondary)
                         Button("Done") { dismiss() }.buttonStyle(.borderedProminent).wideButton()
                     } else {
-                        Text("What went wrong? We attach your screen, room state, device, display and network details so we can reproduce it.")
+                        Text("What went wrong? We attach your screen, room state, device, display, and network details so we can reproduce it.")
                             .font(RabbleFont.style(.caption)).foregroundStyle(RabbleColors.textSecondary)
                         FlowLayout(spacing: 8) {
                             ForEach(categories, id: \.0) { value, label in

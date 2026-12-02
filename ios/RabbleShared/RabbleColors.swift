@@ -27,7 +27,9 @@ enum RabbleColors {
     static let live = dynamic(0xE32231, 0xF0515D)
     static let liveText = dynamic(0xA32731, 0xF5A6AD)      // On-air badge label; `live` itself is for the dot/border only
     static let success = dynamic(0x2A9D8F, 0x3DB9A9)
+    static let successText = dynamic(0x1C6E64, 0x7FE0D2)   // Status text; `success` itself is for fills/rings/borders only
     static let warning = dynamic(0xF9C74F, 0xF9C74F)
+    static let warningText = dynamic(0x8A5A00, 0xF9C74F)   // Status text; `warning` itself is for fills/rings/borders only
     static let error = dynamic(0xE32231, 0xF0515D)
 
     /// A colour that follows the light/dark appearance (the user's choice in Appearance, or the system).

@@ -316,3 +316,12 @@ describe('<CreateSpaceForm />', () => {
     });
   });
 });
+
+describe('CreateSpaceForm submit button press/hover feedback (DESIGN.md Motion & Micro-interaction)', () => {
+  it('gives the submit button hover/press transition classes', () => {
+    render(<CreateSpaceForm />);
+    const className = screen.getByTestId('submit-button').className;
+    expect(className).toContain('transition-colors');
+    expect(className).toContain('active:opacity-80');
+  });
+});

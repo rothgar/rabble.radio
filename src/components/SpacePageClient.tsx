@@ -580,7 +580,7 @@ export function SpacePageClient({
               void onJoin();
             }}
             disabled={joining}
-            className="self-start text-xs text-[var(--color-text-tertiary)] underline-offset-2 hover:underline disabled:opacity-50"
+            className="self-start text-xs text-[var(--color-text-tertiary)] underline-offset-2 transition-colors duration-150 hover:underline active:opacity-80 disabled:opacity-50"
             data-testid="enter-studio"
           >
             {joining ? 'Opening…' : 'Invited to the stage? Enter the studio'}

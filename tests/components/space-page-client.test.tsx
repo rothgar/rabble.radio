@@ -474,6 +474,15 @@ describe('SpacePageClient button press/hover feedback (DESIGN.md Motion & Micro-
     expect(className).toContain('transition-colors');
     expect(className).toContain('active:opacity-80');
   });
+
+  it('gives the "Invited to the stage? Enter the studio" link hover/press transition classes', () => {
+    renderPage(
+      <SpacePageClient {...baseProps()} isHost={false} isLive={false} status="active" reminded={false} />
+    );
+    const className = screen.getByTestId('enter-studio').className;
+    expect(className).toContain('transition-colors');
+    expect(className).toContain('active:opacity-80');
+  });
 });
 
 describe('SpacePageClient tip redirect', () => {

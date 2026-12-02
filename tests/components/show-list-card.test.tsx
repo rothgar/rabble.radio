@@ -87,3 +87,30 @@ describe('ShowListCard', () => {
     expect(screen.getByTestId('show-list-in-room').textContent).toContain('Ada and 1 more you follow are in the room');
   });
 });
+
+describe('ShowListCard action button press/hover feedback (DESIGN.md Motion & Micro-interaction)', () => {
+  it('gives the Listen action hover/press transition classes', () => {
+    render(<ShowListCard space={show({ isLive: true, status: 'live' })} />);
+    const className = screen.getByTestId('show-list-action').className;
+    expect(className).toContain('transition-colors');
+    expect(className).toContain('active:opacity-80');
+  });
+
+  it('gives the Replay action hover/press transition classes', () => {
+    render(
+      <ShowListCard
+        space={show({ replay: { recordingId: 'r', audioUrl: '/a', contentType: 'audio/mp4', startedAt: '', endedAt: null, durationSeconds: null, sizeBytes: null } })}
+      />
+    );
+    const className = screen.getByTestId('show-list-action').className;
+    expect(className).toContain('transition-colors');
+    expect(className).toContain('active:opacity-80');
+  });
+
+  it('gives the Notify me action hover/press transition classes', () => {
+    render(<ShowListCard space={show({})} />);
+    const className = screen.getByTestId('show-list-action').className;
+    expect(className).toContain('transition-colors');
+    expect(className).toContain('active:opacity-80');
+  });
+});

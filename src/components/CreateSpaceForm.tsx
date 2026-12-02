@@ -407,7 +407,7 @@ export function CreateSpaceForm(): ReactElement {
           <button
             type="submit"
             disabled={submitting}
-            className="rounded-l-md bg-[var(--color-accent)] px-4 py-2 text-sm font-medium text-white hover:bg-[var(--color-accent-hover)] disabled:opacity-50"
+            className="rounded-l-md bg-[var(--color-accent)] px-4 py-2 text-sm font-medium text-white transition-colors duration-150 hover:bg-[var(--color-accent-hover)] active:opacity-80 disabled:opacity-50"
             data-testid="submit-button"
           >
             {submitLabel}

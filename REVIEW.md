@@ -52,6 +52,26 @@ code, and mistakes already made there.
   migrating them to `Button` would get it for free. Check whether a
   hand-rolled button in this file can move to `Button` before patching
   another property onto it.
+- Issue #352's second delivery (the five CTAs its re-triage found still
+  missing the same pattern: `CreateSpaceForm.tsx`'s submit button,
+  `ShowListCard.tsx`'s action link, `DeleteSpaceButton.tsx`'s close-station
+  button, `AudienceRows.tsx`'s invite chip, and a sixth hand-rolled element
+  in `SpacePageClient.tsx` itself — the "Invited to the stage? Enter the
+  studio" link) repeated the same drift rather than closing it: only
+  `DeleteSpaceButton.tsx` moved to `<Button variant="danger" fullWidth>`,
+  since its classes were already a byte-for-byte match for that variant.
+  The other four keep hand-rolled classes because `Button`'s variants don't
+  cover their shapes as drawn — `CreateSpaceForm`'s submit button is one
+  half of a split button (`rounded-l-md`, glued edge-to-edge to the caret
+  toggle's `rounded-r-md border-l`), the exact shape the "split buttons"
+  note below already tracks and `Button` has no variant for; `ShowListCard`'s
+  action link switches colour by `action.kind`; `AudienceRows`'s invite chip
+  is a sub-44px pill already tracked by the touch-target note below; and
+  `SpacePageClient`'s "Enter the studio" is underlined text, not a bordered
+  control — so a future motion-token change still has to be re-applied to
+  all of them by hand. Before patching another property onto any of these
+  four, check whether `Button` has grown (or should grow) a variant that
+  actually fits its shape, not just whether one exists today.
 - A portaled dialog's own `onKeyDown` only ever fires for an Escape pressed
   while focus is already somewhere inside its subtree. Neither dialog here
   moves focus into itself when it opens (no `autoFocus`/`ref.focus()` — it

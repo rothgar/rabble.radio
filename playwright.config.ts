@@ -17,7 +17,12 @@ export default defineConfig({
   },
   projects: [
     { name: 'light', use: { ...devices['Pixel 7'], colorScheme: 'light' } },
-    { name: 'dark', use: { ...devices['Pixel 7'], colorScheme: 'dark' } },
+    // room.spec.ts drives two signed-in demo identities through the shared
+    // local LiveKit room; running it again from this project at the same
+    // time would reuse those same identities concurrently and the two
+    // runs' participants would replace each other mid-test. Its
+    // assertions don't depend on colour scheme, so it only runs once.
+    { name: 'dark', use: { ...devices['Pixel 7'], colorScheme: 'dark' }, testIgnore: '**/room.spec.ts' },
   ],
   webServer: {
     command: 'pnpm dev --port 3000',

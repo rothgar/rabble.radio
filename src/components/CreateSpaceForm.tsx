@@ -20,6 +20,7 @@ import { useRouter, useSearchParams } from 'next/navigation';
 import Link from 'next/link';
 import type { PublicSpace } from '@/types';
 import { isValidTag, MAX_TAGS_PER_SHOW, YOUTUBE_CATEGORIES } from '@/lib/tags';
+import { AudiencePicker, type AudienceInvitee } from '@/components/AudiencePicker';
 
 type Mode = 'now' | 'schedule';
 
@@ -90,6 +91,8 @@ export function CreateSpaceForm(): ReactElement {
   const [menuOpen, setMenuOpen] = useState(false);
   const [submitting, setSubmitting] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const [audience, setAudience] = useState('public');
+  const [invitees, setInvitees] = useState<AudienceInvitee[]>([]);
   // Pre-select a tag passed via ?tag= (e.g. from a station suggestion card).
   const [tags, setTags] = useState<string[]>(() => {
     const tag = searchParams.get('tag');
@@ -158,12 +161,24 @@ export function CreateSpaceForm(): ReactElement {
           startNow?: true;
           scheduledAt?: string;
           tags: string[];
+          audience?: string;
+          inviteDids?: Array<{ did: string; handle?: string | null }>;
         } = { title: trimmedTitle, tags };
         if (trimmedDescription) {
           payload.description = trimmedDescription;
         }
         if (mode === 'now') {
           payload.startNow = true;
+          // A restricted audience (issue #331) can only apply to a show
+          // starting right now: scheduling one is rejected server-side, so
+          // the picker is hidden (and audience left "public") while
+          // scheduling below.
+          if (audience !== 'public') {
+            payload.audience = audience;
+            if (audience === 'invited') {
+              payload.inviteDids = invitees.map((i) => ({ did: i.did, handle: i.handle }));
+            }
+          }
         } else {
           const trimmedSchedule = scheduleInput.trim();
           if (!trimmedSchedule) {
@@ -247,7 +262,7 @@ export function CreateSpaceForm(): ReactElement {
         setSubmitting(false);
       }
     },
-    [description, mode, router, scheduleInput, submitting, tags, title]
+    [audience, description, invitees, mode, router, scheduleInput, submitting, tags, title]
   );
 
   const submitLabel = submitting
@@ -356,6 +371,21 @@ export function CreateSpaceForm(): ReactElement {
           {tags.length}/{MAX_TAGS_PER_SHOW} selected
         </p>
       </div>
+
+      {mode === 'now' ? (
+        <AudiencePicker
+          audience={audience}
+          onAudienceChange={setAudience}
+          invitees={invitees}
+          onInviteesChange={setInvitees}
+          disabled={submitting}
+        />
+      ) : (
+        <p className="text-xs text-[var(--color-text-tertiary)]">
+          A scheduled show is open to everyone; restricting who can join is only available
+          when you start now.
+        </p>
+      )}
 
       {error ? (
         <p

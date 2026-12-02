@@ -581,6 +581,28 @@ to edge.
   `ios/**` deploy's uploaded `.xcresult` is the one who finds the actual
   cause.
 
+## .github/workflows/deploy.yml and scripts/deploy-changes.mjs ("What changed"'s last-successful-run baseline)
+
+- Issue #349's fix resolves the diff base for change detection to the last
+  run of this workflow that actually succeeded (`lastSuccessfulSha`,
+  `scripts/deploy-changes.mjs`), instead of just the push's own parent, so a
+  run a concurrency group cancels before it deploys can't have its changes
+  silently skipped by the run that supersedes it. That query has to stay
+  narrowed to `event=push` and `branch=<the pushing ref>`, and the returned
+  sha has to pass `isAncestor` (`git merge-base --is-ancestor`, not mere
+  local existence — `fetch-depth: 0` pulls every branch's history): without
+  the event filter, a `workflow_dispatch` run with partial inputs (e.g.
+  `web=false`) can succeed overall and get treated as proof web is fully
+  deployed at that commit, even though this run never actually diffed or
+  deployed web — the identical silent-skip failure #349 reports, just
+  reached through a dispatch run instead of a cancelled one (round 1 of
+  #349's own review); without the branch filter and ancestry check, a
+  successful dispatch run against an unrelated branch could become the
+  baseline for main (round 1 of #349's own review, same finding class as
+  the "deploy-vs-fix skip" notes above for `log-triage.mjs`/
+  `latency-triage.mjs`). Any future change to this query needs all three
+  guards kept together, not just the one the next bug happens to expose.
+
 ## ios/scripts/testflight.sh (zsh `pipestatus` after a `||` fallback)
 
 - Don't read `$pipestatus` after a pipeline that ends `| grep ... || true`

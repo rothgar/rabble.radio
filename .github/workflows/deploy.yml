@@ -35,6 +35,9 @@ jobs:
   changes:
     name: What changed
     runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      actions: read
     outputs:
       web: ${{ steps.pick.outputs.web }}
       android: ${{ steps.pick.outputs.android }}
@@ -43,6 +46,9 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           fetch-depth: 0
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version: 22
       - id: pick
         shell: bash
         env:
@@ -51,27 +57,18 @@ jobs:
           IN_WEB: ${{ inputs.web }}
           IN_ANDROID: ${{ inputs.android }}
           IN_IOS: ${{ inputs.ios }}
+          GH_REPO: ${{ github.repository }}
+          GH_BRANCH: ${{ github.ref_name }}
+          GH_TOKEN: ${{ github.token }}
         run: |
           set -euo pipefail
           if [ "$EVENT" = workflow_dispatch ]; then
             web=$IN_WEB; android=$IN_ANDROID; ios=$IN_IOS
-          elif [ -n "$BEFORE" ] && [[ "$BEFORE" != 0000000000* ]] && git cat-file -e "$BEFORE^{commit}" 2>/dev/null; then
-            web=false; android=false; ios=false
-            while IFS= read -r f; do
-              case "$f" in
-                android/*) android=true ;;
-                ios/*) ios=true ;;
-                .github/workflows/deploy.yml) web=true; android=true; ios=true ;;
-                docs/*|kanban/*|redesign/*|.discobox/*|.claude/*|*.md|TODO.md) ;;
-                *) web=true ;;
-              esac
-            done < <(git diff --name-only "$BEFORE" "$GITHUB_SHA")
+            echo "web=$web android=$android ios=$ios"
+            printf 'web=%s\nandroid=%s\nios=%s\n' "$web" "$android" "$ios" >> "$GITHUB_OUTPUT"
           else
-            # First push or a force-push with no common history: do everything.
-            web=true; android=true; ios=true
+            node scripts/deploy-changes.mjs
           fi
-          echo "web=$web android=$android ios=$ios"
-          printf 'web=%s\nandroid=%s\nios=%s\n' "$web" "$android" "$ios" >> "$GITHUB_OUTPUT"
 
   web:
     name: Web and API (Cloudflare Workers)

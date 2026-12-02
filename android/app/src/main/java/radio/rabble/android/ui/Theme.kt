@@ -46,7 +46,9 @@ data class RabblePalette(
     val live: Color,
     val liveText: Color,
     val success: Color,
+    val successText: Color,
     val warning: Color,
+    val warningText: Color,
     val error: Color,
     val isDark: Boolean,
 )
@@ -73,7 +75,9 @@ val LightPalette = RabblePalette(
     live = Color(0xFFE32231),
     liveText = Color(0xFFA32731),      // On-air badge label; `live` itself is for the dot/border only
     success = Color(0xFF2A9D8F),
+    successText = Color(0xFF1C6E64),   // Status text; `success` itself is for fills/rings/borders only
     warning = Color(0xFFF9C74F),
+    warningText = Color(0xFF8A5A00),   // Status text; `warning` itself is for fills/rings/borders only
     error = Color(0xFFE32231),
     isDark = false,
 )
@@ -100,7 +104,9 @@ val DarkPalette = RabblePalette(
     live = Color(0xFFF0515D),
     liveText = Color(0xFFF5A6AD),      // On-air badge label; `live` itself is for the dot/border only
     success = Color(0xFF3DB9A9),
+    successText = Color(0xFF7FE0D2),   // Status text; `success` itself is for fills/rings/borders only
     warning = Color(0xFFF9C74F),
+    warningText = Color(0xFFF9C74F),   // Status text; `warning` itself is for fills/rings/borders only
     error = Color(0xFFF0515D),
     isDark = true,
 )
@@ -130,7 +136,9 @@ object RabbleColors {
     val Live: Color @Composable get() = LocalRabblePalette.current.live
     val LiveText: Color @Composable get() = LocalRabblePalette.current.liveText
     val Success: Color @Composable get() = LocalRabblePalette.current.success
+    val SuccessText: Color @Composable get() = LocalRabblePalette.current.successText
     val Warning: Color @Composable get() = LocalRabblePalette.current.warning
+    val WarningText: Color @Composable get() = LocalRabblePalette.current.warningText
     val Error: Color @Composable get() = LocalRabblePalette.current.error
 }
 

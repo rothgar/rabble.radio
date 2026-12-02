@@ -463,7 +463,7 @@ private struct RoomPanel: View {
             : room.isHost ? "You're hosting"
             : room.onStage ? "You're on stage"
             : "You're in the audience"
-        Text(status).font(RabbleFont.style(.headline)).foregroundStyle(RabbleColors.success)
+        Text(status).font(RabbleFont.style(.headline)).foregroundStyle(RabbleColors.successText)
         if !room.onAir {
             Text(room.isHost
                  ? "Off air: only the stage can hear each other. Invite co-hosts from the web, name the show with Edit, then go on air to broadcast and record."

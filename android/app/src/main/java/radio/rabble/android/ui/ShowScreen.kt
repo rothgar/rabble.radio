@@ -1200,7 +1200,7 @@ private fun RoomPanel(
                         onStage -> stringResource(R.string.show_status_on_stage)
                         else -> stringResource(R.string.show_status_audience)
                     }
-                    Text(status, color = RabbleColors.Success, fontWeight = FontWeight.SemiBold)
+                    Text(status, color = RabbleColors.SuccessText, fontWeight = FontWeight.SemiBold)
                     if (!room.onAir) {
                         Text(
                             when {
@@ -1756,7 +1756,7 @@ private fun MusicTile(
                     }
                     if (mood != null) {
                         DropdownMenuItem(
-                            text = { Text(stringResource(R.string.show_music_remove), color = RabbleColors.Warning) },
+                            text = { Text(stringResource(R.string.show_music_remove), color = RabbleColors.WarningText) },
                             enabled = !busy,
                             onClick = { onPick(null); menuOpen = false },
                         )

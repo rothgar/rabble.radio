@@ -88,4 +88,31 @@ class ShowScreenTest {
             assertEquals(0f, motion.motion, 0.001f)
         }
     }
+
+    // stageMembers
+
+    private fun member(identity: String, isHost: Boolean, onStage: Boolean) = RoomMember(
+        identity = identity,
+        name = identity,
+        avatarUrl = null,
+        isHost = isHost,
+        onStage = onStage,
+        speaking = false,
+        micOn = false,
+        isLocal = false,
+    )
+
+    @Test
+    fun `stageMembers drops the host even though they can publish, so the header row is the only place they appear`() {
+        val host = member("host", isHost = true, onStage = true)
+        val guest = member("guest", isHost = false, onStage = true)
+        val listener = member("listener", isHost = false, onStage = false)
+
+        assertEquals(listOf(guest), stageMembers(listOf(host, guest, listener)))
+    }
+
+    @Test
+    fun `stageMembers is empty when only the host is connected`() {
+        assertTrue(stageMembers(listOf(member("host", isHost = true, onStage = true))).isEmpty())
+    }
 }

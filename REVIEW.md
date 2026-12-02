@@ -1350,3 +1350,26 @@ to edge.
   carries its own `orderBy`/`take` needs this same merge-resort-recap step,
   not just the batch-and-concatenate shape that's correct for an unordered
   write.
+
+## .github/workflows/ci.yml (the e2e job)
+
+- `room.spec.ts`'s first test pays a cold-route-compile-plus-first-LiveKit-
+  call cost inside its own 15s `expect()` budget, the same cost
+  `deploy.yml`'s `ios-tests` job warms up explicitly (`/api/spaces/
+  demo_space_1` and its join route) before XCTest boots (issue #212). A CI
+  step here could do the same — start `pnpm dev` itself, curl-warm, and let
+  `playwright.config.ts`'s `reuseExistingServer: true` pick it up with no
+  port collision — but `playwright.config.ts`'s `retries: process.env.CI ?
+  2 : 0` is simpler and was chosen instead: a retry hits the route already
+  compiled from the failed attempt. If retries ever stop being enough
+  (flakes that don't clear on a second try), reach for the warm-up step,
+  not a longer timeout.
+- `livekit-server:v1.13.5` is now pinned in two places with nothing tying
+  them together: this job's `Start LiveKit` step and
+  `.discobox/services/20-livekit.sh`'s `IMAGE=`. A version bump to one is
+  silently untested against the other. Check both when bumping either.
+- The `.env.local` dev-only heredoc (`SESSION_SECRET`, `LIVEKIT_*`) is now a
+  third verbatim copy: `.discobox/scripts/pre-harness`, `deploy.yml`'s
+  `ios-tests` job, and this job. Harmless while all three agree, but a
+  fourth copy or a drift between them won't be caught by anything — check
+  all three before changing one.

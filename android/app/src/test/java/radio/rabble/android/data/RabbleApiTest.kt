@@ -80,6 +80,50 @@ class RabbleApiTest {
         assertEquals("not_found", error?.code)
     }
 
+    // me
+
+    @Test
+    fun `me returns null immediately on a 401 without retrying`() = runBlocking {
+        server.enqueue(MockResponse().setResponseCode(401).setBody("""{"error":"unauthorized"}"""))
+
+        assertNull(api.me())
+        assertEquals(1, server.requestCount)
+    }
+
+    @Test
+    fun `me retries a 404 and returns the profile once it succeeds`() = runBlocking {
+        server.enqueue(MockResponse().setResponseCode(404).setBody("""{"error":"user_not_found"}"""))
+        server.enqueue(MockResponse().setBody(minimalMeJson))
+
+        val me = api.me()
+
+        assertEquals("did:plc:host", me?.did)
+        assertEquals(2, server.requestCount)
+    }
+
+    @Test
+    fun `me returns null once a 404 persists through every retry`() = runBlocking {
+        repeat(3) { server.enqueue(MockResponse().setResponseCode(404).setBody("""{"error":"user_not_found"}""")) }
+
+        assertNull(api.me())
+        assertEquals(3, server.requestCount)
+    }
+
+    @Test
+    fun `me rethrows a non-401-404 error without retrying`() = runBlocking {
+        server.enqueue(MockResponse().setResponseCode(500).setBody("""{"error":"server_error"}"""))
+
+        val error = try {
+            api.me()
+            null
+        } catch (e: ApiException) {
+            e
+        }
+
+        assertEquals(500, error?.status)
+        assertEquals(1, server.requestCount)
+    }
+
     // search
 
     @Test
@@ -204,6 +248,8 @@ class RabbleApiTest {
 
     companion object {
         private const val minimalJoinResponseJson = """{"token":"tok","wsUrl":"wss://live.rabble.radio"}"""
+
+        private const val minimalMeJson = """{"did":"did:plc:host","handle":"host.bsky.social"}"""
 
         /** Only the fields Show.fromJson requires (ModelsTest's fullShowJson has the rest). */
         private const val minimalShowJson =

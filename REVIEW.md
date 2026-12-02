@@ -1299,6 +1299,28 @@ to edge.
   `isRestrictedAudience(space.audience)` guard — check for a new one before
   assuming only the live route's "start" action needs it.
 
+## android/.../data/RabbleApi.kt (me retry widens an existing CancellationException swallow)
+
+- Issue #355 gave `RabbleApi.me()` up to 3 attempts against a `404
+  user_not_found` (a session whose user row hasn't replicated yet), each
+  retry a real ~300ms `delay()`. The retry loop itself is fine —
+  `delay()`'s `CancellationException` isn't caught by the `catch (e:
+  ApiException)` clause, so a genuine cancellation still propagates out of
+  `me()` — but three call sites wrap it as `runCatching { api.me()
+  }.getOrNull()` (`ShowScreen.kt:362`, `StationScreen.kt:60`,
+  `HomeScreen.kt:131`), which is exactly the bug class the `HomeScreen.kt
+  (debounced search: don't swallow CancellationException)` note above
+  already tracks for `api.search`: `runCatching` catches every `Throwable`,
+  `CancellationException` included. Before this change a cancelled `me()`
+  call had one network round trip's worth of exposure to that swallow; the
+  retry can now span up to 3 requests and 2 real delays, making a screen
+  leaving / a `LaunchedEffect` restarting mid-retry meaningfully more likely
+  to hit it. Not fixed here (it predates this issue and the three call
+  sites are outside its scope), but any future change to `me()`'s retry
+  count or delay, or a new caller added the same `runCatching` way, should
+  treat these three call sites as due for the same rethrow-`CancellationException`-first
+  fix `HomeScreen.kt`'s search effect already has.
+
 ## src/app/api/auth/bluesky/callback/route.ts (classifying a cancelled sign-in)
 
 - Don't classify an OAuth callback failure from anything in the request

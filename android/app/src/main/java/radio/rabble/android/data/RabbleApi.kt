@@ -2,6 +2,7 @@ package radio.rabble.android.data
 
 import android.os.Build
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.withContext
 import okhttp3.MediaType.Companion.toMediaType
 import okhttp3.OkHttpClient
@@ -16,6 +17,10 @@ class ApiException(val status: Int, val code: String, message: String?) :
 
 /** Header POST /api/crashes checks against the server's CRASH_REPORT_SECRET (issue #184). */
 private const val CRASH_SECRET_HEADER = "X-Rabble-App-Secret"
+
+/** Attempts and delay for the `/api/me` 404 retry (RabbleApi.me). */
+private const val ME_MAX_ATTEMPTS = 3
+private const val ME_RETRY_DELAY_MS = 300L
 
 /** Thin client for the rabble.radio JSON API. */
 class RabbleApi(
@@ -98,11 +103,25 @@ class RabbleApi(
         return Show.fromJson(request(patch("/api/spaces/$showId", body)).getJSONObject("space"))
     }
 
-    /** Returns null when there is no valid session. */
-    suspend fun me(): Me? = try {
-        Me.fromJson(request(get("/api/me")))
-    } catch (e: ApiException) {
-        if (e.status == 401 || e.status == 404) null else throw e
+    /**
+     * Returns null when there is no valid session. Right after sign-in,
+     * `/api/me` can still 404 `user_not_found` for a session whose user row
+     * hasn't replicated yet (issue #355); a 401 means no session and is
+     * final, but a 404 gets a couple of short retries before it counts as
+     * signed out.
+     */
+    suspend fun me(): Me? {
+        repeat(ME_MAX_ATTEMPTS) { attempt ->
+            try {
+                return Me.fromJson(request(get("/api/me")))
+            } catch (e: ApiException) {
+                if (e.status == 401) return null
+                if (e.status != 404) throw e
+                if (attempt == ME_MAX_ATTEMPTS - 1) return null
+                delay(ME_RETRY_DELAY_MS)
+            }
+        }
+        return null
     }
 
     suspend fun join(showId: String): JoinResponse =

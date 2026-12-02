@@ -10,6 +10,10 @@ struct APIError: LocalizedError {
 /// Header POST /api/crashes checks against the server's CRASH_REPORT_SECRET (issue #184).
 private let crashSecretHeader = "X-Rabble-App-Secret"
 
+/// Attempts and delay for the `/api/me` 404 retry (RabbleAPI.me).
+private let meMaxAttempts = 3
+private let meRetryDelay: Duration = .milliseconds(300)
+
 /// Thin client for the rabble.radio JSON API. Session cookies come from
 /// HTTPCookieStorage, where SessionStore puts them after the web sign-in.
 final class RabbleAPI {
@@ -81,13 +85,22 @@ final class RabbleAPI {
         try await request(ShowEnvelope.self, path: "/api/spaces/\(showId)", method: "PATCH", json: ["musicOnStage": onStage]).space
     }
 
-    /// nil when there is no valid session.
+    /// nil when there is no valid session. Right after sign-in, `/api/me`
+    /// can still 404 `user_not_found` for a session whose user row hasn't
+    /// replicated yet (issue #355); a 401 means no session and is final, but
+    /// a 404 gets a couple of short retries before it counts as signed out.
     func me() async throws -> Me? {
-        do {
-            return try await request(Me.self, path: "/api/me")
-        } catch let error as APIError where error.status == 401 || error.status == 404 {
-            return nil
+        for attempt in 0..<meMaxAttempts {
+            do {
+                return try await request(Me.self, path: "/api/me")
+            } catch let error as APIError where error.status == 401 {
+                return nil
+            } catch let error as APIError where error.status == 404 {
+                if attempt == meMaxAttempts - 1 { return nil }
+                try await Task.sleep(for: meRetryDelay)
+            }
         }
+        return nil
     }
 
     func join(showId: String) async throws -> JoinResponse {

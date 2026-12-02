@@ -1,0 +1,6 @@
+{
+  "setup": "pnpm install --frozen-lockfile && { pnpm prisma:generate >/dev/null 2>&1 || { touch /tmp/prisma-noengine.so.node /tmp/prisma-noengine && PRISMA_QUERY_ENGINE_LIBRARY=/tmp/prisma-noengine.so.node PRISMA_SCHEMA_ENGINE_BINARY=/tmp/prisma-noengine PRISMA_ENGINES_CHECKSUM_IGNORE_MISSING=1 pnpm prisma:generate; }; } && pnpm d1:migrate:local",
+  "copy": [".env", ".env.local", ".dev.vars"],
+  "ports": 1,
+  "sessionSetup": "sed -i \"s#^NEXT_PUBLIC_APP_URL=.*#NEXT_PUBLIC_APP_URL=http://localhost:$SESH_SESSION_PORT#\" .env.local"
+}

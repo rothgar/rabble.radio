@@ -33,8 +33,17 @@ runs any combination by hand (iOS is off by default there too). Runs on
 `main` queue behind each other and never cancel one in progress.
 
 Worker secrets (`SESSION_SECRET`, `JWKS_PRIVATE_KEY`, `LIVEKIT_*`, `S3_*`,
-`VAPID_PRIVATE_KEY`, `FEEDBACK_READ_TOKEN`, `CRASH_REPORT_SECRET`) are not touched by a deploy; set them once with
+`VAPID_PRIVATE_KEY`, `FEEDBACK_READ_TOKEN`, `CRASH_REPORT_SECRET`,
+`FIREBASE_SERVICE_ACCOUNT_JSON`) are not touched by a deploy; set them once with
 `wrangler secret put NAME --name rabble-dev`.
+
+`FIREBASE_SERVICE_ACCOUNT_JSON` is the JSON key of the `rabble-fcm` service
+account in the `rabble-play` Cloud project (role **Firebase Cloud Messaging
+API Admin**, nothing else), pasted whole; the Worker uses it to send push
+notifications to the Android and iOS apps through FCM (#374). Like
+`VAPID_PRIVATE_KEY`, its absence turns that transport off rather than
+failing. The apps' own Firebase config is `GOOGLE_SERVICES_JSON` /
+`GOOGLE_SERVICES_PLIST` below.
 
 ## One-time setup
 

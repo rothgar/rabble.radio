@@ -1264,3 +1264,28 @@ to edge.
   host's own Bluesky repo) for a show needs this same
   `isRestrictedAudience(space.audience)` guard — check for a new one before
   assuming only the live route's "start" action needs it.
+
+## src/app/api/auth/bluesky/callback/route.ts (classifying a cancelled sign-in)
+
+- Don't classify an OAuth callback failure from anything in the request
+  itself — not the raw query string, and not the thrown error's own
+  `.message` either, since both are ultimately built from the same
+  attacker-controlled input. Issue #348's first draft treated any callback
+  failure as a benign "visitor clicked Cancel" (logged at `warn`, redirected
+  to `/login?cancelled=1`) whenever the request carried `?error=`; round 1 of
+  security review caught that `@atproto/oauth-client`'s `callback()`
+  validates `state` against its store *before* it ever looks at the error
+  param, so a forged/replayed `state` throws "Unknown authorization session"
+  regardless of `error=`. The second draft tried matching the thrown
+  `OAuthCallbackError`'s `.message` against what the library's default
+  construction would produce from `error_description` — still broken
+  (round 2): that "Unknown authorization session" message embeds the
+  request's own `state` value, so an attacker can craft `error_description`
+  to reproduce it exactly and collide with the check. Fixed by checking our
+  own `OAuthState` row for the `state` param *before* calling `callback()`
+  (which deletes it on first use) — only a `state` this app actually issued
+  via `authorize()` and hasn't consumed yet counts as a genuine
+  cancellation, which an attacker cannot forge since it's never reflected
+  back to them. Any future "is this failure the user's own choice"
+  classification needs a signal the requester doesn't control, not string
+  matching on the request or on an error built from it.

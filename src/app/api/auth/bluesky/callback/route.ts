@@ -14,6 +14,7 @@ import { warmFollowCache } from '@/lib/follows';
 import { warmBlockCache } from '@/lib/blocks';
 import { findMigratedHostDid, reassignHostIdentity } from '@/lib/users';
 import { importFollowsOnSignup } from '@/lib/follow-import';
+import { OAUTH_STATE_TTL_MS } from '@/lib/oauth-session-store';
 
 export const dynamic = 'force-dynamic';
 export const runtime = 'nodejs';
@@ -24,11 +25,39 @@ export async function GET(request: NextRequest): Promise<NextResponse> {
   log.info('oauth.callback.received', { path: request.nextUrl.pathname });
   const params = request.nextUrl.searchParams;
 
+  const publicUrl = process.env.PUBLIC_URL || 'https://rabble.invalid';
+
+  // The authorization server answers a cancelled consent screen with
+  // ?error=access_denied, which @atproto/oauth-client rethrows as an
+  // OAuthCallbackError: the visitor's choice, not a server fault. But that
+  // query param is the visitor's own, unverified claim — a forged or
+  // replayed `state` throws the same error type and could tack on
+  // ?error=access_denied too, so trusting the param alone would let an
+  // attacker downgrade their own attempt to a quiet "cancelled" log. Check
+  // our own in-flight OAuthState row for this `state` *before* calling
+  // callback() (which deletes it on first use), so only a `state` this app
+  // actually issued and hasn't consumed yet can count as a genuine
+  // cancellation.
+  let stateKnownForRejection = false;
+  if (params.get('error') === 'access_denied') {
+    const stateParam = params.get('state');
+    const stateRow = stateParam
+      ? await prisma.oAuthState.findUnique({ where: { key: stateParam }, select: { createdAt: true } })
+      : null;
+    stateKnownForRejection = Boolean(
+      stateRow && Date.now() - stateRow.createdAt.getTime() <= OAUTH_STATE_TTL_MS
+    );
+  }
+
   let result;
   try {
     result = await (await getOAuthClient()).callback(params);
   } catch (err) {
     const message = err instanceof Error ? err.message : 'OAuth callback failed.';
+    if (stateKnownForRejection) {
+      log.warn('oauth.callback.rejected', { reason: message });
+      return NextResponse.redirect(new URL('/login?cancelled=1', publicUrl), { status: 302 });
+    }
     log.error('oauth.callback.failed', { err, message });
     return NextResponse.json(
       { error: 'oauth_callback_failed', message, correlationId },
@@ -148,7 +177,6 @@ export async function GET(request: NextRequest): Promise<NextResponse> {
   await setSession({ did, handle });
   log.info('oauth.callback.success', { did, handle });
 
-  const publicUrl = process.env.PUBLIC_URL || 'https://rabble.invalid';
   // Belt and braces with isSafeRedirectPath: never leave our own origin.
   let redirectTo = new URL(loginRedirect ?? '/', publicUrl);
   if (redirectTo.origin !== new URL(publicUrl).origin) redirectTo = new URL('/', publicUrl);

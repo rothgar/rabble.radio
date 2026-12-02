@@ -8,6 +8,7 @@
 
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 import { NextRequest } from 'next/server';
+import { OAuthCallbackError } from '@atproto/oauth-client';
 
 // Hoisted mocks
 const {
@@ -19,6 +20,7 @@ const {
   mockFindUnique,
   mockFindFirst,
   mockExecuteRaw,
+  mockOAuthStateFindUnique,
   mockGetProfile,
   mockResolveDidMigrationTarget,
   mockImportFollowsOnSignup,
@@ -32,6 +34,7 @@ const {
     mockFindUnique: vi.fn(),
     mockFindFirst: vi.fn(),
     mockExecuteRaw: vi.fn(),
+    mockOAuthStateFindUnique: vi.fn(),
     mockGetProfile: vi.fn(),
     mockResolveDidMigrationTarget: vi.fn(),
     mockImportFollowsOnSignup: vi.fn(),
@@ -69,8 +72,9 @@ vi.mock('@/lib/db', () => {
     findMany: vi.fn(),
     create: vi.fn(),
   };
+  const oAuthState = { findUnique: mockOAuthStateFindUnique };
   return {
-    prisma: { user, $executeRaw: mockExecuteRaw },
+    prisma: { user, oAuthState, $executeRaw: mockExecuteRaw },
   };
 });
 
@@ -335,6 +339,94 @@ describe('GET /api/auth/bluesky/callback', () => {
     const body = await res.json();
     expect(body.error).toBe('account_banned');
     expect(cookieJar.has('bs_spaces_session')).toBe(false);
+  });
+
+  it('treats a sign-in cancelled at Bluesky as a client mistake, not a server error', async () => {
+    // Bluesky's authorization server answers the "Cancel" button with
+    // ?error=access_denied&error_description=The+user+rejected+the+request,
+    // which @atproto/oauth-client surfaces as a thrown OAuthCallbackError
+    // whose message defaults to that description.
+    const rejected = new OAuthCallbackError(
+      new URLSearchParams({
+        error: 'access_denied',
+        error_description: 'The user rejected the request',
+      })
+    );
+    mockCallback.mockRejectedValueOnce(rejected);
+    // `state=s1` is a login attempt this app actually started and hasn't
+    // consumed yet — the row the OAuth client's own state store would read.
+    mockOAuthStateFindUnique.mockResolvedValueOnce({ createdAt: new Date() });
+
+    // What the log scanner reads: every level:"error" line this request emits.
+    const emitted: string[] = [];
+    const spy = vi.spyOn(console, 'error').mockImplementation((...args: unknown[]) => {
+      emitted.push(args.map(String).join(' '));
+    });
+
+    const { GET } = await import('@/app/api/auth/bluesky/callback/route');
+    const req = new NextRequest(
+      'http://localhost/api/auth/bluesky/callback?error=access_denied&error_description=' +
+        encodeURIComponent('The user rejected the request') +
+        '&state=s1'
+    );
+    const res = await GET(req);
+    spy.mockRestore();
+
+    // The cancelled sign-in is the visitor's choice, so nothing about this
+    // request may reach the error logs the log scanner reads.
+    const errorLines = emitted
+      .map((line) => {
+        try {
+          return JSON.parse(line) as { level?: string; event?: string };
+        } catch {
+          return null;
+        }
+      })
+      .filter((record) => record?.level === 'error');
+    expect(errorLines).toEqual([]);
+
+    // Back to the sign-in form instead of a raw JSON error page in the browser.
+    expect(res.status).toBe(302);
+    expect(res.headers.get('location')).toBe('https://rabble.invalid/login?cancelled=1');
+  });
+
+  it('still logs a forged or replayed state as an error, even with ?error=access_denied tacked on', async () => {
+    // A `state` this app never issued (forged) or already consumed
+    // (replayed) is not a row our own OAuthState table still has — even
+    // though the query string itself claims access_denied, and even if the
+    // attacker crafts error_description to copy the library's own
+    // "Unknown authorization session" message verbatim, since nothing here
+    // trusts that string.
+    const forged = new OAuthCallbackError(
+      new URLSearchParams({ error: 'access_denied', state: 'bogus' }),
+      'Unknown authorization session "bogus"'
+    );
+    mockCallback.mockRejectedValueOnce(forged);
+    mockOAuthStateFindUnique.mockResolvedValueOnce(undefined);
+
+    const emitted: string[] = [];
+    const spy = vi.spyOn(console, 'error').mockImplementation((...args: unknown[]) => {
+      emitted.push(args.map(String).join(' '));
+    });
+
+    const { GET } = await import('@/app/api/auth/bluesky/callback/route');
+    const req = new NextRequest(
+      'http://localhost/api/auth/bluesky/callback?error=access_denied&state=bogus'
+    );
+    const res = await GET(req);
+    spy.mockRestore();
+
+    const errorLines = emitted
+      .map((line) => {
+        try {
+          return JSON.parse(line) as { level?: string; event?: string };
+        } catch {
+          return null;
+        }
+      })
+      .filter((record) => record?.level === 'error');
+    expect(errorLines).not.toEqual([]);
+    expect(res.status).toBe(400);
   });
 
   it('returns 400 when state does not match', async () => {

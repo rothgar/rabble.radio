@@ -151,7 +151,7 @@
     <string name="home_stations_subtitle">Browse shows by topic.</string>
     <string name="home_search_label">Search shows, topics, and hosts</string>
     <string name="home_search_placeholder">Search shows, topics, hosts…</string>
-    <string name="start_show_title">Go live from your phone</string>
+    <string name="start_show_title">Go live from anywhere</string>
     <string name="start_show_body_signed_in">Open a studio, invite people to the stage, then press On air when you\'re ready. You can name the show once you\'re in.</string>
     <string name="start_show_body_signed_out">Sign in to host a show. Listening never needs an account.</string>
     <string name="home_sign_in_to_start">Sign in to start a show</string>
@@ -194,7 +194,7 @@
     <string name="show_notified_on">You\'ll be notified</string>
     <string name="show_notify_me">Notify me</string>
     <string name="show_notify_on_body">We\'ll notify you when the host goes on air. Tap again to cancel. Checks run about every 15 minutes.</string>
-    <string name="show_notify_off_body">Get a notification on this phone when the host goes on air.</string>
+    <string name="show_notify_off_body">Get a notification when the host goes on air, even with the app closed.</string>
     <string name="show_sign_in_notify">Sign in to get notified</string>
     <string name="show_following_host">Following %1$s</string>
     <string name="show_follow_host">Follow %1$s</string>

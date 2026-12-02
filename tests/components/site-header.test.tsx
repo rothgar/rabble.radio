@@ -47,6 +47,29 @@ describe('<SiteHeader />', () => {
   });
 });
 
+it('never offers "Sign in" to a visitor whose session is still being looked up', () => {
+  fetchMock.mockImplementation(() => new Promise(() => {}));
+  render(<SiteHeader />);
+  expect(screen.queryByTestId('site-signin')).toBeNull();
+});
+
+it('keeps a server-seeded signed-in visitor signed in through a 404 from /api/me (#359)', async () => {
+  // The session cookie's DID has no matching User row (a reassigned host
+  // identity, say): /api/me 404s, but the page itself already knows the
+  // visitor is signed in from the same cookie (SiteHeaderServer.tsx).
+  fetchMock.mockResolvedValue({ status: 404, ok: false, json: async () => ({ error: 'user_not_found' }) });
+
+  render(
+    <SiteHeader
+      initialMe={{ did: 'did:h', handle: 'host.test', displayName: null, avatarUrl: null }}
+    />
+  );
+
+  await waitFor(() => expect(fetchMock).toHaveBeenCalled());
+  expect(screen.getByTestId('user-menu')).toBeTruthy();
+  expect(screen.queryByTestId('site-signin')).toBeNull();
+});
+
 it('offers no recent-shows picker beside "Start a show" for a signed-in host', async () => {
   fetchMock.mockImplementation((url: string) => {
     if (url === '/api/me') {

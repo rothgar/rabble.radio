@@ -6,7 +6,7 @@ import DownloadsPage from '@/app/downloads/page';
 
 const PLAY_OPT_IN_URL = 'https://play.google.com/apps/testing/radio.rabble.android';
 
-vi.mock('@/components/SiteHeader', () => ({ SiteHeader: () => null }));
+vi.mock('@/components/SiteHeaderServer', () => ({ SiteHeader: () => null }));
 
 afterEach(() => {
   cleanup();

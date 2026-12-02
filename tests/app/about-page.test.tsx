@@ -4,7 +4,7 @@ import { describe, it, expect, vi } from 'vitest';
 import { render, screen } from '@testing-library/react';
 import AboutPage from '@/app/about/page';
 
-vi.mock('@/components/SiteHeader', () => ({ SiteHeader: () => null }));
+vi.mock('@/components/SiteHeaderServer', () => ({ SiteHeader: () => null }));
 
 describe('/about', () => {
   it('names the support email and links to JustinGarrison.com', () => {

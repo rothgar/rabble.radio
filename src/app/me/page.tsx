@@ -11,7 +11,7 @@ import { defaultPublicOrigin, getHostedSpaces, toPublicSpace } from '@/lib/space
 import { getJoinedShows } from '@/lib/metrics';
 import { getRecordingsForHost, toPublicRecording } from '@/lib/recording';
 import { getOrCreateFollowingFeedToken } from '@/lib/feed-token';
-import { SiteHeader } from '@/components/SiteHeader';
+import { SiteHeader } from '@/components/SiteHeaderServer';
 import { StartShowButton } from '@/components/StartShowButton';
 import { HostedShowCard, type HostedRecording } from '@/components/HostedShowCard';
 import { JoinedShowCard, type JoinedShowView } from '@/components/JoinedShowCard';

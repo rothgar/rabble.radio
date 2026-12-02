@@ -1,13 +1,14 @@
 // src/app/about/page.tsx
 //
-// Static about page (#211): what the site is, how hosts/stations/shows
-// work, the owner's bio, and how to reach support. FeedbackButton here is
-// not decoration — SiteHeader's copy is `hidden sm:inline-flex`, so this
-// page is the only route to feedback at phone width.
+// What the site is, how hosts/stations/shows work, the owner's bio, and
+// how to reach support. FeedbackButton here is not decoration — SiteHeader's
+// copy is `hidden sm:inline-flex`, so this page is the only route to
+// feedback at phone width. No data of its own (#211), but SiteHeader reads
+// the session cookie (#359), so this renders per request, not at build time.
 
 import type { Metadata } from 'next';
 import type { ReactElement } from 'react';
-import { SiteHeader } from '@/components/SiteHeader';
+import { SiteHeader } from '@/components/SiteHeaderServer';
 import { Footer } from '@/components/Footer';
 import { FeedbackButton } from '@/components/FeedbackButton';
 import { Card, PageLayout } from '@/components/ui';

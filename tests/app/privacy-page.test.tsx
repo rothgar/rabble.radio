@@ -4,7 +4,7 @@ import { describe, it, expect, vi } from 'vitest';
 import { render, screen } from '@testing-library/react';
 import PrivacyPage from '@/app/privacy/page';
 
-vi.mock('@/components/SiteHeader', () => ({ SiteHeader: () => null }));
+vi.mock('@/components/SiteHeaderServer', () => ({ SiteHeader: () => null }));
 
 describe('/privacy', () => {
   it('names the contact email and links back to itself from the footer', () => {

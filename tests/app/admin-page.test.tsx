@@ -29,7 +29,7 @@ vi.mock('@/lib/admin', () => ({
   isAdmin: mockIsAdmin,
 }));
 vi.mock('next/navigation', () => ({ notFound: mockNotFound }));
-vi.mock('@/components/SiteHeader', () => ({ SiteHeader: () => <header data-testid="site-header" /> }));
+vi.mock('@/components/SiteHeaderServer', () => ({ SiteHeader: () => <header data-testid="site-header" /> }));
 vi.mock('@/components/AdminUserActions', () => ({
   AdminUserActions: ({ did }: { did: string }) => <div data-testid={`admin-actions-${did}`} />,
 }));

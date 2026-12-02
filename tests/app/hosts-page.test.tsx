@@ -17,7 +17,7 @@ vi.mock('@/lib/hosts', () => ({ getTopHosts: mockGetTopHosts }));
 vi.mock('@/lib/host-follows', () => ({ getFollowedHostDids: mockGetFollowedHostDids }));
 vi.mock('@/lib/blocks', () => ({ getBlockedDids: mockGetBlockedDids }));
 vi.mock('@/lib/session', () => ({ getCurrentUser: mockGetCurrentUser }));
-vi.mock('@/components/SiteHeader', () => ({ SiteHeader: () => <header data-testid="site-header" /> }));
+vi.mock('@/components/SiteHeaderServer', () => ({ SiteHeader: () => <header data-testid="site-header" /> }));
 vi.mock('@/components/HostCard', () => ({ HostCard: () => <div data-testid="host-card" /> }));
 
 beforeEach(() => {

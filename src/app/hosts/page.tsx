@@ -10,7 +10,7 @@ import { getFollowedHostDids } from '@/lib/host-follows';
 import { getBlockedDids } from '@/lib/blocks';
 import { getCurrentUser } from '@/lib/session';
 import { HostCard } from '@/components/HostCard';
-import { SiteHeader } from '@/components/SiteHeader';
+import { SiteHeader } from '@/components/SiteHeaderServer';
 import { Footer } from '@/components/Footer';
 import { PageLayout } from '@/components/ui';
 

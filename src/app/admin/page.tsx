@@ -16,7 +16,7 @@ import {
   type PlatformActivity,
 } from '@/lib/admin';
 import { formatUtcDateTime } from '@/lib/format';
-import { SiteHeader } from '@/components/SiteHeader';
+import { SiteHeader } from '@/components/SiteHeaderServer';
 import { AdminUserActions } from '@/components/AdminUserActions';
 import { Card, PageLayout } from '@/components/ui';
 

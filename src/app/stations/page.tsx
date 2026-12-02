@@ -13,7 +13,7 @@ import {
 } from '@/lib/tags';
 import { StationCard } from '@/components/StationCard';
 import { StationSuggestionCard } from '@/components/StationSuggestionCard';
-import { SiteHeader } from '@/components/SiteHeader';
+import { SiteHeader } from '@/components/SiteHeaderServer';
 import { Footer } from '@/components/Footer';
 import { StartShowButton } from '@/components/StartShowButton';
 import { Button, PageLayout } from '@/components/ui';

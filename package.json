@@ -11,6 +11,7 @@
     "typecheck": "tsc --noEmit",
     "test": "vitest run",
     "test:watch": "vitest",
+    "test:e2e": "playwright test",
     "design:lint": "npx -y @google/design.md lint DESIGN.md",
     "prisma:generate": "prisma generate",
     "gen:jwks": "tsx scripts/gen-jwks.ts",
@@ -46,6 +47,7 @@
   "devDependencies": {
     "@cloudflare/workers-types": "^5.20261101.1",
     "@opennextjs/cloudflare": "^1.20.15",
+    "@playwright/test": "^1.65.2",
     "@prisma/nextjs-monorepo-workaround-plugin": "6.19.3",
     "@testing-library/jest-dom": "7.0.1",
     "@testing-library/react": "16.3.3",

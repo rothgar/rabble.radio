@@ -18,6 +18,7 @@ import {
   originFromRequest,
   resolveSpace,
   resolveSpaceForUser,
+  setCalendarEvent,
   setSpaceLive,
   SPACE_STATUS,
   toPublicSpace,
@@ -33,12 +34,24 @@ import {
   publishLiveStatus,
   updateCalendarEventStatus,
 } from '@/lib/atproto';
-import { broadcastRoomData, roomNameForSpace } from '@/lib/livekit';
+import { broadcastRoomData, getLiveKitClient, roomNameForSpace } from '@/lib/livekit';
+import { isAnonymousIdentity } from '@/lib/anonymous';
+import { kickFromSpace } from '@/lib/stage';
 import { normalizeTags } from '@/lib/tags';
 import { isValidMood } from '@/lib/music';
 import { prisma } from '@/lib/db';
 import { logger } from '@/lib/logger';
 import { check, ValidationError, validationErrorResponse } from '@/lib/validation';
+import {
+  canJoinRestrictedSpace,
+  isRestrictedAudience,
+  isValidAudience,
+  isValidDidString,
+  listShowInvites,
+  MAX_SHOW_INVITES,
+  setShowInvites,
+  SPACE_AUDIENCE,
+} from '@/lib/audience';
 
 export const dynamic = 'force-dynamic';
 export const runtime = 'nodejs';
@@ -64,8 +77,64 @@ export async function GET(
   } catch {
     viewer = null;
   }
-  const [decorated] = await decoratePublicSpaces([toPublicSpace(space, origin)], viewer?.did ?? null);
+  const isHost = viewer?.did === space.hostId;
+  // A restricted show (issue #331) stays unreadable, not just unlisted, to
+  // anyone who isn't its host and doesn't clear the same audience gate the
+  // join route enforces — otherwise the id/slug alone would still leak its
+  // title, description and host to an outsider who could never join it.
+  if (!isHost && isRestrictedAudience(space.audience)) {
+    const allowed = viewer !== null && (await canJoinRestrictedSpace(space, viewer.did));
+    if (!allowed) {
+      return jsonError(404, 'not_found');
+    }
+  }
+  const inviteDids =
+    isHost && space.audience === SPACE_AUDIENCE.INVITED
+      ? await listShowInvites(space.id)
+      : undefined;
+  const [decorated] = await decoratePublicSpaces(
+    [toPublicSpace(space, origin, { inviteDids })],
+    viewer?.did ?? null
+  );
   return NextResponse.json({ space: decorated }, { status: 200 });
+}
+
+/**
+ * Evict anyone currently in the room who fails the audience gate a host's
+ * PATCH just put in place (issue #331) — the join route's gate only stops
+ * a *future* join, so a listener already admitted (while the show was
+ * public, or under a looser mode) would otherwise keep full room access
+ * indefinitely, same gap `blockFromSpace`/`kickFromSpace` (src/lib/stage.ts)
+ * close for a host-blocked listener. Anonymous identities never clear a
+ * restricted gate, so they're always evicted. Best-effort: a LiveKit
+ * hiccup here must not fail the PATCH itself.
+ */
+async function evictNowUnauthorized(
+  space: { id: string; hostId: string; audience: string },
+  hostDid: string
+): Promise<void> {
+  let client;
+  try {
+    client = getLiveKitClient();
+  } catch {
+    return;
+  }
+  let participants;
+  try {
+    participants = await client.listParticipants(roomNameForSpace(space.id));
+  } catch {
+    return;
+  }
+  for (const p of participants) {
+    if (p.identity === hostDid) continue;
+    const allowed =
+      !isAnonymousIdentity(p.identity) && (await canJoinRestrictedSpace(space, p.identity));
+    if (!allowed) {
+      await kickFromSpace({ spaceId: space.id, hostDid, targetIdentity: p.identity }).catch(
+        () => undefined
+      );
+    }
+  }
 }
 
 interface PatchBody {
@@ -78,6 +147,10 @@ interface PatchBody {
   musicOnStage?: unknown;
   /** Turn this show's own podcast feed on or off. */
   podcastFeedEnabled?: unknown;
+  /** Who may join (issue #331): "public", "followers", "following" or "invited". */
+  audience?: unknown;
+  /** "invited" audience only: the DIDs the host named. Replaces the set. */
+  inviteDids?: unknown;
 }
 
 export async function PATCH(
@@ -101,7 +174,9 @@ export async function PATCH(
     musicMood?: string | null;
     musicOnStage?: boolean;
     podcastFeedEnabled?: boolean;
+    audience?: string;
   } = {};
+  let inviteDids: Array<{ did: string; handle: string | null }> | undefined;
   try {
     if (body.title !== undefined) {
       check(typeof body.title === 'string' && body.title.trim().length > 0, 'Title is required.');
@@ -134,7 +209,31 @@ export async function PATCH(
       check(typeof body.podcastFeedEnabled === 'boolean', 'podcastFeedEnabled must be a boolean.');
       patch.podcastFeedEnabled = body.podcastFeedEnabled;
     }
-    check(Object.keys(patch).length > 0, 'Nothing to update.');
+    if (body.audience !== undefined) {
+      check(
+        isValidAudience(body.audience),
+        'audience must be "public", "followers", "following" or "invited".'
+      );
+      patch.audience = body.audience;
+    }
+    if (body.inviteDids !== undefined) {
+      check(Array.isArray(body.inviteDids), 'inviteDids must be an array.');
+      check(
+        body.inviteDids.length <= MAX_SHOW_INVITES,
+        `inviteDids must be ${MAX_SHOW_INVITES} or fewer.`
+      );
+      inviteDids = body.inviteDids.map((raw) => {
+        check(raw !== null && typeof raw === 'object', 'Each invite needs a DID.');
+        const entry = raw as { did?: unknown; handle?: unknown };
+        check(isValidDidString(entry.did), 'Each invite needs a valid DID.');
+        const handle =
+          typeof entry.handle === 'string' && entry.handle.trim().length > 0
+            ? entry.handle.trim().slice(0, 256)
+            : null;
+        return { did: entry.did as string, handle };
+      });
+    }
+    check(Object.keys(patch).length > 0 || inviteDids !== undefined, 'Nothing to update.');
   } catch (err) {
     if (err instanceof ValidationError) return validationErrorResponse(err);
     throw err;
@@ -147,16 +246,63 @@ export async function PATCH(
   if (!resolved.isHost) {
     return jsonError(403, 'forbidden', 'Only the host can edit this show.');
   }
+  if (
+    patch.audience !== undefined &&
+    isRestrictedAudience(patch.audience) &&
+    resolved.space.status === SPACE_STATUS.SCHEDULED
+  ) {
+    return jsonError(400, 'validation_error', 'A scheduled show cannot be made restricted.');
+  }
 
   try {
-    const updated = await updateSpace(resolved.space.id, patch);
+    let updated = await updateSpace(resolved.space.id, patch);
+    if (inviteDids !== undefined) {
+      await setShowInvites(updated.id, inviteDids);
+    }
     const origin = originFromRequest(request);
     const roomName = roomNameForSpace(updated.id);
 
-    if (updated.isLive && patch.title !== undefined) {
+    // Re-run the audience gate against whoever is already in the room: a
+    // new or tightened restriction only blocked future joins above.
+    if (isRestrictedAudience(updated.audience) && (patch.audience !== undefined || inviteDids !== undefined)) {
+      await evictNowUnauthorized(updated, user.did);
+    }
+
+    if (
+      patch.audience !== undefined &&
+      isRestrictedAudience(patch.audience) &&
+      updated.calendarEventUri
+    ) {
+      // A show made restricted after it was scheduled (its scheduledAt has
+      // since passed, so updateSpace's own guard above didn't catch it)
+      // shouldn't leave a stale public calendar.event advertising it.
+      const result = await updateCalendarEventStatus({
+        session: { did: user.did, handle: user.handle },
+        rkey: updated.id,
+        title: updated.title,
+        description: updated.description,
+        spaceUrl: `${defaultPublicOrigin()}/show/${updated.id}`,
+        startsAt: (updated.scheduledAt ?? updated.createdAt).toISOString(),
+        status: CALENDAR_EVENT_STATUS.cancelled,
+      });
+      if (result.ok) {
+        updated = await setCalendarEvent(updated.id, null);
+      } else {
+        logger.warn('space.patch.calendar_event_cancel_failed', {
+          spaceId: updated.id,
+          error: result.error,
+        });
+      }
+    }
+
+    if (updated.isLive && patch.title !== undefined && !isRestrictedAudience(updated.audience)) {
       // Keep the Bluesky live banner in step with the new title. Best-effort.
       // The record is public on Bluesky, so its URL is always the canonical
       // public origin, never whatever Host header this request carried.
+      // Skipped for a restricted show (issue #331), same as the live
+      // route's own start action: that record sits in the host's own
+      // Bluesky repo, visible to anyone who reads their profile, which
+      // would defeat the point of restricting who can join.
       const result = await publishLiveStatus({
         session: { did: user.did, handle: user.handle },
         spaceUrl: `${defaultPublicOrigin()}/show/${updated.id}`,

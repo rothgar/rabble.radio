@@ -103,6 +103,7 @@ vi.mock('@/lib/spaces', async (importOriginal) => {
         speakerCount: 0,
         reactionCount: 0,
         tags: input.tags ?? [],
+        audience: input.audience ?? 'public',
         createdAt: now,
         updatedAt: now,
         host: hostRow(input.hostId),

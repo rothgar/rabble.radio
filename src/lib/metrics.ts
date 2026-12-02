@@ -21,6 +21,7 @@ import { prisma } from '@/lib/db';
 import { isAnonymousIdentity } from '@/lib/anonymous';
 import { logger } from '@/lib/logger';
 import { flushSpaceReactions } from '@/lib/reaction-buffer';
+import { SPACE_AUDIENCE } from '@/lib/audience';
 import type { Prisma, ShowSession } from '@prisma/client';
 
 /** An open session with its tag rows flattened to strings. */
@@ -139,6 +140,16 @@ export async function endShowSession(
     const session = await getOpenSession(input.spaceId);
     if (!session) return undefined;
 
+    // A restricted show (issue #331) never feeds the public per-host/
+    // per-topic leaderboards (HostTopicStats, TopicStats) below — only its
+    // own lifetime totals on the Space row itself, which stay private to
+    // its own page.
+    const spaceRow = await prisma.space.findUnique({
+      where: { id: input.spaceId },
+      select: { audience: true },
+    });
+    const feedsLeaderboards = (spaceRow?.audience ?? SPACE_AUDIENCE.PUBLIC) === SPACE_AUDIENCE.PUBLIC;
+
     // Everyone still in the room leaves with the show.
     const stillPresent = await prisma.showParticipation.findMany({
       where: { sessionId: session.id, leftAt: null },
@@ -185,7 +196,7 @@ export async function endShowSession(
       }),
     ];
 
-    for (const tag of hostRows) {
+    for (const tag of feedsLeaderboards ? hostRows : []) {
       ops.push(
         prisma.hostTopicStats.upsert({
           where: { hostDid_tag: { hostDid: session.hostDid, tag } },
@@ -231,7 +242,7 @@ export async function endShowSession(
       }
     }
 
-    for (const tag of topics) {
+    for (const tag of feedsLeaderboards ? topics : []) {
       ops.push(
         prisma.topicStats.upsert({
           where: { tag },

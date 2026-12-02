@@ -55,6 +55,7 @@ export function makeSpace(
     calendarEventCid: null,
     announcedAt: null,
     announceAttempts: 0,
+    audience: 'public',
     createdAt: new Date('2025-01-02T00:00:00Z'),
     updatedAt: new Date('2025-01-02T00:00:00Z'),
     host,

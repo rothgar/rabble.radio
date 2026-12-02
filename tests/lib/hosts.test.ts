@@ -43,6 +43,7 @@ function space(overrides: Record<string, unknown>) {
     listenerCount: 0,
     speakerCount: 0,
     reactionCount: 0,
+    audience: 'public',
     createdAt: new Date('2025-01-01T00:00:00Z'),
     updatedAt: new Date('2025-01-01T00:00:00Z'),
     ...overrides,
@@ -165,5 +166,21 @@ describe('getTopHosts', () => {
     ]);
     const hosts = await getTopHosts(10, NOW);
     expect(hosts.find((h) => h.host.did === 'did:rabble:system')).toBeUndefined();
+  });
+
+  it('never ranks a restricted show (issue #331)', async () => {
+    mockSpaceFindMany.mockResolvedValueOnce([
+      space({
+        id: 'a1',
+        hostId: 'did:plc:hostA',
+        host: host('did:plc:hostA', 'alice.bsky.social'),
+        listenerCount: 1000,
+        audience: 'invited',
+      }),
+      space({ id: 'b1', hostId: 'did:plc:hostB', host: host('did:plc:hostB', 'bob.bsky.social') }),
+    ]);
+    const hosts = await getTopHosts(10, NOW);
+    expect(hosts.find((h) => h.host.did === 'did:plc:hostA')).toBeUndefined();
+    expect(hosts.find((h) => h.host.did === 'did:plc:hostB')).toBeDefined();
   });
 });

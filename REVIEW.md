@@ -270,6 +270,18 @@ to edge.
   straight into the warn log; issue #334's first draft of the three
   `push.ts` catch blocks above made this exact mistake at all three call
   sites before review caught it.
+- The bind limit isn't only a `updateMany`/`in:` problem: `setShowInvites`
+  (`src/lib/audience.ts`, issue #331) writes a host's invite allowlist with
+  one `createMany`, 3 bound params per row (`spaceId`, `did`, `handle`), so
+  anything past `MAX_SHOW_INVITES` / 3 ≈ 33 rows in one list would have
+  crossed the same 98-param ceiling this section already tracks for three
+  other files — caught and chunked (via `chunk()`, batch size `BIND_CHUNK_SIZE
+  / 3` to leave room for the 3-params-per-row shape) before it ever shipped,
+  since `MAX_SHOW_INVITES` is 500. Grep for every new multi-row
+  `create`/`createMany`/`update` against an array, not just an `in:`-filtered
+  `updateMany`, before assuming a new write is under the bind limit — the
+  failure mode is the same D1_ERROR either way, just from a different shape
+  of statement.
 
 ## src/lib/atproto-runtime.ts (resolveDidMigrationTarget)
 
@@ -1188,3 +1200,49 @@ to edge.
   (tag-picker touch target)`). Check for every remaining
   `min-h-[36px]`/hand-rolled sub-44px class across the repo, not just the
   one call site an issue happens to report.
+
+## src/app/api/spaces/[id]/route.ts and src/app/api/spaces/[id]/join/route.ts (issue #331 audience gate: reads, not just joins)
+
+- `GET /api/spaces/[id]` resolved a restricted ("followers"/"following"/
+  "invited") show by id or slug and returned its full record — title,
+  description, host, `isLive` — to any caller at all, with no audience
+  check, even though the join route right next to it (same file pair,
+  `join/route.ts`'s own comment: "Match the behaviour of GET
+  /api/spaces/[id]") already gated who may actually join. `isSpaceVisible`
+  (`src/lib/spaces.ts`) existed for exactly this and nothing called it
+  (issue #331's own review, finding `t3`). Fixed by reusing the join
+  route's own `canJoinRestrictedSpace` gate in GET too — host, or a viewer
+  who clears the gate, sees the record; everyone else gets the same 404 a
+  nonexistent show would, so a restricted show's existence isn't
+  distinguishable from "not found" either. Any future read of a Space by
+  id/slug (a new route, an RSC page) needs this same check, not just
+  join/listing/search — `isSpaceVisible` alone is not enough for a
+  non-host *authorized* viewer (a follower, or an invitee), since it treats
+  every non-host as unauthorized; what GET needed was the join route's own
+  per-viewer gate, not the listing-only visibility check.
+- Restricting an already-live show's audience (PATCH) only blocked *future*
+  joins — anyone already admitted while the show was public (or under a
+  looser mode) kept full room access indefinitely, with no equivalent of
+  `blockFromSpace`/`kickFromSpace`'s (`src/lib/stage.ts`) immediate
+  `removeParticipant` on a permission change (issue #331's own review,
+  finding `t4`). Fixed by re-running the new gate against everyone
+  currently in the LiveKit room right after the PATCH that tightens
+  `audience` or edits the invite list, evicting (via `kickFromSpace`, so it
+  also clears their `StageSpeaker`/`StageInvite` rows the same way a host
+  block does) anyone who isn't the host and doesn't clear the new gate —
+  an anonymous identity never clears it, so it's always evicted too. Any
+  future per-viewer permission tightened on a *live* room (not just
+  `audience`) should check whether it needs the same "evict who's already
+  in, not just gate who joins next" treatment.
+- The live route's "start" action already skips `publishLiveStatus` for a
+  restricted show (the public `app.bsky.actor.status` banner would
+  otherwise advertise a room meant to be kept off a public listing), but
+  the PATCH handler's own title-republish path (same file, triggered by
+  editing the title of an already-live show) published it unconditionally,
+  with no `isRestrictedAudience` check of its own — so renaming a live
+  restricted show would still post the public banner the live route was
+  careful to avoid (issue #331's own review, finding `t6`). Every call site
+  that publishes `app.bsky.actor.status` (or anything else public on the
+  host's own Bluesky repo) for a show needs this same
+  `isRestrictedAudience(space.audience)` guard — check for a new one before
+  assuming only the live route's "start" action needs it.

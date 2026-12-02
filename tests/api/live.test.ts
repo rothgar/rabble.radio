@@ -93,6 +93,7 @@ function makeSpace(overrides: Record<string, unknown> = {}) {
     description: null,
     hostId: 'did:plc:host123',
     isLive: false,
+    audience: 'public',
     createdAt: new Date('2025-01-02T00:00:00Z'),
     updatedAt: new Date('2025-01-02T00:00:00Z'),
     host: {
@@ -237,6 +238,50 @@ describe('POST /api/spaces/[id]/live', () => {
       { id: 'sp1', title: 'My room', host: { handle: 'alice.bsky.social', displayName: null } },
       'https://rabble.invalid'
     );
+  });
+
+  it('start: a "followers" show skips the public go-live post but still pushes to followers', async () => {
+    mockGetCurrentUser.mockResolvedValueOnce({
+      did: 'did:plc:host123',
+      handle: 'alice.bsky.social',
+    });
+    mockResolveSpaceForUser.mockResolvedValueOnce({
+      space: makeSpace({ isLive: false, audience: 'followers' }),
+      isHost: true,
+    });
+    mockSetSpaceLive.mockResolvedValueOnce(makeSpace({ isLive: true, audience: 'followers' }));
+
+    const { POST } = await import('@/app/api/spaces/[id]/live/route');
+    const res = await POST(makeRequest({ action: 'start' }), {
+      params: Promise.resolve({ id: 'sp1' }),
+    });
+    expect(res.status).toBe(200);
+    expect(mockPublishLiveStatus).not.toHaveBeenCalled();
+    expect(mockPushHostFollowersOnAir).toHaveBeenCalled();
+    expect(mockPushShowFollowersOnAir).toHaveBeenCalled();
+  });
+
+  it('start: an "invited" show skips the public go-live post and the followers/show-followers push', async () => {
+    mockGetCurrentUser.mockResolvedValueOnce({
+      did: 'did:plc:host123',
+      handle: 'alice.bsky.social',
+    });
+    mockResolveSpaceForUser.mockResolvedValueOnce({
+      space: makeSpace({ isLive: false, audience: 'invited' }),
+      isHost: true,
+    });
+    mockSetSpaceLive.mockResolvedValueOnce(makeSpace({ isLive: true, audience: 'invited' }));
+
+    const { POST } = await import('@/app/api/spaces/[id]/live/route');
+    const res = await POST(makeRequest({ action: 'start' }), {
+      params: Promise.resolve({ id: 'sp1' }),
+    });
+    expect(res.status).toBe(200);
+    expect(mockPublishLiveStatus).not.toHaveBeenCalled();
+    expect(mockPushHostFollowersOnAir).not.toHaveBeenCalled();
+    expect(mockPushShowFollowersOnAir).not.toHaveBeenCalled();
+    // Reminders for this exact show still fire regardless of audience.
+    expect(mockPushRemindersOnAir).toHaveBeenCalled();
   });
 
   it('start: a recording failure never leaks the upstream error into the 200 body', async () => {

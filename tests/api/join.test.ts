@@ -25,6 +25,7 @@ const {
   mockIsBlocked,
   mockIsSpeaker,
   mockListActiveSpeakers,
+  mockCanJoinRestrictedSpace,
 } = vi.hoisted(() => ({
   mockGetSpaceById: vi.fn(),
   mockGetSpaceBySlug: vi.fn(),
@@ -35,12 +36,18 @@ const {
   mockIsBlocked: vi.fn(async () => false),
   mockIsSpeaker: vi.fn(async () => false),
   mockListActiveSpeakers: vi.fn(async (): Promise<string[]> => []),
+  mockCanJoinRestrictedSpace: vi.fn(async () => true),
 }));
 
 vi.mock('@/lib/stage', () => ({
   isBlocked: mockIsBlocked,
   isSpeaker: mockIsSpeaker,
   listActiveSpeakers: mockListActiveSpeakers,
+}));
+
+vi.mock('@/lib/audience', () => ({
+  canJoinRestrictedSpace: mockCanJoinRestrictedSpace,
+  isRestrictedAudience: (audience: string) => audience !== 'public',
 }));
 
 vi.mock('@/lib/metrics', () => ({
@@ -393,5 +400,59 @@ describe('POST /api/spaces/[id]/join', () => {
     const body = await res.json();
     expect(body.error).toBe('livekit_unavailable');
     expect(mockGenerateToken).not.toHaveBeenCalled();
+  });
+
+  describe('a restricted show (issue #331)', () => {
+    it('refuses an anonymous listener outright, without checking the audience gate', async () => {
+      mockGetCurrentUser.mockResolvedValueOnce(null);
+      mockGetSpaceById.mockResolvedValueOnce(makeSpace({ audience: 'followers' }));
+
+      const { POST } = await import('@/app/api/spaces/[id]/join/route');
+      const res = await POST(jsonRequest('POST', 'http://localhost/api/spaces/sp1/join'), {
+        params: Promise.resolve({ id: 'sp1' }),
+      });
+      expect(res.status).toBe(403);
+      expect((await res.json()).error).toBe('invite_only');
+      expect(mockCanJoinRestrictedSpace).not.toHaveBeenCalled();
+      expect(mockGenerateToken).not.toHaveBeenCalled();
+    });
+
+    it('refuses a signed-in listener who fails the audience gate', async () => {
+      mockGetCurrentUser.mockResolvedValueOnce({ did: 'did:plc:listener', handle: 'bob.test' });
+      mockGetSpaceById.mockResolvedValueOnce(makeSpace({ audience: 'invited' }));
+      mockCanJoinRestrictedSpace.mockResolvedValueOnce(false);
+
+      const { POST } = await import('@/app/api/spaces/[id]/join/route');
+      const res = await POST(jsonRequest('POST', 'http://localhost/api/spaces/sp1/join'), {
+        params: Promise.resolve({ id: 'sp1' }),
+      });
+      expect(res.status).toBe(403);
+      expect((await res.json()).error).toBe('invite_only');
+      expect(mockGenerateToken).not.toHaveBeenCalled();
+    });
+
+    it('admits a signed-in listener who clears the audience gate', async () => {
+      mockGetCurrentUser.mockResolvedValueOnce({ did: 'did:plc:listener', handle: 'bob.test' });
+      mockGetSpaceById.mockResolvedValueOnce(makeSpace({ audience: 'invited' }));
+      mockCanJoinRestrictedSpace.mockResolvedValueOnce(true);
+
+      const { POST } = await import('@/app/api/spaces/[id]/join/route');
+      const res = await POST(jsonRequest('POST', 'http://localhost/api/spaces/sp1/join'), {
+        params: Promise.resolve({ id: 'sp1' }),
+      });
+      expect(res.status).toBe(200);
+    });
+
+    it('always admits the host, without checking the audience gate', async () => {
+      mockGetCurrentUser.mockResolvedValueOnce({ did: 'did:plc:host123', handle: 'alice.bsky.social' });
+      mockGetSpaceById.mockResolvedValueOnce(makeSpace({ audience: 'invited' }));
+
+      const { POST } = await import('@/app/api/spaces/[id]/join/route');
+      const res = await POST(jsonRequest('POST', 'http://localhost/api/spaces/sp1/join'), {
+        params: Promise.resolve({ id: 'sp1' }),
+      });
+      expect(res.status).toBe(200);
+      expect(mockCanJoinRestrictedSpace).not.toHaveBeenCalled();
+    });
   });
 });

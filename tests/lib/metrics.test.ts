@@ -483,6 +483,24 @@ describe('endShowSession', () => {
     expect(result).toEqual({ ...sent[0], tags: ['Music', 'Comedy'] });
   });
 
+  it('skips the per-host and per-topic leaderboard rows for a restricted show (issue #331)', async () => {
+    const now = at(3600);
+    m.sessionFindFirst.mockResolvedValueOnce(session({ reactionCount: 7, likeCount: 2 }));
+    m.spaceFindUnique.mockResolvedValueOnce({ audience: 'invited' });
+    const host = participation({ id: 'ph', identity: 'did:plc:host', role: 'host', stageSince: T0 });
+    m.partFindMany.mockResolvedValueOnce([host]);
+    m.partFindMany.mockResolvedValueOnce([host]);
+
+    await endShowSession({ spaceId: 'sp1', now });
+
+    const sent = m.transaction.mock.calls[0][0] as { op: string }[];
+    expect(sent.map((o) => o.op)).toEqual(['showSession.update', 'space.update']);
+    expect(m.spaceFindUnique).toHaveBeenCalledWith({
+      where: { id: 'sp1' },
+      select: { audience: true },
+    });
+  });
+
   it('never throws when the roll-up fails', async () => {
     m.sessionFindFirst.mockResolvedValueOnce(session());
     m.partFindMany.mockRejectedValueOnce(new Error('db down'));

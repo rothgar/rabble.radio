@@ -44,6 +44,7 @@ import { logger } from '@/lib/logger';
 import { endShowSession, startShowSession } from '@/lib/metrics';
 import { pushHostFollowersOnAir, pushRemindersOnAir, pushShowFollowersOnAir } from '@/lib/push';
 import { endLiveShow } from '@/lib/live';
+import { isRestrictedAudience, SPACE_AUDIENCE } from '@/lib/audience';
 
 export const dynamic = 'force-dynamic';
 export const runtime = 'nodejs';
@@ -107,12 +108,18 @@ export async function POST(
         hostDid: user.did,
         tags: space.tags,
       });
-      const result = await publishLiveStatus({
-        session,
-        spaceUrl,
-        title: space.title,
-        thumb,
-      });
+      // A restricted show (issue #331) never publishes the public "going
+      // live" banner: that record sits in the host's own Bluesky repo,
+      // visible to anyone who reads their profile, which would defeat the
+      // point of restricting who can join.
+      const result = isRestrictedAudience(space.audience)
+        ? { ok: true as const }
+        : await publishLiveStatus({
+            session,
+            spaceUrl,
+            title: space.title,
+            thumb,
+          });
       if (!result.ok) {
         // Roll back the flag if ATProto publish failed so the UI does not
         // believe it is live when the banner is missing.
@@ -143,14 +150,20 @@ export async function POST(
         { id: space.id, title: space.title, host: { handle: user.handle, displayName: null } },
         defaultPublicOrigin()
       );
-      await pushHostFollowersOnAir(
-        { id: space.id, title: space.title, host: { did: user.did, handle: user.handle, displayName: null } },
-        defaultPublicOrigin()
-      );
-      await pushShowFollowersOnAir(
-        { id: space.id, title: space.title, host: { handle: user.handle, displayName: null } },
-        defaultPublicOrigin()
-      );
+      // An "invited" show (issue #331) skips the followers/show-followers
+      // push: that audience was never promised entry, unlike the
+      // "followers"/"following" modes, which plausibly still want to know
+      // (owner's call, issue #331 — left open, non-blocking).
+      if (space.audience !== SPACE_AUDIENCE.INVITED) {
+        await pushHostFollowersOnAir(
+          { id: space.id, title: space.title, host: { did: user.did, handle: user.handle, displayName: null } },
+          defaultPublicOrigin()
+        );
+        await pushShowFollowersOnAir(
+          { id: space.id, title: space.title, host: { handle: user.handle, displayName: null } },
+          defaultPublicOrigin()
+        );
+      }
 
       // Recording is best-effort: if the Egress service is unreachable or
       // misconfigured we still want the host to be live. We only return an

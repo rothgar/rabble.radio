@@ -50,6 +50,7 @@ fi
 BUILD_NUMBER="${BUILD_NUMBER:-$(date -u +%Y%m%d%H%M)}"
 OUT=build/testflight
 ARCHIVE=$OUT/Rabble.xcarchive
+RESULT_BUNDLE=$OUT/archive.xcresult
 rm -rf "$OUT"; mkdir -p "$OUT"
 AUTH=(-allowProvisioningUpdates -allowProvisioningDeviceRegistration
       -authenticationKeyPath "$ASC_KEY_PATH"
@@ -59,11 +60,15 @@ VERSION_ARGS=(CURRENT_PROJECT_VERSION="$BUILD_NUMBER")
 [[ -n "${MARKETING_VERSION:-}" ]] && VERSION_ARGS+=(MARKETING_VERSION="$MARKETING_VERSION")
 
 echo "==> archiving build $BUILD_NUMBER"
+set +e
 xcodebuild -project Rabble.xcodeproj -scheme Rabble -configuration Release \
   -destination 'generic/platform=iOS' -derivedDataPath build \
-  -archivePath "$ARCHIVE" "${AUTH[@]}" "${VERSION_ARGS[@]}" archive \
-  | grep -E '^(\*\*|error|warning: .*(sign|provision)|==>)' || true
-[[ -d "$ARCHIVE" ]] || { echo "archive failed" >&2; exit 1; }
+  -archivePath "$ARCHIVE" -resultBundlePath "$RESULT_BUNDLE" "${AUTH[@]}" "${VERSION_ARGS[@]}" archive \
+  2>&1 | tee "$OUT/archive.log" | grep -E '^(\*\*|error|warning: .*(sign|provision)|==>)'
+ARCHIVE_STATUS=$pipestatus[1]
+set -e
+[[ $ARCHIVE_STATUS -eq 0 ]] || { echo "archive failed (xcodebuild exited $ARCHIVE_STATUS)" >&2; exit "$ARCHIVE_STATUS"; }
+[[ -d "$ARCHIVE" ]] || { echo "archive failed (no archive produced)" >&2; exit 1; }
 
 EXPORT_PLIST=ExportOptions.plist
 if [[ "${SKIP_UPLOAD:-0}" == 1 ]]; then

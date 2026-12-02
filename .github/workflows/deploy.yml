@@ -265,19 +265,6 @@ jobs:
           latest=$(ls -d /Applications/Xcode_*.app | sort -V | tail -1)
           sudo xcode-select -s "$latest"
           xcodebuild -version
-      - name: Prune simulator devices the image left for other Xcodes
-        # The hosted image's default device set spans every Xcode it carries,
-        # so switching with xcode-select above leaves devices whose runtime
-        # belongs to an Xcode we didn't select (e.g. a watchOS-27-0 pairing
-        # with no runtime bundle on disk: simctl shows it, but its runtime
-        # resolves to nil). `generic/platform=iOS` archiving has to resolve
-        # "Any iOS Device" against every device simctl lists, and one of
-        # these breaks that resolution with "undefined_arch" (#316); the
-        # XCUITest job never hits it because it asks for one simulator by
-        # name instead. Self-hosted (the Mac mini) keeps one Xcode and a
-        # clean device set, so it's skipped there.
-        if: vars.IOS_RUNNER == ''
-        run: xcrun simctl delete unavailable
       - name: Install the App Store Connect key
         env:
           ASC_PRIVATE_KEY: ${{ secrets.ASC_PRIVATE_KEY }}
@@ -293,6 +280,13 @@ jobs:
           ASC_ISSUER_ID: ${{ secrets.ASC_ISSUER_ID }}
           ASC_KEY_PATH: ${{ runner.temp }}/AuthKey.p8
         run: scripts/testflight.sh
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        if: always()
+        with:
+          name: rabble-ios-archive-${{ github.sha }}
+          path: ios/build/testflight/archive.xcresult
+          if-no-files-found: warn
+          retention-days: 3
       - name: Remove the key
         if: always()
         run: rm -f "$RUNNER_TEMP/AuthKey.p8"

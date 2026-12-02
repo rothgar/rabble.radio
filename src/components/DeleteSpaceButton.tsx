@@ -3,6 +3,7 @@
 import { useCallback, useState } from 'react';
 import type { ReactElement } from 'react';
 import { StopCircle } from '@phosphor-icons/react';
+import { Button } from '@/components/ui';
 
 export interface DeleteSpaceButtonProps {
   spaceId: string;
@@ -60,18 +61,19 @@ export function DeleteSpaceButton({
       className="flex flex-col gap-3 rounded-[var(--radius-md)] border border-[var(--color-error)] bg-[var(--color-error-muted)] p-4"
       data-testid="delete-space"
     >
-      <button
+      <Button
         type="button"
+        variant="danger"
+        fullWidth
         onClick={() => {
           void handleDelete();
         }}
         disabled={deleting}
-        className="inline-flex w-full items-center justify-center gap-2 rounded-[var(--radius-md)] border border-[var(--color-error)] bg-[var(--color-error-muted)] px-3 py-2 text-sm font-semibold text-[var(--color-error-text)] transition-colors hover:bg-[var(--color-accent-200)] disabled:opacity-50"
         data-testid="delete-space-button"
       >
         <StopCircle size={16} weight="fill" />
         {deleting ? 'Closing…' : 'Close station'}
-      </button>
+      </Button>
       {error ? (
         <p
           role="alert"

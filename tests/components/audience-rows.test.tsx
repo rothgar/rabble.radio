@@ -86,3 +86,20 @@ describe('AudienceRows', () => {
     expect(screen.getByTestId('audience-row-did:plc:a')).toBeInTheDocument();
   });
 });
+
+describe('AudienceRows invite button press/hover feedback (DESIGN.md Motion & Micro-interaction)', () => {
+  it('gives the Invite button hover/press transition classes', () => {
+    render(
+      <AudienceRows
+        audience={[audience[0]]}
+        invitedSet={new Set()}
+        onInvite={() => undefined}
+        {...shareProps}
+      />
+    );
+    const className = screen.getByTestId('audience-invite-did:plc:a').className;
+    expect(className).toContain('transition-colors');
+    expect(className).toContain('duration-150');
+    expect(className).toContain('active:opacity-80');
+  });
+});

@@ -187,7 +187,7 @@
     <string name="show_section_on_stage">ON STAGE</string>
     <string name="show_stage_empty_guest">Join to see who\'s on stage.</string>
     <string name="show_stage_empty_member">No one on stage yet.</string>
-    <string name="show_open_seat">Open seat</string>
+    <string name="show_call_in">Call in</string>
     <string name="show_not_started">This show hasn\'t started yet.</string>
     <string name="show_not_started_scheduled">This show hasn\'t started yet — planned for %1$s.</string>
     <string name="show_off_air_notify_prompt">The host is off air right now. Get notified the moment they go live.</string>

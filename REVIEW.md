@@ -577,6 +577,21 @@ to edge.
   real suite runs. Check that invariant still holds before seeding an open
   session here.
 
+## ios/RabbleUITests/LeaveConfirmationUITests.swift (setUp warmup)
+
+- There are now two independent, layered warm-ups for the same cold-start
+  problem (#212), and they are not redundant with each other: the CI-level
+  "Warm the show and join routes" `curl` step above only pays for Next.js's
+  first route compile and `createRoom()`'s first server-side call into
+  LiveKit — it never opens a real client connection. This file's `setUp()`
+  pays the other cost, a real simulator app launch and a real LiveKit room
+  connection from a client, by retrying a launch-and-wait pass (untimed and
+  unasserted) up to 3 times until it actually observes the reaction bar — a
+  single 30s wait was not reliably long enough on a cold GitHub-hosted
+  runner (a failing run's xcresult showed the app launch alone taking ~57s).
+  Dropping either warm-up because "the other already warms things up" would
+  silently reopen #212.
+
 ## .github/workflows/deploy.yml (ios job: generic-destination archive diagnostics)
 
 - The `xcrun simctl delete unavailable` step this section used to describe

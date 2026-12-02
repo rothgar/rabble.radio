@@ -17,19 +17,34 @@ final class LeaveConfirmationUITests: XCTestCase {
         // app launch, first network round trip to the dev server and to
         // LiveKit) that ShowRoomUITests, running after it, doesn't. Pay
         // that cost here, untimed and unasserted, instead of inside the
-        // real test's 20s connection budget below (#148). Leaves cleanly
-        // (same flow as the real test) so this warmup's own listener
-        // doesn't linger in demo_space_1 for the real test that follows.
-        let warmup = XCUIApplication()
-        warmup.launchArguments = ["-showId", "demo_space_1", "-autoJoin"]
-        warmup.launch()
-        if warmup.buttons["reaction-bar-leave-button"].waitForExistence(timeout: 30) {
+        // real test's 20s connection budget below (#148).
+        //
+        // A single 30s wait wasn't reliably long enough to pay that cost on
+        // a cold GitHub-hosted runner (#212's xcresult showed the button
+        // still absent after 30s, with the app launch alone having taken
+        // ~57s): retry the pass itself instead of guessing one bigger
+        // number. Only the first attempt pays for a cold app launch; a
+        // retry's launch is against an already-warm simulator, so each
+        // retry buys another real connection attempt cheaply.
+        for attempt in 1...3 {
+            let warmup = XCUIApplication()
+            warmup.launchArguments = ["-showId", "demo_space_1", "-autoJoin"]
+            warmup.launch()
+            guard warmup.buttons["reaction-bar-leave-button"].waitForExistence(timeout: 30) else {
+                print("LeaveConfirmationUITests warmup: reaction-bar-leave-button did not appear within 30s (attempt \(attempt)/3)")
+                warmup.terminate()
+                continue
+            }
+            // Leaves cleanly (same flow as the real test) so this warmup's
+            // own listener doesn't linger in demo_space_1 for the real test
+            // that follows.
             warmup.buttons["reaction-bar-leave-button"].tap()
             if warmup.alerts["Leave the show?"].waitForExistence(timeout: 5) {
                 warmup.alerts.buttons["Leave"].tap()
             }
+            warmup.terminate()
+            break
         }
-        warmup.terminate()
     }
 
     func testLeaveShowsConfirmation() {

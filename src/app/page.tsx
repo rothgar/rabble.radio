@@ -141,7 +141,7 @@ export async function HomeBody(): Promise<ReactElement> {
   ]);
   const hosts = candidateHosts.filter((h) => !blockedDids.has(h.host.did)).slice(0, HOME_HOSTS_LIMIT);
   const shows = await decoratePublicSpaces(rows.map((s) => toPublicSpace(s)), user?.did ?? null);
-  const { forYou, onAir, popular } = buildHomeSections(shows, undefined, {
+  const { forYou, onAir, popular, anyLive } = buildHomeSections(shows, undefined, {
     viewerDid: user?.did ?? null,
     blockedDids,
   });
@@ -207,20 +207,22 @@ export async function HomeBody(): Promise<ReactElement> {
           </section>
         ) : null}
 
-        <section className="flex flex-col gap-3" data-testid="home-on-air">
-          <SectionHeading title="On air now" hint="Biggest rooms first. One tap to listen." />
-          {onAir.length === 0 ? (
-            <p className="rounded-lg border border-dashed border-[var(--color-border-strong)] p-5 text-body text-[var(--color-text-secondary)]" data-testid="home-on-air-empty">
-              Nobody is on air at the moment. {user ? 'Start a show and be the first.' : 'Sign in to start one.'}
-            </p>
-          ) : (
-            <div className="flex flex-col gap-2">
-              {onAir.map((s, i) => (
-                <ShowListCard key={s.id} space={s} rank={i + 1} />
-              ))}
-            </div>
-          )}
-        </section>
+        {onAir.length > 0 || !anyLive ? (
+          <section className="flex flex-col gap-3" data-testid="home-on-air">
+            <SectionHeading title="On air now" hint="Biggest rooms first. One tap to listen." />
+            {onAir.length === 0 ? (
+              <p className="rounded-lg border border-dashed border-[var(--color-border-strong)] p-5 text-body text-[var(--color-text-secondary)]" data-testid="home-on-air-empty">
+                Nobody is on air at the moment. {user ? 'Start a show and be the first.' : 'Sign in to start one.'}
+              </p>
+            ) : (
+              <div className="flex flex-col gap-2">
+                {onAir.map((s, i) => (
+                  <ShowListCard key={s.id} space={s} rank={i + 1} />
+                ))}
+              </div>
+            )}
+          </section>
+        ) : null}
 
         {popular.length > 0 ? (
           <section className="flex flex-col gap-3" data-testid="home-popular">

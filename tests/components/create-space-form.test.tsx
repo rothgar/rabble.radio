@@ -21,6 +21,14 @@ vi.mock('next/navigation', () => ({
   useSearchParams: () => new URLSearchParams(''),
 }));
 
+vi.mock('@/lib/bluesky-typeahead', () => ({
+  searchActorsTypeahead: vi.fn(async (q: string) =>
+    q
+      ? [{ did: 'did:plc:friend', handle: 'friend.bsky.social', displayName: 'Friend', avatar: null }]
+      : []
+  ),
+}));
+
 import { CreateSpaceForm } from '@/components/CreateSpaceForm';
 
 const SPACE_ID = 'sp-create-now';
@@ -228,5 +236,83 @@ describe('<CreateSpaceForm />', () => {
     expect(parsed.toISOString()).toBe(body.scheduledAt);
     // And there must be no join payload stored for scheduled spaces.
     expect(sessionStorage.getItem(`rabble_join_${SPACE_ID}`)).toBeNull();
+  });
+
+  describe('audience (issue #331)', () => {
+    it('keeps the audience options and the invitee remove button at a 44px touch target', async () => {
+      render(<CreateSpaceForm />);
+      const optionClassName = screen.getByTestId('audience-option-followers').className;
+      expect(optionClassName).toContain('min-h-touch');
+      expect(optionClassName).toContain('min-w-touch');
+
+      fireEvent.click(screen.getByTestId('audience-option-invited'));
+      fireEvent.change(screen.getByTestId('handle-input'), { target: { value: 'friend' } });
+      await waitFor(() => expect(screen.getByTestId('handle-suggestion')).toBeInTheDocument());
+      fireEvent.click(screen.getByTestId('handle-suggestion'));
+      const removeClassName = screen.getByLabelText('Remove friend.bsky.social').className;
+      expect(removeClassName).toContain('min-h-touch');
+      expect(removeClassName).toContain('min-w-touch');
+    });
+
+    it('hides the audience picker in schedule mode', () => {
+      render(<CreateSpaceForm />);
+      expect(screen.getByTestId('audience-picker')).toBeInTheDocument();
+      fireEvent.click(screen.getByTestId('caret-button'));
+      fireEvent.click(screen.getByTestId('schedule-menu-item'));
+      expect(screen.queryByTestId('audience-picker')).not.toBeInTheDocument();
+    });
+
+    it('includes the chosen audience in the POST body', async () => {
+      const calls = mockFetchSequence([
+        {
+          ok: true,
+          status: 200,
+          body: { space: NOW_SPACE, startNow: true, token: 'jwt', wsUrl: 'wss://x', role: 'host', roomName: 'r', identity: 'did:plc:abc', handle: 'host.bsky.social' },
+        },
+      ]);
+      render(<CreateSpaceForm />);
+      setTitle('Followers only');
+      fireEvent.click(screen.getByTestId('audience-option-followers'));
+      submit();
+      await waitFor(() => expect(pushMock).toHaveBeenCalled());
+      const body = JSON.parse(String(calls[0].init?.body));
+      expect(body.audience).toBe('followers');
+      expect(body.inviteDids).toBeUndefined();
+    });
+
+    it('adds a picked invitee and sends it as inviteDids for "People you invite"', async () => {
+      const calls = mockFetchSequence([
+        {
+          ok: true,
+          status: 200,
+          body: { space: NOW_SPACE, startNow: true, token: 'jwt', wsUrl: 'wss://x', role: 'host', roomName: 'r', identity: 'did:plc:abc', handle: 'host.bsky.social' },
+        },
+      ]);
+      render(<CreateSpaceForm />);
+      setTitle('Invite only');
+      fireEvent.click(screen.getByTestId('audience-option-invited'));
+      fireEvent.change(screen.getByTestId('handle-input'), { target: { value: 'friend' } });
+      await waitFor(() => expect(screen.getByTestId('handle-suggestion')).toBeInTheDocument());
+      fireEvent.click(screen.getByTestId('handle-suggestion'));
+      expect(screen.getByTestId('audience-invitee')).toHaveTextContent('@friend.bsky.social');
+
+      submit();
+      await waitFor(() => expect(pushMock).toHaveBeenCalled());
+      const body = JSON.parse(String(calls[0].init?.body));
+      expect(body.audience).toBe('invited');
+      expect(body.inviteDids).toEqual([{ did: 'did:plc:friend', handle: 'friend.bsky.social' }]);
+    });
+
+    it('removes an invitee from the list', async () => {
+      render(<CreateSpaceForm />);
+      fireEvent.click(screen.getByTestId('audience-option-invited'));
+      fireEvent.change(screen.getByTestId('handle-input'), { target: { value: 'friend' } });
+      await waitFor(() => expect(screen.getByTestId('handle-suggestion')).toBeInTheDocument());
+      fireEvent.click(screen.getByTestId('handle-suggestion'));
+      expect(screen.getByTestId('audience-invitee')).toBeInTheDocument();
+
+      fireEvent.click(screen.getByLabelText('Remove friend.bsky.social'));
+      expect(screen.queryByTestId('audience-invitee')).not.toBeInTheDocument();
+    });
   });
 });

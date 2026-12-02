@@ -38,6 +38,14 @@ import {
   publishCalendarEvent,
   updateCalendarEventStatus,
 } from '@/lib/atproto';
+import {
+  isValidAudience,
+  isValidDidString,
+  isRestrictedAudience,
+  MAX_SHOW_INVITES,
+  setShowInvites,
+  SPACE_AUDIENCE,
+} from '@/lib/audience';
 import { createHostToken } from '@/lib/livekit';
 import { pushHostFollowersOnScheduled } from '@/lib/push';
 import { getCurrentUser } from '@/lib/session';
@@ -89,6 +97,34 @@ interface CreateSpaceBody {
   /** Admin only (issue #265): create a hostless placeholder show instead of
    *  one hosted by the caller. Cannot be combined with startNow. */
   hostless?: unknown;
+  /** Who may join (issue #331): "public" (default), "followers", "following"
+   *  or "invited". A restricted show cannot be scheduled. */
+  audience?: unknown;
+  /** "invited" audience only: the DIDs the host named. */
+  inviteDids?: unknown;
+}
+
+interface InviteDidInput {
+  did: string;
+  handle: string | null;
+}
+
+/** Validate and normalize the `inviteDids` body field: an array of
+ *  `{ did, handle? }`, each a valid DID string. */
+function parseInviteDids(value: unknown): InviteDidInput[] {
+  check(Array.isArray(value), 'inviteDids must be an array.');
+  const arr = value as unknown[];
+  check(arr.length <= MAX_SHOW_INVITES, `inviteDids must be ${MAX_SHOW_INVITES} or fewer.`);
+  return arr.map((raw) => {
+    check(raw !== null && typeof raw === 'object', 'Each invite needs a DID.');
+    const entry = raw as { did?: unknown; handle?: unknown };
+    check(isValidDidString(entry.did), 'Each invite needs a valid DID.');
+    const handle =
+      typeof entry.handle === 'string' && entry.handle.trim().length > 0
+        ? entry.handle.trim().slice(0, 256)
+        : null;
+    return { did: entry.did as string, handle };
+  });
 }
 
 /**
@@ -117,6 +153,8 @@ export async function POST(request: NextRequest): Promise<NextResponse> {
   let description: string | null = null;
   let tags: string[] = [];
   let scheduledAt: Date | null = null;
+  let audience: string = SPACE_AUDIENCE.PUBLIC;
+  let inviteDids: InviteDidInput[] = [];
 
   try {
     // ---- startNow validation (first, because it relaxes the title rule) ---
@@ -174,6 +212,23 @@ export async function POST(request: NextRequest): Promise<NextResponse> {
         check(isOnScheduleBoundary(parsed), 'scheduledAt must be on a 15-minute UTC boundary.');
         scheduledAt = parsed;
       }
+    }
+
+    // ---- audience validation (issue #331) ----------------------------------
+    if (body.audience !== undefined) {
+      check(
+        isValidAudience(body.audience),
+        'audience must be "public", "followers", "following" or "invited".'
+      );
+      audience = body.audience;
+    }
+    check(!(hostless && isRestrictedAudience(audience)), 'A hostless show cannot be restricted.');
+    check(
+      !(isRestrictedAudience(audience) && scheduledAt !== null),
+      'A restricted show cannot be scheduled.'
+    );
+    if (body.inviteDids !== undefined) {
+      inviteDids = parseInviteDids(body.inviteDids);
     }
   } catch (err) {
     if (err instanceof ValidationError) return validationErrorResponse(err);
@@ -296,7 +351,11 @@ export async function POST(request: NextRequest): Promise<NextResponse> {
         // Untitled startNow fills `title` in from the handle/display name
         // above; mark the row so it's findable even after that changes.
         isDefaultTitled: startNow && !rawTitle,
+        audience,
       });
+      if (audience === SPACE_AUDIENCE.INVITED && inviteDids.length > 0) {
+        await setShowInvites(space.id, inviteDids);
+      }
     } catch (err) {
       logger.error('spaces.create_failed', { err, did: user.did });
       return jsonError(500, 'create_failed', 'Failed to create space.');

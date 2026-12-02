@@ -34,6 +34,7 @@ import { resolveSpace } from '@/lib/spaces';
 import { getCurrentUser } from '@/lib/session';
 import { jsonError } from '@/lib/api';
 import { isBlocked, isSpeaker } from '@/lib/stage';
+import { canJoinRestrictedSpace, isRestrictedAudience } from '@/lib/audience';
 import { prisma } from '@/lib/db';
 import { createLogger, correlationIdFromRequest } from '@/lib/logger';
 import { newAnonymousIdentity } from '@/lib/anonymous';
@@ -100,6 +101,15 @@ export async function POST(
   // A listener the host blocked from this show stays out.
   if (!anonymous && (await isBlocked(space.id, user.did))) {
     return jsonError(403, 'blocked', 'You have been removed from this show.');
+  }
+
+  // A restricted show (issue #331): the host always gets in; everyone else
+  // must clear the audience gate. Anonymous listeners never do — there is
+  // no identity to check against followers/following/invited.
+  if (user.did !== space.hostId && isRestrictedAudience(space.audience)) {
+    if (anonymous || !(await canJoinRestrictedSpace(space, user.did))) {
+      return jsonError(403, 'invite_only', 'You are not invited to this show.');
+    }
   }
 
   // A speaker who reloads (or opens the room link again) must rejoin with

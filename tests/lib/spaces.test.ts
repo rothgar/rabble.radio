@@ -81,6 +81,7 @@ import {
   getSpaceBySlug,
   getSpacesForUser,
   generateSlugSuffix,
+  isSpaceVisible,
   searchSpaces,
   setCalendarEvent,
   toPublicHost,
@@ -89,6 +90,7 @@ import {
   EMPTY_SPACE_TTL_MS,
   SYSTEM_HOST_SPACE_TTL_MS,
   UNREADABLE_SPACE_TTL_MS,
+  type SpaceModel,
 } from '@/lib/spaces';
 import { SYSTEM_HOST_DID } from '@/lib/system-host';
 
@@ -307,6 +309,46 @@ describe('getSpacesForUser', () => {
       hostId: HOST_DID,
       status: { not: SPACE_STATUS.EXPIRED },
     });
+  });
+
+  it('requires a public audience for the non-hosted branch (issue #331)', async () => {
+    mockSpaceFindMany.mockResolvedValueOnce([]);
+    await getSpacesForUser(HOST_DID, new Date('2025-01-02T00:00:00Z'));
+    const where = mockSpaceFindMany.mock.calls[0][0].where;
+    expect(where.OR[1].AND).toContainEqual({ audience: 'public' });
+  });
+
+  it('requires a public audience for the anonymous-viewer query (issue #331)', async () => {
+    mockSpaceFindMany.mockResolvedValueOnce([]);
+    await getSpacesForUser(null, new Date('2025-01-02T00:00:00Z'));
+    const where = mockSpaceFindMany.mock.calls[0][0].where;
+    expect(where.AND).toContainEqual({ audience: 'public' });
+  });
+});
+
+describe('isSpaceVisible (issue #331)', () => {
+  function visibilityFixture(overrides: Record<string, unknown> = {}): SpaceModel {
+    return {
+      hostId: HOST_DID,
+      status: SPACE_STATUS.LIVE,
+      scheduledAt: null,
+      expiresAt: null,
+      audience: 'public',
+      ...overrides,
+    } as unknown as SpaceModel;
+  }
+
+  it('is visible to anyone while public and live', () => {
+    const base = visibilityFixture();
+    expect(isSpaceVisible(base, 'did:plc:someone-else')).toBe(true);
+    expect(isSpaceVisible(base, null)).toBe(true);
+  });
+
+  it('is hidden from everyone but the host once restricted', () => {
+    const restricted = visibilityFixture({ audience: 'invited' });
+    expect(isSpaceVisible(restricted, 'did:plc:someone-else')).toBe(false);
+    expect(isSpaceVisible(restricted, null)).toBe(false);
+    expect(isSpaceVisible(restricted, HOST_DID)).toBe(true);
   });
 });
 

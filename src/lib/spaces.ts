@@ -8,7 +8,8 @@ import { getRoomParticipantSummary, roomNameForSpace } from '@/lib/livekit';
 import { normalizeTags } from '@/lib/tags';
 import { endShowSession } from '@/lib/metrics';
 import { isSystemHost, SYSTEM_HOST_DID } from '@/lib/system-host';
-import type { PublicHost, PublicReplay, PublicSpace } from '@/types';
+import { SPACE_AUDIENCE } from '@/lib/audience';
+import type { PublicHost, PublicReplay, PublicSpace, ShowInviteEntry } from '@/types';
 
 // Local model shapes that mirror the Prisma schema. We define them by hand so
 // the service module compiles even when the generated Prisma client is not
@@ -47,6 +48,8 @@ export interface SpaceModel {
   announcedAt?: Date | null;
   /** Failed announce-post attempts for this show. */
   announceAttempts?: number;
+  /** "public" (default), "followers", "following" or "invited" (issue #331). */
+  audience: string;
   tags: string[];
   createdAt: Date;
   updatedAt: Date;
@@ -98,6 +101,12 @@ export interface CreateSpaceInput {
    * matter how the host's handle or display name changes afterward.
    */
   isDefaultTitled?: boolean;
+  /**
+   * Who may join (issue #331): "public" (default), "followers", "following"
+   * or "invited". A restricted show cannot carry a future `scheduledAt`
+   * (checked by the route, not here).
+   */
+  audience?: string;
 }
 
 export interface CreateSpaceOptions {
@@ -279,6 +288,7 @@ export async function createSpace(
       emptySince,
       status,
       isDefaultTitled: input.isDefaultTitled ?? false,
+      audience: input.audience ?? SPACE_AUDIENCE.PUBLIC,
     },
     include: spaceInclude,
   });
@@ -293,6 +303,8 @@ export interface UpdateSpaceInput {
   /** Host only: move music on/off the stage without changing the mood. */
   musicOnStage?: boolean;
   podcastFeedEnabled?: boolean;
+  /** Who may join (issue #331): "public", "followers", "following" or "invited". */
+  audience?: string;
 }
 
 /**
@@ -334,6 +346,9 @@ export async function updateSpace(
   }
   if (input.podcastFeedEnabled !== undefined) {
     data.podcastFeedEnabled = input.podcastFeedEnabled;
+  }
+  if (input.audience !== undefined) {
+    data.audience = input.audience;
   }
   const row = await prisma.space.update({
     where: { id },
@@ -718,6 +733,7 @@ export function popularityScore(space: {
  * Decide whether a space should be visible to a given viewer.
  *
  * Visibility rules:
+ *   - A restricted (non-"public") audience (issue #331): only its host.
  *   - `status === 'scheduled'` and `scheduledAt` is in the future or within
  *     the last hour: visible.
  *   - `status === 'active'` and `expiresAt > now`: visible.
@@ -730,6 +746,7 @@ export function isSpaceVisible(
   now: Date = new Date()
 ): boolean {
   if (viewerDid && space.hostId === viewerDid) return true;
+  if (space.audience !== SPACE_AUDIENCE.PUBLIC) return false;
   const scheduledAtMs = space.scheduledAt ? space.scheduledAt.getTime() : null;
   const expiresAtMs = space.expiresAt ? space.expiresAt.getTime() : null;
   const nowMs = now.getTime();
@@ -833,6 +850,10 @@ function visibleSpacesWhere(now: Date): Record<string, unknown> {
   );
   return {
     AND: [
+      // A restricted show (issue #331) is never surfaced to anyone but its
+      // host, who sees it through the `hostId` branch of the OR this
+      // builds into (getSpacesForUser) instead.
+      { audience: SPACE_AUDIENCE.PUBLIC },
       {
         OR: [
           { status: SPACE_STATUS.LIVE },
@@ -1028,6 +1049,8 @@ export interface PublicSpaceExtras {
   hostSubscribed?: boolean;
   showFollowed?: boolean;
   onStageHosts?: PublicHost[];
+  /** Host-only (issue #331): the named allowlist for an "invited" show. */
+  inviteDids?: ShowInviteEntry[];
 }
 
 export function toPublicSpace(
@@ -1074,5 +1097,7 @@ export function toPublicSpace(
     musicOnStage: space.musicOnStage ?? true,
     podcastFeedEnabled,
     podcastFeedUrl,
+    audience: space.audience,
+    ...(extras.inviteDids !== undefined ? { inviteDids: extras.inviteDids } : {}),
   };
 }

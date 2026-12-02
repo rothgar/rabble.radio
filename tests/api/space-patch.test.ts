@@ -12,7 +12,14 @@ const m = vi.hoisted(() => ({
   updateSpace: vi.fn(),
   publishLiveStatus: vi.fn(async () => ({ ok: true })),
   publishCalendarEvent: vi.fn(async () => ({ ok: true, uri: 'at://x', cid: 'cid1' })),
+  updateCalendarEventStatus: vi.fn(async () => ({ ok: true })),
+  setCalendarEvent: vi.fn(),
   broadcastRoomData: vi.fn(async () => true),
+  setShowInvites: vi.fn(),
+  getLiveKitClient: vi.fn(),
+  listParticipants: vi.fn(async () => [] as Array<{ identity: string }>),
+  canJoinRestrictedSpace: vi.fn(async (_space: unknown, _identity: string) => false),
+  kickFromSpace: vi.fn(async () => ({ ok: true as const })),
 }));
 
 vi.mock('@/lib/session', () => ({ getCurrentUser: m.getCurrentUser }));
@@ -23,6 +30,7 @@ vi.mock('@/lib/spaces', () => ({
   defaultPublicOrigin: () => 'https://rabble.invalid',
   resolveSpaceForUser: m.resolveSpaceForUser,
   setSpaceLive: vi.fn(),
+  setCalendarEvent: m.setCalendarEvent,
   updateSpace: m.updateSpace,
   toPublicSpace: (s: Record<string, unknown>) => ({ ...s, shareableUrl: 'x' }),
   SPACE_STATUS: {
@@ -37,7 +45,7 @@ vi.mock('@/lib/atproto', () => ({
   publishLiveStatus: m.publishLiveStatus,
   deleteLiveStatus: vi.fn(),
   publishCalendarEvent: m.publishCalendarEvent,
-  updateCalendarEventStatus: vi.fn(async () => ({ ok: true })),
+  updateCalendarEventStatus: m.updateCalendarEventStatus,
   CALENDAR_EVENT_STATUS: {
     scheduled: 'community.lexicon.calendar.event#scheduled',
     cancelled: 'community.lexicon.calendar.event#cancelled',
@@ -46,6 +54,24 @@ vi.mock('@/lib/atproto', () => ({
 vi.mock('@/lib/livekit', () => ({
   broadcastRoomData: m.broadcastRoomData,
   roomNameForSpace: (id: string) => `space-${id}`,
+  getLiveKitClient: m.getLiveKitClient,
+}));
+vi.mock('@/lib/stage', () => ({
+  kickFromSpace: m.kickFromSpace,
+}));
+vi.mock('@/lib/anonymous', () => ({
+  isAnonymousIdentity: (identity: string) => identity.startsWith('anon:'),
+}));
+vi.mock('@/lib/audience', () => ({
+  isValidAudience: (v: unknown) =>
+    typeof v === 'string' && ['public', 'followers', 'following', 'invited'].includes(v),
+  isValidDidString: (v: unknown) => typeof v === 'string' && v.startsWith('did:'),
+  isRestrictedAudience: (a: string) => a !== 'public',
+  MAX_SHOW_INVITES: 500,
+  setShowInvites: m.setShowInvites,
+  listShowInvites: vi.fn(async () => []),
+  canJoinRestrictedSpace: m.canJoinRestrictedSpace,
+  SPACE_AUDIENCE: { PUBLIC: 'public', FOLLOWERS: 'followers', FOLLOWING: 'following', INVITED: 'invited' },
 }));
 vi.mock('@/lib/db', () => ({ prisma: {} }));
 vi.mock('@/lib/logger', () => ({
@@ -60,6 +86,7 @@ function space(overrides: Record<string, unknown> = {}) {
     hostId: 'did:plc:host',
     isLive: false,
     tags: [],
+    audience: 'public',
     host: { did: 'did:plc:host', handle: 'alice.bsky.social' },
     ...overrides,
   };
@@ -81,6 +108,9 @@ beforeEach(() => {
   m.updateSpace.mockImplementation(async (_id: string, input: Record<string, unknown>) =>
     space({ ...input, tags: (input.tags as string[]) ?? [] })
   );
+  m.getLiveKitClient.mockReturnValue({ listParticipants: m.listParticipants });
+  m.listParticipants.mockResolvedValue([]);
+  m.canJoinRestrictedSpace.mockResolvedValue(false);
 });
 
 describe('PATCH /api/spaces/[id]', () => {
@@ -251,5 +281,99 @@ describe('PATCH /api/spaces/[id]', () => {
     const res = await PATCH(patch({ title: 'Renamed' }), ctx);
     expect(res.status).toBe(200);
     expect(m.publishCalendarEvent).not.toHaveBeenCalled();
+  });
+
+  describe('audience (issue #331)', () => {
+    it('rejects an unknown audience value', async () => {
+      const { PATCH } = await import('@/app/api/spaces/[id]/route');
+      const res = await PATCH(patch({ audience: 'secret' }), ctx);
+      expect(res.status).toBe(400);
+      expect(m.updateSpace).not.toHaveBeenCalled();
+    });
+
+    it('refuses to restrict a scheduled show', async () => {
+      m.resolveSpaceForUser.mockResolvedValueOnce({
+        space: space({ status: 'scheduled' }),
+        isHost: true,
+      });
+      const { PATCH } = await import('@/app/api/spaces/[id]/route');
+      const res = await PATCH(patch({ audience: 'invited' }), ctx);
+      expect(res.status).toBe(400);
+      expect(m.updateSpace).not.toHaveBeenCalled();
+    });
+
+    it('saves the invite allowlist alongside the audience change', async () => {
+      m.updateSpace.mockResolvedValueOnce(space({ audience: 'invited' }));
+      const { PATCH } = await import('@/app/api/spaces/[id]/route');
+      const res = await PATCH(
+        patch({ audience: 'invited', inviteDids: [{ did: 'did:plc:friend', handle: 'friend.bsky.social' }] }),
+        ctx
+      );
+      expect(res.status).toBe(200);
+      expect(m.updateSpace).toHaveBeenCalledWith('sp1', expect.objectContaining({ audience: 'invited' }));
+      expect(m.setShowInvites).toHaveBeenCalledWith('sp1', [
+        { did: 'did:plc:friend', handle: 'friend.bsky.social' },
+      ]);
+    });
+
+    it('evicts a participant already in the room who fails the new audience gate', async () => {
+      m.updateSpace.mockResolvedValueOnce(space({ audience: 'invited' }));
+      m.listParticipants.mockResolvedValueOnce([
+        { identity: 'did:plc:host' },
+        { identity: 'did:plc:allowed' },
+        { identity: 'did:plc:not-invited' },
+        { identity: 'anon:abc123' },
+      ]);
+      m.canJoinRestrictedSpace.mockImplementation(
+        async (_space: unknown, identity: string) => identity === 'did:plc:allowed'
+      );
+      const { PATCH } = await import('@/app/api/spaces/[id]/route');
+      const res = await PATCH(patch({ audience: 'invited' }), ctx);
+      expect(res.status).toBe(200);
+      expect(m.kickFromSpace).toHaveBeenCalledWith({
+        spaceId: 'sp1',
+        hostDid: 'did:plc:host',
+        targetIdentity: 'did:plc:not-invited',
+      });
+      expect(m.kickFromSpace).toHaveBeenCalledWith({
+        spaceId: 'sp1',
+        hostDid: 'did:plc:host',
+        targetIdentity: 'anon:abc123',
+      });
+      expect(m.kickFromSpace).not.toHaveBeenCalledWith(
+        expect.objectContaining({ targetIdentity: 'did:plc:host' })
+      );
+      expect(m.kickFromSpace).not.toHaveBeenCalledWith(
+        expect.objectContaining({ targetIdentity: 'did:plc:allowed' })
+      );
+    });
+
+    it('does not touch the room when only a non-audience field changes', async () => {
+      m.updateSpace.mockResolvedValueOnce(space({ audience: 'invited', title: 'Renamed' }));
+      const { PATCH } = await import('@/app/api/spaces/[id]/route');
+      const res = await PATCH(patch({ title: 'Renamed' }), ctx);
+      expect(res.status).toBe(200);
+      expect(m.listParticipants).not.toHaveBeenCalled();
+      expect(m.kickFromSpace).not.toHaveBeenCalled();
+    });
+
+    it('cancels a stale calendar event when a show is made restricted after its scheduled time passed', async () => {
+      m.updateSpace.mockResolvedValueOnce(
+        space({
+          audience: 'invited',
+          status: 'active',
+          scheduledAt: new Date('2026-01-01T00:00:00.000Z'),
+          calendarEventUri: 'at://did:plc:host/community.lexicon.calendar.event/sp1',
+        })
+      );
+      m.setCalendarEvent.mockResolvedValueOnce(space({ audience: 'invited', calendarEventUri: null }));
+      const { PATCH } = await import('@/app/api/spaces/[id]/route');
+      const res = await PATCH(patch({ audience: 'invited' }), ctx);
+      expect(res.status).toBe(200);
+      expect(m.updateCalendarEventStatus).toHaveBeenCalledWith(
+        expect.objectContaining({ rkey: 'sp1', status: 'community.lexicon.calendar.event#cancelled' })
+      );
+      expect(m.setCalendarEvent).toHaveBeenCalledWith('sp1', null);
+    });
   });
 });

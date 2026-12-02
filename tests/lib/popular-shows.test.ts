@@ -106,6 +106,7 @@ describe('selectShowToAnnounce', () => {
           status: 'live',
           announcedAt: null,
           listenerCount: { gte: MIN_LISTENERS_TO_ANNOUNCE },
+          audience: 'public',
         }),
       })
     );

@@ -21,6 +21,7 @@ import {
   withTags,
   type SpaceWithHost,
 } from '@/lib/spaces';
+import { SPACE_AUDIENCE } from '@/lib/audience';
 
 /** A show needs at least this many listeners before it's announced. */
 export const MIN_LISTENERS_TO_ANNOUNCE = 10;
@@ -42,6 +43,8 @@ export async function selectShowToAnnounce(): Promise<SpaceWithHost | null> {
       status: SPACE_STATUS.LIVE,
       announcedAt: null,
       listenerCount: { gte: MIN_LISTENERS_TO_ANNOUNCE },
+      // A restricted show (issue #331) is never announced publicly.
+      audience: SPACE_AUDIENCE.PUBLIC,
     },
     include: spaceInclude,
   });

@@ -35,6 +35,9 @@ const {
   mockIsAdmin,
   mockEnsureSystemHostUser,
   mockSpaceCount,
+  mockSetShowInvites,
+  mockListShowInvites,
+  mockCanJoinRestrictedSpace,
 } = vi.hoisted(() => ({
   mockCreateSpace: vi.fn(),
   mockGetSpaces: vi.fn(),
@@ -70,6 +73,21 @@ const {
   mockIsAdmin: vi.fn(),
   mockEnsureSystemHostUser: vi.fn(),
   mockSpaceCount: vi.fn(),
+  mockSetShowInvites: vi.fn(),
+  mockListShowInvites: vi.fn(async (): Promise<Array<{ did: string; handle: string | null }>> => []),
+  mockCanJoinRestrictedSpace: vi.fn(async () => false),
+}));
+
+vi.mock('@/lib/audience', () => ({
+  isValidAudience: (v: unknown) =>
+    typeof v === 'string' && ['public', 'followers', 'following', 'invited'].includes(v),
+  isValidDidString: (v: unknown) => typeof v === 'string' && v.startsWith('did:'),
+  isRestrictedAudience: (a: string) => a !== 'public',
+  MAX_SHOW_INVITES: 500,
+  setShowInvites: mockSetShowInvites,
+  listShowInvites: mockListShowInvites,
+  canJoinRestrictedSpace: mockCanJoinRestrictedSpace,
+  SPACE_AUDIENCE: { PUBLIC: 'public', FOLLOWERS: 'followers', FOLLOWING: 'following', INVITED: 'invited' },
 }));
 
 vi.mock('@/lib/spaces', () => ({
@@ -300,6 +318,79 @@ describe('POST /api/spaces', () => {
       hostId: 'did:plc:host123',
       scheduledAt: null,
       isDefaultTitled: false,
+      audience: 'public',
+    });
+  });
+
+  describe('audience (issue #331)', () => {
+    it('rejects an unknown audience value', async () => {
+      mockGetCurrentUser.mockResolvedValueOnce({ did: 'did:plc:host123', handle: 'alice.bsky.social' });
+      const { POST } = await import('@/app/api/spaces/route');
+      const req = new NextRequest('http://localhost/api/spaces', {
+        method: 'POST',
+        headers: { 'content-type': 'application/json' },
+        body: JSON.stringify({ title: 'Hi', audience: 'secret' }),
+      });
+      const res = await POST(req);
+      expect(res.status).toBe(400);
+      expect(mockCreateSpace).not.toHaveBeenCalled();
+    });
+
+    it('refuses to schedule a restricted show', async () => {
+      mockGetCurrentUser.mockResolvedValueOnce({ did: 'did:plc:host123', handle: 'alice.bsky.social' });
+      const { POST } = await import('@/app/api/spaces/route');
+      const req = new NextRequest('http://localhost/api/spaces', {
+        method: 'POST',
+        headers: { 'content-type': 'application/json' },
+        body: JSON.stringify({
+          title: 'Hi',
+          audience: 'followers',
+          scheduledAt: '2026-01-01T00:00:00.000Z',
+        }),
+      });
+      const res = await POST(req);
+      expect(res.status).toBe(400);
+      expect(mockCreateSpace).not.toHaveBeenCalled();
+    });
+
+    it('creates a restricted show and saves the invite allowlist', async () => {
+      mockGetCurrentUser.mockResolvedValueOnce({ did: 'did:plc:host123', handle: 'alice.bsky.social' });
+      mockCreateSpace.mockResolvedValueOnce(makeSpaceRow({ audience: 'invited' }));
+      const { POST } = await import('@/app/api/spaces/route');
+      const req = new NextRequest('http://localhost/api/spaces', {
+        method: 'POST',
+        headers: { 'content-type': 'application/json' },
+        body: JSON.stringify({
+          title: 'Hi',
+          audience: 'invited',
+          inviteDids: [{ did: 'did:plc:friend', handle: 'friend.bsky.social' }],
+        }),
+      });
+      const res = await POST(req);
+      expect(res.status).toBe(201);
+      expect(mockCreateSpace).toHaveBeenCalledWith(
+        expect.objectContaining({ audience: 'invited' })
+      );
+      expect(mockSetShowInvites).toHaveBeenCalledWith('sp1', [
+        { did: 'did:plc:friend', handle: 'friend.bsky.social' },
+      ]);
+    });
+
+    it('rejects an invite entry with an invalid DID', async () => {
+      mockGetCurrentUser.mockResolvedValueOnce({ did: 'did:plc:host123', handle: 'alice.bsky.social' });
+      const { POST } = await import('@/app/api/spaces/route');
+      const req = new NextRequest('http://localhost/api/spaces', {
+        method: 'POST',
+        headers: { 'content-type': 'application/json' },
+        body: JSON.stringify({
+          title: 'Hi',
+          audience: 'invited',
+          inviteDids: [{ did: 'not-a-did' }],
+        }),
+      });
+      const res = await POST(req);
+      expect(res.status).toBe(400);
+      expect(mockCreateSpace).not.toHaveBeenCalled();
     });
   });
 
@@ -498,6 +589,7 @@ describe('POST /api/spaces', () => {
       hostId: 'did:plc:host123',
       scheduledAt: scheduled,
       isDefaultTitled: false,
+      audience: 'public',
     });
     expect(mockPublishCalendarEvent).toHaveBeenCalledWith({
       session: { did: 'did:plc:host123', handle: 'alice.bsky.social' },
@@ -603,6 +695,7 @@ describe('POST /api/spaces', () => {
       hostId: 'did:plc:host123',
       scheduledAt: null,
       isDefaultTitled: false,
+      audience: 'public',
     });
     expect(mockCreateHostToken).toHaveBeenCalledWith('sp1', {
       did: 'did:plc:host123',
@@ -1129,5 +1222,33 @@ describe('GET /api/spaces/[id]', () => {
     expect(res.status).toBe(404);
     expect(mockGetSpaceById).toHaveBeenCalledWith('missing');
     expect(mockGetSpaceBySlug).toHaveBeenCalledWith('missing');
+  });
+
+  describe('inviteDids (issue #331)', () => {
+    it('fetches the invite allowlist for the host of an "invited" show', async () => {
+      mockGetCurrentUser.mockResolvedValueOnce({ did: 'did:plc:host123', handle: 'alice.bsky.social' });
+      mockGetSpaceById.mockResolvedValueOnce(makeSpaceRow({ audience: 'invited' }));
+      mockListShowInvites.mockResolvedValueOnce([{ did: 'did:plc:friend', handle: null }]);
+
+      const { GET } = await import('@/app/api/spaces/[id]/route');
+      await GET(new NextRequest('http://localhost/api/spaces/sp1'), {
+        params: Promise.resolve({ id: 'sp1' }),
+      });
+      expect(mockListShowInvites).toHaveBeenCalledWith('sp1');
+      expect(mockToPublicSpace).toHaveBeenCalledWith(expect.anything(), expect.anything(), {
+        inviteDids: [{ did: 'did:plc:friend', handle: null }],
+      });
+    });
+
+    it('never fetches the allowlist for a non-host viewer', async () => {
+      mockGetCurrentUser.mockResolvedValueOnce({ did: 'did:plc:someone-else', handle: 'bob.bsky.social' });
+      mockGetSpaceById.mockResolvedValueOnce(makeSpaceRow({ audience: 'invited' }));
+
+      const { GET } = await import('@/app/api/spaces/[id]/route');
+      await GET(new NextRequest('http://localhost/api/spaces/sp1'), {
+        params: Promise.resolve({ id: 'sp1' }),
+      });
+      expect(mockListShowInvites).not.toHaveBeenCalled();
+    });
   });
 });

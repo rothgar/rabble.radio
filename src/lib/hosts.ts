@@ -7,6 +7,7 @@
 import { prisma } from '@/lib/db';
 import { SPACE_STATUS, spaceInclude, withTags, type SpaceWithHost } from '@/lib/spaces';
 import { isSystemHost } from '@/lib/system-host';
+import { SPACE_AUDIENCE } from '@/lib/audience';
 
 export interface TopHost {
   /** Host profile (public fields only). */
@@ -52,6 +53,8 @@ export async function getTopHosts(
     // The reserved system host (issue #265) isn't a real host to rank.
     if (isSystemHost(s.hostId)) continue;
     if (s.hostId === opts.excludeDid || opts.blockedDids?.has(s.hostId)) continue;
+    // A restricted show (issue #331) never feeds the public leaderboard.
+    if (s.audience !== SPACE_AUDIENCE.PUBLIC) continue;
     let entry = byHost.get(s.hostId);
     if (!entry) {
       entry = {

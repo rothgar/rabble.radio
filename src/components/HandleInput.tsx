@@ -28,6 +28,11 @@ interface HandleInputProps {
   onPick?: (suggestion: ActorSuggestion) => void;
   autoFocus?: boolean;
   disabled?: boolean;
+  /** The sign-in field is a required part of its own form; a picker that
+   *  adds entries to a list (e.g. AudiencePicker's invite search) sets this
+   *  false so an empty field never blocks the surrounding form's submit. */
+  required?: boolean;
+  placeholder?: string;
 }
 
 export function HandleInput({
@@ -37,6 +42,8 @@ export function HandleInput({
   onPick,
   autoFocus = false,
   disabled = false,
+  required = true,
+  placeholder = 'alice.bsky.social',
 }: HandleInputProps): ReactElement {
   const listId = useId();
   const [suggestions, setSuggestions] = useState<ActorSuggestion[]>([]);
@@ -117,14 +124,14 @@ export function HandleInput({
         onKeyDown={onKeyDown}
         onFocus={() => suggestions.length > 0 && setOpen(true)}
         onBlur={() => setOpen(false)}
-        placeholder="alice.bsky.social"
+        placeholder={placeholder}
         // The sign-in page is a single field below its own label; focusing
         // it on load is the deliberate product default, left to the caller
         // via the `autoFocus` prop rather than always on.
         // eslint-disable-next-line jsx-a11y/no-autofocus
         autoFocus={autoFocus}
         disabled={disabled}
-        required
+        required={required}
         pattern="[a-zA-Z0-9._-]+"
         autoComplete="username"
         autoCapitalize="none"

@@ -53,7 +53,8 @@ object Reminders {
         Build.VERSION.SDK_INT < 33 ||
             context.checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS) == PackageManager.PERMISSION_GRANTED
 
-    fun notifyOnAir(context: Context, showId: String, title: String, hostName: String) {
+    /** Posts [title]/[body] as already composed by the caller (the poll result or an FCM message). */
+    fun notifyOnAir(context: Context, showId: String, title: String, body: String) {
         if (!canPost(context)) return
         ensureChannel(context)
         val open = Intent(context, MainActivity::class.java).apply {
@@ -66,8 +67,8 @@ object Reminders {
         )
         val notification = NotificationCompat.Builder(context, CHANNEL_ID)
             .setSmallIcon(R.drawable.ic_notification)
-            .setContentTitle("$title is on air")
-            .setContentText("$hostName just went live on Rabble Radio.")
+            .setContentTitle(title)
+            .setContentText(body)
             .setPriority(NotificationCompat.PRIORITY_HIGH)
             .setAutoCancel(true)
             .setContentIntent(pending)
@@ -81,7 +82,14 @@ class ReminderWorker(context: Context, params: WorkerParameters) : CoroutineWork
         val app = applicationContext as? RabbleApp ?: return Result.success()
         if (!app.session.hasSession()) return Result.success()
         return try {
-            app.api.dueReminders().forEach { Reminders.notifyOnAir(applicationContext, it.spaceId, it.title, it.hostName) }
+            app.api.dueReminders().forEach {
+                Reminders.notifyOnAir(
+                    applicationContext,
+                    it.spaceId,
+                    "${it.title} is on air",
+                    "${it.hostName} just went live on Rabble Radio.",
+                )
+            }
             Result.success()
         } catch (e: Exception) {
             Diagnostics.event("reminder_poll_failed", e.message ?: e.javaClass.simpleName)

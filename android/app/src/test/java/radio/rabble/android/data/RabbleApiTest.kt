@@ -189,6 +189,50 @@ class RabbleApiTest {
         assertFalse(body.has("reason"))
     }
 
+    // registerDevice / unregisterDevice
+
+    @Test
+    fun `registerDevice posts the token, android platform and app version`() = runBlocking {
+        server.enqueue(MockResponse().setBody("""{"id":"dev-1","count":2}"""))
+
+        val count = api.registerDevice("fcm-token", "1.2.3")
+
+        val request = server.takeRequest()
+        assertEquals("POST", request.method)
+        assertEquals("/api/push/device", request.path)
+        val body = JSONObject(request.body.readUtf8())
+        assertEquals("fcm-token", body.getString("token"))
+        assertEquals("android", body.getString("platform"))
+        assertEquals("1.2.3", body.getString("appVersion"))
+        assertEquals(2, count)
+    }
+
+    @Test
+    fun `unregisterDevice sends DELETE with the token and the current session cookie`() = runBlocking {
+        server.enqueue(MockResponse().setBody("""{"removed":true}"""))
+
+        val removed = api.unregisterDevice("fcm-token")
+
+        val request = server.takeRequest()
+        assertEquals("DELETE", request.method)
+        assertEquals("/api/push/device", request.path)
+        assertEquals("fcm-token", JSONObject(request.body.readUtf8()).getString("token"))
+        assertEquals("bs_spaces_session=abc", request.getHeader("Cookie"))
+        assertTrue(removed)
+    }
+
+    @Test
+    fun `unregisterDevice sends a given cookie instead of the session's current one`() = runBlocking {
+        // Logging out clears the session cookie right after dispatching this call (#375); the
+        // caller passes a snapshot taken before that so the request still authenticates.
+        server.enqueue(MockResponse().setBody("""{"removed":true}"""))
+
+        api.unregisterDevice("fcm-token", cookie = "bs_spaces_session=snapshot")
+
+        val request = server.takeRequest()
+        assertEquals("bs_spaces_session=snapshot", request.getHeader("Cookie"))
+    }
+
     // reportCrash
 
     @Test

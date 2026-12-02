@@ -106,6 +106,9 @@ fun RabbleNav(app: RabbleApp, pendingShowId: androidx.compose.runtime.MutableSta
                 onStartedShow = { nav.navigate(Routes.show(it, autoJoin = true)) },
                 onOpenAdmin = { nav.navigate(Routes.ADMIN) },
                 onLogout = {
+                    // Read before clear(): deregister() dispatches to a background coroutine,
+                    // and clear()'s synchronous cookie wipe would otherwise win that race.
+                    PushRegistration.deregister(app, app.session.cookieHeader())
                     app.session.clear()
                     sessionVersion++
                     nav.popBackStack(Routes.HOME, inclusive = false)
@@ -145,7 +148,7 @@ fun RabbleNav(app: RabbleApp, pendingShowId: androidx.compose.runtime.MutableSta
             LoginScreen(
                 baseUrl = app.baseUrl,
                 session = app.session,
-                onDone = { sessionVersion++; nav.popBackStack() },
+                onDone = { PushRegistration.register(app); sessionVersion++; nav.popBackStack() },
             )
         }
     }

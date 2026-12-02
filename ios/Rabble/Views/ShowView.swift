@@ -269,6 +269,12 @@ private struct ShowHeader: View {
                     onToggle: onToggleHostFollow,
                     size: 28
                 )
+                .background(
+                    GeometryReader { geo in
+                        let frame = geo.frame(in: .named(showSpace))
+                        Color.clear.preference(key: AvatarCentreKey.self, value: [show.host.did: CGPoint(x: frame.midX, y: frame.minY)])
+                    }
+                )
                 Text(show.host.label).foregroundStyle(RabbleColors.textSecondary)
             }
             if let description = show.description, !description.trimmingCharacters(in: .whitespaces).isEmpty {
@@ -281,9 +287,10 @@ private struct ShowHeader: View {
             // The stage lives in the top box. Empty seats are drawn as placeholders.
             // Music shows up on stage like any other guest: visible to everyone once
             // a mood is set, and to the host beforehand too so there's a tile to tap
-            // to pick one.
+            // to pick one. The host is excluded here: the row above already shows
+            // their avatar and name.
             SectionLabel(text: Text("ON STAGE")).padding(.top, 4)
-            let stage = room?.members.filter(\.onStage) ?? []
+            let stage = room.map { stageMembers($0.members) } ?? []
             // musicOnStage only matters while live: off air, music is always on
             // stage once a mood is set (there is no audience placement to fall
             // back to). Mirrors SpaceRoom.tsx's Inner.

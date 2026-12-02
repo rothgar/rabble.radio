@@ -151,6 +151,9 @@ data class RoomMember(
     val handRaised: Boolean = false,
 )
 
+/** The ON STAGE grid: every on-stage member except the host, who already has their own row in the header. */
+internal fun stageMembers(members: List<RoomMember>): List<RoomMember> = members.filter { it.onStage && !it.isHost }
+
 /**
  * A reaction in flight. `origin` is the centre of the sender's avatar in
  * root coordinates (px); null when their tile is not on screen, in which
@@ -987,7 +990,16 @@ private fun ShowHeader(
             }
             Text(show.title, style = MaterialTheme.typography.headlineSmall, fontWeight = FontWeight.SemiBold)
             Row(verticalAlignment = Alignment.CenterVertically) {
-                HostAvatarButton(show.host, signedIn && !isHost, hostFollowing, hostFollowBusy, onToggleHostFollow, 28)
+                // The host no longer has a MemberTile of their own (above), which is
+                // what used to report this position for floating reactions.
+                Box(
+                    modifier = Modifier.onGloballyPositioned { coords ->
+                        val pos = coords.positionInRoot()
+                        avatarCentres[show.host.did] = Offset(pos.x + coords.size.width / 2f, pos.y)
+                    },
+                ) {
+                    HostAvatarButton(show.host, signedIn && !isHost, hostFollowing, hostFollowBusy, onToggleHostFollow, 28)
+                }
                 Spacer(Modifier.width(8.dp))
                 Text(show.host.displayName ?: "@${show.host.handle}", color = RabbleColors.TextSecondary)
             }
@@ -999,9 +1011,10 @@ private fun ShowHeader(
             // The stage lives in the top box. Empty seats are drawn as placeholders.
             // Music shows up on stage like any other guest: visible to everyone once
             // a mood is set, and to the host beforehand too so there's a tile to tap
-            // to pick one.
+            // to pick one. The host is excluded here: the row above already shows
+            // their avatar and name.
             Text(stringResource(R.string.show_section_on_stage), style = MaterialTheme.typography.labelSmall, color = RabbleColors.TextSecondary, fontWeight = FontWeight.SemiBold)
-            val stage = room?.members?.filter { it.onStage } ?: emptyList()
+            val stage = room?.members?.let(::stageMembers) ?: emptyList()
             val musicTile: (@Composable () -> Unit)? = room?.let { r ->
                 // musicOnStage only matters while live: off air, music is always on
                 // stage once a mood is set (there is no audience placement to fall

@@ -18,6 +18,11 @@ struct RoomMember: Identifiable, Hashable {
     var id: String { identity }
 }
 
+/// The ON STAGE grid: every on-stage member except the host, who already has their own row in the header.
+func stageMembers(_ members: [RoomMember]) -> [RoomMember] {
+    members.filter { $0.onStage && !$0.isHost }
+}
+
 /// A reaction in flight. `origin` is the top centre of the sender's avatar
 /// in the show's coordinate space; nil when their tile is not on screen, in
 /// which case it rises from the bottom centre.

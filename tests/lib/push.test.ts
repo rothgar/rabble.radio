@@ -51,6 +51,7 @@ import {
   sendToSubscription,
   vapidConfig,
 } from '@/lib/push';
+import { BIND_CHUNK_SIZE } from '@/lib/bind-limit';
 
 const ENV = { VAPID_SUBJECT: 'mailto:x@y', VAPID_PUBLIC_KEY: 'pub', VAPID_PRIVATE_KEY: 'priv' };
 const SUB = { id: 's1', endpoint: 'https://push.example/abc', p256dh: 'p', auth: 'a', failures: 0 };
@@ -181,6 +182,21 @@ describe('sendPushToUser / pushRemindersOnAir', () => {
     m.reminderFindMany.mockRejectedValue(new Error('d1 down'));
     expect(await pushRemindersOnAir({ id: 'sp1', title: 'T', host: { handle: 'h' } }, 'o', ENV)).toEqual({ users: 0, delivered: 0 });
   });
+
+  it('chunks the notified-marking update under D1\'s bind-parameter limit past a 150-strong fan-out', async () => {
+    const dids = Array.from({ length: 150 }, (_, i) => `did:r${i}`);
+    m.reminderFindMany.mockResolvedValue(dids.map((did) => ({ did })));
+    m.findMany.mockResolvedValue([SUB]);
+    const fetchImpl = vi.fn(async () => new Response(null, { status: 201 })) as unknown as typeof fetch;
+    const out = await pushRemindersOnAir({ id: 'sp1', title: 'T', host: { handle: 'h' } }, 'o', ENV, fetchImpl);
+    expect(out).toEqual({ users: 150, delivered: 150 });
+    expect(m.reminderUpdateMany.mock.calls.length).toBeGreaterThan(1);
+    const marked = m.reminderUpdateMany.mock.calls.flatMap((c) => c[0].where.did.in);
+    for (const call of m.reminderUpdateMany.mock.calls) {
+      expect(call[0].where.did.in.length).toBeLessThanOrEqual(BIND_CHUNK_SIZE);
+    }
+    expect(marked.sort()).toEqual([...dids].sort());
+  });
 });
 
 describe('pushHostFollowersOnAir', () => {
@@ -216,6 +232,26 @@ describe('pushHostFollowersOnAir', () => {
     expect(
       await pushHostFollowersOnAir({ id: 'sp1', title: 'T', host: { did: 'did:host', handle: 'h' } }, 'o', ENV)
     ).toEqual({ users: 0, delivered: 0 });
+  });
+
+  it('chunks the notified-marking update under D1\'s bind-parameter limit past a 150-strong fan-out', async () => {
+    const dids = Array.from({ length: 150 }, (_, i) => `did:h${i}`);
+    m.hostFollowFindMany.mockResolvedValue(dids.map((did) => ({ did })));
+    m.findMany.mockResolvedValue([SUB]);
+    const fetchImpl = vi.fn(async () => new Response(null, { status: 201 })) as unknown as typeof fetch;
+    const out = await pushHostFollowersOnAir(
+      { id: 'sp1', title: 'T', host: { did: 'did:host', handle: 'h' } },
+      'o',
+      ENV,
+      fetchImpl
+    );
+    expect(out).toEqual({ users: 150, delivered: 150 });
+    expect(m.hostFollowUpdateMany.mock.calls.length).toBeGreaterThan(1);
+    const marked = m.hostFollowUpdateMany.mock.calls.flatMap((c) => c[0].where.did.in);
+    for (const call of m.hostFollowUpdateMany.mock.calls) {
+      expect(call[0].where.did.in.length).toBeLessThanOrEqual(BIND_CHUNK_SIZE);
+    }
+    expect(marked.sort()).toEqual([...dids].sort());
   });
 });
 
@@ -318,5 +354,41 @@ describe('pushShowFollowersOnAir', () => {
     expect(
       await pushShowFollowersOnAir({ id: 'sp1', title: 'T', host: { handle: 'h' } }, 'o', ENV)
     ).toEqual({ users: 0, delivered: 0 });
+  });
+
+  it('chunks the notified-marking update under D1\'s bind-parameter limit past a 150-strong fan-out', async () => {
+    const dids = Array.from({ length: 150 }, (_, i) => `did:s${i}`);
+    m.showFollowFindMany.mockResolvedValue(dids.map((did) => ({ did })));
+    m.findMany.mockResolvedValue([SUB]);
+    const fetchImpl = vi.fn(async () => new Response(null, { status: 201 })) as unknown as typeof fetch;
+    const out = await pushShowFollowersOnAir(
+      { id: 'sp1', title: 'T', host: { handle: 'h' } },
+      'o',
+      ENV,
+      fetchImpl
+    );
+    expect(out).toEqual({ users: 150, delivered: 150 });
+    expect(m.showFollowUpdateMany.mock.calls.length).toBeGreaterThan(1);
+    const marked = m.showFollowUpdateMany.mock.calls.flatMap((c) => c[0].where.did.in);
+    for (const call of m.showFollowUpdateMany.mock.calls) {
+      expect(call[0].where.did.in.length).toBeLessThanOrEqual(BIND_CHUNK_SIZE);
+    }
+    expect(marked.sort()).toEqual([...dids].sort());
+  });
+
+  it('keeps marking later batches when an earlier batch fails', async () => {
+    const dids = Array.from({ length: 150 }, (_, i) => `did:s${i}`);
+    m.showFollowFindMany.mockResolvedValue(dids.map((did) => ({ did })));
+    m.findMany.mockResolvedValue([SUB]);
+    m.showFollowUpdateMany.mockRejectedValueOnce(new Error('transient d1 error'));
+    const fetchImpl = vi.fn(async () => new Response(null, { status: 201 })) as unknown as typeof fetch;
+    const out = await pushShowFollowersOnAir(
+      { id: 'sp1', title: 'T', host: { handle: 'h' } },
+      'o',
+      ENV,
+      fetchImpl
+    );
+    expect(out).toEqual({ users: 150, delivered: 150 });
+    expect(m.showFollowUpdateMany.mock.calls.length).toBeGreaterThan(1);
   });
 });

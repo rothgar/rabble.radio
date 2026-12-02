@@ -13,6 +13,7 @@ import { prisma } from '@/lib/db';
 import { logger } from '@/lib/logger';
 import { resetHostFollowNotifications } from '@/lib/host-follows';
 import { resetShowFollowNotifications } from '@/lib/show-follows';
+import { chunk, BIND_CHUNK_SIZE } from '@/lib/bind-limit';
 
 export type PushPayload = {
   title: string;
@@ -209,10 +210,30 @@ export async function pushRemindersOnAir(
     const counts = await Promise.all(reminders.map((r) => sendPushToUser(r.did, payload, env, fetchImpl)));
     const notified = reminders.filter((_, i) => counts[i] > 0).map((r) => r.did);
     if (notified.length > 0) {
-      await prisma.showReminder.updateMany({
-        where: { spaceId: space.id, did: { in: notified } },
-        data: { notifiedAt: new Date() },
-      });
+      // Chunked under D1's 98-bind-parameter limit (BIND_CHUNK_SIZE):
+      // spreading the whole `notified` list into one `in:` filter crosses
+      // it once a show's accepted-delivery fan-out passes ~98 (issue #334,
+      // same root cause as host-follows.ts/show-follows.ts, issue #325,
+      // #326). One batch's failure is logged and skipped so a transient D1
+      // error can't cost the rest of the fan-out their marking.
+      const notifiedAt = new Date();
+      for (const batch of chunk(notified, BIND_CHUNK_SIZE)) {
+        try {
+          await prisma.showReminder.updateMany({
+            where: { spaceId: space.id, did: { in: batch } },
+            data: { notifiedAt },
+          });
+        } catch (err) {
+          // name/code only, never .message: a Prisma validation error's
+          // message embeds the full call arguments, i.e. this batch's
+          // follower DIDs (src/lib/db.ts's withQueryTelemetry, REVIEW.md).
+          logger.warn('push.reminders_mark_failed', {
+            spaceId: space.id,
+            errorName: err instanceof Error ? err.name : typeof err,
+            errorCode: (err as { code?: unknown })?.code,
+          });
+        }
+      }
     }
     const delivered = counts.reduce((a, b) => a + b, 0);
     logger.info('push.reminders_sent', { spaceId: space.id, users: reminders.length, delivered });
@@ -255,10 +276,23 @@ export async function pushHostFollowersOnAir(
     const counts = await Promise.all(follows.map((f) => sendPushToUser(f.did, payload, env, fetchImpl)));
     const notified = follows.filter((_, i) => counts[i] > 0).map((f) => f.did);
     if (notified.length > 0) {
-      await prisma.hostFollow.updateMany({
-        where: { hostDid: space.host.did, did: { in: notified } },
-        data: { notifiedAt: new Date() },
-      });
+      // Chunked under D1's 98-bind-parameter limit — see pushRemindersOnAir.
+      const notifiedAt = new Date();
+      for (const batch of chunk(notified, BIND_CHUNK_SIZE)) {
+        try {
+          await prisma.hostFollow.updateMany({
+            where: { hostDid: space.host.did, did: { in: batch } },
+            data: { notifiedAt },
+          });
+        } catch (err) {
+          // name/code only, never .message — see pushRemindersOnAir.
+          logger.warn('push.host_followers_mark_failed', {
+            hostDid: space.host.did,
+            errorName: err instanceof Error ? err.name : typeof err,
+            errorCode: (err as { code?: unknown })?.code,
+          });
+        }
+      }
     }
     const delivered = counts.reduce((a, b) => a + b, 0);
     logger.info('push.host_followers_sent', { hostDid: space.host.did, users: follows.length, delivered });
@@ -364,10 +398,23 @@ export async function pushShowFollowersOnAir(
     const counts = await Promise.all(follows.map((f) => sendPushToUser(f.did, payload, env, fetchImpl)));
     const notified = follows.filter((_, i) => counts[i] > 0).map((f) => f.did);
     if (notified.length > 0) {
-      await prisma.showFollow.updateMany({
-        where: { spaceId: space.id, did: { in: notified } },
-        data: { notifiedAt: new Date() },
-      });
+      // Chunked under D1's 98-bind-parameter limit — see pushRemindersOnAir.
+      const notifiedAt = new Date();
+      for (const batch of chunk(notified, BIND_CHUNK_SIZE)) {
+        try {
+          await prisma.showFollow.updateMany({
+            where: { spaceId: space.id, did: { in: batch } },
+            data: { notifiedAt },
+          });
+        } catch (err) {
+          // name/code only, never .message — see pushRemindersOnAir.
+          logger.warn('push.show_followers_mark_failed', {
+            spaceId: space.id,
+            errorName: err instanceof Error ? err.name : typeof err,
+            errorCode: (err as { code?: unknown })?.code,
+          });
+        }
+      }
     }
     const delivered = counts.reduce((a, b) => a + b, 0);
     logger.info('push.show_followers_sent', { spaceId: space.id, users: follows.length, delivered });

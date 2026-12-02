@@ -58,3 +58,7 @@ service-account*.json
 # Firebase config for the Android app (docs/DEPLOY.md, GOOGLE_SERVICES_JSON)
 google-services.json
 GoogleService-Info.plist
+
+# Apple keys (APNs auth key, App Store Connect API key) never belong in the checkout
+*.p8
+AuthKey_*.p8

@@ -327,7 +327,7 @@ private struct PlaceholderSeat: View {
                 Text("👤").font(RabbleFont.sans(22)).opacity(0.35).accessibilityHidden(true)
             }
             .frame(width: 64, height: 64)
-            Text("Open seat").font(RabbleFont.style(.caption)).foregroundStyle(RabbleColors.textTertiary)
+            Text("Call in").font(RabbleFont.style(.caption)).foregroundStyle(RabbleColors.textTertiary)
         }
         .frame(width: 80)
     }

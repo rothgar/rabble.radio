@@ -1054,7 +1054,7 @@ private fun PlaceholderSeat() {
             contentAlignment = Alignment.Center,
         ) { Text("👤", fontSize = 22.sp, modifier = Modifier.alpha(0.35f)) }
         Spacer(Modifier.height(4.dp))
-        Text(stringResource(R.string.show_open_seat), style = MaterialTheme.typography.labelSmall, color = RabbleColors.TextTertiary)
+        Text(stringResource(R.string.show_call_in), style = MaterialTheme.typography.labelSmall, color = RabbleColors.TextTertiary)
     }
 }
 

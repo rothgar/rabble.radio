@@ -47,7 +47,7 @@ room for a screenshot.
   category tag, filtered on the device from `GET /api/spaces`. Empty: "No shows in this station yet."
 - **Show** (`ShowScreen.kt`, `ShowView.swift` + `ShowModel.swift`): the room.
   Header with title, host, ON AIR badge and the `ON STAGE` seats (empty
-  seats read "Open seat"); `THE ROOM` panel with the join controls; for hosts
+  seats read "Call in"); `THE ROOM` panel with the join controls; for hosts
   `RAISED HANDS · n` with Invite buttons; `LISTENING · n` audience grid;
   reaction bar; music card (pre-show mood, host only); replay panel when the
   show is off air with a recording ("This show is off air."); Edit (host)

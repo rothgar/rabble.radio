@@ -129,3 +129,23 @@ describe('user-facing copy does not name Bluesky', () => {
     expect(offenders).toEqual([]);
   });
 });
+
+// #379: the empty on-stage seat reads "Call in" (call-in-radio vocabulary),
+// not "Open seat", on both native clients. Web has no seat placeholder.
+describe('empty stage seat reads "Call in"', () => {
+  it('Android strings.xml', () => {
+    const xml = readFileSync(join(root, 'android', 'app', 'src', 'main', 'res', 'values', 'strings.xml'), 'utf8');
+    expect(xml).toMatch(/<string name="show_call_in">Call in<\/string>/);
+    expect(xml).not.toMatch(/Open seat/);
+  });
+
+  it('iOS Localizable.xcstrings', () => {
+    const catalog = JSON.parse(readFileSync(join(root, 'ios', 'Rabble', 'Localizable.xcstrings'), 'utf8'));
+    expect(Object.keys(catalog.strings)).toContain('Call in');
+    expect(Object.keys(catalog.strings)).not.toContain('Open seat');
+
+    const showView = readFileSync(join(root, 'ios', 'Rabble', 'Views', 'ShowView.swift'), 'utf8');
+    expect(showView).toMatch(/Text\("Call in"\)/);
+    expect(showView).not.toMatch(/Open seat/);
+  });
+});

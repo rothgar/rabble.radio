@@ -106,6 +106,9 @@
     "Browse shows by topic.": {
       "extractionState": "manual"
     },
+    "Call in": {
+      "extractionState": "manual"
+    },
     "Cancel": {
       "extractionState": "manual"
     },
@@ -359,9 +362,6 @@
       "extractionState": "manual"
     },
     "Open a studio, invite people to the stage, then press On air when you're ready. You can name the show once you're in.": {
-      "extractionState": "manual"
-    },
-    "Open seat": {
       "extractionState": "manual"
     },
     "Open the studio": {

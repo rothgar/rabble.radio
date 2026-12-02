@@ -3,6 +3,7 @@ agp = "9.5.0"
 # AGP 9 ships built-in Kotlin; the Compose compiler plugin must match the
 # Kotlin version AGP bundles (2.2.10 for AGP 9.5).
 kotlinCompose = "2.2.10"
+googleServices = "4.4.4"
 coreKtx = "1.19.1"
 activityCompose = "1.13.0"
 navigationCompose = "2.10.2"
@@ -46,3 +47,4 @@ mockk = { group = "io.mockk", name = "mockk", version.ref = "mockk" }
 [plugins]
 android-application = { id = "com.android.application", version.ref = "agp" }
 kotlin-compose = { id = "org.jetbrains.kotlin.plugin.compose", version.ref = "kotlinCompose" }
+google-services = { id = "com.google.gms.google-services", version.ref = "googleServices" }

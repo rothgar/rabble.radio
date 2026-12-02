@@ -48,6 +48,14 @@ UDP. Off the LAN it relays audio through Cloudflare TURN using the per-join
 If the server has no TURN key configured, off-LAN devices connect to the room
 but hear nothing.
 
+## Firebase
+
+`app/google-services.json` (gitignored) is the Firebase console's config for
+`radio.rabble.android`; CI writes it from the `GOOGLE_SERVICES_JSON` secret
+(`docs/DEPLOY.md`). The build applies the google-services plugin only when the
+file exists, so a checkout without it still builds and the Firebase SDKs do
+nothing.
+
 ## Store assets
 
 `store/` holds the Play Console listing: `play-icon-512.png`, the feature

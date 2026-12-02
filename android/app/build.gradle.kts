@@ -1,6 +1,16 @@
 plugins {
     alias(libs.plugins.android.application)
     alias(libs.plugins.kotlin.compose)
+    alias(libs.plugins.google.services) apply false
+}
+
+// Firebase: app/google-services.json (gitignored; the Firebase console's
+// download for radio.rabble.android, in CI decoded from the
+// GOOGLE_SERVICES_JSON secret, docs/DEPLOY.md). The plugin turns it into
+// resources the Firebase SDKs read. Applied only when the file is present so
+// a checkout without it (a discobox, a contributor) still builds.
+if (file("google-services.json").exists()) {
+    apply(plugin = libs.plugins.google.services.get().pluginId)
 }
 
 android {

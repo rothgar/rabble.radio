@@ -159,6 +159,12 @@ motion:
   state-change:
     duration: 150ms
     timingFunction: cubic-bezier(0.4, 0, 0.2, 1)
+  signal-out:
+    duration: 520ms
+    timingFunction: cubic-bezier(0.34, 1.8, 0.64, 1)
+  signal-in:
+    duration: 420ms
+    timingFunction: cubic-bezier(0.2, 0.8, 0.3, 1)
   live-pulse:
     duration: 1600ms
     timingFunction: ease-in-out
@@ -525,9 +531,12 @@ rounded caps to match.
 
 Motion answers an action; it is not decoration. Hover and press states
 change colour over `state-change` (150ms, the standard ease) and a pressed
-control drops to 80% opacity. Interactive cards lift to `surface-raised` and
-gain `--shadow-md` on hover. Three ambient animations exist and no more
-should be added without a reason:
+button or link drops to 80% opacity and travels 1px down. Interactive cards
+lift to `surface-raised` and gain `--shadow-md` on hover, and dim on press
+without the travel — the lift already answers the touch, so a card never
+gets the 1px drop a button or link does.
+
+Three ambient animations exist and no more should be added without a reason:
 
 - `live-pulse`: the on-air dot fades between 100% and 35% opacity, 1.6s,
   ease-in-out, forever.
@@ -536,9 +545,25 @@ should be added without a reason:
   reactions do not stack, and fades late; 3.2s, linear, once.
 - `skeleton-pulse`: loading bars on the home page.
 
+Two action motions exist and no more should be added without a reason: one
+shape, the signal arc (a dot with two arcs each side), in two directions.
+`signal-out` springs the arcs outward from the dot — "you are transmitting"
+(going on air, starting a show). `signal-in` brings them in from outside and
+lands — "you are tuned in" (joining, listening). Going off air reuses
+`signal-out` reversed and faster (240ms, ease-in), retracting to a bare dot.
+The header logo (the Monogram's own dot and arcs) echoes the same motion for
+the show's three moments: once for going on air or starting a show, once for
+joining or listening, and on repeat — the one allowed repeat, because it is
+a loading state that ends — while a room is connecting.
+
 Honour `prefers-reduced-motion`: the pulse and float may stop, the reaction
-may simply appear and disappear. Animate `transform` and `opacity` only. No
-page-load reveals, no staggered fade-ins per section, no parallax.
+may simply appear and disappear, and the two action motions stop as well —
+their mark renders settled, not mid-animation. Press travel stays: it isn't
+vestibular motion, it's the acknowledgement of the touch itself. An offset
+between parts of a single mark (the signal arcs' inner/outer stagger) is the
+shape of that one motion, not the staggered fade-ins per section banned
+below. Animate `transform` and `opacity` only. No page-load reveals, no
+staggered fade-ins per section, no parallax.
 
 ## Voice & Content Strategy
 

@@ -26,11 +26,11 @@ type Props = ButtonProps | LinkProps;
    `border` is 1.5px). Primary is Rebel Red with white text, accent is Vintage
    Orange with teal text, secondary is a cream card. */
 const variantClasses: Record<Variant, string> = {
-  primary:   'border border-[var(--color-border)] bg-[var(--color-accent)] text-white hover:bg-[var(--color-accent-hover)] active:opacity-80',
-  accent:    'border border-[var(--color-border)] bg-[var(--color-accent-2)] text-[var(--color-text-on-accent-2)] hover:bg-[var(--color-accent-2-hover)] active:opacity-80',
-  secondary: 'border border-[var(--color-border)] bg-[var(--color-surface)] text-[var(--color-text)] hover:bg-[var(--color-highlight-muted)] active:opacity-80',
-  ghost:     'text-[var(--color-text-secondary)] hover:text-[var(--color-text)] hover:bg-[var(--color-ink-muted)] active:opacity-80',
-  danger:    'border border-[var(--color-error)] bg-[var(--color-error-muted)] text-[var(--color-error-text)] hover:bg-[var(--color-accent-200)] active:opacity-80',
+  primary:   'border border-[var(--color-border)] bg-[var(--color-accent)] text-white hover:bg-[var(--color-accent-hover)]',
+  accent:    'border border-[var(--color-border)] bg-[var(--color-accent-2)] text-[var(--color-text-on-accent-2)] hover:bg-[var(--color-accent-2-hover)]',
+  secondary: 'border border-[var(--color-border)] bg-[var(--color-surface)] text-[var(--color-text)] hover:bg-[var(--color-highlight-muted)]',
+  ghost:     'text-[var(--color-text-secondary)] hover:text-[var(--color-text)] hover:bg-[var(--color-ink-muted)]',
+  danger:    'border border-[var(--color-error)] bg-[var(--color-error-muted)] text-[var(--color-error-text)] hover:bg-[var(--color-accent-200)]',
 };
 
 const sizeClasses: Record<Size, string> = {
@@ -43,7 +43,7 @@ function classes(variant: Variant, size: Size, fullWidth: boolean, extra = '') {
   return [
     'inline-flex items-center justify-center',
     'rounded-sm font-semibold',
-    'transition-colors duration-150',
+    'pressable',
     'focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--color-accent-2)] focus-visible:ring-offset-2 focus-visible:ring-offset-[var(--color-bg)]',
     'disabled:opacity-40 disabled:pointer-events-none',
     variantClasses[variant],

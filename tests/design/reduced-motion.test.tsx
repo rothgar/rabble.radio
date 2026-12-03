@@ -19,6 +19,8 @@ import { describe, expect, it, vi, beforeAll } from 'vitest';
 import { render, screen } from '@testing-library/react';
 import { RoomHeader } from '@/components/RoomHeader';
 import { FloatingReaction } from '@/components/FloatingReaction';
+import { BottomControlBar } from '@/components/BottomControlBar';
+import { SignalMark } from '@/components/ui/SignalMark';
 
 const root = join(__dirname, '..', '..');
 
@@ -63,6 +65,46 @@ describe('prefers-reduced-motion: reduce', () => {
     render(<FloatingReaction id="r1" emoji="❤️" x={100} y={200} onDone={() => {}} />);
     expect(screen.getByTestId('floating-reaction-emoji').textContent).toBe('❤️');
     expect(computedAnimation(screen.getByTestId('floating-reaction-r1'))).toBe('none');
+  });
+
+  // issue #352: the signal-arc vocabulary (signal-out/signal-in) is an
+  // action motion, not ambient, but follows the same rule — settled by
+  // default, so a reduced-motion visitor still sees a complete, static mark.
+  it("keeps the on-air toggle's label and stops its signal mark animating", () => {
+    const { rerender } = render(
+      <BottomControlBar
+        role="host"
+        micOn
+        onMicToggle={() => {}}
+        onLeave={() => {}}
+        onReact={() => {}}
+        onAir={false}
+        onToggleOnAir={() => {}}
+      />
+    );
+    rerender(
+      <BottomControlBar
+        role="host"
+        micOn
+        onMicToggle={() => {}}
+        onLeave={() => {}}
+        onReact={() => {}}
+        onAir
+        onToggleOnAir={() => {}}
+      />
+    );
+    const button = screen.getByTestId('bottom-bar-on-air');
+    expect(button).toHaveTextContent('Go off air');
+    for (const arc of button.querySelectorAll('[data-anim]')) {
+      expect(computedAnimation(arc)).toBe('none');
+    }
+  });
+
+  it("keeps a join mark's dot and stops its arcs repeating", () => {
+    render(<SignalMark motion="in-repeat" />);
+    for (const arc of document.querySelectorAll('[data-anim]')) {
+      expect(computedAnimation(arc)).toBe('none');
+    }
   });
 
   it('keeps the loading skeleton visible and stops its shimmer', async () => {

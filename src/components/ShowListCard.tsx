@@ -54,10 +54,10 @@ export function ShowListCard({ space, rank }: ShowListCardProps): ReactElement {
   const inRoom = space.followedInRoom ?? [];
   const actionClass =
     action.kind === 'listen'
-      ? 'bg-[var(--color-live)] text-white transition-colors duration-150 hover:opacity-90 active:opacity-80'
+      ? 'bg-[var(--color-live)] text-white pressable hover:opacity-90'
       : action.kind === 'replay'
-        ? 'bg-[var(--color-accent)] text-white transition-colors duration-150 hover:bg-[var(--color-accent-hover)] active:opacity-80'
-        : 'border border-[var(--color-border-strong)] text-[var(--color-text)] transition-colors duration-150 hover:bg-[var(--color-surface-raised)] active:opacity-80';
+        ? 'bg-[var(--color-accent)] text-white pressable hover:bg-[var(--color-accent-hover)]'
+        : 'border border-[var(--color-border-strong)] text-[var(--color-text)] pressable hover:bg-[var(--color-surface-raised)]';
 
   return (
     <article

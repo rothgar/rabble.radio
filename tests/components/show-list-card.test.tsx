@@ -93,8 +93,7 @@ describe('ShowListCard action button press/hover feedback (DESIGN.md Motion & Mi
   it('gives the Listen action hover/press transition classes', () => {
     render(<ShowListCard space={show({ isLive: true, status: 'live' })} />);
     const className = screen.getByTestId('show-list-action').className;
-    expect(className).toContain('transition-colors');
-    expect(className).toContain('active:opacity-80');
+    expect(className).toContain('pressable');
   });
 
   it('gives the Replay action hover/press transition classes', () => {
@@ -104,14 +103,12 @@ describe('ShowListCard action button press/hover feedback (DESIGN.md Motion & Mi
       />
     );
     const className = screen.getByTestId('show-list-action').className;
-    expect(className).toContain('transition-colors');
-    expect(className).toContain('active:opacity-80');
+    expect(className).toContain('pressable');
   });
 
   it('gives the Notify me action hover/press transition classes', () => {
     render(<ShowListCard space={show({})} />);
     const className = screen.getByTestId('show-list-action').className;
-    expect(className).toContain('transition-colors');
-    expect(className).toContain('active:opacity-80');
+    expect(className).toContain('pressable');
   });
 });

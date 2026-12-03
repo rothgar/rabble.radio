@@ -85,7 +85,7 @@ function Row({
         <button
           type="button"
           onClick={onInvite}
-          className="inline-flex shrink-0 items-center gap-1 rounded-full bg-[var(--color-accent)] px-3 py-1 text-xs font-medium text-white transition-colors duration-150 hover:bg-[var(--color-accent-hover)] active:opacity-80 focus:outline-none focus-visible:ring-2 focus-visible:ring-[var(--color-accent-200)]"
+          className="inline-flex shrink-0 items-center gap-1 rounded-full bg-[var(--color-accent)] px-3 py-1 text-xs font-medium text-white pressable hover:bg-[var(--color-accent-hover)] focus:outline-none focus-visible:ring-2 focus-visible:ring-[var(--color-accent-200)]"
           data-testid={`audience-invite-${member.identity}`}
         >
           <Plus size={12} weight="bold" />

@@ -224,9 +224,10 @@ private fun HomeContent(
     searchResults: List<Show>?,
     searching: Boolean,
 ) {
-    val forYou = shows.filter { it.forYou }.sortedWith(compareByDescending<Show> { it.isLive }.thenByDescending { it.listenerCount })
-    val onAir = shows.filter { it.isLive }.sortedByDescending { it.listenerCount * 3 + it.speakerCount * 5 + it.reactionCount }
-    val offAir = shows.filterNot { it.isLive }.sortedByDescending { it.totalListeners * 3 + it.likeCount * 4 + it.reactionCount }
+    val sections = buildHomeSections(shows)
+    val forYou = sections.forYou
+    val onAir = sections.onAir
+    val offAir = sections.popular
     val stations = Tags.CATEGORIES.mapNotNull { tag ->
         val inStation = shows.filter { Tags.primaryTagOf(it.tags) == tag }
         if (inStation.isEmpty()) null else Station(tag, inStation)
@@ -321,7 +322,7 @@ private fun HomeContent(
             items(onAir, key = { "live-" + it.id }) { ShowCard(it, api, signedIn, viewerDid, onOpenShow) }
         }
         if (offAir.isNotEmpty()) {
-            item(span = { GridItemSpan(maxLineSpan) }) { SectionLabel(if (onAir.isEmpty()) stringResource(R.string.home_section_popular) else stringResource(R.string.home_section_popular_mixed)) }
+            item(span = { GridItemSpan(maxLineSpan) }) { SectionLabel(if (sections.anyLive) stringResource(R.string.home_section_popular_mixed) else stringResource(R.string.home_section_popular)) }
             items(offAir, key = { it.id }) { ShowCard(it, api, signedIn, viewerDid, onOpenShow) }
         }
         if (stations.isNotEmpty()) {

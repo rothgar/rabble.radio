@@ -116,12 +116,10 @@ struct HomeView: View {
 
     @ViewBuilder
     private func content(_ shows: [Show]) -> some View {
-        let forYou = shows.filter(\.forYou).sorted { a, b in
-            if a.isLive != b.isLive { return a.isLive }
-            return a.listenerCount > b.listenerCount
-        }
-        let onAir = shows.filter(\.isLive).sorted { score($0) > score($1) }
-        let offAir = shows.filter { !$0.isLive }.sorted { lifetime($0) > lifetime($1) }
+        let sections = buildHomeSections(shows)
+        let forYou = sections.forYou
+        let onAir = sections.onAir
+        let offAir = sections.popular
         let stations = Station.group(shows)
         ScrollView {
             LazyVStack(alignment: .leading, spacing: 12) {
@@ -151,7 +149,7 @@ struct HomeView: View {
                     }
                 }
                 if !offAir.isEmpty {
-                    SectionLabel(text: Text(onAir.isEmpty ? "POPULAR SHOWS" : "POPULAR · OFF AIR & UPCOMING")).padding(.top, 8)
+                    SectionLabel(text: Text(sections.anyLive ? "POPULAR · OFF AIR & UPCOMING" : "POPULAR SHOWS")).padding(.top, 8)
                     LazyVGrid(columns: showCardGridColumns, alignment: .leading, spacing: 12) {
                         ForEach(offAir) { show in showLink(show) }
                     }
@@ -219,7 +217,4 @@ struct HomeView: View {
         }
         .card()
     }
-
-    private func score(_ s: Show) -> Int { s.listenerCount * 3 + s.speakerCount * 5 + s.reactionCount }
-    private func lifetime(_ s: Show) -> Int { s.totalListeners * 3 + s.likeCount * 4 + s.reactionCount }
 }

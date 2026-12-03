@@ -171,6 +171,10 @@
     <string name="show_notice_off_air_stopped">Off air. The recording has stopped.</string>
     <string name="show_error_on_air_state">Could not change on-air state.</string>
     <string name="show_error_save_details">Could not save show details.</string>
+    <string name="room_notification_channel">Live show playback</string>
+    <string name="room_notification_channel_description">Keeps a show playing while you use other apps.</string>
+    <string name="room_notification_pause">Pause</string>
+    <string name="room_notification_resume">Resume</string>
     <string name="show_leave_title">Leave the show?</string>
     <string name="show_leave_body_listener">You\'ll stop listening and leave the room.</string>
     <string name="show_leave_body_last_on_stage">You\'re the last one on stage. Leaving will take the show off air.</string>

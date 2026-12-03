@@ -1,7 +1,6 @@
 package radio.rabble.android.ui
 
 import android.Manifest
-import android.content.pm.PackageManager
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.animation.core.Animatable
@@ -37,7 +36,6 @@ import androidx.compose.material.icons.outlined.Notifications
 import androidx.compose.material.icons.filled.PlayArrow
 import androidx.compose.material.icons.filled.Pause
 import androidx.compose.material3.Slider
-import android.content.Context
 import android.media.AudioAttributes
 import android.media.MediaPlayer
 import androidx.compose.foundation.background
@@ -109,27 +107,16 @@ import androidx.compose.ui.text.withLink
 import androidx.compose.ui.text.withStyle
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import androidx.core.content.ContextCompat
 import radio.rabble.android.R
-import io.livekit.android.AudioOptions
-import io.livekit.android.AudioType
-import io.livekit.android.ConnectOptions
-import io.livekit.android.LiveKit
-import io.livekit.android.LiveKitOverrides
-import io.livekit.android.events.RoomEvent
-import io.livekit.android.events.collect
-import io.livekit.android.room.Room
-import io.livekit.android.room.participant.Participant
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
-import livekit.org.webrtc.PeerConnection
-import org.json.JSONObject
 import radio.rabble.android.RabbleApp
-import radio.rabble.android.data.ApiException
+import radio.rabble.android.applyShowPatch
+import radio.rabble.android.hostDisplayName
 import radio.rabble.android.data.JoinResponse
-import radio.rabble.android.data.PublicHost
 import radio.rabble.android.data.Show
-import radio.rabble.android.data.UserSummary
 
 sealed interface ShowState {
     data object Loading : ShowState
@@ -180,8 +167,10 @@ private const val REACTION_FLOAT_MS = 3200
 
 sealed interface RoomState {
     data object Idle : RoomState
-    data object Joining : RoomState
+    /** [showId] is which show this is joining, so a screen for a different show (issue #398: the holder outlives any one screen) reads it as [Idle] instead. */
+    data class Joining(val showId: String) : RoomState
     data class Connected(
+        val showId: String,
         val join: JoinResponse,
         val members: List<RoomMember> = emptyList(),
         val anonymousListeners: Int = 0,
@@ -198,28 +187,11 @@ sealed interface RoomState {
         /** A pending invite from the host awaiting our accept/decline (issue #247). */
         val invitePending: Boolean = false,
     ) : RoomState
-    data class Failed(val message: String) : RoomState
+    /** [showId]: as [Joining]. */
+    data class Failed(val showId: String, val message: String) : RoomState
 }
 
 private val REACTIONS = listOf("👍", "❤️", "😂", "🎉", "👏")
-
-/**
- * Listeners get a room in media mode, so the show and the pre-show music follow the
- * phone's media volume like a podcast app would. Anyone publishing a microphone gets
- * call mode instead, which is what turns on the hardware echo cancellation. LiveKit
- * fixes the mode when the Room is created, so changing it means a new Room; stage
- * changes already reconnect, so that is where the swap happens.
- */
-private fun createRoom(context: Context, callMode: Boolean): Room =
-    LiveKit.create(
-        context.applicationContext,
-        overrides = LiveKitOverrides(
-            audioOptions = AudioOptions(
-                audioOutputType = if (callMode) AudioType.CallAudioType() else AudioType.MediaAudioType(),
-            ),
-        ),
-    )
-private const val STAGE_POLL_MS = 4000L
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -228,9 +200,17 @@ fun ShowScreen(app: RabbleApp, showId: String, sessionVersion: Int, onLogin: () 
     val scope = rememberCoroutineScope()
     var state by remember { mutableStateOf<ShowState>(ShowState.Loading) }
     var reload by remember { mutableStateOf(0) }
-    var room by remember { mutableStateOf<RoomState>(RoomState.Idle) }
+    // The holder is one application-wide session (issue #398): read as Idle
+    // whenever it is mid-join, connected or failed for a *different* show,
+    // so this screen never renders another show's stage, dialogs or errors.
+    val holderRoom by app.roomHolder.state.collectAsStateWithLifecycle()
+    val room: RoomState = when (val r = holderRoom) {
+        is RoomState.Joining -> if (r.showId == showId) r else RoomState.Idle
+        is RoomState.Connected -> if (r.showId == showId) r else RoomState.Idle
+        is RoomState.Failed -> if (r.showId == showId) r else RoomState.Idle
+        RoomState.Idle -> RoomState.Idle
+    }
     var signedIn by remember { mutableStateOf(false) }
-    var profiles by remember { mutableStateOf<Map<String, UserSummary>>(emptyMap()) }
     var floating by remember { mutableStateOf<List<FloatingEmoji>>(emptyList()) }
     var editing by remember { mutableStateOf(false) }
     var autoJoined by remember { mutableStateOf(false) }
@@ -350,24 +330,6 @@ fun ShowScreen(app: RabbleApp, showId: String, sessionVersion: Int, onLogin: () 
     var overlayHeight by remember { mutableStateOf(0) }
 
     LaunchedEffect(showId) { Diagnostics.screen = "show/$showId" }
-    LaunchedEffect(room) {
-        when (val r = room) {
-            is RoomState.Connected -> Diagnostics.setRoom(
-                showId = showId,
-                role = r.join.role,
-                connected = true,
-                onAir = r.onAir,
-                micOn = r.micOn,
-                members = r.members.size,
-                anonymousListeners = r.anonymousListeners,
-                invitePending = r.invitePending,
-            )
-            is RoomState.Failed -> Diagnostics.event("room_failed", r.message)
-            else -> Diagnostics.clearRoom()
-        }
-    }
-    var lkRoom by remember { mutableStateOf(createRoom(context, callMode = false)) }
-    var roomCallMode by remember { mutableStateOf(false) }
 
     var me by remember { mutableStateOf<Me?>(null) }
     LaunchedEffect(sessionVersion) {
@@ -397,219 +359,40 @@ fun ShowScreen(app: RabbleApp, showId: String, sessionVersion: Int, onLogin: () 
         }
     }
 
-    /** Rebuild the member list from the LiveKit room plus the profile cache. */
-    fun refreshMembers() {
-        val current = room as? RoomState.Connected ?: return
-        val hostDid = (state as? ShowState.Ready)?.show?.host?.did
-        val everyone: List<Participant> = listOf(lkRoom.localParticipant) + lkRoom.remoteParticipants.values
-        var anonymous = 0
-        val members = everyone.mapNotNull { p ->
-            val id = p.identity?.value ?: return@mapNotNull null
-            if (id.startsWith("anon:")) {
-                anonymous++
-                return@mapNotNull null
-            }
-            val isLocal = p === lkRoom.localParticipant
-            if (isLocal && current.join.anonymous) return@mapNotNull null
-            val profile = profiles[id]
-            val name = profile?.displayName?.takeIf { it.isNotBlank() }
-                ?: profile?.handle?.let { "@$it" }
-                ?: (if (isLocal) current.join.displayName ?: "@${current.join.handle}" else p.name?.takeIf { it.isNotBlank() })
-                ?: context.getString(R.string.member_fallback_listener)
-            val canPublish = p.permissions?.canPublish ?: (isLocal && current.join.role != "audience")
-            RoomMember(
-                identity = id,
-                name = name,
-                avatarUrl = profile?.avatarUrl ?: if (isLocal) current.join.avatarUrl else null,
-                isHost = id == hostDid,
-                onStage = canPublish,
-                speaking = p.isSpeaking,
-                micOn = p.isMicrophoneEnabled,
-                isLocal = isLocal,
-                handRaised = !canPublish && p.attributes["hand"] == "1",
-            )
-        }.sortedWith(compareByDescending<RoomMember> { it.isHost }.thenByDescending { it.onStage }.thenBy { it.name })
-        val remoteAudio = lkRoom.remoteParticipants.values.any { it.audioTrackPublications.isNotEmpty() }
-        val localCanPublish = members.any { it.isLocal && it.onStage }
-        room = current.copy(
-            members = members,
-            anonymousListeners = anonymous,
-            remoteAudio = remoteAudio,
-            // Taking the stage answers the request; drop the hand.
-            handRaised = current.handRaised && !localCanPublish,
+    // The room itself (connection, event collector, stage poll) lives in
+    // RoomHolder at application scope (issue #398), so it survives this
+    // composable leaving composition — switching apps or locking the phone no
+    // longer tears it down. These callbacks are the only data the holder
+    // cannot derive itself: a cosmetic show-field/host update and a reaction
+    // to float, both only while this screen is actually on screen; anything
+    // missed while backgrounded is picked back up by the show reload above.
+    DisposableEffect(Unit) {
+        app.roomHolder.setScreenCallbacks(
+            showId = showId,
+            onShowPatch = { patch ->
+                (state as? ShowState.Ready)?.let { ready -> state = ShowState.Ready(applyShowPatch(ready.show, patch)) }
+            },
+            onReaction = { emoji, identity -> spawnReaction(emoji, identity) },
+            onShowUpdated = { updated -> state = ShowState.Ready(updated) },
         )
-        if (current.handRaised && localCanPublish) lkRoom.localParticipant.updateAttributes(mapOf("hand" to ""))
-        // Resolve any identities we have not seen yet.
-        val missing = members.map { it.identity }.filter { it !in profiles }
-        if (missing.isNotEmpty()) {
-            scope.launch {
-                runCatching { app.api.users(missing) }.getOrNull()?.let { found ->
-                    profiles = profiles + found.associateBy { it.did }
-                    // Mark the rest so we do not refetch them every event.
-                    profiles = profiles + missing.filter { it !in profiles }.associateWith { UserSummary(it, "") }
-                }
-            }
-        }
-    }
-
-    LaunchedEffect(profiles) { refreshMembers() }
-
-    LaunchedEffect(lkRoom) {
-        lkRoom.events.collect { event ->
-            when (event) {
-                is RoomEvent.Connected,
-                is RoomEvent.ParticipantConnected,
-                is RoomEvent.ParticipantDisconnected,
-                is RoomEvent.ActiveSpeakersChanged,
-                is RoomEvent.TrackMuted,
-                is RoomEvent.TrackUnmuted,
-                is RoomEvent.TrackPublished,
-                is RoomEvent.TrackUnpublished,
-                is RoomEvent.ParticipantPermissionsChanged,
-                is RoomEvent.ParticipantAttributesChanged -> refreshMembers()
-                is RoomEvent.DataReceived -> {
-                    val current = room as? RoomState.Connected ?: return@collect
-                    val msg = runCatching { JSONObject(String(event.data)) }.getOrNull() ?: return@collect
-                    when (msg.optString("type")) {
-                        "on_air_changed" -> room = current.copy(onAir = msg.optBoolean("onAir", current.onAir))
-                        "space_updated" -> (state as? ShowState.Ready)?.let { ready ->
-                            val tags = msg.optJSONArray("tags")?.let { arr -> List(arr.length()) { arr.getString(it) } } ?: ready.show.tags
-                            state = ShowState.Ready(
-                                ready.show.copy(
-                                    title = msg.optString("title", ready.show.title),
-                                    description = if (msg.isNull("description")) null else msg.optString("description", ready.show.description ?: ""),
-                                    tags = tags,
-                                    musicMood = when {
-                                        !msg.has("musicMood") -> ready.show.musicMood
-                                        msg.isNull("musicMood") -> null
-                                        else -> msg.optString("musicMood")
-                                    },
-                                    musicOnStage = if (msg.has("musicOnStage")) msg.optBoolean("musicOnStage", ready.show.musicOnStage) else ready.show.musicOnStage,
-                                )
-                            )
-                        }
-                        "stage_removed" ->
-                            if (msg.optString("identity") == current.join.identity) {
-                                room = current.copy(notice = context.getString(R.string.show_notice_moved_to_audience))
-                            }
-                        "stage_invite" ->
-                            if (msg.optString("identity") == current.join.identity) {
-                                room = current.copy(invitePending = true)
-                            }
-                        "stage_role_changed", "stage_invite_declined" -> {
-                            val identity = msg.optString("identity")
-                            room = current.copy(
-                                invited = current.invited - identity,
-                                invitePending = if (identity == current.join.identity) false else current.invitePending,
-                            )
-                        }
-                        "reaction" -> {
-                            // Our own reaction already floated when we tapped it.
-                            val did = msg.optString("did")
-                            if (did.isNotEmpty() && did != current.join.identity) {
-                                spawnReaction(msg.optString("emoji", "❤️"), did)
-                            }
-                        }
-                        // Someone else claimed a hostless show (issue #265) while we were
-                        // already in the room: redraw the host card and note it, instead of
-                        // requiring a reload (issue #317). Unlike every other message here
-                        // (cosmetic: a renamed title, a floated reaction), this one feeds a
-                        // DID a Follow button acts on — require it came from the server's own
-                        // broadcastRoomData, not a participant: both host and speaker hold
-                        // canPublishData, so a speaker could otherwise forge this message to
-                        // repaint the host card as themselves.
-                        "host_changed" -> if (event.participant == null) msg.optJSONObject("host")?.let { hostJson ->
-                            val newHost = PublicHost.fromJson(hostJson)
-                            (state as? ShowState.Ready)?.let { ready ->
-                                state = ShowState.Ready(ready.show.copy(host = newHost))
-                            }
-                            room = current.copy(
-                                notice = context.getString(
-                                    R.string.show_notice_host_changed,
-                                    newHost.displayName ?: "@${newHost.handle}",
-                                ),
-                            )
-                        }
-                    }
-                }
-                is RoomEvent.Disconnected -> if (room is RoomState.Connected) room = RoomState.Idle
-                else -> Unit
-            }
-        }
-    }
-
-    // Poll the stage status while connected: on-air changes and a pending
-    // stage invite missed on the data channel (a reload right after the
-    // host invites, a dropped connection) reach listeners this way too.
-    LaunchedEffect(room is RoomState.Connected) {
-        while (room is RoomState.Connected) {
-            val current = room as RoomState.Connected
-            if (!current.join.anonymous) {
-                runCatching { app.api.stageStatus(showId) }.getOrNull()?.let { status ->
-                    val latest = room as? RoomState.Connected ?: return@let
-                    room = latest.copy(onAir = status.onAir, invitePending = status.pendingInviteFrom != null)
-                }
-            }
-            delay(STAGE_POLL_MS)
-        }
-    }
-
-    DisposableEffect(lkRoom) {
-        // Capture this room: by the time it is disposed, lkRoom may already be its replacement.
-        val disposing = lkRoom
-        onDispose {
-            disposing.disconnect()
-            disposing.release()
-        }
+        onDispose { app.roomHolder.clearScreenCallbacks(showId) }
     }
 
     val micPermission = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { granted ->
-        val current = room
-        if (granted && current is RoomState.Connected && !current.micOn) {
-            scope.launch {
-                lkRoom.localParticipant.setMicrophoneEnabled(true)
-                (room as? RoomState.Connected)?.let { room = it.copy(micOn = true) }
-            }
-        }
+        if (granted) app.roomHolder.onMicPermissionGranted()
     }
-
-    fun hasMicPermission(): Boolean =
-        ContextCompat.checkSelfPermission(context, Manifest.permission.RECORD_AUDIO) == PackageManager.PERMISSION_GRANTED
-
-    suspend fun connectWith(join: JoinResponse, enableMic: Boolean) {
-        val callMode = join.role != "audience"
-        if (callMode != roomCallMode) {
-            lkRoom.disconnect()
-            // The old room is released when the DisposableEffect above re-runs for the new one.
-            lkRoom = createRoom(context, callMode)
-            roomCallMode = callMode
-        }
-        lkRoom.connect(join.wsUrl, join.token, connectOptionsFor(join))
-        val micOn = enableMic && hasMicPermission()
-        if (micOn) lkRoom.localParticipant.setMicrophoneEnabled(true)
-        val previous = room as? RoomState.Connected
-        room = RoomState.Connected(
-            join = join,
-            micOn = micOn,
-            onAir = previous?.onAir ?: ((state as? ShowState.Ready)?.show?.isLive ?: false),
-        )
-        refreshMembers()
-    }
+    fun requestMicPermission() { micPermission.launch(Manifest.permission.RECORD_AUDIO) }
 
     fun joinShow() {
-        room = RoomState.Joining
-        scope.launch {
-            try {
-                val join = app.api.join(showId)
-                val onStage = join.role != "audience"
-                if (onStage && !hasMicPermission()) micPermission.launch(Manifest.permission.RECORD_AUDIO)
-                connectWith(join, enableMic = onStage)
-            } catch (e: ApiException) {
-                room = RoomState.Failed(e.message ?: e.code)
-            } catch (e: Exception) {
-                room = RoomState.Failed(e.message ?: context.getString(R.string.show_error_connect))
-            }
-        }
+        val show = (state as? ShowState.Ready)?.show
+        app.roomHolder.joinShow(
+            showId = showId,
+            title = show?.title.orEmpty(),
+            hostName = hostDisplayName(show?.host, context.getString(R.string.show_host_fallback)),
+            hostDid = show?.host?.did,
+            showIsLive = show?.isLive ?: false,
+            requestMicPermission = ::requestMicPermission,
+        )
     }
 
     /**
@@ -638,45 +421,21 @@ fun ShowScreen(app: RabbleApp, showId: String, sessionVersion: Int, onLogin: () 
     }
 
     fun leave() {
-        lkRoom.disconnect()
-        room = RoomState.Idle
+        app.roomHolder.leave()
     }
 
     fun toggleMic() {
-        val current = room as? RoomState.Connected ?: return
-        if (!current.micOn && !hasMicPermission()) {
-            micPermission.launch(Manifest.permission.RECORD_AUDIO)
-            return
-        }
-        scope.launch {
-            lkRoom.localParticipant.setMicrophoneEnabled(!current.micOn)
-            (room as? RoomState.Connected)?.let { room = it.copy(micOn = !current.micOn) }
-        }
+        app.roomHolder.toggleMic(::requestMicPermission)
     }
 
     /** Audience: ask to speak. Everyone sees the `hand` participant attribute; the host gets a list. */
     fun toggleHand() {
-        val current = room as? RoomState.Connected ?: return
-        if (current.join.anonymous || current.join.role != "audience") return
-        val next = !current.handRaised
-        room = current.copy(handRaised = next)
-        lkRoom.localParticipant.updateAttributes(mapOf("hand" to if (next) "1" else ""))
-        Diagnostics.event("hand", if (next) "raised" else "lowered")
+        app.roomHolder.toggleHand()
     }
 
     /** Host: invite an audience member to the stage. */
     fun invite(identity: String) {
-        val current = room as? RoomState.Connected ?: return
-        room = current.copy(invited = current.invited + identity, notice = null)
-        scope.launch {
-            try {
-                app.api.inviteToStage(showId, identity)
-            } catch (e: Exception) {
-                (room as? RoomState.Connected)?.let {
-                    room = it.copy(invited = it.invited - identity, notice = e.message ?: context.getString(R.string.show_error_invite))
-                }
-            }
-        }
+        app.roomHolder.invite(showId, identity)
     }
 
     /**
@@ -685,55 +444,21 @@ fun ShowScreen(app: RabbleApp, showId: String, sessionVersion: Int, onLogin: () 
      * reconnects on stage, muted, the same as `leave` reconnects off it.
      */
     fun stage(action: String) {
-        val current = room as? RoomState.Connected ?: return
-        room = current.copy(stageBusy = true, notice = null)
-        scope.launch {
-            try {
-                val result = app.api.stageAction(showId, action)
-                val token = result.token
-                val wsUrl = result.wsUrl
-                if (token != null && wsUrl != null) {
-                    val role = result.role ?: "audience"
-                    val goingOnStage = role != "audience"
-                    // Accepting an invite joins muted; mic permission is asked for
-                    // only at the moment the speaker chooses to unmute (issue #238).
-                    val autoEnableMic = goingOnStage && action != "accept"
-                    if (autoEnableMic && !hasMicPermission()) micPermission.launch(Manifest.permission.RECORD_AUDIO)
-                    lkRoom.disconnect()
-                    connectWith(current.join.copy(token = token, wsUrl = wsUrl, role = role), enableMic = autoEnableMic)
-                    (room as? RoomState.Connected)?.let {
-                        room = it.copy(
-                            stageBusy = false,
-                            notice = if (goingOnStage) context.getString(R.string.show_notice_on_stage) else null,
-                        )
-                    }
-                } else {
-                    // decline: no token comes back; the invite is resolved either way.
-                    (room as? RoomState.Connected)?.let { room = it.copy(stageBusy = false, invitePending = false) }
-                }
-            } catch (e: Exception) {
-                (room as? RoomState.Connected)?.let {
-                    room = it.copy(stageBusy = false, invitePending = false, notice = e.message ?: context.getString(R.string.show_error_stage_action))
-                }
-            }
-        }
+        app.roomHolder.stage(showId, action, ::requestMicPermission)
     }
 
-    /** Host only. Flips the show on or off air; the server opens or closes the audience's audio. */
+    /**
+     * Host only. Flips the show on or off air; the server opens or closes
+     * the audience's audio. Runs in the holder's own scope (issue #398), not
+     * this composable's, so navigating away right after tapping it still
+     * reaches the server; the `onShowUpdated` callback passed to
+     * `setScreenCallbacks` above applies the result back to this screen's
+     * own state while it's mounted (and registered for this showId) to
+     * receive it.
+     */
     fun setOnAir(onAir: Boolean) {
-        val current = room as? RoomState.Connected ?: return
-        room = current.copy(stageBusy = true, notice = null)
-        scope.launch {
-            try {
-                val updated = app.api.setOnAir(showId, onAir)
-                state = ShowState.Ready(updated)
-                (room as? RoomState.Connected)?.let {
-                    room = it.copy(onAir = updated.isLive, stageBusy = false, notice = if (updated.isLive) context.getString(R.string.show_notice_on_air) else context.getString(R.string.show_notice_off_air_stopped))
-                }
-            } catch (e: Exception) {
-                (room as? RoomState.Connected)?.let { room = it.copy(stageBusy = false, notice = e.message ?: context.getString(R.string.show_error_on_air_state)) }
-            }
-        }
+        if (room !is RoomState.Connected) return
+        app.roomHolder.setOnAir(showId, onAir)
     }
 
     /** Host only. Rename the show or set a description from inside the room. */
@@ -742,8 +467,10 @@ fun ShowScreen(app: RabbleApp, showId: String, sessionVersion: Int, onLogin: () 
             try {
                 state = ShowState.Ready(app.api.updateShow(showId, title = title.trim(), description = description.trim()))
                 editing = false
+            } catch (e: CancellationException) {
+                throw e
             } catch (e: Exception) {
-                (room as? RoomState.Connected)?.let { room = it.copy(notice = e.message ?: context.getString(R.string.show_error_save_details)) }
+                app.roomHolder.updateConnected { it.copy(notice = e.message ?: context.getString(R.string.show_error_save_details)) }
                 editing = false
             }
         }
@@ -804,7 +531,7 @@ fun ShowScreen(app: RabbleApp, showId: String, sessionVersion: Int, onLogin: () 
 
     if (connectedRoom?.invitePending == true) {
         val host = (state as? ShowState.Ready)?.show?.host
-        val hostName = host?.displayName?.takeIf { it.isNotBlank() } ?: host?.handle?.let { "@$it" } ?: stringResource(R.string.show_host_fallback)
+        val hostName = hostDisplayName(host, stringResource(R.string.show_host_fallback))
         AlertDialog(
             onDismissRequest = {},
             title = { Text(stringResource(R.string.show_invite_title, hostName)) },
@@ -906,8 +633,8 @@ fun ShowScreen(app: RabbleApp, showId: String, sessionVersion: Int, onLogin: () 
                             )
                             if (room is RoomState.Failed) Text((room as RoomState.Failed).message, color = RabbleColors.LiveText)
                             if (isHostOfShow) {
-                                OutlinedButton(onClick = ::joinShow, enabled = room != RoomState.Joining, modifier = Modifier.fillMaxWidth().height(48.dp)) {
-                                    Text(if (room == RoomState.Joining) stringResource(R.string.action_opening_ellipsis) else stringResource(R.string.show_open_studio))
+                                OutlinedButton(onClick = ::joinShow, enabled = room !is RoomState.Joining, modifier = Modifier.fillMaxWidth().height(48.dp)) {
+                                    Text(if (room is RoomState.Joining) stringResource(R.string.action_opening_ellipsis) else stringResource(R.string.show_open_studio))
                                 }
                             }
                         }
@@ -1259,7 +986,7 @@ private fun RoomPanel(
                         }
                     }
                 }
-                RoomState.Joining -> Text(stringResource(R.string.status_connecting_ellipsis), color = RabbleColors.TextSecondary)
+                is RoomState.Joining -> Text(stringResource(R.string.status_connecting_ellipsis), color = RabbleColors.TextSecondary)
                 is RoomState.Connected -> {
                     val onStage = room.join.role != "audience"
                     val status = when {
@@ -1641,22 +1368,6 @@ private fun FloatingReaction(item: FloatingEmoji, overlayOrigin: Offset, overlay
             Box(Modifier.offset(x = drift, y = (-16).dp - rise)) { chip() }
         }
     }
-}
-
-/**
- * Relay credentials from the join response replace the SFU's own ICE list so
- * devices off the homelab LAN can reach the room through Cloudflare TURN. The
- * Android SDK only honours user ICE servers when an rtcConfig is supplied.
- */
-private fun connectOptionsFor(join: JoinResponse): ConnectOptions {
-    if (join.iceServers.isEmpty()) return ConnectOptions()
-    val servers = join.iceServers.map { s ->
-        PeerConnection.IceServer.builder(s.urls).apply {
-            s.username?.let { setUsername(it) }
-            s.credential?.let { setPassword(it) }
-        }.createIceServer()
-    }
-    return ConnectOptions(rtcConfig = PeerConnection.RTCConfiguration(servers))
 }
 
 @Composable

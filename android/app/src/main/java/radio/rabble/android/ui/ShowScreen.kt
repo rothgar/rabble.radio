@@ -154,6 +154,15 @@ data class RoomMember(
 /** The ON STAGE grid: every on-stage member except the host, who already has their own row in the header. */
 internal fun stageMembers(members: List<RoomMember>): List<RoomMember> = members.filter { it.onStage && !it.isHost }
 
+/** Which prompt a non-live, non-host viewer sees, from the show's status alone (issue #396). */
+internal enum class OffAirPrompt { SCHEDULED, JOIN, NOTIFY }
+
+internal fun offAirPromptFor(status: String): OffAirPrompt = when (status) {
+    "scheduled" -> OffAirPrompt.SCHEDULED
+    "active" -> OffAirPrompt.JOIN
+    else -> OffAirPrompt.NOTIFY
+}
+
 /**
  * A reaction in flight. `origin` is the centre of the sender's avatar in
  * root coordinates (px); null when their tile is not on screen, in which
@@ -1112,33 +1121,38 @@ private fun RoomPanel(
                         }
                     }
                     if (!show.isLive && !isHost) {
-                        // Scheduled or just off air: nothing to listen to yet, offer a reminder.
-                        val scheduled = show.status == "scheduled"
+                        // Scheduled, just off air, or ended: three different prompts (issue #396).
+                        val offAirPrompt = offAirPromptFor(show.status)
+                        val offAir = offAirPrompt == OffAirPrompt.JOIN
                         Text(
-                            if (scheduled) {
-                                show.scheduledAt?.let { stringResource(R.string.show_not_started_scheduled, formatWhen(it)) } ?: stringResource(R.string.show_not_started)
-                            } else stringResource(R.string.show_off_air_notify_prompt),
+                            when (offAirPrompt) {
+                                OffAirPrompt.SCHEDULED -> show.scheduledAt?.let { stringResource(R.string.show_not_started_scheduled, formatWhen(it)) } ?: stringResource(R.string.show_not_started)
+                                OffAirPrompt.JOIN -> stringResource(R.string.show_off_air_join_prompt)
+                                OffAirPrompt.NOTIFY -> stringResource(R.string.show_off_air_notify_prompt)
+                            },
                             color = RabbleColors.TextSecondary,
                         )
-                        if (signedIn) {
-                            Button(
-                                onClick = onToggleRemind,
-                                enabled = !remindBusy,
-                                modifier = Modifier.fillMaxWidth().height(48.dp)
-                                    .semantics { stateDescription = if (reminded) onDescription else offDescription },
-                            ) {
-                                Icon(if (reminded) Icons.Filled.NotificationsActive else Icons.Outlined.Notifications, contentDescription = null)
-                                Spacer(Modifier.width(8.dp))
-                                Text(if (remindBusy) stringResource(R.string.action_saving_ellipsis) else if (reminded) stringResource(R.string.show_notified_on) else stringResource(R.string.show_notify_me))
+                        if (!offAir) {
+                            if (signedIn) {
+                                Button(
+                                    onClick = onToggleRemind,
+                                    enabled = !remindBusy,
+                                    modifier = Modifier.fillMaxWidth().height(48.dp)
+                                        .semantics { stateDescription = if (reminded) onDescription else offDescription },
+                                ) {
+                                    Icon(if (reminded) Icons.Filled.NotificationsActive else Icons.Outlined.Notifications, contentDescription = null)
+                                    Spacer(Modifier.width(8.dp))
+                                    Text(if (remindBusy) stringResource(R.string.action_saving_ellipsis) else if (reminded) stringResource(R.string.show_notified_on) else stringResource(R.string.show_notify_me))
+                                }
+                                Text(
+                                    if (reminded) stringResource(R.string.show_notify_on_body)
+                                    else stringResource(R.string.show_notify_off_body),
+                                    color = RabbleColors.TextTertiary,
+                                    style = MaterialTheme.typography.bodySmall,
+                                )
+                            } else {
+                                OutlinedButton(onClick = onLogin, modifier = Modifier.fillMaxWidth().height(48.dp)) { Text(stringResource(R.string.show_sign_in_notify)) }
                             }
-                            Text(
-                                if (reminded) stringResource(R.string.show_notify_on_body)
-                                else stringResource(R.string.show_notify_off_body),
-                                color = RabbleColors.TextTertiary,
-                                style = MaterialTheme.typography.bodySmall,
-                            )
-                        } else {
-                            OutlinedButton(onClick = onLogin, modifier = Modifier.fillMaxWidth().height(48.dp)) { Text(stringResource(R.string.show_sign_in_notify)) }
                         }
                         if (signedIn && !show.host.isSystem) {
                             val hostName = show.host.displayName ?: "@${show.host.handle}"
@@ -1177,14 +1191,23 @@ private fun RoomPanel(
                                 style = MaterialTheme.typography.bodySmall,
                             )
                         }
-                        if (signedIn && !scheduled) {
-                            // Guests the host wants on stage before air can still get in.
-                            TextButton(onClick = onJoin, enabled = room != RoomState.Joining, modifier = Modifier.height(44.dp)) {
-                                Text(
-                                    if (room == RoomState.Joining) stringResource(R.string.action_opening_ellipsis) else stringResource(R.string.show_enter_studio),
-                                    color = RabbleColors.TextTertiary,
-                                    style = MaterialTheme.typography.bodySmall,
-                                )
+                        if (offAir) {
+                            // Off air, not scheduled: every listener, signed in or anonymous, can
+                            // join early and sit in the audience ready for on air (issue #396).
+                            Button(onClick = onJoin, modifier = Modifier.fillMaxWidth().height(48.dp)) {
+                                Text(stringResource(R.string.action_join))
+                            }
+                            Text(
+                                stringResource(R.string.show_off_air_join_caption),
+                                color = RabbleColors.TextTertiary,
+                                style = MaterialTheme.typography.bodySmall,
+                            )
+                            if (!signedIn) {
+                                // Join replaced the anonymous viewer's only reminder affordance
+                                // here; keep a way to sign in so this screen isn't a dead end.
+                                OutlinedButton(onClick = onLogin, modifier = Modifier.fillMaxWidth().height(48.dp)) {
+                                    Text(stringResource(R.string.action_sign_in))
+                                }
                             }
                         }
                     } else if (!signedIn) {

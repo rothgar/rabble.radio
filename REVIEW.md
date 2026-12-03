@@ -1488,3 +1488,27 @@ to edge.
   resubscribe round trip before sound resumes; that's accepted as the
   bandwidth-correct behaviour for a backgrounded listener, not a bug, but a
   future change shouldn't assume muting this way is instant.
+
+## android/.../ui/ShowScreen.kt and ios/Rabble/Views/ShowView.swift (a join button inside the idle/failed branch never needs its own busy label)
+
+- Both files gate their whole room panel on the outer room state
+  (`when (room) { RoomState.Idle, is RoomState.Failed -> … RoomState.Joining ->
+  … }` in `ShowScreen.kt`; `switch` on `.idle`/`.failed` vs `.joining` vs
+  `.connected` in `ShowView.swift`'s parent), and `joinShow()`/`model.joinShow()`
+  sets that state to `.joining` synchronously as its very first line, before
+  any suspend/async work starts. So any button rendered inside the
+  idle/failed branch is gone — the whole branch is replaced by the
+  `.joining` branch's `"Connecting…"`/`status_connecting_ellipsis` text —
+  before a second real tap could ever land on it; a per-button `enabled =
+  room != RoomState.Joining` / `.disabled(model.room.isJoining)` guard inside
+  that branch can never actually evaluate true, and the "Opening…"/"Joining…"
+  label it guards never renders. The host's "Open the studio" button
+  (`ShowScreen.kt` around the claim-host block, `ShowView.swift`'s matching
+  button) already carries this exact dead pattern; issue #396's review raised
+  it again against the new off-air Join button before confirming it was
+  copying dead code, not missing real busy-state coverage. The panel's actual
+  busy feedback — satisfying the `mobile-apps` skill's documented "'Connecting…'
+  while joining" convention — is the branch swap itself, which needs no
+  per-button label. Before adding a disabled/busy state to a button in this
+  branch, check whether the outer branch switch already makes it
+  unreachable; don't copy the existing dead pattern as if it were live.

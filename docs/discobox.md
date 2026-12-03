@@ -290,7 +290,7 @@ help the table just goes still.
 user unit (`scripts/systemd/`; install like the QA timer:
 `cp scripts/systemd/rabble-boxwatch.* ~/.config/systemd/user/ && systemctl --user daemon-reload && systemctl --user enable --now rabble-boxwatch.timer`),
 reads every live box's screen (`discobox capture`), matches the limit
-message, and asks the gateway's local `qwen3.8-27b-nvfp4` (OpenAI chat
+message, and asks the gateway's local `qwen3.8-flash-next` (OpenAI chat
 endpoint, thinking off, no usage limit, about two seconds a box) to
 classify any screen that matches nothing. A stopped box is recorded in
 `~/.local/state/rabble-boxwatch/state.json` and reported once on one issue
@@ -301,8 +301,8 @@ again. `node scripts/box-watch.mjs --dry-run --verbose` shows what it
 would do.
 
 At the limit it switches the box to a local model instead of parking it:
-the service unit sets `BOXWATCH_FALLBACK_MODEL=qwen3.8-27b-nvfp4`, and the
-watcher types `/effort medium`, `/model qwen3.8-27b-nvfp4` and `continue`
+the service unit sets `BOXWATCH_FALLBACK_MODEL=qwen3.8-flash-next`, and the
+watcher types `/effort medium`, `/model qwen3.8-flash-next` and `continue`
 into the box (the gateway serves the qwen models on `/v1/messages` with
 tool use, and rejects effort `high` for them, hence the effort step). At the
 reset it types `/model <the harness's model>` and `/effort auto`. The
@@ -338,6 +338,21 @@ the manager's `workers.harnessByJob.triage` names it. Everything else stays on
 Aperture directly. Requests leave the container with this host's tailnet
 identity and no key: the credential sentinel a box sends is dropped, not
 forwarded, so Aperture meters the routed traffic under the host's user.
+
+Since 2026-12-03 the manager also sends `rebase` and `fix-ci` jobs to
+`switchyard-triage` (`harnessByJob`), and `aperture-deliver` points its base
+URL at Switchyard too: its main loop stays on `claude-sonnet-5` through a
+passthrough route, while `CLAUDE_CODE_SUBAGENT_MODEL=qwen3.8-flash-next` runs
+its subagents (code search and reading) on the local model. `aperture-design`
+stays on Aperture directly.
+
+Both harnesses set `CLAUDE_CODE_MAX_CONTEXT_TOKENS=200000`. Claude Code doesn't
+know the model name `switchyard`, assumes a 1M-token window and so never
+compacts in time; the conversation then outgrows qwen's 262,144-token window
+(vLLM counts the requested `max_tokens` against it) and the 200k Opus/Sonnet
+window behind the OAuth login, and every tier answers HTTP 400. Symptom: a
+burst of `upstream_error (HTTP 400 Bad Request)` in the container log and a box
+stuck repeating the same turn.
 
 What to compare before moving another job: triage comments and labels on the
 issues the experiment handled against the Sonnet-only ones before it, and the

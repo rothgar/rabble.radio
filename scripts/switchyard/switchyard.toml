@@ -71,6 +71,18 @@ id = "qwen3.8-flash-next"
 type = "passthrough"
 target = "efficient"
 
+# Delivery boxes (aperture-deliver) point ANTHROPIC_BASE_URL here so their
+# subagents can run on the local model (CLAUDE_CODE_SUBAGENT_MODEL =
+# qwen3.8-flash-next); the main loop stays on Sonnet through this passthrough.
+[targets.sonnet]
+id = "claude-sonnet-5"
+llm_client = "aperture"
+
+[routes.sonnet]
+id = "claude-sonnet-5"
+type = "passthrough"
+target = "sonnet"
+
 # The routed model. Same shape as upstream examples/claude/switchyard.toml,
 # with the judge and the efficient tier on local models.
 [routes.smart]

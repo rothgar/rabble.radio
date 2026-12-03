@@ -40,7 +40,7 @@ model=${2:?usage: discobox-gateway-harness.sh SLUG MODEL [SMALL_MODEL]}
 small=${3:-$model}
 # A limit-free local model box-watch can switch a box to (`/model`); listing
 # it here makes Claude Code accept the id without validation.
-fallback=${FALLBACK_MODEL:-qwen3.8-27b-nvfp4}
+fallback=${FALLBACK_MODEL:-qwen3.8-flash-next}
 discobox=${DISCOBOX:-discobox}
 secret=${GATEWAY_SECRET:-anthropic}
 gateway=${GATEWAY_URL:-https://ai.gerbil-dragon.ts.net}

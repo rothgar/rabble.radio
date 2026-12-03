@@ -13,7 +13,7 @@
 //   3. on the first sighting opens (or comments on) one issue labelled `ops`,
 //      "Claude usage limit reached", so the owner learns why the factory went
 //      quiet, and remembers the box in ~/.local/state/rabble-boxwatch/;
-//   4. with BOXWATCH_FALLBACK_MODEL set (the timer sets qwen3.8-27b-nvfp4),
+//   4. with BOXWATCH_FALLBACK_MODEL set (the timer sets qwen3.8-flash-next),
 //      types `/effort medium`, `/model <fallback>` and `continue` into the
 //      box, so the worker carries on with a local model that has no limit
 //      (the gateway rejects effort "high" for it, hence the effort step);
@@ -26,7 +26,7 @@
 //
 // Environment: DISCOBOX (cli), BOXWATCH_REPO (rothgar/rabble.radio),
 // BOXWATCH_GATEWAY (https://ai.gerbil-dragon.ts.net), BOXWATCH_LLM_MODEL
-// (qwen3.8-27b-nvfp4, the classifier), BOXWATCH_FALLBACK_MODEL (unset = park
+// (qwen3.8-flash-next, the classifier), BOXWATCH_FALLBACK_MODEL (unset = park
 // the box), BOXWATCH_FALLBACK_EFFORT (medium), BOXWATCH_STATE
 // (~/.local/state/rabble-boxwatch).
 
@@ -45,7 +45,7 @@ const verbose = has('verbose');
 const DISCOBOX = process.env.DISCOBOX ?? 'discobox';
 const REPO = process.env.BOXWATCH_REPO ?? 'rothgar/rabble.radio';
 const GATEWAY = (process.env.BOXWATCH_GATEWAY ?? 'https://ai.gerbil-dragon.ts.net').replace(/\/$/, '');
-const LLM_MODEL = process.env.BOXWATCH_LLM_MODEL ?? 'qwen3.8-27b-nvfp4';
+const LLM_MODEL = process.env.BOXWATCH_LLM_MODEL ?? 'qwen3.8-flash-next';
 const FALLBACK = process.env.BOXWATCH_FALLBACK_MODEL ?? '';
 const FALLBACK_EFFORT = process.env.BOXWATCH_FALLBACK_EFFORT ?? 'medium';
 const STATE_DIR = process.env.BOXWATCH_STATE ?? path.join(homedir(), '.local/state/rabble-boxwatch');

@@ -518,6 +518,42 @@ describe('<SpaceRoom /> leave dialog warns the last one on stage', () => {
       'The show stays open and you can come back from your shows list.'
     );
   });
+
+  it('warns a solo host that leaving deletes a show that never went on air (issue #429)', async () => {
+    activeParticipants = [];
+
+    const { getByTestId } = render(
+      <SpaceRoom
+        {...baseProps({ role: 'host', isHost: true, isLive: false, neverWentLive: true })}
+      />
+    );
+
+    fireEvent.click(getByTestId('bottom-bar-leave'));
+    expect(getByTestId('leave-dialog')).toHaveTextContent(
+      "This show never went on air and you're the last one here. Leaving will delete it."
+    );
+  });
+
+  it('does not warn about deletion while someone else is still in the never-aired room', async () => {
+    activeParticipants = [
+      {
+        identity: 'did:plc:other-listener',
+        isLocal: false,
+        permissions: { canPublish: false },
+      },
+    ];
+
+    const { getByTestId } = render(
+      <SpaceRoom
+        {...baseProps({ role: 'host', isHost: true, isLive: false, neverWentLive: true })}
+      />
+    );
+
+    fireEvent.click(getByTestId('bottom-bar-leave'));
+    expect(getByTestId('leave-dialog')).toHaveTextContent(
+      'The show stays open and you can come back from your shows list.'
+    );
+  });
 });
 
 describe('<SpaceRoom /> music tile follows on-air state', () => {

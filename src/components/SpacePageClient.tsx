@@ -35,6 +35,11 @@ export interface SpacePageClientProps {
   isLive: boolean;
   status?: string;
   scheduledAt?: string | null;
+  /**
+   * True while this show is eligible for the host-leaves-an-empty-room
+   * auto-delete (issue #429): never had a session and not `scheduled`.
+   */
+  neverWentLive?: boolean;
   title: string;
   description?: string | null;
   tags?: string[];
@@ -95,6 +100,7 @@ export function SpacePageClient({
   isLive,
   status,
   scheduledAt,
+  neverWentLive = false,
   title,
   description = null,
   tags = [],
@@ -441,6 +447,7 @@ export function SpacePageClient({
         shareableUrl={shareableUrl}
         isLive={live}
         onLiveChange={setLive}
+        neverWentLive={neverWentLive}
         spaceId={spaceId}
         recording={recording}
       />

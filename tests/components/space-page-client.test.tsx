@@ -11,6 +11,7 @@
 vi.mock('@/components/SpaceRoom', () => ({
   SpaceRoom: (props: {
     host: { handle: string; displayName?: string | null };
+    neverWentLive?: boolean;
     onHostChanged?: (host: {
       did: string;
       handle: string;
@@ -21,6 +22,7 @@ vi.mock('@/components/SpaceRoom', () => ({
     <div data-testid="space-room">
       SpaceRoom
       <span data-testid="space-room-host">{props.host.displayName ?? `@${props.host.handle}`}</span>
+      <span data-testid="space-room-never-went-live">{String(props.neverWentLive)}</span>
       <button
         type="button"
         data-testid="simulate-host-changed"
@@ -119,6 +121,42 @@ describe('<SpacePageClient /> auto-join handoff', () => {
       expect(screen.getByTestId('space-room')).toBeInTheDocument();
     });
     expect(screen.queryByTestId('join-button')).not.toBeInTheDocument();
+  });
+
+  it('forwards neverWentLive to SpaceRoom (issue #429)', async () => {
+    const payload = {
+      token: 'jwt-token',
+      wsUrl: 'wss://livekit.example.com',
+      role: 'host',
+      roomName: 'space-room',
+      identity: 'did:plc:abc',
+      handle: 'host.bsky.social',
+    };
+    sessionStorage.setItem(`rabble_join_${SPACE_ID}`, JSON.stringify(payload));
+
+    renderPage(<SpacePageClient {...baseProps()} neverWentLive />);
+
+    await waitFor(() => {
+      expect(screen.getByTestId('space-room-never-went-live')).toHaveTextContent('true');
+    });
+  });
+
+  it('defaults neverWentLive to false when not given', async () => {
+    const payload = {
+      token: 'jwt-token',
+      wsUrl: 'wss://livekit.example.com',
+      role: 'host',
+      roomName: 'space-room',
+      identity: 'did:plc:abc',
+      handle: 'host.bsky.social',
+    };
+    sessionStorage.setItem(`rabble_join_${SPACE_ID}`, JSON.stringify(payload));
+
+    renderPage(<SpacePageClient {...baseProps()} />);
+
+    await waitFor(() => {
+      expect(screen.getByTestId('space-room-never-went-live')).toHaveTextContent('false');
+    });
   });
 
   it('removes the stored token from sessionStorage after consumption', async () => {

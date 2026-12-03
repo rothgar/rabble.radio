@@ -416,6 +416,9 @@ export default function SpacePage(): ReactElement {
           isLive={view.isLive}
           status={view.status}
           scheduledAt={view.scheduledAt}
+          neverWentLive={
+            view.lastLiveAt === null && view.sessionCount === 0 && view.status !== 'scheduled'
+          }
           title={view.title}
           description={view.description}
           tags={view.tags}

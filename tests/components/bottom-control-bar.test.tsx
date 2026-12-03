@@ -212,6 +212,22 @@ describe('leave confirmation', () => {
     );
   });
 
+  it('warns a host that leaving deletes a show that never went on air (issue #429)', () => {
+    render(<BottomControlBar role="host" {...baseProps()} deletesShowOnLeave />);
+    fireEvent.click(screen.getByTestId('bottom-bar-leave'));
+    expect(screen.getByTestId('leave-dialog')).toHaveTextContent(
+      "This show never went on air and you're the last one here. Leaving will delete it."
+    );
+  });
+
+  it('prefers the delete warning over the off-air warning when both are set', () => {
+    render(<BottomControlBar role="host" {...baseProps()} lastOnStage deletesShowOnLeave />);
+    fireEvent.click(screen.getByTestId('bottom-bar-leave'));
+    expect(screen.getByTestId('leave-dialog')).toHaveTextContent(
+      "This show never went on air and you're the last one here. Leaving will delete it."
+    );
+  });
+
   it('does not nest the fixed leave dialog inside the backdrop-blur footer', () => {
     render(
       <NocturneShell

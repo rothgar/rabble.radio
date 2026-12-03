@@ -9,10 +9,13 @@
 // that fails verification gets a 401.
 //
 // A show otherwise starts and ends through POST /api/spaces/[id]/live, not
-// when the LiveKit room is created or torn down. The one exception: when a
-// participant_left leaves a live show with nobody left on stage (no
-// publish-rights participants), this route ends the show itself — the host
-// who would normally call that route is the one who just left.
+// when the LiveKit room is created or torn down. Two exceptions, both
+// reached only from participant_left: a live show with nobody left on
+// stage (no publish-rights participants) is ended, same as the host
+// calling that route; and a show that never went on air (issue #429) is
+// deleted once its host is the last one out of the room, same as the host
+// pressing "Close station" — nobody is coming back to a show that was
+// never live and leaves no replay.
 //
 // Other event types are acknowledged and ignored.
 
@@ -24,12 +27,14 @@ import {
   LiveKitConfigError,
   roomNameForSpace,
   spaceIdFromRoomName,
+  type RoomParticipantSummary,
 } from '@/lib/livekit';
 import { getOpenSession, recordJoin, recordLeave, type ParticipantRole } from '@/lib/metrics';
-import { getSpaceById } from '@/lib/spaces';
+import { getSpaceById, SPACE_STATUS } from '@/lib/spaces';
 import { endLiveShow } from '@/lib/live';
 import { createLogger, correlationIdFromRequest } from '@/lib/logger';
 import { runInBackground } from '@/lib/background';
+import { prisma } from '@/lib/db';
 
 export const dynamic = 'force-dynamic';
 export const runtime = 'nodejs';
@@ -51,18 +56,25 @@ const SPEAKER_RECHECK_INTERVAL_MS = 2000;
 const SPEAKER_RECHECK_CONFIRMATIONS = 5;
 
 // Re-reads room occupancy up to SPEAKER_RECHECK_CONFIRMATIONS times, waiting
-// SPEAKER_RECHECK_INTERVAL_MS between each. Returns false (do not end the
-// show) the moment a speaker is back or LiveKit becomes unreachable;
-// returns true only once every read over the whole window confirms the
-// stage is empty.
-async function stageStaysEmpty(roomName: string): Promise<boolean> {
+// SPEAKER_RECHECK_INTERVAL_MS between each. Returns false (do not act) the
+// moment a read fails `isEmpty` or LiveKit becomes unreachable; returns true
+// only once every read over the whole window confirms it.
+async function roomStaysEmpty(
+  roomName: string,
+  isEmpty: (summary: RoomParticipantSummary) => boolean
+): Promise<boolean> {
   for (let i = 0; i < SPEAKER_RECHECK_CONFIRMATIONS; i++) {
     await new Promise((resolve) => setTimeout(resolve, SPEAKER_RECHECK_INTERVAL_MS));
     const summary = await getRoomParticipantSummary(roomName);
-    if (summary === null || summary.speakers > 0) return false;
+    if (summary === null || !isEmpty(summary)) return false;
   }
   return true;
 }
+
+// No speaker left (the live-show path only cares about the stage).
+const stageIsEmpty = (summary: RoomParticipantSummary) => summary.speakers === 0;
+// Nobody at all left (the never-aired path: there's no stage to empty yet).
+const roomIsEmpty = (summary: RoomParticipantSummary) => summary.speakers === 0 && summary.listeners === 0;
 
 let receiver: WebhookReceiver | null = null;
 
@@ -128,7 +140,7 @@ export async function POST(request: NextRequest): Promise<NextResponse> {
     if (space.isLive) {
       const roomName = roomNameForSpace(space.id);
       const summary = await getRoomParticipantSummary(roomName);
-      if (summary && summary.speakers === 0) {
+      if (summary && stageIsEmpty(summary)) {
         // The confirmation below can take ~10s, long enough for the host to
         // end this show and start a new one on the same space (the room name
         // is derived from the stable space id, not the show). Capture which
@@ -139,7 +151,7 @@ export async function POST(request: NextRequest): Promise<NextResponse> {
         const sessionId = openSession?.id ?? null;
         runInBackground(
           (async () => {
-            if (!(await stageStaysEmpty(roomName))) return;
+            if (!(await roomStaysEmpty(roomName, stageIsEmpty))) return;
             const stillOpen = await getOpenSession(space.id);
             if (!stillOpen || stillOpen.id !== sessionId) {
               log.debug('livekit.webhook.auto_end_skipped_stale', { spaceId: space.id, identity });
@@ -149,6 +161,37 @@ export async function POST(request: NextRequest): Promise<NextResponse> {
             log.debug('livekit.webhook.auto_ended', { spaceId: space.id, identity });
           })(),
           'livekit.webhook.auto_end'
+        );
+      }
+    } else if (
+      identity === space.hostId &&
+      space.lastLiveAt === null &&
+      space.sessionCount === 0 &&
+      space.status !== SPACE_STATUS.SCHEDULED
+    ) {
+      // The host left a show that never took the stage: nobody else was
+      // ever going to hear it, so it leaves with them, same as pressing
+      // "Close station" instead of "Leave". Scheduled shows are excluded —
+      // a host previewing one before its time should not destroy it; a
+      // scheduled show that passes its window unaired is the cron sweep's
+      // job, not this one (issue #429).
+      const roomName = roomNameForSpace(space.id);
+      const summary = await getRoomParticipantSummary(roomName);
+      if (summary && roomIsEmpty(summary)) {
+        runInBackground(
+          (async () => {
+            if (!(await roomStaysEmpty(roomName, roomIsEmpty))) return;
+            // The host could have rejoined and gone live during the
+            // confirmation window: re-check before destroying the row.
+            const current = await getSpaceById(space.id);
+            if (!current || current.isLive || current.lastLiveAt !== null || current.sessionCount !== 0) {
+              log.debug('livekit.webhook.auto_delete_skipped_stale', { spaceId: space.id, identity });
+              return;
+            }
+            await prisma.space.delete({ where: { id: space.id } });
+            log.debug('livekit.webhook.auto_deleted', { spaceId: space.id, identity });
+          })(),
+          'livekit.webhook.auto_delete'
         );
       }
     }

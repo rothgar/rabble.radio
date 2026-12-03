@@ -83,6 +83,7 @@ fun MeScreen(
     onOpenShow: (String) -> Unit,
     onStartedShow: (String) -> Unit,
     onOpenAdmin: () -> Unit,
+    onOpenAbout: () -> Unit,
     onLogout: () -> Unit,
     onBack: () -> Unit,
 ) {
@@ -172,7 +173,7 @@ fun MeScreen(
             is MeState.Failed -> ErrorPanel(s.message) { reload++ }
             is MeState.Ready -> MeContent(
                 s, api, isRefreshing, { reload++ }, padding, onOpenShow, startingId, startError,
-                ::start, ::share, ::shareFeedUrl, ::copyFeedUrl, onOpenAdmin, onLogout,
+                ::start, ::share, ::shareFeedUrl, ::copyFeedUrl, onOpenAdmin, onOpenAbout, onLogout,
             )
         }
     }
@@ -194,6 +195,7 @@ private fun MeContent(
     onShareFeedUrl: (String) -> Unit,
     onCopyFeedUrl: (String) -> Unit,
     onOpenAdmin: () -> Unit,
+    onOpenAbout: () -> Unit,
     onLogout: () -> Unit,
 ) {
     val pullState = rememberPullToRefreshState()
@@ -302,6 +304,11 @@ private fun MeContent(
                     OutlinedButton(onClick = onOpenAdmin, modifier = Modifier.fillMaxWidth().height(48.dp)) {
                         Text(stringResource(R.string.admin))
                     }
+                }
+            }
+            item(span = { GridItemSpan(maxLineSpan) }) {
+                OutlinedButton(onClick = onOpenAbout, modifier = Modifier.fillMaxWidth().height(48.dp)) {
+                    Text(stringResource(R.string.about))
                 }
             }
             item(span = { GridItemSpan(maxLineSpan) }) {

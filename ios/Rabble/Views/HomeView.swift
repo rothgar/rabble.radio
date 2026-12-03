@@ -60,6 +60,7 @@ struct HomeView: View {
                 case .show(let id, let autoJoin): ShowView(env: env, showId: id, autoJoin: autoJoin)
                 case .me: MeView()
                 case .admin: AdminView()
+                case .about: AboutView()
                 case .search: SearchView()
                 }
             }

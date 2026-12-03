@@ -134,6 +134,9 @@ struct MeView: View {
                         .buttonStyle(.bordered)
                         .wideButton()
                 }
+                Button("About") { nav.push(.about) }
+                    .buttonStyle(.bordered)
+                    .wideButton()
                 Button("Log out") { logout() }
                     .buttonStyle(.bordered)
                     .foregroundStyle(RabbleColors.liveText)

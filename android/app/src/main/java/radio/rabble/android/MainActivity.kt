@@ -14,6 +14,7 @@ import androidx.navigation.compose.NavHost
 import androidx.navigation.compose.composable
 import androidx.navigation.compose.rememberNavController
 import androidx.navigation.navArgument
+import radio.rabble.android.ui.AboutScreen
 import radio.rabble.android.ui.AdminScreen
 import radio.rabble.android.ui.HomeScreen
 import radio.rabble.android.ui.LoginScreen
@@ -66,6 +67,7 @@ object Routes {
     const val LOGIN = "login"
     const val ME = "me"
     const val ADMIN = "admin"
+    const val ABOUT = "about"
     fun station(tag: String) = "station/" + URLEncoder.encode(tag, "UTF-8")
     fun show(id: String, autoJoin: Boolean = false) = "show/$id?autoJoin=$autoJoin"
 }
@@ -105,6 +107,7 @@ fun RabbleNav(app: RabbleApp, pendingShowId: androidx.compose.runtime.MutableSta
                 onOpenShow = { nav.navigate(Routes.show(it)) },
                 onStartedShow = { nav.navigate(Routes.show(it, autoJoin = true)) },
                 onOpenAdmin = { nav.navigate(Routes.ADMIN) },
+                onOpenAbout = { nav.navigate(Routes.ABOUT) },
                 onLogout = {
                     // Read before clear(): deregister() dispatches to a background coroutine,
                     // and clear()'s synchronous cookie wipe would otherwise win that race.
@@ -118,6 +121,9 @@ fun RabbleNav(app: RabbleApp, pendingShowId: androidx.compose.runtime.MutableSta
         }
         composable(Routes.ADMIN) {
             AdminScreen(api = app.api, onBack = { nav.popBackStack() })
+        }
+        composable(Routes.ABOUT) {
+            AboutScreen(onBack = { nav.popBackStack() })
         }
         composable(Routes.STATION) { entry ->
             val tag = URLDecoder.decode(entry.arguments?.getString("tag") ?: "", "UTF-8")

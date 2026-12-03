@@ -353,7 +353,20 @@ first token), so six boxes' parallel review subagents queued behind each other
 and stalled. Prefix reuse (`REUSE: "1"`, homelab-flux fa1ee97) has been on
 since: a 38k-token conversation's next turn went from 87 s to 9.6 s, with 24
 new tokens prefilled. Watch `vllm:prefix_cache_hits_total` against
-`vllm:prefix_cache_queries_total` before moving subagents back. Read its
+`vllm:prefix_cache_queries_total` before moving subagents back.
+
+Since then delivery subagents run on a model of their own:
+`CLAUDE_CODE_SUBAGENT_MODEL=qwen3.8-27b-qb2` on `aperture-deliver`, Switchyard
+route `qwen3.8-27b-qb2` → Aperture (provider `qwen38-27b-qb2`, metered) → the
+Qwen3.8-27B DFlash build on qb2, the Tenstorrent box (homelab-flux
+`vllm-system/qwen38-27b-qb2*.yaml`). A KEDA HTTP scaler holds the first request,
+wakes qb2 through nodenap and scales the model to zero after 30 idle minutes,
+so a subagent after a quiet spell waits about 5 minutes; the harness sets
+`API_TIMEOUT_MS=1200000` (and Switchyard's qb2 client 20 min) to cover it. Two
+things to keep: the Deployment must not set `replicas` (Flux would scale it
+back to zero under KEDA), and the Aperture provider lists its model instead of
+using discovery (polling would keep qb2 awake). A subagent's WebSearch hits the
+same Switchyard 500 as above. Read its
 load from `/metrics` on the `qwen38-flash-next-api` service (Prometheus
 doesn't scrape it): `vllm:num_requests_running`, `g6:s2_queued`,
 `g6:s2_admission_stalls_total`.

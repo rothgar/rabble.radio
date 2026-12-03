@@ -135,6 +135,19 @@ Evidence (upload it as a PR comment attachment or describe it), never under
 
 ## The live room
 
+To verify a change in `ActiveRoomProvider` that depends on the room
+surviving navigation (issue #418's join-while-hosting gate, PersistentShowBar,
+the header's `connecting`/echo motion), a Playwright `page.goto()` between
+two shows is a full page load — it remounts the root layout and loses the
+provider's state, which masks exactly the bug you're trying to see. Click
+through the app instead so Next.js's router does the navigation client-side:
+join a show, click `[data-testid="nocturne-nav"] a` (the header logo, which
+always links to `/stations`) or any other in-app `<Link>`, then drill into a
+`/station/[tag]` page (`/stations`'s cards are genres, not shows — e.g.
+`page.getByText('News & Politics').click()`) and `page.getByRole('link',
+{ name: /<show title>/i })` to reach a second show's page without losing the
+first room's connection.
+
 Anonymous listeners join without a login:
 
 ```bash

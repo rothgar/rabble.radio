@@ -21,10 +21,12 @@ import {
   useState,
 } from 'react';
 import type { ReactElement, ReactNode } from 'react';
-import { usePathname } from 'next/navigation';
+import { createPortal } from 'react-dom';
+import { usePathname, useRouter } from 'next/navigation';
 import { RoomContext, RoomAudioRenderer } from '@livekit/components-react';
 import { Room, RoomEvent } from 'livekit-client';
 import type { SignalMotion } from '@/components/ui/SignalMark';
+import { Button } from '@/components/ui';
 
 export type SpaceRole = 'host' | 'audience';
 
@@ -45,6 +47,14 @@ export interface ActiveRoomSession {
   };
   shareableUrl: string;
   isLive: boolean;
+  /**
+   * True once this session is the only one left on stage (a solo host, or a
+   * solo speaker) while live — the same condition BottomControlBar's own
+   * "Leave the show?" dialog uses to warn that leaving ends the broadcast.
+   * Kept here too so `join()`'s own "leave your show?" gate (issue #418) can
+   * warn the same way about a show it isn't even rendering anymore.
+   */
+  lastOnStage: boolean;
 }
 
 export interface JoinPayload {
@@ -108,6 +118,7 @@ interface ActiveRoomContextValue {
   setTitle: (title: string) => void;
   setHost: (host: ActiveRoomSession['host']) => void;
   setMuted: (muted: boolean) => void;
+  setLastOnStage: (lastOnStage: boolean) => void;
 }
 
 const ActiveRoomContext = createContext<ActiveRoomContextValue | null>(null);
@@ -174,6 +185,10 @@ export function ActiveRoomProvider({
   const [muted, setMutedState] = useState(false);
   const [connecting, setConnecting] = useState(false);
   const [echo, setEcho] = useState<ActiveRoomContextValue['echo']>(null);
+  // A join() asked for while the caller is hosting a different show,
+  // awaiting the owner's answer to the "leave your show?" dialog below.
+  const [pendingJoin, setPendingJoin] = useState<JoinPayload | null>(null);
+  const router = useRouter();
   const echoCounter = useRef(0);
   const roomRef = useRef<Room | null>(null);
   // Mirrors `muted` for the visibilitychange handler below, which must not
@@ -196,7 +211,7 @@ export function ActiveRoomProvider({
     setMutedState(false);
   }, []);
 
-  const join = useCallback((payload: JoinPayload) => {
+  const connectRoom = useCallback((payload: JoinPayload) => {
     // A user can only be in one room at a time: drop whatever we were
     // previously connected to before starting the new one.
     roomRef.current?.disconnect();
@@ -242,6 +257,7 @@ export function ActiveRoomProvider({
       },
       shareableUrl: payload.shareableUrl,
       isLive: payload.isLive,
+      lastOnStage: false,
     });
 
     next.connect(payload.wsUrl, payload.token).catch((err: unknown) => {
@@ -253,6 +269,44 @@ export function ActiveRoomProvider({
       );
     });
   }, [signalEcho]);
+
+  // A host already on stage elsewhere who joins a different show is about
+  // to leave their own in silence — gated here, the one place every path
+  // that swaps rooms goes through (the Join button, the ?listen=1 auto-join,
+  // and the "Start now" handoff alike), rather than at each of the ~8 call
+  // sites that ask for a join (issue #418). A listener swapping rooms isn't
+  // leaving anything behind, so only a hosting session asks.
+  const join = useCallback((payload: JoinPayload) => {
+    if (session && session.isHost && session.spaceId !== payload.spaceId) {
+      setPendingJoin(payload);
+      return;
+    }
+    connectRoom(payload);
+  }, [session, connectRoom]);
+
+  const confirmJoin = useCallback(() => {
+    if (!pendingJoin) return;
+    const payload = pendingJoin;
+    setPendingJoin(null);
+    connectRoom(payload);
+  }, [pendingJoin, connectRoom]);
+
+  // "Stay" (and Escape, and the backdrop): the attempted join never
+  // happened, so there's nothing to disconnect — just return to the show
+  // still playing underneath.
+  const cancelJoin = useCallback(() => {
+    setPendingJoin(null);
+    if (session) router.push(`/show/${encodeURIComponent(session.spaceId)}`);
+  }, [session, router]);
+
+  useEffect(() => {
+    if (!pendingJoin) return;
+    const onKey = (e: KeyboardEvent): void => {
+      if (e.key === 'Escape') cancelJoin();
+    };
+    document.addEventListener('keydown', onKey);
+    return () => document.removeEventListener('keydown', onKey);
+  }, [pendingJoin, cancelJoin]);
 
   const setLive = useCallback((isLive: boolean) => {
     setSession((prev) => (prev ? { ...prev, isLive } : prev));
@@ -266,6 +320,12 @@ export function ActiveRoomProvider({
   // hostless show (issue #265) while we're in the room (issue #317).
   const setHost = useCallback((host: ActiveRoomSession['host']) => {
     setSession((prev) => (prev ? { ...prev, host } : prev));
+  }, []);
+
+  // Pushed up by SpaceRoom, which already tracks the stage roster to drive
+  // BottomControlBar's own "Leave the show?" copy (issue #418).
+  const setLastOnStage = useCallback((lastOnStage: boolean) => {
+    setSession((prev) => (prev && prev.lastOnStage !== lastOnStage ? { ...prev, lastOnStage } : prev));
   }, []);
 
   const setMuted = useCallback((next: boolean) => {
@@ -352,6 +412,7 @@ export function ActiveRoomProvider({
       setTitle,
       setHost,
       setMuted,
+      setLastOnStage,
     }),
     [
       session,
@@ -367,6 +428,7 @@ export function ActiveRoomProvider({
       setTitle,
       setHost,
       setMuted,
+      setLastOnStage,
     ]
   );
 
@@ -381,6 +443,61 @@ export function ActiveRoomProvider({
         <div className={barVisible ? 'pb-24' : undefined}>{children}</div>
         {room ? <RoomAudioRenderer muted={muted} /> : null}
       </RoomContext.Provider>
+      {pendingJoin && session
+        ? createPortal(
+            // The backdrop's click-to-dismiss is a pointer convenience; the
+            // document-level Escape listener above and the Stay/Join buttons
+            // further down already give keyboard users the same control, so
+            // the backdrop itself doesn't need a focusable interactive role
+            // or its own keyboard handler (BottomControlBar's own leave
+            // dialog follows the same pattern).
+            // eslint-disable-next-line jsx-a11y/no-noninteractive-element-interactions, jsx-a11y/click-events-have-key-events
+            <div
+              role="dialog"
+              aria-modal="true"
+              aria-labelledby="switch-show-dialog-title"
+              className="fixed inset-0 z-50 flex items-end justify-center bg-[var(--color-scrim)] p-4 sm:items-center"
+              data-testid="switch-show-dialog"
+              onClick={cancelJoin}
+            >
+              {/* eslint-disable-next-line jsx-a11y/click-events-have-key-events, jsx-a11y/no-static-element-interactions */}
+              <div
+                className="flex w-full max-w-sm flex-col gap-4 rounded-lg border border-[var(--color-border)] bg-[var(--color-surface)] p-5 shadow-xl"
+                onClick={(e) => e.stopPropagation()}
+              >
+                <h2 id="switch-show-dialog-title" className="text-title font-semibold text-[var(--color-text)]">
+                  Leave {session.title}?
+                </h2>
+                <p className="text-body text-[var(--color-text-secondary)]">
+                  {session.lastOnStage
+                    ? `You're the last one on stage. Joining ${pendingJoin.title} will take this show off air.`
+                    : `Joining ${pendingJoin.title} means leaving this show. It stays open, and you can come back from your shows list.`}
+                </p>
+                <div className="flex justify-end gap-2">
+                  <Button
+                    type="button"
+                    variant="secondary"
+                    size="sm"
+                    onClick={cancelJoin}
+                    data-testid="switch-show-stay"
+                  >
+                    Stay
+                  </Button>
+                  <Button
+                    type="button"
+                    variant="primary"
+                    size="sm"
+                    onClick={confirmJoin}
+                    data-testid="switch-show-join"
+                  >
+                    Join
+                  </Button>
+                </div>
+              </div>
+            </div>,
+            document.body
+          )
+        : null}
     </ActiveRoomContext.Provider>
   );
 }

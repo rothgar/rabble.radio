@@ -127,6 +127,7 @@ vi.mock('@/components/ActiveRoomProvider', async () => {
       leave: vi.fn(),
       setLive: vi.fn(),
       setTitle: vi.fn(),
+      setLastOnStage: vi.fn(),
     }),
   };
 });

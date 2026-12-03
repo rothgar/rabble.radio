@@ -89,6 +89,23 @@ class ShowScreenTest {
         }
     }
 
+    // reactionChipXOffset (#383: the chip centred on a hardcoded guess at its
+    // own width, stale since the chip shrank from a name+avatar pill to the
+    // bare emoji)
+
+    @Test
+    fun `reactionChipXOffset centres the chip on the avatar for its own measured width`() {
+        // The bare-emoji chip today measures about 46dp; half of that, to
+        // the left, is what centres it instead of the old pill's -70dp.
+        assertEquals(-23f, reactionChipXOffset(46f), 0.001f)
+    }
+
+    @Test
+    fun `reactionChipXOffset tracks whatever width the chip is redrawn at`() {
+        assertEquals(-70f, reactionChipXOffset(140f), 0.001f)
+        assertEquals(0f, reactionChipXOffset(0f), 0.001f)
+    }
+
     // stageMembers
 
     private fun member(identity: String, isHost: Boolean, onStage: Boolean) = RoomMember(

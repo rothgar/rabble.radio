@@ -433,6 +433,16 @@ describe('SpacePageClient scheduled and replay branches', () => {
     expect(screen.queryByTestId('follow-show-button')).toBeNull();
   });
 
+  it('aligns the follow-show row like the other off-air rows instead of stretching full width (issue #415)', () => {
+    renderPage(
+      <SpacePageClient {...baseProps()} isHost={false} isLive={false} status="active" reminded={false} isNamedShow />
+    );
+    const followShowRow = screen.getByTestId('follow-show-button').parentElement?.parentElement;
+    const joinRow = screen.getByTestId('join-button').parentElement;
+    expect(followShowRow?.className).toContain('items-start');
+    expect(joinRow?.className).toContain('items-start');
+  });
+
   it('skips the follow-host button when the host did is not known', () => {
     renderPage(
       <SpacePageClient

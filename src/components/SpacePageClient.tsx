@@ -579,7 +579,7 @@ export function SpacePageClient({
           </div>
         ) : null}
         {isNamedShow ? (
-          <div>
+          <div className="flex flex-col items-start gap-2">
             <ShowFollowButton
               spaceId={spaceId}
               showTitle={details.title}

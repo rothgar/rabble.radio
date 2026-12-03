@@ -200,8 +200,8 @@ export default async function Image({
           backgroundColor: '#F1FAEE',
         }}
       >
-        <div style={{ display: 'flex', alignItems: 'center', gap: 28 }}>
-          <svg width="110" height="110" viewBox={MONOGRAM_VIEW_BOX}>
+        <div style={{ display: 'flex', alignItems: 'center', gap: 36 }}>
+          <svg width="200" height="200" viewBox={MONOGRAM_VIEW_BOX}>
             <path fill="#073B4C" d={MONOGRAM_LETTER_PATH} />
             <circle cx={MONOGRAM_WAVE_DOT.cx} cy={MONOGRAM_WAVE_DOT.cy} r={MONOGRAM_WAVE_DOT.r} fill="#E63946" />
             {MONOGRAM_WAVE_ARCS.map((d) => (

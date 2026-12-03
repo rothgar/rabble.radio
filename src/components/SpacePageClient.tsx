@@ -538,7 +538,7 @@ export function SpacePageClient({
           </div>
         ) : null}
         {offAir ? null : (
-          <div>
+          <div className="flex flex-col items-start gap-2">
             <NotifyMeButton
               spaceId={spaceId}
               isAuthenticated={isAuthenticated}

@@ -443,6 +443,26 @@ describe('SpacePageClient scheduled and replay branches', () => {
     expect(joinRow?.className).toContain('items-start');
   });
 
+  it('aligns the Notify me row like the other scheduled rows instead of stretching full width (issue #431)', () => {
+    renderPage(
+      <SpacePageClient
+        {...baseProps()}
+        isHost={false}
+        isLive={false}
+        status="scheduled"
+        scheduledAt="2026-11-08T10:00:00.000Z"
+        reminded={false}
+        isNamedShow
+      />
+    );
+    const notifyRow = screen.getByTestId('notify-me-button').parentElement?.parentElement;
+    const followShowRow = screen.getByTestId('follow-show-button').parentElement?.parentElement;
+    expect(notifyRow?.parentElement?.getAttribute('data-testid')).toBe('space-scheduled');
+    expect(notifyRow?.className).toContain('flex-col');
+    expect(notifyRow?.className).toContain('items-start');
+    expect(notifyRow?.className).toBe(followShowRow?.className);
+  });
+
   it('skips the follow-host button when the host did is not known', () => {
     renderPage(
       <SpacePageClient

@@ -1,9 +1,11 @@
 'use client';
 
-import { useEffect, useState, type ReactElement } from 'react';
+import { useEffect, useRef, useState, type ReactElement } from 'react';
 import { createPortal } from 'react-dom';
-import { Broadcast, Hand, SignOut } from '@phosphor-icons/react';
+import { Hand, SignOut } from '@phosphor-icons/react';
 import { ReactionBar } from '@/components/ReactionBar';
+import { SignalMark, type SignalMotion } from '@/components/ui/SignalMark';
+import { useActiveRoomOptional } from '@/components/ActiveRoomProvider';
 
 export type BottomControlRole = 'host' | 'speaker' | 'audience';
 
@@ -42,7 +44,7 @@ export interface BottomControlBarProps {
  * length, with centered, truncated text so nothing misaligns on mobile.
  */
 const ACTION_BTN =
-  'inline-flex min-h-touch min-w-0 flex-1 items-center justify-center gap-2 rounded-full px-3 py-2 text-sm font-semibold transition-colors duration-150 active:opacity-80 focus:outline-none focus-visible:ring-2 focus-visible:ring-[var(--color-accent)]';
+  'inline-flex min-h-touch min-w-0 flex-1 items-center justify-center gap-2 rounded-full px-3 py-2 text-sm font-semibold pressable focus:outline-none focus-visible:ring-2 focus-visible:ring-[var(--color-accent)]';
 
 const ACTION_BTN_SECONDARY =
   'border border-[var(--color-divider)] bg-[var(--color-surface)] text-[var(--color-text)] hover:bg-[var(--color-ink-muted)]';
@@ -63,6 +65,22 @@ export function BottomControlBar({
   onAirBusy = false,
   lastOnStage = false,
 }: BottomControlBarProps): ReactElement {
+  // issue #352: the on-air toggle plays `signal-out` going on air, reversed
+  // and faster going off — neither on the first render (no motion on page
+  // load or while idle), only on a real on-air transition. The header logo
+  // echoes going on air only (the owner's addition names that case, not
+  // going off); the toggle's own mark plays both directions.
+  const { signalEcho } = useActiveRoomOptional() ?? {};
+  const [onAirAnim, setOnAirAnim] = useState<{ motion: SignalMotion; key: number } | null>(null);
+  const wasOnAir = useRef(onAir);
+  useEffect(() => {
+    if (wasOnAir.current === onAir) return;
+    wasOnAir.current = onAir;
+    const motion: Extract<SignalMotion, 'out' | 'off'> = onAir ? 'out' : 'off';
+    setOnAirAnim((prev) => ({ motion, key: (prev?.key ?? 0) + 1 }));
+    if (onAir) signalEcho?.('out');
+  }, [onAir, signalEcho]);
+
   // Leaving is one tap on a bar people are already tapping, so it asks first.
   const [confirmLeave, setConfirmLeave] = useState(false);
   const askLeave = (): void => setConfirmLeave(true);
@@ -215,7 +233,7 @@ export function BottomControlBar({
             data-testid="bottom-bar-on-air"
             data-on-air={onAir ? 'true' : 'false'}
           >
-            <Broadcast size={16} weight="bold" />
+            <SignalMark size={16} motion={onAirAnim?.motion} playKey={onAirAnim?.key} />
             <span className="truncate">
               {onAirBusy ? 'Working…' : onAir ? 'Go off air' : 'On air'}
             </span>

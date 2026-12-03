@@ -11,6 +11,7 @@ import type { ReactElement } from 'react';
 import {
   ActiveRoomProvider,
   useActiveRoom,
+  useHeaderLogoMotion,
   type JoinPayload,
 } from '@/components/ActiveRoomProvider';
 
@@ -19,6 +20,8 @@ const boundary = vi.hoisted(() => {
     connect: ReturnType<typeof vi.fn>;
     disconnect: ReturnType<typeof vi.fn>;
     startAudio: ReturnType<typeof vi.fn>;
+    once: ReturnType<typeof vi.fn>;
+    emitConnected: () => void;
   }> = [];
   const audioRendererCalls: Array<{ muted?: boolean }> = [];
   let nextConnectResult: 'resolve' | 'reject' = 'resolve';
@@ -29,6 +32,14 @@ const boundary = vi.hoisted(() => {
     });
     disconnect = vi.fn();
     startAudio = vi.fn(async () => {});
+    handlers = new Map<string, () => void>();
+    once = vi.fn((event: string, cb: () => void) => {
+      this.handlers.set(event, cb);
+    });
+    /** Simulates the SDK emitting RoomEvent.Connected, for the `connecting` tests. */
+    emitConnected(): void {
+      this.handlers.get('connected')?.();
+    }
     constructor() {
       instances.push(this);
     }
@@ -55,7 +66,10 @@ vi.mock('next/navigation', () => ({
   usePathname: () => pathname,
 }));
 
-vi.mock('livekit-client', () => ({ Room: boundary.FakeRoom }));
+vi.mock('livekit-client', () => ({
+  Room: boundary.FakeRoom,
+  RoomEvent: { Connected: 'connected' },
+}));
 
 vi.mock('@livekit/components-react', async () => {
   const React = await import('react');
@@ -115,13 +129,19 @@ const PAYLOAD: JoinPayload = {
 };
 
 function Harness(): ReactElement {
-  const { session, connectionError, barVisible, muted, join, leave, setHost, setMuted } = useActiveRoom();
+  const { session, connectionError, barVisible, muted, connecting, echo, signalEcho, join, leave, setHost, setMuted } =
+    useActiveRoom();
   return (
     <div>
       <p data-testid="session">{session ? JSON.stringify(session) : 'none'}</p>
       <p data-testid="error">{connectionError ?? 'none'}</p>
       <p data-testid="bar-visible">{String(barVisible)}</p>
       <p data-testid="muted">{String(muted)}</p>
+      <p data-testid="connecting">{String(connecting)}</p>
+      <p data-testid="echo">{echo ? `${echo.motion}:${echo.key}` : 'none'}</p>
+      <button onClick={() => signalEcho('out')} data-testid="signal-echo-out">
+        signal echo out
+      </button>
       <button onClick={() => join(PAYLOAD)} data-testid="join">
         join
       </button>
@@ -153,6 +173,12 @@ function renderHarness(): ReturnType<typeof render> {
       <Harness />
     </ActiveRoomProvider>
   );
+}
+
+/** Stands in for whichever header is on screen (SiteHeader or NocturneShell). */
+function LogoHarness(): ReactElement {
+  const { motion } = useHeaderLogoMotion();
+  return <p data-testid="logo-motion">{motion ?? 'none'}</p>;
 }
 
 beforeEach(() => {
@@ -325,5 +351,89 @@ describe('<ActiveRoomProvider />', () => {
     document.dispatchEvent(new Event('visibilitychange'));
 
     expect(room.startAudio).not.toHaveBeenCalled();
+  });
+
+  // issue #352: the header logo repeats `signal-in` for as long as `connecting`
+  // is true — the one allowed repeat, because it is a loading state that ends.
+  it('is connecting from join until the room connects', async () => {
+    renderHarness();
+    fireEvent.click(screen.getByTestId('join'));
+    await waitFor(() => expect(boundary.instances).toHaveLength(1));
+    expect(screen.getByTestId('connecting').textContent).toBe('true');
+
+    act(() => boundary.instances[0].emitConnected());
+    expect(screen.getByTestId('connecting').textContent).toBe('false');
+  });
+
+  // Review round 1 (reviewer, t10): the connecting repeat just stops the
+  // instant `connecting` goes false, which can cut the loop off mid-cycle
+  // instead of the arcs "coming in and settling" DESIGN.md describes. A
+  // successful connect fires one more `in` echo so the header plays a full,
+  // clean landing pass rather than snapping to rest wherever the loop was.
+  it('echoes a one-shot `in` landing pass when the room connects', async () => {
+    renderHarness();
+    fireEvent.click(screen.getByTestId('join'));
+    await waitFor(() => expect(boundary.instances).toHaveLength(1));
+    expect(screen.getByTestId('echo').textContent).toBe('none');
+
+    act(() => boundary.instances[0].emitConnected());
+    expect(screen.getByTestId('echo').textContent).toBe('in:1');
+  });
+
+  it('stops connecting when the connect attempt fails', async () => {
+    boundary.failNextConnect();
+    renderHarness();
+    fireEvent.click(screen.getByTestId('join'));
+
+    await waitFor(() => expect(screen.getByTestId('error').textContent).toBe('bad token'));
+    expect(screen.getByTestId('connecting').textContent).toBe('false');
+    expect(screen.getByTestId('echo').textContent).toBe('none');
+  });
+
+  it('stops connecting on leave', async () => {
+    renderHarness();
+    fireEvent.click(screen.getByTestId('join'));
+    await waitFor(() => expect(boundary.instances).toHaveLength(1));
+
+    fireEvent.click(screen.getByTestId('leave'));
+    expect(screen.getByTestId('connecting').textContent).toBe('false');
+  });
+
+  // issue #352: StartShowButton and the on-air toggle have no connecting
+  // phase of their own, so they tell the header to echo the motion directly.
+  it('signalEcho sets echo to the given motion, bumping the key each call so a replay restarts the animation', () => {
+    renderHarness();
+    expect(screen.getByTestId('echo').textContent).toBe('none');
+
+    fireEvent.click(screen.getByTestId('signal-echo-out'));
+    expect(screen.getByTestId('echo').textContent).toBe('out:1');
+
+    fireEvent.click(screen.getByTestId('signal-echo-out'));
+    expect(screen.getByTestId('echo').textContent).toBe('out:2');
+  });
+
+  // issue #352, design-system review round 1 (t5): an echo already set
+  // before a header mounts (SiteHeader unmounting mid-connect, NocturneShell
+  // taking over — or simply a later page's SiteHeader mounting fresh) is not
+  // a new action; only an echo that arrives after mount is.
+  it("useHeaderLogoMotion doesn't replay a stale echo on a later mount, but does play a new one", () => {
+    const { rerender } = render(
+      <ActiveRoomProvider>
+        <Harness />
+      </ActiveRoomProvider>
+    );
+    fireEvent.click(screen.getByTestId('signal-echo-out'));
+    expect(screen.getByTestId('echo').textContent).toBe('out:1');
+
+    rerender(
+      <ActiveRoomProvider>
+        <Harness />
+        <LogoHarness />
+      </ActiveRoomProvider>
+    );
+    expect(screen.getByTestId('logo-motion').textContent).toBe('none');
+
+    fireEvent.click(screen.getByTestId('signal-echo-out'));
+    expect(screen.getByTestId('logo-motion').textContent).toBe('out');
   });
 });

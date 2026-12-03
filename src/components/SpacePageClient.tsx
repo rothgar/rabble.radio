@@ -16,6 +16,7 @@ import type { ShowDetails } from '@/components/ShowDetailsForm';
 import type { PublicRecording } from '@/components/RoomSidebar';
 import type { PublicHost, PublicReplay } from '@/types';
 import { Button } from '@/components/ui';
+import { SignalMark } from '@/components/ui/SignalMark';
 import { NotifyMeButton } from '@/components/NotifyMeButton';
 import { FollowHostButton } from '@/components/FollowHostButton';
 import { ShowFollowButton } from '@/components/ShowFollowButton';
@@ -465,9 +466,10 @@ export function SpacePageClient({
               void onJoin();
             }}
             disabled={joining}
-            className="inline-flex min-h-touch items-center justify-center self-start rounded-[var(--radius-md)] border border-[var(--color-border-strong)] px-4 text-sm font-medium text-[var(--color-text)] transition-colors duration-150 hover:bg-[var(--color-surface-raised)] active:opacity-80 disabled:opacity-50"
+            className="inline-flex min-h-touch items-center justify-center gap-2 self-start rounded-[var(--radius-md)] border border-[var(--color-border-strong)] px-4 text-sm font-medium text-[var(--color-text)] pressable hover:bg-[var(--color-surface-raised)] disabled:opacity-50"
             data-testid="join-button"
           >
+            <SignalMark size={16} motion={joining ? 'in-repeat' : undefined} />
             {joining ? 'Opening…' : 'Open the studio'}
           </button>
         ) : null}
@@ -593,6 +595,7 @@ export function SpacePageClient({
               size="sm"
               data-testid="join-button"
             >
+              <SignalMark size={16} motion={joining ? 'in-repeat' : undefined} />
               {joining ? 'Joining…' : 'Join'}
             </Button>
             <p className="text-xs text-[var(--color-text-tertiary)]">
@@ -632,14 +635,15 @@ export function SpacePageClient({
               void onJoin();
             }}
             disabled={joining}
-            className="inline-flex min-h-touch items-center justify-center rounded-[var(--radius-md)] bg-[var(--color-accent)] px-4 text-sm font-semibold text-white transition-colors duration-150 hover:bg-[var(--color-accent-hover)] active:opacity-80 disabled:opacity-50"
+            className="inline-flex min-h-touch items-center justify-center gap-2 rounded-[var(--radius-md)] bg-[var(--color-accent)] px-4 text-sm font-semibold text-white pressable hover:bg-[var(--color-accent-hover)] disabled:opacity-50"
             data-testid="listen-button"
           >
+            <SignalMark size={16} motion={joining ? 'in-repeat' : undefined} />
             {joining ? 'Connecting…' : 'Listen'}
           </button>
           <a
             href={`/login?next=${encodeURIComponent(`/show/${spaceId}`)}`}
-            className="inline-flex min-h-touch items-center justify-center rounded-[var(--radius-md)] border border-[var(--color-border-strong)] px-4 text-sm font-medium text-[var(--color-text)] transition-colors duration-150 hover:bg-[var(--color-surface-raised)] active:opacity-80"
+            className="inline-flex min-h-touch items-center justify-center rounded-[var(--radius-md)] border border-[var(--color-border-strong)] px-4 text-sm font-medium text-[var(--color-text)] pressable hover:bg-[var(--color-surface-raised)]"
             data-testid="space-signin-link"
           >
             Sign in
@@ -676,9 +680,10 @@ export function SpacePageClient({
               void onJoin();
             }}
             disabled={joining}
-            className="rounded-[var(--radius-md)] bg-[var(--color-accent)] px-4 py-2 text-sm font-medium text-white transition-colors duration-150 hover:bg-[var(--color-accent-hover)] active:opacity-80 disabled:opacity-50"
+            className="inline-flex items-center gap-2 rounded-[var(--radius-md)] bg-[var(--color-accent)] px-4 py-2 text-sm font-medium text-white pressable hover:bg-[var(--color-accent-hover)] disabled:opacity-50"
             data-testid="join-button"
           >
+            <SignalMark size={16} motion={joining ? 'in-repeat' : undefined} />
             {joining ? 'Joining…' : 'Join the show'}
           </button>
         </div>

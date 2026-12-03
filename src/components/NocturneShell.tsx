@@ -3,6 +3,7 @@
 import Link from 'next/link';
 import { Wordmark } from '@/components/ui';
 import { ThemeToggle } from '@/components/ThemeToggle';
+import { useHeaderLogoMotion } from '@/components/ActiveRoomProvider';
 import type { ReactElement, ReactNode } from 'react';
 
 export interface NocturneShellProps {
@@ -20,6 +21,11 @@ export function NocturneShell({
   sidebar,
   bottomBar,
 }: NocturneShellProps): ReactElement {
+  // issue #352: this is the only header on screen for the whole
+  // connecting window (src/app/show/[id]/page.tsx:399 unmounts SiteHeader
+  // the moment the room takes over the page), so it echoes the signal-arc
+  // vocabulary too — see useHeaderLogoMotion's doc comment.
+  const { motion: logoMotion, playKey: logoPlayKey } = useHeaderLogoMotion();
   return (
     <div
       className="flex min-h-screen flex-col bg-[var(--color-bg)] text-[var(--color-text)]"
@@ -33,7 +39,7 @@ export function NocturneShell({
           href="/stations"
           className="flex min-h-touch min-w-touch items-center gap-2 text-[var(--color-text)]"
         >
-          <Wordmark compact />
+          <Wordmark compact motion={logoMotion} playKey={logoPlayKey} />
         </Link>
         <div className="flex items-center gap-2">
           <ThemeToggle />

@@ -9,6 +9,7 @@
 
 import { useCallback, useState } from 'react';
 import { useRouter } from 'next/navigation';
+import { useActiveRoomOptional } from '@/components/ActiveRoomProvider';
 
 interface StartResponse {
   space?: { id: string };
@@ -35,6 +36,7 @@ export function useStartShow(): UseStartShow {
   const router = useRouter();
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const { signalEcho } = useActiveRoomOptional() ?? {};
 
   const start = useCallback(
     async (spaceId?: string) => {
@@ -71,13 +73,16 @@ export function useStartShow(): UseStartShow {
             })
           );
         }
+        // The show exists and the studio is opening — the header logo
+        // echoes `signal-out` once (issue #352).
+        signalEcho?.('out');
         router.push(`/show/${encodeURIComponent(body.space.id)}`);
       } catch (err) {
         setError(err instanceof Error ? err.message : 'Could not start a show.');
         setBusy(false);
       }
     },
-    [busy, router]
+    [busy, router, signalEcho]
   );
 
   return { busy, error, start };

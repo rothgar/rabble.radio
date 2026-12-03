@@ -29,6 +29,11 @@ vi.mock('@/lib/bluesky-typeahead', () => ({
   ),
 }));
 
+const signalEchoMock = vi.fn();
+vi.mock('@/components/ActiveRoomProvider', () => ({
+  useActiveRoomOptional: () => ({ signalEcho: signalEchoMock }),
+}));
+
 import { CreateSpaceForm } from '@/components/CreateSpaceForm';
 
 const SPACE_ID = 'sp-create-now';
@@ -205,6 +210,8 @@ describe('<CreateSpaceForm />', () => {
       displayName: 'Host',
       avatarUrl: 'https://cdn.example/avatar.png',
     });
+    // issue #352: the header logo echoes `signal-out` once the studio opens.
+    expect(signalEchoMock).toHaveBeenCalledWith('out');
   });
 
   it('POSTs scheduledAt in schedule mode and navigates to /spaces', async () => {
@@ -236,6 +243,8 @@ describe('<CreateSpaceForm />', () => {
     expect(parsed.toISOString()).toBe(body.scheduledAt);
     // And there must be no join payload stored for scheduled spaces.
     expect(sessionStorage.getItem(`rabble_join_${SPACE_ID}`)).toBeNull();
+    // A scheduled show doesn't open a studio, so the header doesn't echo.
+    expect(signalEchoMock).not.toHaveBeenCalled();
   });
 
   describe('audience (issue #331)', () => {
@@ -321,7 +330,6 @@ describe('CreateSpaceForm submit button press/hover feedback (DESIGN.md Motion &
   it('gives the submit button hover/press transition classes', () => {
     render(<CreateSpaceForm />);
     const className = screen.getByTestId('submit-button').className;
-    expect(className).toContain('transition-colors');
-    expect(className).toContain('active:opacity-80');
+    expect(className).toContain('pressable');
   });
 });

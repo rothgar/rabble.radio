@@ -79,6 +79,7 @@ export function useStartShow(): UseStartShow {
         router.push(`/show/${encodeURIComponent(body.space.id)}`);
       } catch (err) {
         setError(err instanceof Error ? err.message : 'Could not start a show.');
+      } finally {
         setBusy(false);
       }
     },

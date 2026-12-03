@@ -76,6 +76,44 @@ describe('<StartShowButton />', () => {
     expect(signalEchoMock).not.toHaveBeenCalled();
   });
 
+  it('re-enables the button after a failed request so the host can retry', async () => {
+    global.fetch = vi.fn().mockResolvedValue({
+      ok: false,
+      status: 500,
+      json: async () => ({ error: 'token_failed', message: 'LiveKit is down' }),
+    }) as unknown as typeof fetch;
+
+    render(<StartShowButton />);
+    const button = screen.getByTestId('start-show-button');
+    fireEvent.click(button);
+    await waitFor(() =>
+      expect(screen.getByTestId('start-show-error')).toHaveTextContent('LiveKit is down')
+    );
+
+    expect(screen.getByTestId('start-show-button')).toBeEnabled();
+    expect(screen.getByTestId('start-show-button')).toHaveTextContent('Start a show');
+
+    fireEvent.click(screen.getByTestId('start-show-button'));
+    await waitFor(() => expect(global.fetch).toHaveBeenCalledTimes(2));
+  });
+
+  it('re-enables the button when the API answers without a space id', async () => {
+    global.fetch = vi.fn().mockResolvedValue({
+      ok: true,
+      status: 200,
+      json: async () => ({ message: 'no space came back' }),
+    }) as unknown as typeof fetch;
+
+    render(<StartShowButton />);
+    fireEvent.click(screen.getByTestId('start-show-button'));
+    await waitFor(() =>
+      expect(screen.getByTestId('start-show-error')).toHaveTextContent('no space came back')
+    );
+
+    expect(screen.getByTestId('start-show-button')).toBeEnabled();
+    expect(screen.getByTestId('start-show-button')).toHaveTextContent('Start a show');
+  });
+
   it('sends signed-out users to login', async () => {
     global.fetch = vi.fn().mockResolvedValue({
       ok: false,

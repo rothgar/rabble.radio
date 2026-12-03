@@ -165,6 +165,23 @@ internal fun isLastOnStage(holderRoom: RoomState): Boolean =
     holderRoom is RoomState.Connected && holderRoom.onAir && holderRoom.members.count { it.onStage } <= 1
 
 /**
+ * Whether leaving now deletes [show] instead of leaving it open to come back
+ * to: it has never gone on air (no session yet, and not `scheduled`, mirroring
+ * the LiveKit webhook's own delete condition from issue #429) and the host is
+ * the only one in the room. Takes precedence over [isLastOnStage], which only
+ * applies to a show that is currently live.
+ */
+internal fun deletesShowOnLeave(holderRoom: RoomState, show: Show?): Boolean =
+    holderRoom is RoomState.Connected &&
+        holderRoom.join.role == "host" &&
+        !holderRoom.onAir &&
+        show != null &&
+        show.sessionCount == 0 &&
+        show.status != "scheduled" &&
+        holderRoom.members.count { !it.isLocal } == 0 &&
+        holderRoom.anonymousListeners == 0
+
+/**
  * A reaction in flight. `origin` is the centre of the sender's avatar in
  * root coordinates (px); null when their tile is not on screen, in which
  * case it rises from the bottom centre.
@@ -526,6 +543,7 @@ fun ShowScreen(app: RabbleApp, showId: String, sessionVersion: Int, onLogin: () 
     val connectedRoom = room as? RoomState.Connected
     val selfOnStage = connectedRoom != null && connectedRoom.join.role != "audience"
     val lastOnStage = connectedRoom != null && connectedRoom.onAir && selfOnStage && connectedRoom.members.count { it.onStage } <= 1
+    val leaveDeletesShow = deletesShowOnLeave(room, (state as? ShowState.Ready)?.show)
 
     if (editing) {
         val show = (state as? ShowState.Ready)?.show
@@ -548,6 +566,7 @@ fun ShowScreen(app: RabbleApp, showId: String, sessionVersion: Int, onLogin: () 
                 Text(
                     when {
                         !selfOnStage -> stringResource(R.string.show_leave_body_listener)
+                        leaveDeletesShow -> stringResource(R.string.show_leave_body_deletes)
                         lastOnStage -> stringResource(R.string.show_leave_body_last_on_stage)
                         else -> stringResource(R.string.show_leave_body_stage)
                     }

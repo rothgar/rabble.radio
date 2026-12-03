@@ -43,6 +43,9 @@ struct ShowView: View {
         guard let connected = model.room.connected, connected.onStage else {
             return String(localized: "You'll stop listening and leave the room.")
         }
+        if connected.deletesShowOnLeave(for: model.show) {
+            return String(localized: "This show never went on air and you're the last one here. Leaving will delete it.")
+        }
         return connected.lastOnStage
             ? String(localized: "You're the last one on stage. Leaving will take the show off air.")
             : String(localized: "You'll leave the studio. The show stays open and you can come back from your shows list.")

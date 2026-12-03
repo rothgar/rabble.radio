@@ -63,6 +63,20 @@ struct ConnectedRoom {
     var raisedHands: [RoomMember] { members.filter { !$0.onStage && $0.handRaised } }
     /// We are on stage, on air, and the only one left — leaving would end the show.
     var lastOnStage: Bool { onAir && onStage && members.filter { $0.onStage }.count <= 1 }
+
+    /// Whether leaving now deletes `show` instead of leaving it open to come
+    /// back to: it has never gone on air (no session yet, and not
+    /// `scheduled`, mirroring the LiveKit webhook's own delete condition from
+    /// issue #429) and the host is the only one in the room. Takes
+    /// precedence over `lastOnStage`, which only applies to a show that is
+    /// currently live.
+    func deletesShowOnLeave(for show: Show?) -> Bool {
+        guard isHost, !onAir, let show else { return false }
+        return show.sessionCount == 0
+            && show.status != "scheduled"
+            && members.allSatisfy(\.isLocal)
+            && anonymousListeners == 0
+    }
 }
 
 enum RoomState {

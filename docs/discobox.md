@@ -347,9 +347,13 @@ passthrough route. `aperture-design` stays on Aperture directly.
 Delivery subagents ran on the local model (`CLAUDE_CODE_SUBAGENT_MODEL=
 qwen3.8-flash-next`) for a few hours on 2026-12-03 and were taken back off:
 the gr8 engine serving it (`vllm-system/lws/qwen38-flash-next.yaml` in
-homelab-flux) runs at most `SESS=8` sequences, re-prefills every turn (no
-prefix-cache hits; ~32k-token prompts, ~36 s to first token), so six boxes'
-parallel review subagents queued behind each other and stalled. Read its
+homelab-flux) runs at most `SESS=8` sequences (the engine's maximum) and then
+re-prefilled every turn (no prefix-cache hits; ~32k-token prompts, ~36 s to
+first token), so six boxes' parallel review subagents queued behind each other
+and stalled. Prefix reuse (`REUSE: "1"`, homelab-flux fa1ee97) has been on
+since: a 38k-token conversation's next turn went from 87 s to 9.6 s, with 24
+new tokens prefilled. Watch `vllm:prefix_cache_hits_total` against
+`vllm:prefix_cache_queries_total` before moving subagents back. Read its
 load from `/metrics` on the `qwen38-flash-next-api` service (Prometheus
 doesn't scrape it): `vllm:num_requests_running`, `g6:s2_queued`,
 `g6:s2_admission_stalls_total`.

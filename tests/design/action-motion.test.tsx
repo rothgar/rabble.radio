@@ -15,7 +15,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { describe, expect, it, beforeAll } from 'vitest';
 import { render } from '@testing-library/react';
-import { SignalMark } from '@/components/ui/SignalMark';
+import { SignalMark, SIGNAL_OFF_MS, SIGNAL_OUT_MS } from '@/components/ui/SignalMark';
 import { Monogram } from '@/components/ui/Logo';
 
 const root = join(__dirname, '..', '..');
@@ -77,5 +77,20 @@ describe('prefers-reduced-motion: no-preference', () => {
     render(<Monogram motion="out" />);
     const arc = document.querySelector('[data-anim="out"]');
     expect(computedAnimation(arc)).toContain('signal-out');
+  });
+
+  // issue #424: SIGNAL_OUT_MS/SIGNAL_OFF_MS (ui/SignalMark.tsx) are JS
+  // mirrors of --duration-signal-out/--duration-signal-off, read by a
+  // deferred navigation that can't read a CSS custom property without
+  // laying out an element first. Asserting against the real build output
+  // (not the source numbers) catches either side drifting from the other.
+  it("keeps SIGNAL_OUT_MS/SIGNAL_OFF_MS equal to the CSS durations they stand in for", () => {
+    render(<SignalMark motion="out" />);
+    const out = document.querySelector('[data-anim="out"][data-part="inner"]');
+    expect(computedAnimation(out)).toContain(`${SIGNAL_OUT_MS}ms`);
+
+    render(<SignalMark motion="off" />);
+    const off = document.querySelector('[data-anim="off"]');
+    expect(computedAnimation(off)).toContain(`${SIGNAL_OFF_MS}ms`);
   });
 });

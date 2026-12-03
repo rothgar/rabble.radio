@@ -556,14 +556,29 @@ the show's three moments: once for going on air or starting a show, once for
 joining or listening, and on repeat — the one allowed repeat, because it is
 a loading state that ends — while a room is connecting.
 
+The button pressed plays its own mark too, not only the header: Start a
+show and the create form's submit play `signal-out` from the button the
+instant it's pressed, alongside whichever echo the header logo plays, and
+wait to navigate only for the arc's remaining time, capped at
+`signal-out`'s own duration — long enough to see the motion, never longer
+than the motion itself, and never an idle wait with nothing on screen to
+justify it. Leaving through the persistent show bar plays the reversed
+`signal-out` (240ms, ease-in) the same way, and waits for it before the bar
+itself unmounts. The show page's Join/Listen controls already played their
+own mark on press before this (`in-repeat`, settling once connected) and
+don't navigate, so there is nothing for them to wait for.
+
 Honour `prefers-reduced-motion`: the pulse and float may stop, the reaction
 may simply appear and disappear, and the two action motions stop as well —
-their mark renders settled, not mid-animation. Press travel stays: it isn't
-vestibular motion, it's the acknowledgement of the touch itself. An offset
-between parts of a single mark (the signal arcs' inner/outer stagger) is the
-shape of that one motion, not the staggered fade-ins per section banned
-below. Animate `transform` and `opacity` only. No page-load reveals, no
-staggered fade-ins per section, no parallax.
+their mark renders settled, not mid-animation. The navigation wait above
+stops with them: a reduced-motion visitor never gets the arc, so pressing
+Start a show or submitting the create form navigates the instant the
+request succeeds. Press travel stays: it isn't vestibular motion, it's the
+acknowledgement of the touch itself. An offset between parts of a single
+mark (the signal arcs' inner/outer stagger) is the shape of that one motion,
+not the staggered fade-ins per section banned below. Animate `transform` and
+`opacity` only. No page-load reveals, no staggered fade-ins per section, no
+parallax.
 
 ## Voice & Content Strategy
 

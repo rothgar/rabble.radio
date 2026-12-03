@@ -7,9 +7,10 @@
 // ReminderToasts and the page-padding reservation), so this component just
 // reads it.
 
-import { describe, it, expect, vi, beforeEach } from 'vitest';
-import { render, screen, fireEvent } from '@testing-library/react';
+import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
+import { act, render, screen, fireEvent } from '@testing-library/react';
 import type { ActiveRoomSession } from '@/components/ActiveRoomProvider';
+import { SIGNAL_OFF_MS } from '@/components/ui/SignalMark';
 
 const leaveMock = vi.fn();
 let session: ActiveRoomSession | null = null;
@@ -20,6 +21,19 @@ vi.mock('@/components/ActiveRoomProvider', () => ({
 }));
 
 import { PersistentShowBar } from '@/components/PersistentShowBar';
+
+/** `reduced` false matches the real browser default (`no-preference`). */
+function stubMatchMedia(reduced: boolean): void {
+  vi.stubGlobal(
+    'matchMedia',
+    vi.fn().mockReturnValue({
+      matches: reduced,
+      media: '(prefers-reduced-motion: reduce)',
+      addEventListener: vi.fn(),
+      removeEventListener: vi.fn(),
+    })
+  );
+}
 
 function baseSession(overrides: Partial<ActiveRoomSession> = {}): ActiveRoomSession {
   return {
@@ -43,6 +57,12 @@ beforeEach(() => {
   session = null;
   barVisible = false;
   leaveMock.mockReset();
+  stubMatchMedia(false);
+});
+
+afterEach(() => {
+  vi.unstubAllGlobals();
+  vi.useRealTimers();
 });
 
 describe('<PersistentShowBar />', () => {
@@ -85,7 +105,43 @@ describe('<PersistentShowBar />', () => {
     );
   });
 
-  it('leaves the room when Leave is clicked', () => {
+  it('plays the reversed signal-out and waits for it before leaving (issue #424)', async () => {
+    vi.useFakeTimers();
+    session = baseSession();
+    barVisible = true;
+    render(<PersistentShowBar />);
+
+    fireEvent.click(screen.getByTestId('persistent-show-bar-leave'));
+    expect(leaveMock).not.toHaveBeenCalled();
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(SIGNAL_OFF_MS - 1);
+    });
+    expect(leaveMock).not.toHaveBeenCalled();
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(1);
+    });
+    expect(leaveMock).toHaveBeenCalledTimes(1);
+  });
+
+  it('ignores a second press while the arc is still playing, so leave() only ever fires once', async () => {
+    vi.useFakeTimers();
+    session = baseSession();
+    barVisible = true;
+    render(<PersistentShowBar />);
+
+    const button = screen.getByTestId('persistent-show-bar-leave');
+    fireEvent.click(button);
+    fireEvent.click(button);
+    fireEvent.click(button);
+
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(SIGNAL_OFF_MS);
+    });
+    expect(leaveMock).toHaveBeenCalledTimes(1);
+  });
+
+  it('leaves immediately under reduced motion, with no wait', () => {
+    stubMatchMedia(true);
     session = baseSession();
     barVisible = true;
     render(<PersistentShowBar />);

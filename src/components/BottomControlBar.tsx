@@ -4,7 +4,7 @@ import { useEffect, useRef, useState, type ReactElement } from 'react';
 import { createPortal } from 'react-dom';
 import { Hand, SignOut } from '@phosphor-icons/react';
 import { ReactionBar } from '@/components/ReactionBar';
-import { SignalMark, type SignalMotion } from '@/components/ui/SignalMark';
+import { SignalMark, SIGNAL_OFF_MS, type SignalMotion } from '@/components/ui/SignalMark';
 import { useActiveRoomOptional } from '@/components/ActiveRoomProvider';
 
 export type BottomControlRole = 'host' | 'speaker' | 'audience';
@@ -88,6 +88,18 @@ export function BottomControlBar({
     setOnAirAnim((prev) => ({ motion, key: (prev?.key ?? 0) + 1 }));
     if (onAir) signalEcho?.('out');
   }, [onAir, signalEcho]);
+  // `signal-out` reversed (`off`) is a one-shot retraction, not a rest
+  // state: it ends at opacity 0/scale 0.3 (a bare dot) and, with no reset,
+  // holds that frame forever (`animation-fill-mode: both`). Drop back to a
+  // motion-less render once the animation's own budget has elapsed, so the
+  // mark settles at its full, static state like every other rest moment.
+  useEffect(() => {
+    if (onAirAnim?.motion !== 'off') return;
+    const timer = setTimeout(() => {
+      setOnAirAnim((prev) => (prev?.motion === 'off' ? null : prev));
+    }, SIGNAL_OFF_MS);
+    return () => clearTimeout(timer);
+  }, [onAirAnim]);
 
   // Leaving is one tap on a bar people are already tapping, so it asks first.
   const [confirmLeave, setConfirmLeave] = useState(false);

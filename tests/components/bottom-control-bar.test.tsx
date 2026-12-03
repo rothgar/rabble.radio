@@ -4,9 +4,10 @@
 // keeps a 44px minimum touch target (min-h-touch).
 
 import { describe, it, expect, vi, beforeEach } from 'vitest';
-import { fireEvent, render, screen } from '@testing-library/react';
+import { act, fireEvent, render, screen } from '@testing-library/react';
 import { BottomControlBar } from '@/components/BottomControlBar';
 import { NocturneShell } from '@/components/NocturneShell';
+import { SIGNAL_OFF_MS } from '@/components/ui/SignalMark';
 
 const signalEchoMock = vi.fn();
 vi.mock('@/components/ActiveRoomProvider', () => ({
@@ -95,6 +96,23 @@ describe('<BottomControlBar />', () => {
     // Going off air doesn't echo to the header — the owner's addition
     // only names going on air.
     expect(signalEchoMock).not.toHaveBeenCalled();
+  });
+
+  it('issue #453: settles the on-air mark back to rest after going off air, instead of resting at the bare dot', () => {
+    vi.useFakeTimers();
+    const { container, rerender } = render(
+      <BottomControlBar role="host" {...baseProps()} onAir onToggleOnAir={vi.fn()} />
+    );
+
+    rerender(<BottomControlBar role="host" {...baseProps()} onAir={false} onToggleOnAir={vi.fn()} />);
+    expect(container.querySelector('[data-anim="off"]')).not.toBeNull();
+
+    act(() => {
+      vi.advanceTimersByTime(SIGNAL_OFF_MS + 100);
+    });
+    expect(container.querySelector('[data-anim="off"]')).toBeNull();
+
+    vi.useRealTimers();
   });
 
   it('anonymous listeners get a sign-in link instead of raise hand', () => {

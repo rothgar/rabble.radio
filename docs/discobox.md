@@ -354,6 +354,19 @@ window behind the OAuth login, and every tier answers HTTP 400. Symptom: a
 burst of `upstream_error (HTTP 400 Bad Request)` in the container log and a box
 stuck repeating the same turn.
 
+`switchyard-triage` also denies the WebSearch tool (`permissions.deny` in its
+`.claude/settings.json`). WebSearch sends Anthropic's built-in `web_search`
+tool, which Switchyard cannot encode for qwen's OpenAI chat wire format
+(`encode_openai_tools` in `switchyard-translation`, unchanged upstream as of
+2026-12-03): every such turn the judge sends to the efficient tier fails with
+HTTP 500 `lossy conversion rejected: MCP and provider tool encoding is not
+implemented`, and Claude Code retries it until it gives up. Triage, rebase and
+fix-ci don't need the web; research boxes run on `aperture-deliver`, whose
+Sonnet passthrough carries the tool unchanged, though a WebSearch from one of
+its qwen subagents would hit the same 500. Do not route a harness that
+needs WebSearch through the composite route, and keep the deny when recreating
+the config with `scripts/discobox-gateway-harness.sh`, which doesn't write it.
+
 What to compare before moving another job: triage comments and labels on the
 issues the experiment handled against the Sonnet-only ones before it, and the
 `routing.jsonl` share that stayed on the efficient tier. Upstream marks

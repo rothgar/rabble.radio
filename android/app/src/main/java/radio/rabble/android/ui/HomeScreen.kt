@@ -386,6 +386,9 @@ private fun StartShowCard(
             )
             if (signedIn) {
                 Button(onClick = { onStart(null) }, enabled = !starting, modifier = Modifier.fillMaxWidth().height(48.dp)) {
+                    // The show exists and the studio is opening: signal-out, once.
+                    SignalMark(moment = if (starting) SignalMoment.Out else SignalMoment.Quiet, size = 18.dp)
+                    Spacer(Modifier.width(8.dp))
                     Text(if (starting) stringResource(R.string.action_starting_ellipsis) else stringResource(R.string.action_start_a_show))
                 }
             } else {

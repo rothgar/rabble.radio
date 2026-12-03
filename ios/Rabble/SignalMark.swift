@@ -1,12 +1,19 @@
 import SwiftUI
 
 /// What the mark last answered — the signal-arc motion vocabulary (the
-/// design on rabble.radio#352, applied to Android/iOS by #403). Mirrors
-/// Android's `SignalMoment` (`ui/SignalMark.kt`); `.join` is the design's
-/// "signal-in" (`in` is a Swift keyword).
+/// design on rabble.radio#352, applied to Android/iOS by #403, corrected on
+/// #438 so a mark at rest never shows the bare dot). Mirrors Android's
+/// `SignalMoment` (`ui/SignalMark.kt`); `.join` is the design's "signal-in"
+/// (`in` is a Swift keyword). All four rest at the full mark — the dot is
+/// only ever a mid-animation moment.
 enum SignalMoment: Equatable {
     case quiet, out, join, reverse
 }
+
+/// The arc progress the mark settles at for `moment` — always the full mark
+/// (1), never the bare dot (0): a bare dot is only ever a frame inside an
+/// animation in progress, not where one comes to rest (#438).
+func signalArcRestingTarget(_ moment: SignalMoment) -> CGFloat { 1 }
 
 /// Durations, stagger and easing from the accepted design on rabble.radio#352; one keyframe shape, three uses.
 enum SignalMotionSpec {
@@ -39,19 +46,45 @@ func signalArcAlpha(_ progress: CGFloat) -> Double { Double(min(max(progress, 0)
 /// Sets `inner`/`outer` toward the arc progress for `moment` via `withAnimation`, or snaps straight
 /// there under `reduceMotion`. The connecting-state loop is handled separately (`.task` in
 /// `AnimatedMonogram`), since it needs an explicit repeat-with-gap, not a single tween.
+///
+/// `previousMoment` is what the mark last answered, for `.out`/`.join`'s own one-shot spring: a real
+/// transition into one of those still starts from the dot (#352's "you are transmitting"/"you are
+/// tuned in") even though the mark now rests at the full mark in between (#438) — only a moment
+/// actually changing into `.out`/`.join` counts; mounting straight into one (already live on page
+/// load) must not replay it, so callers pass the same value for both on that first call.
 @MainActor
 func updateSignalAnimation(
     moment: SignalMoment,
+    previousMoment: SignalMoment,
     reduceMotion: Bool,
     inner: Binding<CGFloat>,
     outer: Binding<CGFloat>
 ) {
+    let restingTarget = signalArcRestingTarget(moment)
     if reduceMotion {
-        let target: CGFloat = (moment == .out || moment == .join) ? 1 : 0
-        inner.wrappedValue = target
-        outer.wrappedValue = target
+        inner.wrappedValue = restingTarget
+        outer.wrappedValue = restingTarget
         return
     }
+    if previousMoment != moment, moment == .out || moment == .join {
+        // The snap to the dot and the spring back up to 1 have to land in separate
+        // SwiftUI render passes, or the two writes to the same state in one synchronous
+        // scope coalesce into a no-op against a rest value that's already 1 (#438's own
+        // review) — dispatch the spring to the next run loop turn so the snapped-to-dot
+        // value actually commits first.
+        inner.wrappedValue = 0
+        outer.wrappedValue = 0
+        DispatchQueue.main.async {
+            animateSignal(moment: moment, inner: inner, outer: outer)
+        }
+        return
+    }
+    animateSignal(moment: moment, inner: inner, outer: outer)
+}
+
+@MainActor
+private func animateSignal(moment: SignalMoment, inner: Binding<CGFloat>, outer: Binding<CGFloat>) {
+    let restingTarget = signalArcRestingTarget(moment)
     switch moment {
     case .out:
         withAnimation(SignalMotionSpec.outEasing.delay(SignalMotionSpec.outOuterDelay)) { outer.wrappedValue = 1 }
@@ -60,11 +93,11 @@ func updateSignalAnimation(
         withAnimation(SignalMotionSpec.inEasing.delay(SignalMotionSpec.inInnerDelay)) { inner.wrappedValue = 1 }
         withAnimation(SignalMotionSpec.inEasing.delay(SignalMotionSpec.inOuterDelay)) { outer.wrappedValue = 1 }
     case .reverse:
-        withAnimation(SignalMotionSpec.reverseEasing) { outer.wrappedValue = 0 }
-        withAnimation(SignalMotionSpec.reverseEasing) { inner.wrappedValue = 0 }
+        withAnimation(SignalMotionSpec.reverseEasing) { outer.wrappedValue = restingTarget }
+        withAnimation(SignalMotionSpec.reverseEasing) { inner.wrappedValue = restingTarget }
     case .quiet:
-        inner.wrappedValue = 0
-        outer.wrappedValue = 0
+        inner.wrappedValue = restingTarget
+        outer.wrappedValue = restingTarget
     }
 }
 
@@ -97,6 +130,7 @@ struct SignalMark: View {
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @State private var inner: CGFloat
     @State private var outer: CGFloat
+    @State private var lastMoment: SignalMoment
 
     private static let cropOrigin = CGPoint(x: 357.34, y: 146.52)
     private static let cropSize: CGFloat = 494.81
@@ -105,9 +139,10 @@ struct SignalMark: View {
         self.moment = moment
         self.size = size
         self.tint = tint
-        let target: CGFloat = (moment == .out || moment == .join) ? 1 : 0
+        let target = signalArcRestingTarget(moment)
         _inner = State(initialValue: target)
         _outer = State(initialValue: target)
+        _lastMoment = State(initialValue: moment)
     }
 
     var body: some View {
@@ -128,10 +163,12 @@ struct SignalMark: View {
         .frame(width: size, height: size)
         .accessibilityHidden(true)
         .onChange(of: moment, initial: true) { _, _ in
-            updateSignalAnimation(moment: moment, reduceMotion: reduceMotion, inner: $inner, outer: $outer)
+            updateSignalAnimation(moment: moment, previousMoment: lastMoment, reduceMotion: reduceMotion, inner: $inner, outer: $outer)
+            lastMoment = moment
         }
         .onChange(of: reduceMotion) { _, _ in
-            updateSignalAnimation(moment: moment, reduceMotion: reduceMotion, inner: $inner, outer: $outer)
+            updateSignalAnimation(moment: moment, previousMoment: lastMoment, reduceMotion: reduceMotion, inner: $inner, outer: $outer)
+            lastMoment = moment
         }
     }
 }
@@ -177,6 +214,7 @@ struct AnimatedMonogram: View {
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @State private var inner: CGFloat
     @State private var outer: CGFloat
+    @State private var lastMoment: SignalMoment
 
     /// What the connecting loop keys off: either changing restarts it (or stops it, under reduced motion).
     private struct ConnectingKey: Equatable { var connecting: Bool; var reduceMotion: Bool }
@@ -187,9 +225,10 @@ struct AnimatedMonogram: View {
         self.size = size
         self.letter = letter
         self.wave = wave
-        let target: CGFloat = (moment == .out || moment == .join) ? 1 : 0
+        let target = signalArcRestingTarget(moment)
         _inner = State(initialValue: target)
         _outer = State(initialValue: target)
+        _lastMoment = State(initialValue: moment)
     }
 
     var body: some View {
@@ -221,16 +260,17 @@ struct AnimatedMonogram: View {
         // them. Mirrors Android's single `LaunchedEffect(moment, connecting, reduceMotion)`, whose
         // reduceMotion branch runs first and unconditionally, whichever of the three triggered it.
         .onChange(of: moment, initial: true) { _, _ in
+            defer { lastMoment = moment }
             guard !connecting || reduceMotion else { return }
-            updateSignalAnimation(moment: moment, reduceMotion: reduceMotion, inner: $inner, outer: $outer)
+            updateSignalAnimation(moment: moment, previousMoment: lastMoment, reduceMotion: reduceMotion, inner: $inner, outer: $outer)
         }
         .onChange(of: connecting) { _, isConnecting in
             guard !isConnecting || reduceMotion else { return }
-            updateSignalAnimation(moment: moment, reduceMotion: reduceMotion, inner: $inner, outer: $outer)
+            updateSignalAnimation(moment: moment, previousMoment: moment, reduceMotion: reduceMotion, inner: $inner, outer: $outer)
         }
         .onChange(of: reduceMotion) { _, isReduced in
             guard !connecting || isReduced else { return }
-            updateSignalAnimation(moment: moment, reduceMotion: reduceMotion, inner: $inner, outer: $outer)
+            updateSignalAnimation(moment: moment, previousMoment: moment, reduceMotion: reduceMotion, inner: $inner, outer: $outer)
         }
         .task(id: ConnectingKey(connecting: connecting, reduceMotion: reduceMotion)) {
             guard connecting, !reduceMotion else { return }

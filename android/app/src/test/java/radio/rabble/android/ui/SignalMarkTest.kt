@@ -24,4 +24,14 @@ class SignalMarkTest {
         assertEquals(1f, signalArcAlpha(1.076f), 0f)
         assertEquals(0f, signalArcAlpha(-0.2f), 0f)
     }
+
+    // #438: a mark at rest must never show the bare dot — every moment settles at full.
+
+    @Test
+    fun `every moment rests at the full mark, never the bare dot`() {
+        assertEquals(1f, signalArcRestingTarget(SignalMoment.Quiet), 0f)
+        assertEquals(1f, signalArcRestingTarget(SignalMoment.Out), 0f)
+        assertEquals(1f, signalArcRestingTarget(SignalMoment.In), 0f)
+        assertEquals(1f, signalArcRestingTarget(SignalMoment.Reverse), 0f)
+    }
 }

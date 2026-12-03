@@ -66,7 +66,11 @@ commands yourself regardless.
   apps' screen conventions; load it before touching `android/` or `ios/`.
 - Issues that change how a screen looks load the `frontend-design` skill
   first (aesthetic direction) and `rabble-design-system` (the tokens and
-  layout rules it must respect).
+  layout rules it must respect). Design boxes also carry `apple-hig`, `material-design`,
+  `impeccable` and `web-design-guidelines`: they advise on platform
+  conventions and critique, but `DESIGN.md`, `rabble-design-system` and
+  `mobile-apps` win wherever they disagree (no stock Material colours or
+  system fonts in place of the brand's).
 - An issue labelled `idea` (the "Idea to research" template) is researched,
   not delivered: a `research-issue` worker posts a go / no-go /
   needs-decision comment and, on go, files the follow-up issues that are

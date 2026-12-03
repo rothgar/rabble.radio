@@ -27,10 +27,11 @@ import kotlinx.coroutines.launch
 
 /**
  * What the mark last answered — the signal-arc motion vocabulary (the
- * design on rabble.radio#352, applied to Android/iOS by #403): [Out] and
- * [In] spring the arcs out to the dot once, [Reverse] retracts them to a
- * bare dot, [Quiet] is the unanswered rest state before any of the three
- * moments has happened.
+ * design on rabble.radio#352, applied to Android/iOS by #403, corrected on
+ * #438 so a mark at rest never shows the bare dot): [Out] and [In] spring
+ * the arcs out once, [Reverse] settles them back, [Quiet] is the unanswered
+ * rest state before any of the three moments has happened. All four rest at
+ * the full mark — the dot is only ever a mid-animation moment.
  */
 enum class SignalMoment { Quiet, Out, In, Reverse }
 
@@ -69,6 +70,13 @@ internal fun signalArcScale(progress: Float): Float = progress.coerceAtLeast(0f)
 internal fun signalArcAlpha(progress: Float): Float = progress.coerceIn(0f, 1f)
 
 /**
+ * The arc progress the mark settles at for [moment] — always the full mark
+ * (1), never the bare dot (0): a bare dot is only ever a frame inside an
+ * animation in progress, not where one comes to rest (#438).
+ */
+internal fun signalArcRestingTarget(moment: SignalMoment): Float = 1f
+
+/**
  * Derives the mark's moment from a persistent on/off state (the on-air
  * toggle, "on stage", …): [SignalMoment.Out] while [active], [SignalMoment.Reverse]
  * on the transition to false, [SignalMoment.Quiet] before it has ever been true.
@@ -83,6 +91,9 @@ internal fun rememberSignalMoment(active: Boolean): SignalMoment {
     return moment
 }
 
+/** A plain mutable box `remember` can hold across recompositions without becoming observable state — writing it must never itself trigger a recomposition. */
+private class Ref<T>(var value: T)
+
 /**
  * Drives the inner/outer arc progress for [moment], or loops [SignalMoment.In] while [connecting]
  * (the one allowed repeat, because it is a loading state that ends). Respects
@@ -93,11 +104,18 @@ internal fun rememberSignalMoment(active: Boolean): SignalMoment {
 @Composable
 internal fun rememberSignalArcProgress(moment: SignalMoment, connecting: Boolean = false): SignalArcProgress {
     val reduceMotion = isReduceMotionEnabled()
-    val restingTarget = if (moment == SignalMoment.Out || moment == SignalMoment.In) 1f else 0f
+    val restingTarget = signalArcRestingTarget(moment)
     val inner = remember { Animatable(restingTarget) }
     val outer = remember { Animatable(restingTarget) }
+    val lastMoment = remember { Ref(moment) }
 
     LaunchedEffect(moment, connecting, reduceMotion) {
+        // A real Out/In transition still springs from the dot (#352's "you are
+        // transmitting"/"you are tuned in" motion) even though the mark now rests at
+        // the full mark in between (#438) — only a moment actually changing into Out/In
+        // counts; mounting straight into one (already live on page load) must not replay it.
+        val enteringSpring = moment != lastMoment.value && (moment == SignalMoment.Out || moment == SignalMoment.In)
+        lastMoment.value = moment
         if (reduceMotion) {
             inner.snapTo(restingTarget)
             outer.snapTo(restingTarget)
@@ -114,6 +132,10 @@ internal fun rememberSignalArcProgress(moment: SignalMoment, connecting: Boolean
                 delay(SignalMotionSpec.CONNECTING_GAP_MS.toLong())
             }
         }
+        if (enteringSpring) {
+            inner.snapTo(0f)
+            outer.snapTo(0f)
+        }
         when (moment) {
             SignalMoment.Out -> {
                 launch {
@@ -129,13 +151,13 @@ internal fun rememberSignalArcProgress(moment: SignalMoment, connecting: Boolean
             }
             SignalMoment.Reverse -> {
                 launch {
-                    outer.animateTo(0f, tween(SignalMotionSpec.REVERSE_DURATION_MS, 0, SignalMotionSpec.REVERSE_EASING))
+                    outer.animateTo(restingTarget, tween(SignalMotionSpec.REVERSE_DURATION_MS, 0, SignalMotionSpec.REVERSE_EASING))
                 }
-                inner.animateTo(0f, tween(SignalMotionSpec.REVERSE_DURATION_MS, 0, SignalMotionSpec.REVERSE_EASING))
+                inner.animateTo(restingTarget, tween(SignalMotionSpec.REVERSE_DURATION_MS, 0, SignalMotionSpec.REVERSE_EASING))
             }
             SignalMoment.Quiet -> {
-                inner.snapTo(0f)
-                outer.snapTo(0f)
+                inner.snapTo(restingTarget)
+                outer.snapTo(restingTarget)
             }
         }
     }

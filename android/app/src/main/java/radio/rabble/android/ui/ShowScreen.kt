@@ -832,7 +832,29 @@ fun ShowScreen(app: RabbleApp, showId: String, sessionVersion: Int, onLogin: () 
                         Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = stringResource(R.string.back))
                     }
                 },
-                title = { Text((state as? ShowState.Ready)?.show?.title ?: stringResource(R.string.show_title_fallback), maxLines = 1, overflow = TextOverflow.Ellipsis) },
+                title = {
+                    // The header echoes the show going on/off air once, alongside the on-air
+                    // button's own mark, and repeats signal-in while this listener's own join is
+                    // connecting. Mounted only once the show has actually loaded, so its first
+                    // composition's `active` is the real isLive value — composing it earlier, while
+                    // the show is still loading, would seed it from a placeholder `false` and play
+                    // a spurious signal-out the moment the real (already-live) value arrived.
+                    val known = (state as? ShowState.Ready)?.show?.isLive ?: connectedRoom?.onAir
+                    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        if (known != null) {
+                            val onAirNow = connectedRoom?.onAir ?: known
+                            val headerMoment = rememberSignalMoment(active = onAirNow)
+                            AnimatedMonogram(moment = headerMoment, connecting = room is RoomState.Joining, size = 24.dp)
+                        } else {
+                            Monogram(size = 24.dp)
+                        }
+                        Text(
+                            (state as? ShowState.Ready)?.show?.title ?: stringResource(R.string.show_title_fallback),
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                        )
+                    }
+                },
             )
         },
         bottomBar = {
@@ -1105,6 +1127,8 @@ private fun RoomPanel(
 ) {
     val onDescription = stringResource(R.string.state_on)
     val offDescription = stringResource(R.string.state_off)
+    // "you are tuned in": fires once, the moment the join/listen button is pressed.
+    var joinTapped by remember { mutableStateOf(false) }
     Card {
         Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
             when (room) {
@@ -1216,7 +1240,11 @@ private fun RoomPanel(
                             color = RabbleColors.TextSecondary,
                         )
                         Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                            Button(onClick = onJoin, modifier = Modifier.weight(1f).height(48.dp)) { Text(stringResource(R.string.action_listen)) }
+                            Button(onClick = { joinTapped = true; onJoin() }, modifier = Modifier.weight(1f).height(48.dp)) {
+                                SignalMark(moment = if (joinTapped) SignalMoment.In else SignalMoment.Quiet, size = 18.dp)
+                                Spacer(Modifier.width(8.dp))
+                                Text(stringResource(R.string.action_listen))
+                            }
                             OutlinedButton(onClick = onLogin, modifier = Modifier.weight(1f).height(48.dp)) { Text(stringResource(R.string.action_sign_in)) }
                         }
                     } else {
@@ -1224,7 +1252,11 @@ private fun RoomPanel(
                             if (show.isLive) stringResource(R.string.show_join_live_body) else stringResource(R.string.show_join_offair_body),
                             color = RabbleColors.TextSecondary,
                         )
-                        Button(onClick = onJoin, modifier = Modifier.fillMaxWidth().height(48.dp)) { Text(stringResource(R.string.action_join)) }
+                        Button(onClick = { joinTapped = true; onJoin() }, modifier = Modifier.fillMaxWidth().height(48.dp)) {
+                            SignalMark(moment = if (joinTapped) SignalMoment.In else SignalMoment.Quiet, size = 18.dp)
+                            Spacer(Modifier.width(8.dp))
+                            Text(stringResource(R.string.action_join))
+                        }
                     }
                 }
                 RoomState.Joining -> Text(stringResource(R.string.status_connecting_ellipsis), color = RabbleColors.TextSecondary)
@@ -1259,6 +1291,8 @@ private fun RoomPanel(
                                 contentColor = RabbleColors.Text,
                             ),
                         ) {
+                            SignalMark(moment = rememberSignalMoment(active = room.onAir), size = 20.dp)
+                            Spacer(Modifier.width(8.dp))
                             Text(
                                 when {
                                     room.stageBusy -> stringResource(R.string.action_working_ellipsis)

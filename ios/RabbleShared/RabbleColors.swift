@@ -15,6 +15,10 @@ enum RabbleColors {
     static let textSecondary = dynamic(0x3D6472, 0xB9D1D8)
     static let textTertiary = dynamic(0x537079, 0x98B5BE)
     static let textOnInk = dynamic(0xF1FAEE, 0x073B4C)
+    /// Fixed white, never flips: pairs with `accent`/`live`, which are themselves fixed (or near-fixed)
+    /// across appearances, unlike `ink`, which `textOnInk` pairs with. Mirrors DESIGN.md's on-primary
+    /// (#ffffff) and Android's M3 `onPrimary = Color.White` in both color schemes.
+    static let textOnAccent = Color(UIColor(hex: 0xFFFFFF))
     static let accent = dynamic(0xE32231, 0xE32231)        // Rebel Red
     static let accentHover = dynamic(0xBA2935, 0xF0515D)
     static let accentMuted = dynamic(0xE63946, 0xE63946, lightAlpha: 0.12, darkAlpha: 0.18)

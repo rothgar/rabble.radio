@@ -1178,6 +1178,25 @@ to edge.
   reaction's visual branch should be pinned for its
   lifetime instead of re-read live.
 
+## android/.../ui/SignalMark.kt + ios/Rabble/SignalMark.swift (reduce-motion toggled mid-loop)
+
+- Same family of bug as the reaction chip above, in the signal-arc
+  connecting loop (issue #403): the loop's own restart condition is keyed
+  on `reduceMotion` along with `moment`/`connecting`, so reduce motion
+  being on has to beat loop ownership in *every* guard that otherwise
+  defers to the loop, not just the one on `reduceMotion`'s own change — a
+  `moment` or `connecting` change that lands while reduce motion is
+  already on needs to snap too, or the arcs freeze wherever the loop left
+  them. Android's single `LaunchedEffect(moment, connecting, reduceMotion)`
+  handles this for free (the `if (reduceMotion)` branch runs first,
+  unconditionally, whichever of the three changed); iOS's `.task(id:)`-based
+  loop needed the same `!connecting || reduceMotion`-shaped guard (or
+  `|| isReduced`/`|| isConnecting` for the two onChanges reacting to their
+  own parameter) on all three of its `onChange(of:)` handlers, since its
+  task and its settle-on-stop `onChange`s are separate. Any future loop
+  built the iOS way should check this against every one of its guards, not
+  just the obvious one.
+
 ## ios/RabbleWidgets/RabbleLiveActivityWidget.swift (RabbleSpeakerAvatar duplicates Theme.swift's Avatar)
 
 - `RabbleSpeakerAvatar` (issue #285) re-implements `Theme.swift`'s `Avatar` —

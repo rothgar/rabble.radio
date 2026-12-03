@@ -202,10 +202,18 @@ struct HomeView: View {
                 .font(RabbleFont.style(.caption))
                 .foregroundStyle(RabbleColors.textSecondary)
             if me != nil {
-                Button(starting ? "Starting…" : "Start a show") { startShow() }
-                    .buttonStyle(.borderedProminent)
-                    .disabled(starting)
-                    .wideButton()
+                Button {
+                    startShow()
+                } label: {
+                    // The show exists and the studio is opening: signal-out, once.
+                    HStack(spacing: 8) {
+                        SignalMark(moment: starting ? .out : .quiet, size: 18, tint: RabbleColors.textOnAccent)
+                        Text(starting ? "Starting…" : "Start a show")
+                    }
+                }
+                .buttonStyle(.borderedProminent)
+                .disabled(starting)
+                .wideButton()
             } else {
                 Button("Sign in to start a show") { showLogin = true }
                     .buttonStyle(.bordered)

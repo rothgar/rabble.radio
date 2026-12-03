@@ -87,6 +87,22 @@ struct ShowView: View {
                 if model.isHost && !onAir { Button("Edit") { model.editing = true } }
                 FeedbackButton(showId: model.showId)
             }
+            // The header echoes the show going on/off air once, alongside the on-air button's own
+            // mark, and repeats signal-in while this listener's own join is connecting. Mounted
+            // only once the show has actually loaded, so its first composition's `active` is the
+            // real isLive value — mounting it earlier, while the show is still loading, would seed
+            // it from a placeholder `false` and play a spurious signal-out the moment the real
+            // (already-live) value arrived.
+            ToolbarItem(placement: .principal) {
+                HStack(spacing: 8) {
+                    if model.show != nil {
+                        ActiveAnimatedMonogram(active: onAir, connecting: model.room.isJoining, size: 24)
+                    } else {
+                        Monogram(size: 24)
+                    }
+                    Text(model.show?.title ?? String(localized: "Show")).lineLimit(1)
+                }
+            }
         }
         .alert("Leave the show?", isPresented: $model.confirmLeave) {
             Button("Stay", role: .cancel) {}
@@ -346,7 +362,8 @@ private struct RoomPanel: View {
     @ObservedObject var model: ShowModel
     let show: Show
     let onLogin: () -> Void
-
+    /// "you are tuned in": fires once, the moment the join/listen button is pressed.
+    @State private var joinTapped = false
     var body: some View {
         VStack(alignment: .leading, spacing: 12) {
             switch model.room {
@@ -461,8 +478,17 @@ private struct RoomPanel: View {
             Text("Listen without an account. You count toward the listener total but stay invisible; sign in to take the stage.")
                 .foregroundStyle(RabbleColors.textSecondary)
             HStack(spacing: 8) {
-                Button("Listen") { model.joinShow() }.buttonStyle(.borderedProminent).wideButton()
-                    .accessibilityIdentifier("room-join-button")
+                Button {
+                    joinTapped = true
+                    model.joinShow()
+                } label: {
+                    HStack(spacing: 8) {
+                        SignalMark(moment: joinTapped ? .join : .quiet, size: 18, tint: RabbleColors.textOnAccent)
+                        Text("Listen")
+                    }
+                }
+                .buttonStyle(.borderedProminent).wideButton()
+                .accessibilityIdentifier("room-join-button")
                 Button("Sign in", action: onLogin).buttonStyle(.bordered).wideButton()
             }
         } else {
@@ -470,8 +496,17 @@ private struct RoomPanel: View {
                  ? "The show is on air. Joining puts you in the audience."
                  : "The host is off air. You can join and wait in the studio; audio starts when they go on air.")
                 .foregroundStyle(RabbleColors.textSecondary)
-            Button("Join") { model.joinShow() }.buttonStyle(.borderedProminent).wideButton()
-                .accessibilityIdentifier("room-join-button")
+            Button {
+                joinTapped = true
+                model.joinShow()
+            } label: {
+                HStack(spacing: 8) {
+                    SignalMark(moment: joinTapped ? .join : .quiet, size: 18, tint: RabbleColors.textOnAccent)
+                    Text("Join")
+                }
+            }
+            .buttonStyle(.borderedProminent).wideButton()
+            .accessibilityIdentifier("room-join-button")
         }
     }
 
@@ -493,11 +528,18 @@ private struct RoomPanel: View {
             Text(notice).font(RabbleFont.style(.caption)).foregroundStyle(RabbleColors.textSecondary)
         }
         if room.isHost {
-            Button(room.stageBusy ? "Working…" : (room.onAir ? "Go off air" : "Go on air")) { model.setOnAir(!room.onAir) }
-                .buttonStyle(.borderedProminent)
-                .tint(room.onAir ? RabbleColors.surfaceRaised : RabbleColors.live)
-                .disabled(room.stageBusy)
-                .wideButton(height: 52)
+            Button {
+                model.setOnAir(!room.onAir)
+            } label: {
+                HStack(spacing: 8) {
+                    SignalActiveMark(active: room.onAir, size: 20, tint: room.onAir ? RabbleColors.ink : RabbleColors.textOnAccent)
+                    Text(room.stageBusy ? "Working…" : (room.onAir ? "Go off air" : "Go on air"))
+                }
+            }
+            .buttonStyle(.borderedProminent)
+            .tint(room.onAir ? RabbleColors.surfaceRaised : RabbleColors.live)
+            .disabled(room.stageBusy)
+            .wideButton(height: 52)
         }
         if room.onStage {
             HStack(spacing: 8) {

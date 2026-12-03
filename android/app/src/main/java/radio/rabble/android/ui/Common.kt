@@ -99,21 +99,28 @@ fun ErrorPanel(message: String, onRetry: () -> Unit) {
 private const val MONOGRAM_LETTER_PATH =
     "M268,246 L436,246 L436,505 L522,505 L693,697 L756,716 L756,779 L612,779 L452,582 L436,582 " +
         "L436,705 L478,717 L478,779 L268,779 L268,717 L313,705 L313,318 L268,306 Z"
-private val MONOGRAM_WAVE_ARCS = listOf(
+
+/** The two wave arcs, inner first: concentric with [MONOGRAM_WAVE_DOT_CENTER], same order as
+ * `SignalMark` (`ui/SignalMark.kt`) animates them for the signal-arc motion vocabulary. */
+internal val MONOGRAM_WAVE_ARCS = listOf(
     "M477.07,283.94 A167.20,167.20 0 0,1 617.53,513.13",
     "M472.09,175.77 A274.90,274.90 0 0,1 684.90,612.08",
 )
-private val monogramLetter by lazy { PathParser().parsePathString(MONOGRAM_LETTER_PATH).toPath() }
-private val monogramWaves by lazy { MONOGRAM_WAVE_ARCS.map { PathParser().parsePathString(it).toPath() } }
+internal val MONOGRAM_WAVE_DOT_CENTER = Offset(462.5f, 450.5f)
+internal const val MONOGRAM_WAVE_DOT_RADIUS = 79.5f
+internal const val MONOGRAM_WAVE_STROKE_WIDTH = 58.5f
+
+internal val monogramLetter by lazy { PathParser().parsePathString(MONOGRAM_LETTER_PATH).toPath() }
+internal val monogramWaves by lazy { MONOGRAM_WAVE_ARCS.map { PathParser().parsePathString(it).toPath() } }
 
 @Composable
 fun Monogram(size: Dp = 28.dp, letter: Color = RabbleColors.Ink, wave: Color = RabbleColors.Accent) {
     Canvas(Modifier.size(size)) {
         scale(this.size.width / 1024f, this.size.width / 1024f, pivot = Offset.Zero) {
             drawPath(monogramLetter, color = letter)
-            drawCircle(wave, radius = 79.5f, center = Offset(462.5f, 450.5f))
+            drawCircle(wave, radius = MONOGRAM_WAVE_DOT_RADIUS, center = MONOGRAM_WAVE_DOT_CENTER)
             for (arc in monogramWaves) {
-                drawPath(arc, color = wave, style = Stroke(width = 58.5f, cap = StrokeCap.Round))
+                drawPath(arc, color = wave, style = Stroke(width = MONOGRAM_WAVE_STROKE_WIDTH, cap = StrokeCap.Round))
             }
         }
     }

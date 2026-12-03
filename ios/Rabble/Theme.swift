@@ -89,14 +89,30 @@ struct Monogram: View {
     var letter: Color = RabbleColors.ink
     var wave: Color = RabbleColors.accent
 
-    private static let letterPoints: [CGPoint] = [
+    static let letterPoints: [CGPoint] = [
         CGPoint(x: 268, y: 246), CGPoint(x: 436, y: 246), CGPoint(x: 436, y: 505), CGPoint(x: 522, y: 505),
         CGPoint(x: 693, y: 697), CGPoint(x: 756, y: 716), CGPoint(x: 756, y: 779), CGPoint(x: 612, y: 779),
         CGPoint(x: 452, y: 582), CGPoint(x: 436, y: 582), CGPoint(x: 436, y: 705), CGPoint(x: 478, y: 717),
         CGPoint(x: 478, y: 779), CGPoint(x: 268, y: 779), CGPoint(x: 268, y: 717), CGPoint(x: 313, y: 705),
         CGPoint(x: 313, y: 318), CGPoint(x: 268, y: 306),
     ]
-    private static let dotCenter = CGPoint(x: 462.5, y: 450.5)
+    static let dotCenter = CGPoint(x: 462.5, y: 450.5)
+    static let dotRadius: CGFloat = 79.5
+    static let waveStrokeWidth: CGFloat = 58.5
+
+    /// The two wave arcs, inner first: concentric with [dotCenter], same order `SignalMark`
+    /// (`SignalMark.swift`) animates them in for the signal-arc motion vocabulary.
+    static func innerWave() -> Path {
+        var p = Path()
+        p.addArc(center: dotCenter, radius: 167.2, startAngle: .degrees(-85), endAngle: .degrees(22), clockwise: false)
+        return p
+    }
+
+    static func outerWave() -> Path {
+        var p = Path()
+        p.addArc(center: dotCenter, radius: 274.9, startAngle: .degrees(-88), endAngle: .degrees(36), clockwise: false)
+        return p
+    }
 
     var body: some View {
         Canvas { ctx, bounds in
@@ -106,13 +122,11 @@ struct Monogram: View {
             letterPath.addLines(Self.letterPoints)
             letterPath.closeSubpath()
             ctx.fill(letterPath, with: .color(letter))
-            let dot = Path(ellipseIn: CGRect(x: Self.dotCenter.x - 79.5, y: Self.dotCenter.y - 79.5, width: 159, height: 159))
+            let dot = Path(ellipseIn: CGRect(x: Self.dotCenter.x - Self.dotRadius, y: Self.dotCenter.y - Self.dotRadius, width: Self.dotRadius * 2, height: Self.dotRadius * 2))
             ctx.fill(dot, with: .color(wave))
-            var waves = Path()
-            waves.addArc(center: Self.dotCenter, radius: 167.2, startAngle: .degrees(-85), endAngle: .degrees(22), clockwise: false)
-            waves.move(to: CGPoint(x: 472.09, y: 175.77))
-            waves.addArc(center: Self.dotCenter, radius: 274.9, startAngle: .degrees(-88), endAngle: .degrees(36), clockwise: false)
-            ctx.stroke(waves, with: .color(wave), style: StrokeStyle(lineWidth: 58.5, lineCap: .round))
+            var waves = Self.innerWave()
+            waves.addPath(Self.outerWave())
+            ctx.stroke(waves, with: .color(wave), style: StrokeStyle(lineWidth: Self.waveStrokeWidth, lineCap: .round))
         }
         .frame(width: size, height: size)
         .accessibilityHidden(true)

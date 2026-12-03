@@ -37,7 +37,10 @@ function Row({
       className="flex items-center gap-3 rounded-[var(--radius-md)] border border-[var(--color-divider)] bg-[var(--color-surface)] p-3"
       data-testid={`audience-row-${member.identity}`}
     >
-      <div className="flex h-9 w-9 shrink-0 items-center justify-center overflow-hidden rounded-full bg-[var(--color-ink)] ring-1 ring-[var(--color-border)]">
+      <div
+        className="flex h-9 w-9 shrink-0 items-center justify-center overflow-hidden rounded-full bg-[var(--color-ink)] ring-1 ring-[var(--color-border)]"
+        data-testid={`audience-row-avatar-${member.identity}`}
+      >
         {member.avatarUrl && !broken ? (
           // eslint-disable-next-line @next/next/no-img-element
           <img

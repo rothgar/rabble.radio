@@ -37,6 +37,20 @@ describe('AudienceRows', () => {
     expect(onInvite).toHaveBeenCalledWith('did:plc:b');
   });
 
+  it('gives each row an avatar test id a reaction chip can anchor to (#383)', () => {
+    render(
+      <AudienceRows
+        audience={audience}
+        invitedSet={new Set()}
+        onInvite={() => undefined}
+        {...shareProps}
+      />
+    );
+    for (const member of audience) {
+      expect(screen.getByTestId(`audience-row-avatar-${member.identity}`)).toBeInTheDocument();
+    }
+  });
+
   it('omits the raised-hands group when nobody has a hand up', () => {
     render(
       <AudienceRows

@@ -1521,6 +1521,16 @@ internal fun reactionMotion(progress: Float, reduceMotion: Boolean): ReactionMot
 }
 
 /**
+ * How far left of the avatar's x-centre the chip's box should sit so the
+ * chip itself — [chipWidthDp] wide, measured, not guessed — ends up
+ * centred there. Pulled out of [FloatingReaction] beside [reactionMotion]
+ * because the chip's width is exactly what last went stale here (#383): it
+ * was a hardcoded offset sized for the old name+avatar pill, left behind
+ * when the chip shrank to the bare emoji.
+ */
+internal fun reactionChipXOffset(chipWidthDp: Float): Float = -chipWidthDp / 2f
+
+/**
  * An emoji rising from the top of someone's avatar in the people panel and
  * fading out, like the web room. Positions are root px, converted back to
  * dp for the offset modifier.
@@ -1536,11 +1546,16 @@ private fun FloatingReaction(item: FloatingEmoji, overlayOrigin: Offset, overlay
     val scale = motion.scale
     val drift = (item.jitter * motion.motion).dp
     val density = LocalDensity.current
+    // Starts at 0 for the chip's first frame, before onGloballyPositioned below
+    // has measured it; that frame renders at alpha ~0 (reactionMotion's pop-in),
+    // so the brief, uncentred offset it produces is not visible.
+    var chipWidthPx by remember(item.id) { mutableStateOf(0) }
     val chip: @Composable () -> Unit = {
         Row(
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(6.dp),
             modifier = Modifier
+                .onGloballyPositioned { chipWidthPx = it.size.width }
                 .alpha(alpha)
                 .scale(scale)
                 .clip(RoundedCornerShape(999.dp))
@@ -1561,7 +1576,8 @@ private fun FloatingReaction(item: FloatingEmoji, overlayOrigin: Offset, overlay
         val xDp = with(density) { (origin.x - overlayOrigin.x).toDp() }
         val room = (yDp - 60.dp).coerceAtMost(220.dp)
         val rise = room * motion.motion
-        Box(Modifier.offset(x = xDp - 70.dp + drift, y = yDp - 56.dp - rise)) { chip() }
+        val chipWidthDp = with(density) { chipWidthPx.toDp() }
+        Box(Modifier.offset(x = xDp + reactionChipXOffset(chipWidthDp.value).dp + drift, y = yDp - 56.dp - rise)) { chip() }
     } else {
         val rise = (motion.motion * 260).dp
         Box(Modifier.fillMaxSize(), contentAlignment = Alignment.BottomCenter) {

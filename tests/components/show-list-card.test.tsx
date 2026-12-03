@@ -21,12 +21,13 @@ function show(overrides: Partial<PublicSpace>): PublicSpace {
 }
 
 describe('actionFor', () => {
-  it('picks Listen, Replay, Notify me or Open', () => {
+  it('picks Listen, Replay, Join or Notify me', () => {
     expect(actionFor(show({ isLive: true, status: 'live' }))).toMatchObject({ label: 'Listen', href: '/show/sp1?listen=1' });
     expect(actionFor(show({ replay: { recordingId: 'r', audioUrl: '/a', contentType: 'audio/mp4', startedAt: '', endedAt: null, durationSeconds: null, sizeBytes: null } }))).toMatchObject({ label: 'Replay' });
     expect(actionFor(show({ status: 'scheduled' }))).toMatchObject({ label: 'Notify me' });
     expect(actionFor(show({ status: 'scheduled', reminded: true }))).toMatchObject({ label: 'Notifying you' });
-    expect(actionFor(show({}))).toMatchObject({ label: 'Notify me', kind: 'notify' });
+    // Default status is 'active' (off air): Join, not Notify me (issue #380).
+    expect(actionFor(show({}))).toMatchObject({ label: 'Join', kind: 'join' });
     expect(actionFor(show({ status: 'ended' }))).toMatchObject({ label: 'Notify me' });
   });
 });

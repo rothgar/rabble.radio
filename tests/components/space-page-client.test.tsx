@@ -317,23 +317,77 @@ describe('SpacePageClient scheduled and replay branches', () => {
     expect(screen.getByTestId('add-to-calendar')).toBeTruthy();
   });
 
-  it('offers Notify me and a quiet studio link instead of Join on an off-air show', () => {
+  it('offers Join instead of Notify me on an off-air show (issue #380)', () => {
     const { unmount } = renderPage(
       <SpacePageClient {...baseProps()} isHost={false} isLive={false} status="active" reminded={false} />
     );
     expect(screen.getByTestId('space-off-air')).toBeTruthy();
-    expect(screen.getByTestId('notify-me-button')).toBeTruthy();
+    expect(screen.getByTestId('join-button').textContent).toMatch(/join/i);
     expect(screen.getByTestId('follow-host-button')).toBeTruthy();
-    expect(screen.queryByTestId('join-button')).toBeNull();
-    expect(screen.getByTestId('enter-studio').textContent).toMatch(/enter the studio/i);
+    expect(screen.queryByTestId('notify-me-button')).toBeNull();
+    expect(screen.queryByTestId('enter-studio')).toBeNull();
     expect(screen.queryByTestId('add-to-calendar')).toBeNull();
     unmount();
+    const { unmount: unmountAnon } = renderPage(
+      <SpacePageClient {...baseProps()} isAuthenticated={false} isHost={false} isLive={false} status="active" reminded={false} />
+    );
+    expect(screen.getByTestId('space-off-air')).toBeTruthy();
+    expect(screen.getByTestId('join-button')).toBeTruthy();
+    unmountAnon();
     renderPage(
       <SpacePageClient {...baseProps()} isAuthenticated={false} isHost={false} isLive={false} status="ended" reminded={false} />
     );
     expect(screen.getByTestId('space-off-air')).toBeTruthy();
     expect(screen.queryByTestId('enter-studio')).toBeNull();
     expect(screen.queryByTestId('join-button')).toBeNull();
+  });
+
+  it('lets an anonymous listener join an off-air show early and wait for it to go live (issue #380)', async () => {
+    global.fetch = vi.fn(
+      async (input: RequestInfo | URL, init?: RequestInit) => {
+        const url = typeof input === 'string' ? input : input.toString();
+        if (url.endsWith('/join') && init?.method === 'POST') {
+          return {
+            ok: true,
+            status: 200,
+            json: async () => ({
+              token: 'jwt-token',
+              wsUrl: 'wss://livekit.example.com',
+              role: 'audience',
+              roomName: 'space-room',
+              identity: 'anon:123',
+              handle: '',
+              displayName: null,
+              avatarUrl: null,
+              anonymous: true,
+              onAir: false,
+            }),
+          } as unknown as Response;
+        }
+        return {
+          ok: true,
+          status: 200,
+          json: async () => ({ posts: [] }),
+        } as unknown as Response;
+      }
+    ) as unknown as typeof fetch;
+
+    renderPage(
+      <SpacePageClient
+        {...baseProps()}
+        isAuthenticated={false}
+        isHost={false}
+        isLive={false}
+        status="active"
+        reminded={false}
+      />
+    );
+
+    fireEvent.click(screen.getByTestId('join-button'));
+
+    await waitFor(() => {
+      expect(screen.getByTestId('space-room')).toBeInTheDocument();
+    });
   });
 
   it('offers a Tip button alongside Follow on an off-air show', () => {
@@ -373,7 +427,7 @@ describe('SpacePageClient scheduled and replay branches', () => {
         reminded={false}
       />
     );
-    expect(screen.getByTestId('notify-me-button')).toBeTruthy();
+    expect(screen.getByTestId('join-button')).toBeTruthy();
     expect(screen.queryByTestId('follow-host-button')).toBeNull();
     expect(screen.queryByTestId('follow-host-signin')).toBeNull();
   });
@@ -475,11 +529,11 @@ describe('SpacePageClient button press/hover feedback (DESIGN.md Motion & Micro-
     expect(className).toContain('active:opacity-80');
   });
 
-  it('gives the "Invited to the stage? Enter the studio" link hover/press transition classes', () => {
+  it('gives the off-air "Join" button hover/press transition classes', () => {
     renderPage(
       <SpacePageClient {...baseProps()} isHost={false} isLive={false} status="active" reminded={false} />
     );
-    const className = screen.getByTestId('enter-studio').className;
+    const className = screen.getByTestId('join-button').className;
     expect(className).toContain('transition-colors');
     expect(className).toContain('active:opacity-80');
   });

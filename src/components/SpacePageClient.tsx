@@ -475,11 +475,16 @@ export function SpacePageClient({
     );
   }
 
-  // Scheduled, or just off air: nothing to listen to yet, so everyone but the
-  // host gets "Notify me". Signed-in guests the host wants on stage before
-  // going on air can still slip into the studio through the quiet link.
+  // Scheduled: nothing to listen to yet, so everyone but the host gets
+  // "Notify me". Off air (created, not yet broadcasting): a reminder won't
+  // fire any sooner, so every listener — anonymous included — gets a Join
+  // button instead, putting them in the audience ready for the moment the
+  // host goes on air (issue #380). This replaces the old host-invited
+  // "Enter the studio" link (c4109072): the backend already treated both
+  // the same way, an audience token with canSubscribe:false pre-air.
   if (!isHost && !live) {
     const scheduled = status === 'scheduled';
+    const offAir = status === 'active';
     return (
       <section
         className="flex flex-col gap-3 rounded-[var(--radius-md)] border border-[var(--color-divider)] bg-[var(--color-surface)] p-4 text-sm text-[var(--color-text)] sm:p-6"
@@ -488,7 +493,9 @@ export function SpacePageClient({
         <p>
           {scheduled
             ? `This show hasn't started yet${scheduledAt ? ` — it is planned for ${new Date(scheduledAt).toLocaleString()}` : ''}.`
-            : 'The host is off air right now. Get notified the moment they go live.'}
+            : offAir
+              ? 'The host is off air right now. Join to be in the audience the moment they go live.'
+              : 'The host is off air right now. Get notified the moment they go live.'}
         </p>
         {error ? (
           <p
@@ -525,14 +532,16 @@ export function SpacePageClient({
             </Button>
           </div>
         ) : null}
-        <div>
-          <NotifyMeButton
-            spaceId={spaceId}
-            isAuthenticated={isAuthenticated}
-            reminded={reminded}
-            scheduledAt={scheduledAt}
-          />
-        </div>
+        {offAir ? null : (
+          <div>
+            <NotifyMeButton
+              spaceId={spaceId}
+              isAuthenticated={isAuthenticated}
+              reminded={reminded}
+              scheduledAt={scheduledAt}
+            />
+          </div>
+        )}
         {scheduled && scheduledAt ? (
           <div>
             <AddToCalendar
@@ -573,18 +582,24 @@ export function SpacePageClient({
             />
           </div>
         ) : null}
-        {isAuthenticated && !scheduled ? (
-          <button
-            type="button"
-            onClick={() => {
-              void onJoin();
-            }}
-            disabled={joining}
-            className="self-start text-xs text-[var(--color-text-tertiary)] underline-offset-2 transition-colors duration-150 hover:underline active:opacity-80 disabled:opacity-50"
-            data-testid="enter-studio"
-          >
-            {joining ? 'Opening…' : 'Invited to the stage? Enter the studio'}
-          </button>
+        {offAir ? (
+          <div className="flex flex-col items-start gap-2">
+            <Button
+              type="button"
+              onClick={() => {
+                void onJoin();
+              }}
+              disabled={joining}
+              size="sm"
+              data-testid="join-button"
+            >
+              {joining ? 'Joining…' : 'Join'}
+            </Button>
+            <p className="text-xs text-[var(--color-text-tertiary)]">
+              You&apos;ll be in the audience, ready the moment the host goes
+              on air.
+            </p>
+          </div>
         ) : null}
       </section>
     );

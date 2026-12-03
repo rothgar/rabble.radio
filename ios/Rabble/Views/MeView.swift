@@ -72,7 +72,7 @@ struct MeView: View {
         Task {
             do {
                 let show = try await env.api.startShow(showId: showId)
-                nav.push(.show(id: show.id, autoJoin: true))
+                nav.goToShow(id: show.id, title: show.title, autoJoin: true, hostingShow: env.hostingShow)
             } catch {
                 startError = error.localizedDescription
             }
@@ -248,14 +248,14 @@ struct MeView: View {
             }
             HStack(spacing: 8) {
                 if show.isLive {
-                    Button("Back to the room") { nav.push(.show(id: show.id, autoJoin: false)) }
+                    Button("Back to the room") { nav.goToShow(id: show.id, title: show.title, hostingShow: env.hostingShow) }
                         .buttonStyle(.borderedProminent).wideButton(height: 44)
                 } else {
                     Button(startingId == show.id ? "Starting…" : "Start a show") { start(show.id) }
                         .buttonStyle(.borderedProminent)
                         .disabled(startingId != nil)
                         .wideButton(height: 44)
-                    Button("Show page") { nav.push(.show(id: show.id, autoJoin: false)) }
+                    Button("Show page") { nav.goToShow(id: show.id, title: show.title, hostingShow: env.hostingShow) }
                         .buttonStyle(.bordered).wideButton(height: 44)
                 }
             }
@@ -273,7 +273,7 @@ struct MeView: View {
             }
             Spacer(minLength: 8)
             if joined.isLive { LiveBadge() }
-            Button("Open") { nav.push(.show(id: joined.showId, autoJoin: false)) }
+            Button("Open") { nav.goToShow(id: joined.showId, title: joined.title, hostingShow: env.hostingShow) }
                 .frame(minHeight: 44)
         }
         .card()

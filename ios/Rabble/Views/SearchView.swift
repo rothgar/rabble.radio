@@ -5,6 +5,7 @@ import SwiftUI
 /// against GET /api/search, rendered as the same ShowCard rows home uses.
 struct SearchView: View {
     @EnvironmentObject private var env: AppEnvironment
+    @EnvironmentObject private var nav: Navigator
     @State private var query = ""
     @State private var shows: [Show]?
     @State private var loading = false
@@ -82,8 +83,12 @@ struct SearchView: View {
             ScrollView {
                 LazyVGrid(columns: showCardGridColumns, alignment: .leading, spacing: 12) {
                     ForEach(shows) { show in
-                        NavigationLink(value: Route.show(id: show.id, autoJoin: false)) { ShowCard(show: show, viewerDid: me?.did) }
-                            .buttonStyle(.plain)
+                        Button {
+                            nav.goToShow(id: show.id, title: show.title, hostingShow: env.hostingShow)
+                        } label: {
+                            ShowCard(show: show, viewerDid: me?.did)
+                        }
+                        .buttonStyle(.plain)
                     }
                 }
                 .frame(maxWidth: contentMaxWidth)

@@ -194,6 +194,7 @@ final class ShowModel: ObservableObject {
         }
         let previous = room.connected
         room = .connected(ConnectedRoom(join: join, micOn: micOn, onAir: previous?.onAir ?? (show?.isLive ?? false)))
+        syncHostingShow()
         refreshMembers()
         startPolling()
         registerLiveActivityBridge()
@@ -227,6 +228,7 @@ final class ShowModel: ObservableObject {
             try? AVAudioSession.sharedInstance().setActive(false, options: .notifyOthersOnDeactivation)
         }
         room = .idle
+        clearHostingShowIfMine()
         Diagnostics.clearRoom()
         LiveActivityController.shared.end()
         NowPlayingController.shared.end()
@@ -520,6 +522,7 @@ final class ShowModel: ObservableObject {
         guard var current = room.connected else { return }
         change(&current)
         room = .connected(current)
+        syncHostingShow()
         Diagnostics.setRoom(
             showId: showId, role: current.join.role, connected: true, onAir: current.onAir, micOn: current.micOn,
             members: current.members.count, anonymousListeners: current.anonymousListeners,
@@ -527,6 +530,25 @@ final class ShowModel: ObservableObject {
         )
         LiveActivityController.shared.update(content: liveActivityContent(current))
         NowPlayingController.shared.update(nowPlayingInfo(current))
+    }
+
+    /// Keeps `env.hostingShow` current with whether this model is connected
+    /// as host, so another show's `Navigator.goToShow` can ask before
+    /// swapping this one out from under it (issue #440). The `leave` closure
+    /// is what `confirmShowSwitch` actually disconnects: a pushed show
+    /// doesn't fire this model's own `onDisappear` (it stays in the
+    /// NavigationStack, just no longer on top), so without it confirming
+    /// "Join" would leave both rooms connected instead of swapping.
+    private func syncHostingShow() {
+        guard let connected = room.connected, connected.isHost else {
+            clearHostingShowIfMine()
+            return
+        }
+        env.hostingShow = (showId, show?.title ?? "", connected.lastOnStage, { [weak self] in self?.leave() })
+    }
+
+    private func clearHostingShowIfMine() {
+        if env.hostingShow?.id == showId { env.hostingShow = nil }
     }
 
     /// The Lock Screen / Dynamic Island's view of the room (issue #285): the
@@ -726,6 +748,7 @@ final class ShowModel: ObservableObject {
         if reconnecting { return }
         if room.connected != nil {
             room = .idle
+            clearHostingShowIfMine()
             Diagnostics.clearRoom()
             LiveActivityController.shared.end()
             NowPlayingController.shared.end()

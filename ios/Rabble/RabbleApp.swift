@@ -59,6 +59,17 @@ final class AppEnvironment: ObservableObject {
     /// Show id from a tapped reminder notification; consumed by HomeView.
     @Published var pendingShowId: String?
     var pendingAutoJoin = false
+    /// The show this device is connected to as host, if any — kept here
+    /// because, unlike `RoomHolder` on Android, each `ShowModel` only knows
+    /// its own show. Every place that can open a different show (issue
+    /// #440, mirroring `ActiveRoomProvider.join()`'s gate on web and
+    /// `RoomHolder.joinShow()` on Android, issue #418) reads this through
+    /// `Navigator.goToShow` instead of pushing the route directly. `leave`
+    /// actually disconnects it: a pushed show doesn't fire the hosted
+    /// show's own `onDisappear` (it stays in the NavigationStack, just no
+    /// longer on top), so `Navigator.confirmShowSwitch` calls this instead
+    /// of relying on view lifecycle to swap the room.
+    @Published var hostingShow: (id: String, title: String, lastOnStage: Bool, leave: () -> Void)?
 
     init() {
         let configured = Bundle.main.object(forInfoDictionaryKey: "RabbleBaseURL") as? String

@@ -342,9 +342,17 @@ forwarded, so Aperture meters the routed traffic under the host's user.
 Since 2026-12-03 the manager also sends `rebase` and `fix-ci` jobs to
 `switchyard-triage` (`harnessByJob`), and `aperture-deliver` points its base
 URL at Switchyard too: its main loop stays on `claude-sonnet-5` through a
-passthrough route, while `CLAUDE_CODE_SUBAGENT_MODEL=qwen3.8-flash-next` runs
-its subagents (code search and reading) on the local model. `aperture-design`
-stays on Aperture directly.
+passthrough route. `aperture-design` stays on Aperture directly.
+
+Delivery subagents ran on the local model (`CLAUDE_CODE_SUBAGENT_MODEL=
+qwen3.8-flash-next`) for a few hours on 2026-12-03 and were taken back off:
+the gr8 engine serving it (`vllm-system/lws/qwen38-flash-next.yaml` in
+homelab-flux) runs at most `SESS=8` sequences, re-prefills every turn (no
+prefix-cache hits; ~32k-token prompts, ~36 s to first token), so six boxes'
+parallel review subagents queued behind each other and stalled. Read its
+load from `/metrics` on the `qwen38-flash-next-api` service (Prometheus
+doesn't scrape it): `vllm:num_requests_running`, `g6:s2_queued`,
+`g6:s2_admission_stalls_total`.
 
 Both harnesses set `CLAUDE_CODE_MAX_CONTEXT_TOKENS=200000`. Claude Code doesn't
 know the model name `switchyard`, assumes a 1M-token window and so never

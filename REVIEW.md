@@ -1210,6 +1210,23 @@ to edge.
   task and its settle-on-stop `onChange`s are separate. Any future loop
   built the iOS way should check this against every one of its guards, not
   just the obvious one.
+- Issue #438 moved the mark's *rest* value for `Quiet`/`Reverse` from the
+  dot (0) to the full mark (1), since a mark that stays on screen (the
+  on-air toggle, the header logo) must never show the bare dot at rest —
+  only `Out`/`In`'s own spring may pass through it, transiently. That first
+  pass left the spring itself a no-op: `Out`/`In` animate *to* 1, and once
+  the state they transition from also rests at 1, `animateTo(1f)`/
+  `withAnimation { … = 1 }` has no distance to cover and paints nothing,
+  silently dropping #352's "you are transmitting"/"you are tuned in" motion
+  everywhere outside the connecting loop (which already snaps to 0 itself).
+  Caught in #438's own review before merge. Fixed by tracking the previous
+  moment (`Ref<SignalMoment>` on Android, a `lastMoment` `@State` on iOS)
+  and snapping to the dot first on a genuine transition into `Out`/`In` —
+  but not when a mark mounts already in one of those (an already-live page
+  load), which must still render full immediately with no replay. Whenever
+  a rest/target value changes, re-check every animation that targets it for
+  a now-silent no-op, and snap to a collapsed start first if the motion
+  still needs to be visible.
 
 ## ios/RabbleWidgets/RabbleLiveActivityWidget.swift (RabbleSpeakerAvatar duplicates Theme.swift's Avatar)
 

@@ -550,7 +550,11 @@ shape, the signal arc (a dot with two arcs each side), in two directions.
 `signal-out` springs the arcs outward from the dot — "you are transmitting"
 (going on air, starting a show). `signal-in` brings them in from outside and
 lands — "you are tuned in" (joining, listening). Going off air reuses
-`signal-out` reversed and faster (240ms, ease-in), retracting to a bare dot.
+`signal-out` reversed and faster (240ms, ease-in) the same way a one-shot
+icon (leaving through the persistent show bar) retracts to a bare dot before
+it unmounts; a mark that stays on screen afterwards — the on-air toggle, the
+header logo — never rests there, settling back at the full mark instead
+(issue #438: a bare dot is a mid-animation moment, never a rest state).
 The header logo (the Monogram's own dot and arcs) echoes the same motion for
 the show's three moments: once for going on air or starting a show, once for
 joining or listening, and on repeat — the one allowed repeat, because it is

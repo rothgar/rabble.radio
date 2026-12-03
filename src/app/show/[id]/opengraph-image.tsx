@@ -203,9 +203,9 @@ export default async function Image({
         <div style={{ display: 'flex', alignItems: 'center', gap: 36 }}>
           <svg width="200" height="200" viewBox={MONOGRAM_VIEW_BOX}>
             <path fill="#073B4C" d={MONOGRAM_LETTER_PATH} />
-            <circle cx={MONOGRAM_WAVE_DOT.cx} cy={MONOGRAM_WAVE_DOT.cy} r={MONOGRAM_WAVE_DOT.r} fill="#E63946" />
+            <circle cx={MONOGRAM_WAVE_DOT.cx} cy={MONOGRAM_WAVE_DOT.cy} r={MONOGRAM_WAVE_DOT.r} fill="#E32231" />
             {MONOGRAM_WAVE_ARCS.map((d) => (
-              <path key={d} d={d} fill="none" stroke="#E63946" strokeWidth={58.5} strokeLinecap="round" />
+              <path key={d} d={d} fill="none" stroke="#E32231" strokeWidth={58.5} strokeLinecap="round" />
             ))}
           </svg>
           <span style={{ fontFamily: 'Fraunces', fontSize: 104, color: '#073B4C' }}>rabble radio</span>

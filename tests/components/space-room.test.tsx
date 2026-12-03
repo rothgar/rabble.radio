@@ -11,7 +11,7 @@
 // SpaceRoom against a fake LiveKit boundary and record what the local
 // participant is asked to do.
 
-import { describe, it, expect, vi, beforeEach } from 'vitest';
+import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 import { render, waitFor, act, fireEvent } from '@testing-library/react';
 
 /**
@@ -134,6 +134,7 @@ vi.mock('@/components/ActiveRoomProvider', async () => {
 
 import { SpaceRoom } from '@/components/SpaceRoom';
 import type { SpaceRoomProps } from '@/components/SpaceRoom';
+import { MIC_STORAGE_KEY } from '@/lib/mic-preference';
 
 function baseProps(overrides: Partial<SpaceRoomProps> = {}): SpaceRoomProps {
   return {
@@ -154,6 +155,7 @@ beforeEach(() => {
   activeFakeRoom = new boundary.FakeRoom();
   activeMicTracks = [];
   activeParticipants = [];
+  window.localStorage.clear();
   vi.stubGlobal(
     'fetch',
     vi.fn(async () => ({
@@ -211,6 +213,99 @@ describe('<SpaceRoom /> microphone on join', () => {
     });
 
     expect(boundary.micCalls).not.toContain(true);
+  });
+});
+
+describe('<SpaceRoom /> saved mic preference (issue #443)', () => {
+  it("does not auto-unmute the host when a saved preference says stay muted", async () => {
+    window.localStorage.setItem(MIC_STORAGE_KEY, JSON.stringify({ enabled: false }));
+
+    render(<SpaceRoom {...baseProps({ role: 'host', isHost: true })} />);
+
+    await act(async () => {
+      await new Promise((resolve) => {
+        setTimeout(resolve, 20);
+      });
+    });
+
+    expect(boundary.micCalls).not.toContain(true);
+  });
+
+  it('still auto-unmutes the host with no saved preference (default stays enabled)', async () => {
+    render(<SpaceRoom {...baseProps({ role: 'host', isHost: true })} />);
+
+    await waitFor(() => {
+      expect(boundary.micCalls).toContain(true);
+    });
+  });
+
+  it('saves the preference when the host mutes', async () => {
+    const { getByTestId } = render(<SpaceRoom {...baseProps({ role: 'host', isHost: true })} />);
+    await waitFor(() => expect(boundary.micCalls).toContain(true));
+    activeFakeRoom!.localParticipant.isMicrophoneEnabled = true;
+
+    fireEvent.click(getByTestId('bottom-bar-mic-toggle'));
+
+    await waitFor(() => {
+      expect(window.localStorage.getItem(MIC_STORAGE_KEY)).toBe(
+        JSON.stringify({ enabled: false })
+      );
+    });
+  });
+
+  it('saves the preference when the host unmutes again', async () => {
+    window.localStorage.setItem(MIC_STORAGE_KEY, JSON.stringify({ enabled: false }));
+    const { getByTestId } = render(<SpaceRoom {...baseProps({ role: 'host', isHost: true })} />);
+    await act(async () => {
+      await new Promise((resolve) => setTimeout(resolve, 20));
+    });
+    expect(boundary.micCalls).not.toContain(true);
+    activeFakeRoom!.localParticipant.isMicrophoneEnabled = false;
+
+    fireEvent.click(getByTestId('bottom-bar-mic-toggle'));
+
+    await waitFor(() => {
+      expect(window.localStorage.getItem(MIC_STORAGE_KEY)).toBe(
+        JSON.stringify({ enabled: true })
+      );
+    });
+  });
+});
+
+describe('<SpaceRoom /> microphone error banner (issue #443)', () => {
+  afterEach(() => {
+    Reflect.deleteProperty(navigator, 'permissions');
+  });
+
+  it("reports a blocked permission in terms the host can act on, not the browser's own text", async () => {
+    Object.defineProperty(navigator, 'permissions', {
+      value: { query: vi.fn(async () => ({ state: 'denied' })) },
+      configurable: true,
+    });
+    activeFakeRoom!.localParticipant.setMicrophoneEnabled = async () => {
+      throw new Error('Permission denied');
+    };
+
+    const { findByTestId } = render(
+      <SpaceRoom {...baseProps({ role: 'host', isHost: true })} />
+    );
+
+    const banner = await findByTestId('space-room-error');
+    expect(banner.textContent).toMatch(/allow it in your browser settings/i);
+    expect(banner.textContent).not.toBe('Permission denied');
+  });
+
+  it('falls back to the raw error when the Permissions API has nothing to say', async () => {
+    activeFakeRoom!.localParticipant.setMicrophoneEnabled = async () => {
+      throw new Error('NotFoundError: no audio device found');
+    };
+
+    const { findByTestId } = render(
+      <SpaceRoom {...baseProps({ role: 'host', isHost: true })} />
+    );
+
+    const banner = await findByTestId('space-room-error');
+    expect(banner.textContent).toBe('NotFoundError: no audio device found');
   });
 });
 

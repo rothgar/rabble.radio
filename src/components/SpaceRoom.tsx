@@ -46,6 +46,7 @@ import { BottomControlBar } from '@/components/BottomControlBar';
 import { FloatingReaction } from '@/components/FloatingReaction';
 import { FeedbackButton } from '@/components/FeedbackButton';
 import { setRoomSnapshot } from '@/lib/diagnostics';
+import { readMicPreference, writeMicPreference } from '@/lib/mic-preference';
 import { ShowEndedFollowPopup } from '@/components/ShowEndedFollowPopup';
 import { StageInvitePrompt } from '@/components/StageInvitePrompt';
 import type { ShowDetails } from '@/components/ShowDetailsForm';
@@ -228,6 +229,26 @@ function canPublishFor(p: Participant | undefined | null): boolean {
 }
 
 /**
+ * The input device actually in use for the local participant's published
+ * microphone track, if LiveKit has one (issue #443: this is what gets saved
+ * as the mic preference's `deviceId`). Absent for the mocked LiveKit
+ * boundary in tests, and best-effort everywhere: a missing publication or
+ * track just means nothing to save yet.
+ */
+function activeMicDeviceId(
+  participant: {
+    getTrackPublication?: (source: Track.Source) => { track?: { mediaStreamTrack?: MediaStreamTrack } } | undefined;
+  } | null | undefined
+): string | undefined {
+  try {
+    const track = participant?.getTrackPublication?.(Track.Source.Microphone)?.track;
+    return track?.mediaStreamTrack?.getSettings().deviceId || undefined;
+  } catch {
+    return undefined;
+  }
+}
+
+/**
  * Rooms the host's microphone has already been auto-unmuted for, keyed on
  * the Room instance rather than a per-mount ref: the room now survives
  * SpaceRoom unmounting (it lives in ActiveRoomProvider, see issue #7), so a
@@ -257,6 +278,10 @@ function HostAutoUnmute({
     if (autoUnmutedRooms.has(room)) return;
     if (!localParticipant) return;
     autoUnmutedRooms.add(room);
+    // A host who last left their mic off (saved preference, issue #443)
+    // stays muted on join too: the browser is only asked for the
+    // microphone once they deliberately unmute, never just on arrival.
+    if (!readMicPreference().enabled) return;
     void localParticipant.setMicrophoneEnabled(true).catch((err: unknown) => {
       autoUnmutedRooms.delete(room);
       onError?.(err instanceof Error ? err : new Error('Microphone access denied.'));
@@ -589,6 +614,13 @@ function Inner({
       const next = !localParticipant.isMicrophoneEnabled;
       await localParticipant.setMicrophoneEnabled(next);
       setMicOn(next);
+      // A deliberate mute/unmute is the preference to remember (issue #443),
+      // unlike HostAutoUnmute's own silent join-time attempt. Keep the last
+      // known device either way: a transient failure to read the just-enabled
+      // track's device (or muting, which has no active track to read at all)
+      // must not erase an already-remembered one.
+      const deviceId = activeMicDeviceId(localParticipant) ?? readMicPreference().deviceId;
+      writeMicPreference({ enabled: next, deviceId });
     } catch {
       /* swallow */
     }
@@ -1189,9 +1221,25 @@ export function SpaceRoom({
   const toggleHand = useCallback(() => setHand(!handRaised), [handRaised, setHand]);
 
   const handleError = useCallback((err: Error) => {
-    setMicError(err?.message ?? 'Microphone error.');
     // eslint-disable-next-line no-console
     console.error('[SpaceRoom] LiveKit error:', err);
+    void (async () => {
+      // The browser's own rejection text ("Permission denied", a raw
+      // NotAllowedError) isn't actionable; when the permission is actually
+      // blocked, say so in terms the host can act on instead (issue #443).
+      // Firefox and Safari don't support querying 'microphone' at all, so
+      // this is best-effort and falls back to the original message.
+      let message = err?.message ?? 'Microphone error.';
+      try {
+        const status = await navigator.permissions?.query?.({ name: 'microphone' });
+        if (status?.state === 'denied') {
+          message = 'Microphone access is blocked. Allow it in your browser settings, then try again.';
+        }
+      } catch {
+        /* Permissions API unavailable, or 'microphone' isn't a queryable name */
+      }
+      setMicError(message);
+    })();
   }, []);
 
   const handleLeave = useCallback(() => {

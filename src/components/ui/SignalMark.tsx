@@ -11,6 +11,13 @@ import type { CSSProperties, ReactElement } from 'react';
 
 export type SignalMotion = 'out' | 'in' | 'in-repeat' | 'off';
 
+// Mirrors globals.css's `--duration-signal-out`/`--duration-signal-off`
+// (issue #424): a deferred navigation waits in JS, which can't read a CSS
+// custom property without laying out the element first, so the budget is
+// duplicated here deliberately. Keep the two in sync.
+export const SIGNAL_OUT_MS = 520;
+export const SIGNAL_OFF_MS = 240;
+
 export interface SignalMarkProps {
   size?: number;
   className?: string;

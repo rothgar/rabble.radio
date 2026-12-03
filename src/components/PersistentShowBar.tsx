@@ -8,12 +8,20 @@
 // get back to the studio, or leave the show, without losing the
 // connection in between.
 
-import type { ReactElement } from 'react';
+import { useState, type ReactElement } from 'react';
 import { useActiveRoom } from '@/components/ActiveRoomProvider';
 import { Button } from '@/components/ui';
+import { SIGNAL_OFF_MS, SignalMark } from '@/components/ui/SignalMark';
+import { usePrefersReducedMotion } from '@/components/usePrefersReducedMotion';
+
+function wait(ms: number): Promise<void> {
+  return new Promise((resolve) => setTimeout(resolve, ms));
+}
 
 export function PersistentShowBar(): ReactElement | null {
   const { session, barVisible, leave } = useActiveRoom();
+  const reducedMotion = usePrefersReducedMotion();
+  const [leaving, setLeaving] = useState(false);
 
   // `barVisible` already accounts for there being a session, the connect
   // attempt having succeeded, and not being on the show's own page.
@@ -21,6 +29,22 @@ export function PersistentShowBar(): ReactElement | null {
   const showHref = `/show/${encodeURIComponent(session.spaceId)}`;
 
   const hostLabel = session.host.displayName ?? `@${session.host.handle}`;
+
+  // Leaving plays the reversed signal-out where the user can see it (issue
+  // #424) — `leave()` unmounts this bar the instant it's called (it clears
+  // the session), so the mark has to finish playing before `leave` runs,
+  // not alongside it. `leaving` also guards against a second press
+  // mid-wait restarting the arc and scheduling a second `leave()`.
+  const onLeave = async (): Promise<void> => {
+    if (leaving) return;
+    setLeaving(true);
+    if (reducedMotion) {
+      leave();
+      return;
+    }
+    await wait(SIGNAL_OFF_MS);
+    leave();
+  };
 
   return (
     <div
@@ -58,9 +82,12 @@ export function PersistentShowBar(): ReactElement | null {
         <Button
           variant="secondary"
           size="sm"
-          onClick={leave}
+          onClick={() => {
+            void onLeave();
+          }}
           data-testid="persistent-show-bar-leave"
         >
+          {leaving && !reducedMotion ? <SignalMark size={16} motion="off" /> : null}
           Leave
         </Button>
       </div>

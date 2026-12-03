@@ -3,8 +3,9 @@
 // One tap creates an off-air show, hands the host token to the show page
 // through sessionStorage, and navigates there.
 
-import { describe, it, expect, vi, beforeEach } from 'vitest';
-import { fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
+import { act, fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { SIGNAL_OUT_MS } from '@/components/ui/SignalMark';
 
 const pushMock = vi.fn();
 vi.mock('next/navigation', () => ({
@@ -19,37 +20,64 @@ vi.mock('@/components/ActiveRoomProvider', () => ({
 
 import { StartShowButton } from '@/components/StartShowButton';
 
+/** `reduced` false matches the real browser default (`no-preference`). */
+function stubMatchMedia(reduced: boolean): void {
+  vi.stubGlobal(
+    'matchMedia',
+    vi.fn().mockReturnValue({
+      matches: reduced,
+      media: '(prefers-reduced-motion: reduce)',
+      addEventListener: vi.fn(),
+      removeEventListener: vi.fn(),
+    })
+  );
+}
+
 beforeEach(() => {
   pushMock.mockReset();
   signalEchoMock.mockReset();
   activeRoomMock.mockReset();
   activeRoomMock.mockReturnValue({ signalEcho: signalEchoMock });
   sessionStorage.clear();
+  stubMatchMedia(false);
 });
+
+afterEach(() => {
+  vi.unstubAllGlobals();
+  vi.useRealTimers();
+});
+
+function startResponse() {
+  return {
+    ok: true,
+    status: 201,
+    json: async () => ({
+      space: { id: 'sp-new' },
+      startNow: true,
+      token: 'jwt',
+      wsUrl: 'wss://livekit.example',
+      role: 'host',
+      roomName: 'space-sp-new',
+      identity: 'did:plc:me',
+      handle: 'me.bsky.social',
+      displayName: 'Me',
+      avatarUrl: null,
+    }),
+  };
+}
 
 describe('<StartShowButton />', () => {
   it('creates a show with startNow and jumps into the room', async () => {
-    global.fetch = vi.fn().mockResolvedValue({
-      ok: true,
-      status: 201,
-      json: async () => ({
-        space: { id: 'sp-new' },
-        startNow: true,
-        token: 'jwt',
-        wsUrl: 'wss://livekit.example',
-        role: 'host',
-        roomName: 'space-sp-new',
-        identity: 'did:plc:me',
-        handle: 'me.bsky.social',
-        displayName: 'Me',
-        avatarUrl: null,
-      }),
-    }) as unknown as typeof fetch;
+    vi.useFakeTimers();
+    global.fetch = vi.fn().mockResolvedValue(startResponse()) as unknown as typeof fetch;
 
     render(<StartShowButton />);
     fireEvent.click(screen.getByTestId('start-show-button'));
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(SIGNAL_OUT_MS);
+    });
 
-    await waitFor(() => expect(pushMock).toHaveBeenCalledWith('/show/sp-new'));
+    expect(pushMock).toHaveBeenCalledWith('/show/sp-new');
     const [url, init] = (global.fetch as unknown as ReturnType<typeof vi.fn>).mock.calls[0];
     expect(url).toBe('/api/spaces');
     expect(JSON.parse((init as RequestInit).body as string)).toEqual({ startNow: true });
@@ -58,6 +86,43 @@ describe('<StartShowButton />', () => {
     expect(stored.role).toBe('host');
     // issue #352: the header logo echoes `signal-out` once the show exists.
     expect(signalEchoMock).toHaveBeenCalledWith('out');
+  });
+
+  it("plays the button's own arc from the moment of press, and waits for it before navigating (issue #424)", async () => {
+    vi.useFakeTimers();
+    global.fetch = vi.fn().mockResolvedValue(startResponse()) as unknown as typeof fetch;
+
+    render(<StartShowButton />);
+    fireEvent.click(screen.getByTestId('start-show-button'));
+
+    // The arc plays from the instant of press, not once the request resolves.
+    expect(
+      screen.getByTestId('start-show-button').querySelector('.signal-arc[data-anim="out"]')
+    ).toBeTruthy();
+    expect(pushMock).not.toHaveBeenCalled();
+
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(SIGNAL_OUT_MS - 1);
+    });
+    expect(pushMock).not.toHaveBeenCalled();
+
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(1);
+    });
+    expect(pushMock).toHaveBeenCalledWith('/show/sp-new');
+  });
+
+  it('navigates immediately under reduced motion, with no arc and no wait (issue #424)', async () => {
+    stubMatchMedia(true);
+    global.fetch = vi.fn().mockResolvedValue(startResponse()) as unknown as typeof fetch;
+
+    render(<StartShowButton />);
+    fireEvent.click(screen.getByTestId('start-show-button'));
+
+    expect(
+      screen.getByTestId('start-show-button').querySelector('.signal-arc')
+    ).not.toBeInTheDocument();
+    await waitFor(() => expect(pushMock).toHaveBeenCalledWith('/show/sp-new'));
   });
 
   it('surfaces an error when the request fails', async () => {

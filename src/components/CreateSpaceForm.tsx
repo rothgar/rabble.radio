@@ -22,6 +22,12 @@ import type { PublicSpace } from '@/types';
 import { isValidTag, MAX_TAGS_PER_SHOW, YOUTUBE_CATEGORIES } from '@/lib/tags';
 import { AudiencePicker, type AudienceInvitee } from '@/components/AudiencePicker';
 import { useActiveRoomOptional } from '@/components/ActiveRoomProvider';
+import { usePrefersReducedMotion } from '@/components/usePrefersReducedMotion';
+import { SIGNAL_OUT_MS, SignalMark, type SignalMotion } from '@/components/ui/SignalMark';
+
+function wait(ms: number): Promise<void> {
+  return new Promise((resolve) => setTimeout(resolve, ms));
+}
 
 type Mode = 'now' | 'schedule';
 
@@ -84,6 +90,9 @@ export function CreateSpaceForm(): ReactElement {
   const router = useRouter();
   const searchParams = useSearchParams();
   const { signalEcho } = useActiveRoomOptional() ?? {};
+  const reducedMotion = usePrefersReducedMotion();
+  const pressedAt = useRef(0);
+  const [submitAnim, setSubmitAnim] = useState<{ motion: Extract<SignalMotion, 'out'>; key: number } | null>(null);
   const [title, setTitle] = useState('');
   const [description, setDescription] = useState('');
   const [mode, setMode] = useState<Mode>('now');
@@ -155,6 +164,13 @@ export function CreateSpaceForm(): ReactElement {
       }
       setSubmitting(true);
       setError(null);
+      // Play the submit button's own arc from the moment of press (issue
+      // #424) — only in start-now mode, which is the only one that opens a
+      // studio to echo.
+      if (mode === 'now' && !reducedMotion) {
+        pressedAt.current = Date.now();
+        setSubmitAnim((prev) => ({ motion: 'out', key: (prev?.key ?? 0) + 1 }));
+      }
       try {
         const trimmedDescription = description.trim();
         const payload: {
@@ -256,6 +272,14 @@ export function CreateSpaceForm(): ReactElement {
           // echoes `signal-out` once (issue #352). A scheduled show (below)
           // doesn't open a studio, so it doesn't echo.
           signalEcho?.('out');
+          // Navigation waits only for the button's arc's remaining time,
+          // capped at its own duration — not at all under reduced motion,
+          // where no arc played to wait for (issue #424).
+          if (!reducedMotion) {
+            const elapsed = Date.now() - pressedAt.current;
+            const remaining = Math.max(0, SIGNAL_OUT_MS - elapsed);
+            if (remaining > 0) await wait(remaining);
+          }
           router.push(`/show/${body.space.id}`);
           return;
         }
@@ -268,7 +292,7 @@ export function CreateSpaceForm(): ReactElement {
         setSubmitting(false);
       }
     },
-    [audience, description, invitees, mode, router, scheduleInput, signalEcho, submitting, tags, title]
+    [audience, description, invitees, mode, reducedMotion, router, scheduleInput, signalEcho, submitting, tags, title]
   );
 
   const submitLabel = submitting
@@ -413,9 +437,10 @@ export function CreateSpaceForm(): ReactElement {
           <button
             type="submit"
             disabled={submitting}
-            className="rounded-l-md bg-[var(--color-accent)] px-4 py-2 text-sm font-medium text-white pressable hover:bg-[var(--color-accent-hover)] disabled:opacity-50"
+            className="inline-flex items-center gap-1.5 rounded-l-md bg-[var(--color-accent)] px-4 py-2 text-sm font-medium text-white pressable hover:bg-[var(--color-accent-hover)] disabled:opacity-50"
             data-testid="submit-button"
           >
+            {submitAnim ? <SignalMark size={16} motion={submitAnim.motion} playKey={submitAnim.key} /> : null}
             {submitLabel}
           </button>
           <button

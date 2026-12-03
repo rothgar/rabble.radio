@@ -12,7 +12,8 @@
 //   and navigates to /spaces.
 
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
-import { fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { act, fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { SIGNAL_OUT_MS } from '@/components/ui/SignalMark';
 
 const pushMock = vi.fn();
 
@@ -67,14 +68,30 @@ const SCHEDULED_SPACE = {
   shareableUrl: 'https://rabble.example/space/sp-create-sched',
 };
 
+/** `reduced` false matches the real browser default (`no-preference`). */
+function stubMatchMedia(reduced: boolean): void {
+  vi.stubGlobal(
+    'matchMedia',
+    vi.fn().mockReturnValue({
+      matches: reduced,
+      media: '(prefers-reduced-motion: reduce)',
+      addEventListener: vi.fn(),
+      removeEventListener: vi.fn(),
+    })
+  );
+}
+
 beforeEach(() => {
   pushMock.mockReset();
   sessionStorage.clear();
   vi.clearAllMocks();
+  stubMatchMedia(false);
 });
 
 afterEach(() => {
   vi.restoreAllMocks();
+  vi.unstubAllGlobals();
+  vi.useRealTimers();
 });
 
 function mockFetchSequence(
@@ -162,6 +179,7 @@ describe('<CreateSpaceForm />', () => {
   });
 
   it('POSTs startNow: true in now mode, stores join payload, and navigates to the space', async () => {
+    vi.useFakeTimers();
     const calls = mockFetchSequence([
       {
         ok: true,
@@ -186,9 +204,10 @@ describe('<CreateSpaceForm />', () => {
     setDescription('A description');
     submit();
 
-    await waitFor(() => {
-      expect(pushMock).toHaveBeenCalledWith(`/show/${SPACE_ID}`);
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(SIGNAL_OUT_MS);
     });
+    expect(pushMock).toHaveBeenCalledWith(`/show/${SPACE_ID}`);
     expect(calls).toHaveLength(1);
     const init = calls[0].init;
     expect(init?.method).toBe('POST');
@@ -212,6 +231,46 @@ describe('<CreateSpaceForm />', () => {
     });
     // issue #352: the header logo echoes `signal-out` once the studio opens.
     expect(signalEchoMock).toHaveBeenCalledWith('out');
+  });
+
+  it("plays the submit button's own arc from the moment of press, and waits for it before navigating (issue #424)", async () => {
+    vi.useFakeTimers();
+    mockFetchSequence([
+      { ok: true, status: 200, body: { space: NOW_SPACE, startNow: true, token: 'jwt', wsUrl: 'wss://x', role: 'host', roomName: 'r', identity: 'did:plc:abc', handle: 'host.bsky.social' } },
+    ]);
+
+    render(<CreateSpaceForm />);
+    setTitle('My space');
+    submit();
+
+    expect(
+      screen.getByTestId('submit-button').querySelector('.signal-arc[data-anim="out"]')
+    ).toBeTruthy();
+    expect(pushMock).not.toHaveBeenCalled();
+
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(SIGNAL_OUT_MS - 1);
+    });
+    expect(pushMock).not.toHaveBeenCalled();
+
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(1);
+    });
+    expect(pushMock).toHaveBeenCalledWith(`/show/${SPACE_ID}`);
+  });
+
+  it('navigates immediately under reduced motion, with no arc and no wait (issue #424)', async () => {
+    stubMatchMedia(true);
+    mockFetchSequence([
+      { ok: true, status: 200, body: { space: NOW_SPACE, startNow: true, token: 'jwt', wsUrl: 'wss://x', role: 'host', roomName: 'r', identity: 'did:plc:abc', handle: 'host.bsky.social' } },
+    ]);
+
+    render(<CreateSpaceForm />);
+    setTitle('My space');
+    submit();
+
+    expect(screen.getByTestId('submit-button').querySelector('.signal-arc')).not.toBeInTheDocument();
+    await waitFor(() => expect(pushMock).toHaveBeenCalledWith(`/show/${SPACE_ID}`));
   });
 
   it('POSTs scheduledAt in schedule mode and navigates to /spaces', async () => {

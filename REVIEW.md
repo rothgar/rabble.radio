@@ -1654,3 +1654,20 @@ to edge.
   holder this shape (one slot, multiple possible screens) needs the same
   showId gate at the point it is invoked, not just at the point `RoomState`
   is read.
+
+## src/components/ui/SignalMark.tsx (SIGNAL_OUT_MS/SIGNAL_OFF_MS mirror CSS tokens, not derived from them)
+
+- Issue #424's deferred-navigation wait is computed in JS (`useStartShow.ts`,
+  `CreateSpaceForm.tsx`'s submit, `PersistentShowBar.tsx`'s Leave), which
+  can't read a CSS custom property without laying out an element first, so
+  `SIGNAL_OUT_MS`/`SIGNAL_OFF_MS` duplicate `globals.css`'s
+  `--duration-signal-out`/`--duration-signal-off` as plain numbers, held
+  together only by a "keep in sync" comment (review round 1, `design-system`
+  reviewer). If the two drift, DESIGN.md's own claim — "navigation waits
+  only for the arc's remaining time, capped at signal-out's own duration" —
+  silently breaks: either the page navigates mid-arc (JS constant too
+  small) or waits past a motion nobody is still watching (JS constant too
+  large). `tests/design/action-motion.test.tsx` now asserts the two actually
+  match, by parsing the real `globals.css` the same way its other cases do;
+  any future change to either the CSS duration or the JS constant that
+  leaves the other behind fails that test.

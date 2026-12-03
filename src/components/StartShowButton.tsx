@@ -10,6 +10,7 @@
 
 import type { ReactElement } from 'react';
 import { Button } from '@/components/ui';
+import { SignalMark } from '@/components/ui/SignalMark';
 import { useActiveRoomOptional } from '@/components/ActiveRoomProvider';
 import { useStartShow } from '@/components/useStartShow';
 
@@ -31,7 +32,7 @@ export function StartShowButton({
   label = 'Start a show',
   spaceId,
 }: StartShowButtonProps): ReactElement {
-  const { busy, error, start } = useStartShow();
+  const { busy, error, anim, start } = useStartShow();
   const { session } = useActiveRoomOptional() ?? {};
 
   if (session?.isHost) {
@@ -63,6 +64,7 @@ export function StartShowButton({
         }}
         data-testid="start-show-button"
       >
+        {anim ? <SignalMark size={16} motion={anim.motion} playKey={anim.key} /> : null}
         {busy ? 'Starting…' : label}
       </Button>
       {error ? (

@@ -36,6 +36,13 @@ export interface BottomControlBarProps {
    * open.
    */
   lastOnStage?: boolean;
+  /**
+   * Host only: true when this show has never been on air and the host is
+   * the last one in the room, so leaving deletes it instead of leaving it
+   * open to come back to (issue #429). Takes precedence over `lastOnStage`,
+   * which only applies to a show that is currently live.
+   */
+  deletesShowOnLeave?: boolean;
 }
 
 /**
@@ -64,6 +71,7 @@ export function BottomControlBar({
   onToggleOnAir,
   onAirBusy = false,
   lastOnStage = false,
+  deletesShowOnLeave = false,
 }: BottomControlBarProps): ReactElement {
   // issue #352: the on-air toggle plays `signal-out` going on air, reversed
   // and faster going off — neither on the first render (no motion on page
@@ -131,9 +139,11 @@ export function BottomControlBar({
             <p className="text-body text-[var(--color-text-secondary)]">
               {role === 'audience'
                 ? 'You will stop listening and leave the room.'
-                : lastOnStage
-                  ? "You're the last one on stage. Leaving will take the show off air."
-                  : 'You will leave the studio. The show stays open and you can come back from your shows list.'}
+                : deletesShowOnLeave
+                  ? "This show never went on air and you're the last one here. Leaving will delete it."
+                  : lastOnStage
+                    ? "You're the last one on stage. Leaving will take the show off air."
+                    : 'You will leave the studio. The show stays open and you can come back from your shows list.'}
             </p>
             <div className="flex justify-end gap-2">
               <button

@@ -117,6 +117,12 @@ export interface SpaceRoomProps {
   shareableUrl: string;
   isLive: boolean;
   onLiveChange: (next: boolean) => void;
+  /**
+   * True while this show is eligible for the host-leaves-an-empty-room
+   * auto-delete (issue #429): never had a session and not `scheduled` —
+   * mirrors the condition the LiveKit webhook deletes on.
+   */
+  neverWentLive?: boolean;
   spaceId: string;
   recording?: PublicRecording | null;
   /** Pre-show music mood id (null for silence). */
@@ -440,6 +446,7 @@ interface InnerProps {
   shareableUrl: string;
   isLive: boolean;
   onLiveChange: (next: boolean) => void;
+  neverWentLive: boolean;
   description: string | null;
   tags: string[];
   onSpaceUpdated?: (details: ShowDetails) => void;
@@ -478,6 +485,7 @@ function Inner({
   shareableUrl,
   isLive,
   onLiveChange,
+  neverWentLive,
   description,
   tags,
   onSpaceUpdated,
@@ -1077,6 +1085,7 @@ function Inner({
             onToggleOnAir={isHost ? onToggleOnAir : undefined}
             onAirBusy={onAirBusy}
             lastOnStage={isLive && localOnStage && speakers.length <= 1}
+            deletesShowOnLeave={isHost && !isLive && neverWentLive && remoteParticipants.length === 0}
           />
         }
       />
@@ -1128,6 +1137,7 @@ export function SpaceRoom({
   shareableUrl,
   isLive,
   onLiveChange,
+  neverWentLive = false,
   description = null,
   tags = [],
   onSpaceUpdated,
@@ -1386,6 +1396,7 @@ export function SpaceRoom({
         shareableUrl={shareableUrl}
         isLive={isLive}
         onLiveChange={onLiveChange}
+        neverWentLive={neverWentLive}
         description={description}
         tags={tags}
         onSpaceUpdated={onSpaceUpdated}

@@ -16,6 +16,7 @@ const {
   mockGetRoomParticipantSummary,
   mockEndLiveShow,
   mockRunInBackground,
+  mockSpaceDelete,
 } = vi.hoisted(() => ({
   mockReceive: vi.fn(),
   mockGetSpaceById: vi.fn(),
@@ -27,6 +28,7 @@ const {
   mockRunInBackground: vi.fn((task: Promise<unknown>) => {
     task.catch(() => undefined);
   }),
+  mockSpaceDelete: vi.fn(async () => undefined),
 }));
 
 vi.mock('livekit-server-sdk', () => ({
@@ -43,17 +45,36 @@ vi.mock('@/lib/livekit', () => ({
   getRoomParticipantSummary: mockGetRoomParticipantSummary,
 }));
 
-vi.mock('@/lib/spaces', () => ({ getSpaceById: mockGetSpaceById }));
+vi.mock('@/lib/spaces', () => ({
+  getSpaceById: mockGetSpaceById,
+  SPACE_STATUS: {
+    SCHEDULED: 'scheduled',
+    ACTIVE: 'active',
+    LIVE: 'live',
+    ENDED: 'ended',
+    EXPIRED: 'expired',
+  },
+}));
 vi.mock('@/lib/metrics', () => ({
   recordJoin: mockRecordJoin,
   recordLeave: mockRecordLeave,
   getOpenSession: mockGetOpenSession,
 }));
 vi.mock('@/lib/live', () => ({ endLiveShow: mockEndLiveShow }));
-vi.mock('@/lib/db', () => ({ prisma: {} }));
+vi.mock('@/lib/db', () => ({ prisma: { space: { delete: mockSpaceDelete } } }));
 vi.mock('@/lib/background', () => ({ runInBackground: mockRunInBackground }));
 
-const space = { id: 'sp1', hostId: 'did:plc:host', isLive: true };
+// A show that has already aired once (lastLiveAt/sessionCount set): the
+// default for most tests here, which exercise the live-show path. Tests for
+// the never-aired path (issue #429) override both to null/0.
+const space = {
+  id: 'sp1',
+  hostId: 'did:plc:host',
+  isLive: true,
+  lastLiveAt: new Date('2026-01-01T00:00:00.000Z'),
+  sessionCount: 1,
+  status: 'active',
+};
 const openSession = { id: 'session-1' };
 
 function post(body: unknown, authorization = 'signed'): NextRequest {
@@ -267,7 +288,10 @@ describe('POST /api/livekit/webhook', () => {
     expect(mockEndLiveShow).not.toHaveBeenCalled();
   });
 
-  it('does not end a show that is already off air', async () => {
+  it('does not end or delete a show that aired before and is now off air', async () => {
+    // Off air, but lastLiveAt/sessionCount (from the base fixture) show it
+    // has already had a show — the regression the never-aired delete path
+    // must not cause.
     mockGetSpaceById.mockResolvedValueOnce({ ...space, isLive: false });
     mockReceive.mockResolvedValueOnce({
       event: 'participant_left',
@@ -278,6 +302,156 @@ describe('POST /api/livekit/webhook', () => {
     await POST(post({}));
     expect(mockGetRoomParticipantSummary).not.toHaveBeenCalled();
     expect(mockEndLiveShow).not.toHaveBeenCalled();
+    expect(mockSpaceDelete).not.toHaveBeenCalled();
+  });
+
+  it('deletes a show that never went on air once the host leaves its empty room', async () => {
+    vi.useFakeTimers();
+    try {
+      mockGetSpaceById.mockResolvedValueOnce({
+        ...space,
+        isLive: false,
+        lastLiveAt: null,
+        sessionCount: 0,
+      });
+      mockReceive.mockResolvedValueOnce({
+        event: 'participant_left',
+        room: { name: 'space-sp1' },
+        participant: { identity: 'did:plc:host' },
+      });
+      mockGetRoomParticipantSummary.mockResolvedValue({ speakers: 0, listeners: 0 });
+      mockGetSpaceById.mockResolvedValueOnce({
+        ...space,
+        isLive: false,
+        lastLiveAt: null,
+        sessionCount: 0,
+      });
+      const { POST } = await import('@/app/api/livekit/webhook/route');
+      const res = await POST(post({}));
+      expect(res.status).toBe(200);
+      // The webhook response does not wait on the confirmation window.
+      expect(mockSpaceDelete).not.toHaveBeenCalled();
+      expect(mockRunInBackground).toHaveBeenCalledTimes(1);
+      const task = mockRunInBackground.mock.calls[0][0] as Promise<unknown>;
+      await vi.advanceTimersByTimeAsync(10_000);
+      await task;
+      expect(mockSpaceDelete).toHaveBeenCalledWith({ where: { id: 'sp1' } });
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it('does not delete a show that never went on air while someone else is still in the room', async () => {
+    mockGetSpaceById.mockResolvedValueOnce({
+      ...space,
+      isLive: false,
+      lastLiveAt: null,
+      sessionCount: 0,
+    });
+    mockReceive.mockResolvedValueOnce({
+      event: 'participant_left',
+      room: { name: 'space-sp1' },
+      participant: { identity: 'did:plc:host' },
+    });
+    mockGetRoomParticipantSummary.mockResolvedValueOnce({ speakers: 0, listeners: 1 });
+    const { POST } = await import('@/app/api/livekit/webhook/route');
+    await POST(post({}));
+    expect(mockRunInBackground).not.toHaveBeenCalled();
+    expect(mockSpaceDelete).not.toHaveBeenCalled();
+  });
+
+  it('does not delete a show that never went on air when a non-host participant leaves', async () => {
+    mockGetSpaceById.mockResolvedValueOnce({
+      ...space,
+      isLive: false,
+      lastLiveAt: null,
+      sessionCount: 0,
+    });
+    mockReceive.mockResolvedValueOnce({
+      event: 'participant_left',
+      room: { name: 'space-sp1' },
+      participant: { identity: 'did:plc:guest' },
+    });
+    const { POST } = await import('@/app/api/livekit/webhook/route');
+    await POST(post({}));
+    expect(mockGetRoomParticipantSummary).not.toHaveBeenCalled();
+    expect(mockSpaceDelete).not.toHaveBeenCalled();
+  });
+
+  it('does not delete a scheduled show when its host leaves before it goes live', async () => {
+    mockGetSpaceById.mockResolvedValueOnce({
+      ...space,
+      isLive: false,
+      lastLiveAt: null,
+      sessionCount: 0,
+      status: 'scheduled',
+    });
+    mockReceive.mockResolvedValueOnce({
+      event: 'participant_left',
+      room: { name: 'space-sp1' },
+      participant: { identity: 'did:plc:host' },
+    });
+    const { POST } = await import('@/app/api/livekit/webhook/route');
+    await POST(post({}));
+    expect(mockGetRoomParticipantSummary).not.toHaveBeenCalled();
+    expect(mockSpaceDelete).not.toHaveBeenCalled();
+  });
+
+  it('does not delete the show when the host starts it for real during the confirmation window', async () => {
+    vi.useFakeTimers();
+    try {
+      mockGetSpaceById.mockResolvedValueOnce({
+        ...space,
+        isLive: false,
+        lastLiveAt: null,
+        sessionCount: 0,
+      });
+      mockReceive.mockResolvedValueOnce({
+        event: 'participant_left',
+        room: { name: 'space-sp1' },
+        participant: { identity: 'did:plc:host' },
+      });
+      mockGetRoomParticipantSummary.mockResolvedValue({ speakers: 0, listeners: 0 });
+      // By the time the confirmation window elapses the show has gone live.
+      mockGetSpaceById.mockResolvedValueOnce({ ...space, isLive: true });
+      const { POST } = await import('@/app/api/livekit/webhook/route');
+      await POST(post({}));
+      const task = mockRunInBackground.mock.calls[0][0] as Promise<unknown>;
+      await vi.advanceTimersByTimeAsync(10_000);
+      await task;
+      expect(mockSpaceDelete).not.toHaveBeenCalled();
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it('does not delete the show when a reconnecting host is found back in the room', async () => {
+    vi.useFakeTimers();
+    try {
+      mockGetSpaceById.mockResolvedValueOnce({
+        ...space,
+        isLive: false,
+        lastLiveAt: null,
+        sessionCount: 0,
+      });
+      mockReceive.mockResolvedValueOnce({
+        event: 'participant_left',
+        room: { name: 'space-sp1' },
+        participant: { identity: 'did:plc:host' },
+      });
+      mockGetRoomParticipantSummary
+        .mockResolvedValueOnce({ speakers: 0, listeners: 0 })
+        .mockResolvedValueOnce({ speakers: 0, listeners: 0 })
+        .mockResolvedValueOnce({ speakers: 1, listeners: 0 });
+      const { POST } = await import('@/app/api/livekit/webhook/route');
+      await POST(post({}));
+      const task = mockRunInBackground.mock.calls[0][0] as Promise<unknown>;
+      await vi.advanceTimersByTimeAsync(10_000);
+      await task;
+      expect(mockSpaceDelete).not.toHaveBeenCalled();
+    } finally {
+      vi.useRealTimers();
+    }
   });
 
   it('does not end the show when LiveKit cannot be reached', async () => {

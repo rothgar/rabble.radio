@@ -24,13 +24,15 @@ parts whose files changed:
 |------|-----------|--------------|
 | Web and API | anything outside `android/`, `ios/`, docs and agent config changed | typecheck, lint, test; `wrangler d1 migrations apply rabble-dev --remote`; `pnpm cf:deploy` (OpenNext build and `wrangler deploy` of the `rabble-dev` Worker); `GET https://rabble.rodeo/api/health` must answer |
 | Android | `android/**` changed | `./gradlew assembleDebug`, keeps the APK as a run artifact, uploads it to R2 `builds/rabble-android.apk`, served at https://rabble.rodeo/downloads/rabble-android.apk |
-| iOS | `ios/**` changed and the `IOS_TESTFLIGHT` variable is `true` | `ios/scripts/testflight.sh`: archive, cloud-sign with the App Store Connect key, upload to TestFlight |
-| iOS tests | `ios/**` changed, independent of `IOS_TESTFLIGHT` | Seeds a local D1 with demo data and starts `pnpm dev` for `ios/scripts/run-ui-tests.sh` (XCUITest) to join, against no deployed environment; uploads the `.xcresult` as a run artifact |
+| iOS (`deploy-ios.yml`) | `ios/**` changed and the `IOS_TESTFLIGHT` variable is `true` | `ios/scripts/testflight.sh`: archive, cloud-sign with the App Store Connect key, upload to TestFlight |
 | Live-site checks | after a web deploy | `scripts/qa-live.mjs` against rabble.rodeo; a failure opens or updates the "QA: live-site checks failing after deploy" issue (`bug`, `qa`) and fails the run |
 
-A change to the workflow file itself runs all three. Actions, Run workflow,
-runs any combination by hand (iOS is off by default there too). Runs on
-`main` queue behind each other and never cancel one in progress.
+A change to the workflow file itself runs both web and Android. Actions, Run
+workflow, runs either by hand. Runs on `main` queue behind each other and
+never cancel one in progress. TestFlight is its own workflow,
+`deploy-ios.yml`, with its own queue, so the Xcode archive (about 12
+minutes) never holds up a web deploy; a newer push replaces a waiting
+TestFlight run, since it builds the whole tree anyway.
 
 Worker secrets (`SESSION_SECRET`, `JWKS_PRIVATE_KEY`, `LIVEKIT_*`, `S3_*`,
 `VAPID_PRIVATE_KEY`, `FEEDBACK_READ_TOKEN`, `CRASH_REPORT_SECRET`,
@@ -170,9 +172,14 @@ any bug; recovery closes it. `status: degraded` (LiveKit unreachable) does
 not count as down there — an ongoing LiveKit blip unrelated to a deploy
 shouldn't page as a p0.
 
-Pull requests run `.github/workflows/ci.yml` (typecheck, lint, test). The
-factory manager merges a worker's PR only when that check is green on the
-head commit (`docs/discobox.md`).
+Pull requests run `.github/workflows/ci.yml`: typecheck, lint and test
+always; the Android build and unit tests when `android/**` changed; the web
+E2E suite when web files changed; and the iOS UI tests (XCUITest, about 25
+minutes on a hosted macOS runner) when `ios/**` changed. The iOS job seeds
+a local D1 with demo data and starts `pnpm dev` and a LiveKit dev server
+for `ios/scripts/run-ui-tests.sh` to join, and uploads the `.xcresult` as a
+run artifact. The factory manager merges a worker's PR only when that
+check is green on the head commit (`docs/discobox.md`).
 
 ## Production: rabble.radio
 

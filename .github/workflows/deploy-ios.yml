@@ -1,0 +1,70 @@
+# Upload the iOS app to TestFlight on every push to main that changes ios/.
+# Split from deploy.yml so the Xcode archive (about 12 minutes) queues on its
+# own: a web deploy never waits behind it. A newer push replaces a waiting
+# run (it builds the whole tree, so nothing is skipped) and never cancels an
+# upload in progress. The UI tests run on pull requests (ci.yml). Secrets and
+# variables: docs/DEPLOY.md.
+name: Deploy iOS
+
+on:
+  push:
+    branches: [main]
+    paths:
+      - 'ios/**'
+      - '.github/workflows/deploy-ios.yml'
+  workflow_dispatch:
+
+concurrency:
+  group: deploy-ios-${{ github.ref }}
+  cancel-in-progress: false
+
+permissions:
+  contents: read
+
+jobs:
+  ios:
+    name: iOS (TestFlight)
+    # Off until the IOS_TESTFLIGHT repository variable is "true" and the
+    # App Store Connect secrets exist; see docs/DEPLOY.md.
+    if: vars.IOS_TESTFLIGHT == 'true'
+    runs-on: ${{ vars.IOS_RUNNER || 'xcode-27' }}
+    env:
+      GOOGLE_SERVICES_PLIST: ${{ secrets.GOOGLE_SERVICES_PLIST }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - name: Pick the newest Xcode on a GitHub-hosted runner
+        if: vars.IOS_RUNNER == ''
+        run: |
+          latest=$(ls -d /Applications/Xcode_*.app | sort -V | tail -1)
+          sudo xcode-select -s "$latest"
+          xcodebuild -version
+      - name: Install the App Store Connect key
+        env:
+          ASC_PRIVATE_KEY: ${{ secrets.ASC_PRIVATE_KEY }}
+        run: |
+          umask 077
+          printf '%s\n' "$ASC_PRIVATE_KEY" > "$RUNNER_TEMP/AuthKey.p8"
+      - name: Install the Firebase config
+        if: env.GOOGLE_SERVICES_PLIST != ''
+        run: printf '%s' "$GOOGLE_SERVICES_PLIST" > ios/Rabble/GoogleService-Info.plist
+      - name: Archive and upload
+        working-directory: ios
+        env:
+          RABBLE_CI: "1"
+          ASC_ENV_FILE: /dev/null
+          ASC_KEY_ID: ${{ secrets.ASC_KEY_ID }}
+          ASC_ISSUER_ID: ${{ secrets.ASC_ISSUER_ID }}
+          ASC_KEY_PATH: ${{ runner.temp }}/AuthKey.p8
+          IOS_SIGNING_CERT_P12: ${{ secrets.IOS_SIGNING_CERT_P12 }}
+          IOS_SIGNING_CERT_PASSWORD: ${{ secrets.IOS_SIGNING_CERT_PASSWORD }}
+        run: scripts/testflight.sh
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        if: always()
+        with:
+          name: rabble-ios-archive-${{ github.sha }}
+          path: ios/build/testflight/archive.xcresult
+          if-no-files-found: warn
+          retention-days: 3
+      - name: Remove the key
+        if: always()
+        run: rm -f "$RUNNER_TEMP/AuthKey.p8"

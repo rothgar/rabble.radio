@@ -1,8 +1,8 @@
 // tests/scripts/ios-run-ui-tests.test.ts
 //
 // The shape of the iOS UI-test run, #432. Neither of these files can be
-// executed here (Xcode and a booted simulator are macOS-only, and the PR CI
-// has no macOS job — `ios-tests` runs on pushes to main in deploy.yml), so
+// executed here (Xcode and a booted simulator are macOS-only; `ios-tests`
+// runs them on pull requests that touch ios/, in ci.yml), so
 // what a Linux box can check is the invariants whose loss brings the launch
 // timeout back: the build and the test run must be built for the same
 // destination, the warm-up must never be able to fail the suite, and the

@@ -1,7 +1,9 @@
 # Deploy rabble.rodeo on every push to main: the web app and API on
-# Cloudflare Workers, the Android APK to R2 (served at /downloads/), and the
-# iOS build to TestFlight. Each part runs only when its files changed; a
-# manual run (workflow_dispatch) picks parts explicitly. See docs/DEPLOY.md
+# Cloudflare Workers and the Android APK to R2 (served at /downloads/). Each
+# part runs only when its files changed; a manual run (workflow_dispatch)
+# picks parts explicitly. The iOS TestFlight upload is deploy-ios.yml, in its
+# own queue so a 12-minute Xcode archive never holds up a web deploy, and the
+# iOS UI tests run on pull requests (ci.yml). See docs/DEPLOY.md
 # for the secrets and variables this needs. Production (rabble.radio) is
 # deploy-production.yml, on `v*` tags.
 name: Deploy
@@ -19,10 +21,6 @@ on:
         description: Build and publish the Android APK
         type: boolean
         default: true
-      ios:
-        description: Archive and upload the iOS app to TestFlight
-        type: boolean
-        default: false
 
 concurrency:
   group: deploy-${{ github.ref }}
@@ -41,7 +39,6 @@ jobs:
     outputs:
       web: ${{ steps.pick.outputs.web }}
       android: ${{ steps.pick.outputs.android }}
-      ios: ${{ steps.pick.outputs.ios }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -56,16 +53,15 @@ jobs:
           BEFORE: ${{ github.event.before }}
           IN_WEB: ${{ inputs.web }}
           IN_ANDROID: ${{ inputs.android }}
-          IN_IOS: ${{ inputs.ios }}
           GH_REPO: ${{ github.repository }}
           GH_BRANCH: ${{ github.ref_name }}
           GH_TOKEN: ${{ github.token }}
         run: |
           set -euo pipefail
           if [ "$EVENT" = workflow_dispatch ]; then
-            web=$IN_WEB; android=$IN_ANDROID; ios=$IN_IOS
-            echo "web=$web android=$android ios=$ios"
-            printf 'web=%s\nandroid=%s\nios=%s\n' "$web" "$android" "$ios" >> "$GITHUB_OUTPUT"
+            web=$IN_WEB; android=$IN_ANDROID
+            echo "web=$web android=$android"
+            printf 'web=%s\nandroid=%s\n' "$web" "$android" >> "$GITHUB_OUTPUT"
           else
             node scripts/deploy-changes.mjs
           fi
@@ -250,178 +246,3 @@ jobs:
           pnpm exec wrangler r2 object put rabble-dev-recordings/builds/rabble-android.apk \
             --remote --file android/app/build/outputs/apk/debug/app-debug.apk \
             --content-type application/vnd.android.package-archive
-
-  ios:
-    name: iOS (TestFlight)
-    needs: changes
-    # Off until the IOS_TESTFLIGHT repository variable is "true" and the
-    # App Store Connect secrets exist; see docs/DEPLOY.md.
-    if: needs.changes.outputs.ios == 'true' && vars.IOS_TESTFLIGHT == 'true'
-    runs-on: ${{ vars.IOS_RUNNER || 'xcode-27' }}
-    env:
-      GOOGLE_SERVICES_PLIST: ${{ secrets.GOOGLE_SERVICES_PLIST }}
-    steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-      - name: Pick the newest Xcode on a GitHub-hosted runner
-        if: vars.IOS_RUNNER == ''
-        run: |
-          latest=$(ls -d /Applications/Xcode_*.app | sort -V | tail -1)
-          sudo xcode-select -s "$latest"
-          xcodebuild -version
-      - name: Install the App Store Connect key
-        env:
-          ASC_PRIVATE_KEY: ${{ secrets.ASC_PRIVATE_KEY }}
-        run: |
-          umask 077
-          printf '%s\n' "$ASC_PRIVATE_KEY" > "$RUNNER_TEMP/AuthKey.p8"
-      - name: Install the Firebase config
-        if: env.GOOGLE_SERVICES_PLIST != ''
-        run: printf '%s' "$GOOGLE_SERVICES_PLIST" > ios/Rabble/GoogleService-Info.plist
-      - name: Archive and upload
-        working-directory: ios
-        env:
-          RABBLE_CI: "1"
-          ASC_ENV_FILE: /dev/null
-          ASC_KEY_ID: ${{ secrets.ASC_KEY_ID }}
-          ASC_ISSUER_ID: ${{ secrets.ASC_ISSUER_ID }}
-          ASC_KEY_PATH: ${{ runner.temp }}/AuthKey.p8
-          IOS_SIGNING_CERT_P12: ${{ secrets.IOS_SIGNING_CERT_P12 }}
-          IOS_SIGNING_CERT_PASSWORD: ${{ secrets.IOS_SIGNING_CERT_PASSWORD }}
-        run: scripts/testflight.sh
-      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
-        if: always()
-        with:
-          name: rabble-ios-archive-${{ github.sha }}
-          path: ios/build/testflight/archive.xcresult
-          if-no-files-found: warn
-          retention-days: 3
-      - name: Remove the key
-        if: always()
-        run: rm -f "$RUNNER_TEMP/AuthKey.p8"
-
-  ios-tests:
-    name: iOS (XCUITest)
-    needs: changes
-    # Independent of IOS_TESTFLIGHT: this runs whether or not TestFlight
-    # upload is turned on. Only gates pushes to main, like every other job
-    # here (see docs/DEPLOY.md) — the repository has no pull_request CI.
-    if: needs.changes.outputs.ios == 'true'
-    runs-on: ${{ vars.IOS_RUNNER || 'xcode-27' }}
-    steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-      - name: Pick the newest Xcode on a GitHub-hosted runner
-        if: vars.IOS_RUNNER == ''
-        run: |
-          latest=$(ls -d /Applications/Xcode_*.app | sort -V | tail -1)
-          sudo xcode-select -s "$latest"
-          xcodebuild -version
-      - uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
-      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
-        with:
-          node-version: 22
-          cache: pnpm
-      - run: pnpm install --frozen-lockfile
-      - run: pnpm prisma:generate
-      - name: Seed a local D1 with demo data
-        run: |
-          pnpm d1:migrate:local
-          node scripts/seed-demo.mjs --local
-      - name: Start a local LiveKit dev server for the suite to join
-        # The join route's createRoom() (src/lib/livekit.ts) calls out to
-        # LIVEKIT_URL before it ever mints a token, and ShowModel.swift's
-        # lkRoom.connect() does too once the app has the token: both need a
-        # real LiveKit reachable, not just a dev-mode API key/secret pair.
-        # `--dev` uses the devkey/secret keypair below by default. A TCP
-        # connect, not an HTTP request, checks readiness (and whether one is
-        # already up), matching how this repo already treats LiveKit's own
-        # readiness; only the Next.js server and the Simulator, both on this
-        # same host, need to reach
-        # it, so it's bound to loopback only. Skips starting a second
-        # instance if something is already listening on 7880 — a
-        # self-hosted runner's own persistent LiveKit (docs/DEPLOY.md,
-        # IOS_RUNNER) is left alone rather than fought over the port.
-        run: |
-          listening() { (exec 3<>/dev/tcp/127.0.0.1/7880) 2>/dev/null; }
-          if listening; then
-            echo "already listening on 7880, not starting our own"
-            exit 0
-          fi
-          brew install livekit
-          livekit-server --dev --bind 127.0.0.1 > /tmp/livekit.log 2>&1 &
-          echo $! > /tmp/livekit.pid
-          for i in $(seq 1 30); do
-            listening && exit 0
-            sleep 1
-          done
-          echo "livekit-server did not come up after 30s" >&2
-          cat /tmp/livekit.log
-          exit 1
-      - name: Start a dev server for the suite to join
-        # RabbleUITests needs a server seeded with demo data (ios/README.md,
-        # "UI tests") and the LiveKit dev server above.
-        run: |
-          cat > .env.local <<ENV
-          SESSION_SECRET=$(openssl rand -hex 32)
-          NEXT_PUBLIC_APP_URL=http://localhost:3000
-          LIVEKIT_URL=ws://127.0.0.1:7880
-          LIVEKIT_PUBLIC_URL=ws://localhost:7880
-          LIVEKIT_API_KEY=devkey
-          LIVEKIT_API_SECRET=secret
-          ENV
-          pnpm dev --port 3000 > /tmp/next-dev.log 2>&1 &
-          echo $! > /tmp/next-dev.pid
-          for i in $(seq 1 30); do
-            curl -fsS http://localhost:3000/api/health && exit 0
-            sleep 5
-          done
-          echo "dev server did not answer /api/health after 150s" >&2
-          cat /tmp/next-dev.log
-          exit 1
-      - name: Warm the show and join routes before the simulator boots
-        # /api/health is a static 200 and says nothing about the routes the
-        # suite actually drives: Next's dev server compiles each route on
-        # its first request, and createRoom() (src/lib/livekit.ts) pays for
-        # routing through to the LiveKit dev server above the first time
-        # it's called too. Whichever suite XCTest happens to run first was
-        # eating both inside its own waitForExistence budget (#212) — pay
-        # them here instead, before any suite boots the simulator. Retries
-        # with the same shape as the dev-server poll above it: these two
-        # routes pull in a much heavier dependency graph (Prisma,
-        # livekit-server-sdk, atproto, stage/metrics) than /api/health, so a
-        # single slow cold compile shouldn't hard-fail the job on one shot —
-        # a retry hits the route already-compiled from the failed attempt.
-        run: |
-          warm() {
-            for i in $(seq 1 3); do
-              curl -fsS --max-time 60 "$@" > /dev/null && return 0
-              sleep 5
-            done
-            return 1
-          }
-          if ! warm http://localhost:3000/api/spaces/demo_space_1; then
-            echo "warm-up GET /api/spaces/demo_space_1 failed after 3 attempts" >&2
-            cat /tmp/next-dev.log
-            exit 1
-          fi
-          if ! warm -X POST http://localhost:3000/api/spaces/demo_space_1/join; then
-            echo "warm-up POST /api/spaces/demo_space_1/join failed after 3 attempts" >&2
-            cat /tmp/next-dev.log
-            exit 1
-          fi
-      - name: Run the XCUITest suite
-        working-directory: ios
-        run: scripts/run-ui-tests.sh
-      - name: Stop the dev server
-        if: always()
-        run: kill "$(cat /tmp/next-dev.pid 2>/dev/null)" 2>/dev/null || true
-      - name: Stop the LiveKit dev server
-        if: always()
-        run: kill "$(cat /tmp/livekit.pid 2>/dev/null)" 2>/dev/null || true
-      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
-        if: always()
-        with:
-          name: rabble-ios-ui-tests-${{ github.sha }}
-          path: |
-            ios/build/ui-tests.xcresult
-            ios/build/ui-tests.log
-          if-no-files-found: warn

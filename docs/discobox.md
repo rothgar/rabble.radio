@@ -85,7 +85,9 @@ The discobox server already runs on this machine (`discobox version`,
    and the manager's process check passed; a box never merges, and design
    PRs or anything labelled `status/needs-decision` still wait for you. The
    merge deploys rabble.rodeo through `.github/workflows/deploy.yml` (web,
-   Android APK, TestFlight when enabled; see `docs/DEPLOY.md`), and a deploy
+   Android APK) and `deploy-ios.yml` (TestFlight when enabled; see
+   `docs/DEPLOY.md`). A PR touching `ios/` waits about 25 minutes longer
+   for its iOS UI tests in `ci.yml`, and a deploy
    that fails its smoke test or live-site checks rolls itself back.
 
 To try one job without the manager, run a worker by hand on an issue:

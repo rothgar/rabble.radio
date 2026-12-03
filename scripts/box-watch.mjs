@@ -30,11 +30,12 @@
 // the box), BOXWATCH_FALLBACK_EFFORT (medium), BOXWATCH_STATE
 // (~/.local/state/rabble-boxwatch).
 
-import { execFile } from 'node:child_process';
+import { execFile, spawn } from 'node:child_process';
 import { promisify } from 'node:util';
 import { mkdir, readFile, writeFile } from 'node:fs/promises';
 import { homedir } from 'node:os';
 import path from 'node:path';
+import { findBlockers, planBlocked } from './box-watch-blocked.mjs';
 
 const run = promisify(execFile);
 const has = (f) => process.argv.includes(`--${f}`);
@@ -68,11 +69,33 @@ async function sh(cmd, args, opts = {}) {
 }
 
 // ------------------------------------------------------------------- discobox
+// `discobox ls -o json` repeats every box's harness files (skills included), over
+// 170 MB for 90 boxes (and `admin harness ls` is past 12 MB), so jq keeps only
+// the fields read here before node sees them.
+const LS_FIELDS =
+  '[(.sandboxes // .)[] | select(.runtime.state and .runtime.state != "archived")' +
+  ' | {id, displayName, meta: {name: .meta.name, tags: .meta.tags}, config: {harnessConfigId: .config.harnessConfigId},' +
+  ' runtime: {state: .runtime.state, agentStatus: {sessions: [(.runtime.agentStatus.sessions // [])[] | {execStatus}]}}}]';
+
+// Run a command and keep only what a jq filter picks out of its JSON.
+function jsonVia([cmd, ...args], filter) {
+  return new Promise((resolve, reject) => {
+    const ls = spawn(cmd, args, { stdio: ['ignore', 'pipe', 'inherit'] });
+    const jq = spawn('jq', ['-c', filter], { stdio: ['pipe', 'pipe', 'inherit'] });
+    ls.stdout.pipe(jq.stdin);
+    let out = '';
+    jq.stdout.setEncoding('utf8').on('data', (d) => { out += d; });
+    let lsCode = null;
+    ls.on('error', reject).on('close', (c) => { lsCode = c; });
+    jq.on('error', reject).on('close', (c) => {
+      if (lsCode || c) reject(new Error(`${cmd} ${args.join(' ')} | jq failed (${lsCode}/${c})`));
+      else resolve(JSON.parse(out));
+    });
+  });
+}
+
 async function liveBoxes() {
-  const out = JSON.parse(await sh(DISCOBOX, ['ls', '-o', 'json']));
-  const list = out.sandboxes ?? out;
-  return list
-    .filter((b) => b.runtime?.state && b.runtime.state !== 'archived')
+  return (await jsonVia([DISCOBOX, 'ls', '-o', 'json'], LS_FIELDS))
     .map((b) => ({
       id: b.id,
       name: b.meta?.name ?? b.displayName ?? b.id,
@@ -100,8 +123,8 @@ async function modelOf(harnessId) {
   if (!harnessModels) {
     harnessModels = new Map();
     try {
-      const out = JSON.parse(await sh(DISCOBOX, ['admin', 'harness', 'ls', '-o', 'json']));
-      for (const h of out.harnessConfigs ?? out.items ?? out) {
+      const out = await jsonVia([DISCOBOX, 'admin', 'harness', 'ls', '-o', 'json'], '[(.harnessConfigs // .items // .)[] | {id, name}]');
+      for (const h of out) {
         const m = String(h.name ?? '').match(/\(([^)]+)\)\s*$/);
         if (m) harnessModels.set(h.id, m[1].split(/[\s,]+/)[0]);
       }
@@ -221,6 +244,108 @@ async function comment(num, text) {
   await gh(['issue', 'comment', String(num), '--repo', REPO, '--body', `${MARK}\n${text}`]);
 }
 
+// --------------------------------------------------------------- blocked work
+// A worker that cannot start labels its issue `status/blocked`, says what it
+// waits on ("depends on #418"), tags its box `blocked` and stops. Each tick:
+// a blocked issue whose blockers have all been closed as completed goes back
+// to `status/ready` for the next free worker; one that names no blocker, or
+// whose blocker was dropped, is reported once on the `ops` issue below; boxes
+// tagged `blocked` on an issue nobody labelled are reported there too.
+const BLOCKED_LABEL = 'status/blocked';
+const READY_LABEL = 'status/ready';
+const OWNER_TITLE = 'Blocked work needs the owner';
+
+async function ownerIssueNumber() {
+  const out = await gh(['issue', 'list', '--repo', REPO, '--label', LABEL, '--state', 'open', '--search', `"${OWNER_TITLE}" in:title`, '--json', 'number', '--jq', '.[0].number']);
+  return out ? Number(out) : null;
+}
+
+async function tellOwner(line) {
+  if (dryRun) { log(`  would tell the owner: ${line}`); return; }
+  const num = await ownerIssueNumber();
+  if (num) { await gh(['issue', 'comment', String(num), '--repo', REPO, '--body', `${MARK}\n${line}`]); return; }
+  const body = [
+    MARK,
+    '## Today',
+    '',
+    'These are blocked on something box-watch cannot settle by itself (no `Blocked by #N` it can follow, or the issue it waited on was closed as not planned):',
+    '',
+    `- ${line}`,
+    '',
+    '## Done when',
+    '',
+    'Each one is decided: relabelled `status/ready`, given a `Blocked by #N`, or closed. box-watch closes this issue once none is left.',
+    '',
+    'Filed by `scripts/box-watch.mjs` (rabble-boxwatch.timer on the homelab).',
+  ].join('\n');
+  await gh(['issue', 'create', '--repo', REPO, '--title', OWNER_TITLE, '--label', LABEL, '--body', body]);
+}
+
+async function blockedSweep(state, boxes) {
+  state.blocked ??= {};
+  let issues;
+  try {
+    issues = JSON.parse(await gh(['issue', 'list', '--repo', REPO, '--label', BLOCKED_LABEL, '--state', 'open', '--json', 'number,title', '--limit', '100']));
+  } catch (e) { log(`blocked sweep skipped: ${e.message.split('\n')[0]}`); return; }
+  const blockedBoxes = boxes.filter((b) => 'blocked' in b.tags);
+  const boxesFor = (n) => blockedBoxes.filter((b) => String(b.tags.issue) === String(n)).map((b) => `\`${b.id}\``);
+  const seen = new Set();
+
+  for (const { number, title } of issues) {
+    seen.add(String(number));
+    const view = JSON.parse(await gh(['issue', 'view', String(number), '--repo', REPO, '--json', 'title,body,comments']));
+    const blockers = findBlockers([view.title, view.body, ...(view.comments ?? []).map((c) => c.body)].join('\n'), number);
+    const states = {};
+    for (const n of blockers) {
+      try { states[n] = JSON.parse(await gh(['issue', 'view', String(n), '--repo', REPO, '--json', 'state,stateReason'])); }
+      catch { states[n] = { state: 'UNKNOWN' }; }
+    }
+    const plan = planBlocked(blockers, states);
+    const ids = boxesFor(number);
+    if (plan.action === 'unblock') {
+      log(`#${number}: ${plan.reason}, back to ${READY_LABEL}`);
+      if (!dryRun) {
+        await gh(['issue', 'edit', String(number), '--repo', REPO, '--remove-label', BLOCKED_LABEL, '--add-label', READY_LABEL]);
+        await gh(['issue', 'comment', String(number), '--repo', REPO, '--body',
+          `${MARK}\nUnblocked by box-watch: ${plan.reason}. Ready for the next free worker.${ids.length ? ` The box that stopped on it (${ids.join(', ')}) can be archived.` : ''}`]);
+      }
+      delete state.blocked[number];
+    } else if (plan.action === 'owner') {
+      if (!state.blocked[number]) {
+        log(`#${number}: ${plan.reason}; telling the owner`);
+        await tellOwner(`#${number} ${title}: ${plan.reason}${ids.length ? ` (box ${ids.join(', ')})` : ''}.`);
+        state.blocked[number] = { reportedAt: Date.now(), reason: plan.reason };
+      }
+    } else {
+      dbg(`#${number}: ${plan.reason}`);
+      delete state.blocked[number];
+    }
+  }
+
+  // A box tagged blocked whose issue nobody labelled: nothing above would ever see it.
+  for (const b of blockedBoxes) {
+    const n = String(b.tags.issue ?? '');
+    const key = `box:${b.id}`;
+    if (n && seen.has(n)) continue;
+    seen.add(key);
+    if (!state.blocked[key]) {
+      log(`${b.id}: tagged blocked, issue ${n ? `#${n} not labelled ${BLOCKED_LABEL}` : 'unknown'}; telling the owner`);
+      await tellOwner(`\`${b.id}\` (${b.name}) is tagged \`blocked\`${n ? ` but #${n} is not labelled \`${BLOCKED_LABEL}\`` : ' and names no issue'}; read its last comment or screen.`);
+      state.blocked[key] = { reportedAt: Date.now() };
+    }
+  }
+
+  for (const k of Object.keys(state.blocked)) if (!seen.has(k)) delete state.blocked[k];
+
+  if (!Object.keys(state.blocked).length && !dryRun) {
+    const num = await ownerIssueNumber();
+    if (num) {
+      await gh(['issue', 'close', String(num), '--repo', REPO, '--comment', `${MARK}\nNothing blocked is waiting on the owner; closing.`]);
+      log(`closed #${num}`);
+    }
+  }
+}
+
 // ---------------------------------------------------------------------- state
 async function loadState() {
   try { return JSON.parse(await readFile(STATE_FILE, 'utf8')); } catch { return { boxes: {} }; }
@@ -296,6 +421,8 @@ for (const [id, entry] of Object.entries(state.boxes)) {
   await type(id, 'continue');
   entry.nudgedAt = now;
 }
+
+await blockedSweep(state, boxes);
 
 // Close the issue once no box is limited.
 const open = Object.keys(state.boxes).length;

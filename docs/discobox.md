@@ -320,6 +320,19 @@ its window is 262k tokens while Claude Code assumes 1M for an unknown id, so
 a very long session can overflow after the switch; and `/model` saves the
 choice in the box, which is why the watcher puts it back at the reset.
 
+### Blocked issues
+
+The same tick sweeps open issues labelled `status/blocked` (rules in
+`scripts/box-watch-blocked.mjs`). It reads the issue's title, body and
+comments for "Blocked by #N" (or "blocked on", "depends on", "waiting on",
+"follow-up to", "needs #N"). Once every issue named there is closed as
+completed, it relabels the issue `status/ready` with a comment, so the
+manager hands it to the next free worker; the box that stopped on it can be
+archived. If the issue names no blocker, or one was closed as not planned,
+or a box is tagged `blocked` on an issue nobody labelled, it says so once on
+an `ops` issue, "Blocked work needs the owner", and closes that issue when
+nothing is left. It never archives a box.
+
 ## Routing experiment: Switchyard in front of Aperture
 
 `scripts/switchyard/` runs [NVIDIA-NeMo/Switchyard](https://github.com/NVIDIA-NeMo/Switchyard)

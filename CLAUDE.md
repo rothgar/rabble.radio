@@ -62,7 +62,11 @@ commands yourself regardless.
   history or mobile-parity essays in the body; if something there matters
   to the reviewer, it goes in one PR comment.
 - A web change to a flow the Android or iOS app also implements (reactions,
-  raised hands, stage, theme) names that in the PR and files a follow-up issue.
+  raised hands, stage, theme) names that in the PR and files a follow-up issue,
+  labelled `status/blocked` with "Blocked by #<this issue>" in its body, so no
+  worker starts it before the web change lands; box-watch relabels it
+  `status/ready` once that issue closes. Any other worker that stops on
+  another issue says "Blocked by #N" the same way.
   The `mobile-apps` skill lists those flows, their wire contract and the
   apps' screen conventions; load it before touching `android/` or `ios/`.
 - Issues that change how a screen looks load the `frontend-design` skill

@@ -67,9 +67,24 @@ func updateSignalAnimation(
         return
     }
     if previousMoment != moment, moment == .out || moment == .join {
+        // The snap to the dot and the spring back up to 1 have to land in separate
+        // SwiftUI render passes, or the two writes to the same state in one synchronous
+        // scope coalesce into a no-op against a rest value that's already 1 (#438's own
+        // review) — dispatch the spring to the next run loop turn so the snapped-to-dot
+        // value actually commits first.
         inner.wrappedValue = 0
         outer.wrappedValue = 0
+        DispatchQueue.main.async {
+            animateSignal(moment: moment, inner: inner, outer: outer)
+        }
+        return
     }
+    animateSignal(moment: moment, inner: inner, outer: outer)
+}
+
+@MainActor
+private func animateSignal(moment: SignalMoment, inner: Binding<CGFloat>, outer: Binding<CGFloat>) {
+    let restingTarget = signalArcRestingTarget(moment)
     switch moment {
     case .out:
         withAnimation(SignalMotionSpec.outEasing.delay(SignalMotionSpec.outOuterDelay)) { outer.wrappedValue = 1 }

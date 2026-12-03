@@ -123,6 +123,9 @@
     <string name="me_joined_empty">Shows you listen to or speak on will show up here.</string>
     <string name="me_debug_crash_label">Debug: force a crash</string>
     <string name="me_start_show_body">Start a show to open your studio. Sessions land in your default show unless you start one from a different show below.</string>
+    <string name="about">About</string>
+    <string name="about_version">Version %1$s</string>
+    <string name="about_support_kofi">Support Rabble on Ko-fi</string>
     <string name="unit_session_singular">session</string>
     <string name="unit_session_plural">sessions</string>
     <string name="unit_listener_singular">listener</string>

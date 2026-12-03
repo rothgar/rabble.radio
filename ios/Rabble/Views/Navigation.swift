@@ -5,6 +5,7 @@ enum Route: Hashable {
     case show(id: String, autoJoin: Bool)
     case me
     case admin
+    case about
     case search
 }
 

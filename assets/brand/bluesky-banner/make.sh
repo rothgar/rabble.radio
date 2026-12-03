@@ -4,7 +4,7 @@ set -euo pipefail
 D=$(dirname "$(readlink -f "$0")"); OUTDIR=$(dirname "$D")
 for variant in light dark; do
   if [ $variant = light ]; then
-    BG='#F1FAEE'; INK='#073B4C'; MUTED='#3D6472'; DOT='#E63946'; ARC='#E63946'; LIVE_BG='#E63946'; LIVE_FG='#FFFFFF'; CARD='#F9C74F'; CARD_INK='#073B4C'; SHADOW='#073B4C'
+    BG='#F1FAEE'; INK='#073B4C'; MUTED='#3D6472'; DOT='#E32231'; ARC='#E32231'; LIVE_BG='#E32231'; LIVE_FG='#FFFFFF'; CARD='#F9C74F'; CARD_INK='#073B4C'; SHADOW='#073B4C'
   else
     BG='#062B38'; INK='#F1FAEE'; MUTED='#B9D1D8'; DOT='#F9C74F'; ARC='#F9C74F'; LIVE_BG='#F0515D'; LIVE_FG='#FFFFFF'; CARD='#F9C74F'; CARD_INK='#073B4C'; SHADOW='#F1FAEE'
   fi

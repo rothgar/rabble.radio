@@ -62,3 +62,7 @@ GoogleService-Info.plist
 # Apple keys (APNs auth key, App Store Connect API key) never belong in the checkout
 *.p8
 AuthKey_*.p8
+
+# Kimchi run state and crash dumps
+.kimchi/
+core.[0-9]*

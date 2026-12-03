@@ -113,3 +113,11 @@ UDP. Off the LAN it relays audio through Cloudflare TURN using the per-join
 `iceServers` in the join response, which the app passes to the LiveKit SDK.
 If the server has no TURN key configured, off-LAN devices connect to the room
 but hear nothing.
+
+## Store assets
+
+App Store screenshots live in `ios/store/screenshots/<size>/` (6.9in at
+1320×2868, 6.9in-alt at 1290×2796, 6.5in at 1242×2688, 6.1in at 1179×2556),
+four per size: home on air, show on air, home dark, show upcoming. They are
+simulator captures of the demo data, the iOS twin of
+`android/store/screenshots/`.

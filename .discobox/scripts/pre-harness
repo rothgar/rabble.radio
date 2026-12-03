@@ -104,4 +104,12 @@ PROPS
   fi
 fi
 
+# Skills that harness configs install in ~/.claude/skills arrive without the
+# executable bit; give it back to their scripts (a #! first line) so a skill
+# can run its own launcher (impeccable, hig_lint.py).
+if [ -d "$HOME/.claude/skills" ]; then
+  find "$HOME/.claude/skills" -type f -path '*/scripts/*' ! -perm -u+x 2>/dev/null |
+    while IFS= read -r f; do head -c2 "$f" | grep -q '#!' && chmod +x "$f"; done || true
+fi
+
 log "ready: pnpm typecheck | pnpm lint | pnpm test | app at http://localhost:3000 (service 'web')"

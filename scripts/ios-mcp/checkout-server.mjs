@@ -75,7 +75,6 @@ async function checkout(branch) {
     projectPath: join(ios, 'Rabble.xcodeproj'),
     scheme: 'Rabble',
     bundleId: 'radio.rabble.ios',
-    derivedDataPath: join(dir, 'DerivedData'),
     prunedStaleWorktrees: pruned,
   };
 }
@@ -85,7 +84,8 @@ const TOOLS = [
     name: 'checkout',
     description:
       'Fetch a pushed branch of rothgar/rabble.radio ("main" or "discobox/issue-<N>") onto the Mac mini and return its ' +
-      'Xcode projectPath, scheme, bundleId and derivedDataPath for the MobileBuildMCP simulator tools. Push your ' +
+      'Xcode projectPath, scheme and bundleId for the MobileBuildMCP simulator tools (leave derivedDataPath unset: ' +
+      'MobileBuildMCP keeps a warm build per project). Push your ' +
       'branch first; call again after every push. Worktrees untouched for 3 days are removed.',
     inputSchema: {
       type: 'object',

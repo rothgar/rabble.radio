@@ -11,7 +11,8 @@ pnpm test             # vitest run (happy-dom, tests/**/*.test.{ts,tsx})
 pnpm prisma:generate  # after any prisma/schema.prisma change
 ```
 
-Always prefix shell commands with `rtk` (see ~/CLAUDE.md).
+On the owner's machine, prefix shell commands with `rtk` (see ~/CLAUDE.md);
+discoboxes don't have it, so run commands plainly there.
 
 ## Layout
 

@@ -1,0 +1,310 @@
+package radio.rabble.android
+
+import android.content.pm.ServiceInfo
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNull
+import org.junit.Assert.assertTrue
+import org.junit.Test
+import radio.rabble.android.data.JoinResponse
+import radio.rabble.android.data.PublicHost
+import radio.rabble.android.data.Show
+import radio.rabble.android.data.UserSummary
+
+class RoomHolderTest {
+
+    // parseRoomDataMessage
+
+    @Test
+    fun `parses on_air_changed`() {
+        val msg = parseRoomDataMessage("""{"type":"on_air_changed","onAir":true}""")
+        assertEquals(RoomDataMessage.OnAirChanged(true), msg)
+    }
+
+    @Test
+    fun `on_air_changed with the field absent is null, not false, so the caller keeps the current value`() {
+        val msg = parseRoomDataMessage("""{"type":"on_air_changed"}""")
+        assertEquals(RoomDataMessage.OnAirChanged(null), msg)
+    }
+
+    @Test
+    fun `parses stage_removed, stage_invite, stage_role_changed and stage_invite_declined by identity`() {
+        assertEquals(RoomDataMessage.StageRemoved("did:plc:a"), parseRoomDataMessage("""{"type":"stage_removed","identity":"did:plc:a"}"""))
+        assertEquals(RoomDataMessage.StageInvite("did:plc:a"), parseRoomDataMessage("""{"type":"stage_invite","identity":"did:plc:a"}"""))
+        assertEquals(RoomDataMessage.StageRoleChanged("did:plc:a"), parseRoomDataMessage("""{"type":"stage_role_changed","identity":"did:plc:a"}"""))
+        assertEquals(RoomDataMessage.StageInviteDeclined("did:plc:a"), parseRoomDataMessage("""{"type":"stage_invite_declined","identity":"did:plc:a"}"""))
+    }
+
+    @Test
+    fun `parses a reaction, defaulting a missing emoji to the heart`() {
+        assertEquals(
+            RoomDataMessage.Reaction(did = "did:plc:a", emoji = "👍"),
+            parseRoomDataMessage("""{"type":"reaction","did":"did:plc:a","emoji":"👍"}"""),
+        )
+        assertEquals(
+            RoomDataMessage.Reaction(did = "did:plc:a", emoji = "❤️"),
+            parseRoomDataMessage("""{"type":"reaction","did":"did:plc:a"}"""),
+        )
+    }
+
+    @Test
+    fun `parses host_changed into the new PublicHost`() {
+        val msg = parseRoomDataMessage(
+            """{"type":"host_changed","host":{"did":"did:plc:new","handle":"new.bsky.social"}}"""
+        )
+        assertEquals(RoomDataMessage.HostChanged(PublicHost(did = "did:plc:new", handle = "new.bsky.social")), msg)
+    }
+
+    @Test
+    fun `an unknown type or malformed JSON is Unknown`() {
+        assertEquals(RoomDataMessage.Unknown, parseRoomDataMessage("""{"type":"something_else"}"""))
+        assertEquals(RoomDataMessage.Unknown, parseRoomDataMessage("not json"))
+    }
+
+    @Test
+    fun `space_updated distinguishes a field left alone from one explicitly cleared`() {
+        val patch = (parseRoomDataMessage(
+            """{"type":"space_updated","title":"New title","description":null,"tags":["music"],"musicMood":null,"musicOnStage":true}"""
+        ) as RoomDataMessage.SpaceUpdated).patch
+        assertEquals("New title", patch.title)
+        assertTrue("description was present and null, so it must be marked set", patch.descriptionSet)
+        assertNull(patch.description)
+        assertEquals(listOf("music"), patch.tags)
+        assertTrue(patch.musicMoodSet)
+        assertNull(patch.musicMood)
+        assertTrue(patch.musicOnStageSet)
+        assertTrue(patch.musicOnStage)
+    }
+
+    @Test
+    fun `space_updated leaves absent fields unset rather than cleared`() {
+        val patch = (parseRoomDataMessage("""{"type":"space_updated","title":"New title"}""") as RoomDataMessage.SpaceUpdated).patch
+        assertEquals("New title", patch.title)
+        assertFalse(patch.descriptionSet)
+        assertFalse(patch.musicMoodSet)
+        assertFalse(patch.musicOnStageSet)
+    }
+
+    // applyShowPatch
+
+    private val host = PublicHost(did = "did:plc:host", handle = "host.bsky.social")
+    private fun show(
+        description: String? = "original",
+        tags: List<String> = listOf("tech"),
+        musicMood: String? = "lounge",
+        musicOnStage: Boolean = false,
+    ) = Show(id = "s1", slug = "s1", title = "Original title", description = description, tags = tags, host = host, musicMood = musicMood, musicOnStage = musicOnStage)
+
+    @Test
+    fun `applyShowPatch replaces a title but leaves it when the patch has none`() {
+        assertEquals("New", applyShowPatch(show(), ShowPatch(title = "New")).title)
+        assertEquals("Original title", applyShowPatch(show(), ShowPatch()).title)
+    }
+
+    @Test
+    fun `applyShowPatch only clears description, musicMood or musicOnStage when the patch marks them set`() {
+        val cleared = applyShowPatch(show(), ShowPatch(descriptionSet = true, description = null, musicMoodSet = true, musicMood = null))
+        assertNull(cleared.description)
+        assertNull(cleared.musicMood)
+
+        val untouched = applyShowPatch(show(), ShowPatch())
+        assertEquals("original", untouched.description)
+        assertEquals("lounge", untouched.musicMood)
+        assertFalse(untouched.musicOnStage)
+
+        val stagedOn = applyShowPatch(show(musicOnStage = false), ShowPatch(musicOnStageSet = true, musicOnStage = true))
+        assertTrue(stagedOn.musicOnStage)
+    }
+
+    @Test
+    fun `applyShowPatch replaces tags only when the patch carries its own list`() {
+        assertEquals(listOf("tech"), applyShowPatch(show(), ShowPatch()).tags)
+        assertEquals(listOf("music", "chat"), applyShowPatch(show(), ShowPatch(tags = listOf("music", "chat"))).tags)
+    }
+
+    @Test
+    fun `applyShowPatch replaces the host only when the patch carries one`() {
+        val newHost = PublicHost(did = "did:plc:new", handle = "new.bsky.social")
+        assertEquals(host, applyShowPatch(show(), ShowPatch()).host)
+        assertEquals(newHost, applyShowPatch(show(), ShowPatch(host = newHost)).host)
+    }
+
+    // buildRoomMembers
+
+    private val join = JoinResponse(
+        token = "t",
+        wsUrl = "wss://example",
+        role = "speaker",
+        roomName = "room",
+        identity = "did:plc:me",
+        handle = "me.bsky.social",
+        displayName = "Me",
+    )
+
+    private fun participant(
+        identity: String,
+        isLocal: Boolean = false,
+        name: String? = null,
+        canPublish: Boolean = false,
+        handRaised: Boolean = false,
+        hasAudioPublication: Boolean = false,
+    ) = ParticipantSnapshot(
+        identity = identity,
+        isLocal = isLocal,
+        name = name,
+        canPublish = canPublish,
+        speaking = false,
+        micOn = false,
+        handRaised = handRaised,
+        hasAudioPublication = hasAudioPublication,
+    )
+
+    @Test
+    fun `buildRoomMembers counts anonymous listeners without listing them`() {
+        val result = buildRoomMembers(
+            listOf(participant("anon:1"), participant("anon:2"), participant("did:plc:them", name = "Them")),
+            hostDid = null,
+            profiles = emptyMap(),
+            join = join,
+            fallbackName = "Listener",
+        )
+        assertEquals(2, result.anonymousListeners)
+        assertEquals(listOf("did:plc:them"), result.members.map { it.identity })
+    }
+
+    @Test
+    fun `buildRoomMembers drops the local participant entirely when joined anonymously`() {
+        val anonJoin = join.copy(anonymous = true)
+        val result = buildRoomMembers(
+            listOf(participant("did:plc:me", isLocal = true)),
+            hostDid = null,
+            profiles = emptyMap(),
+            join = anonJoin,
+            fallbackName = "Listener",
+        )
+        assertTrue(result.members.isEmpty())
+    }
+
+    @Test
+    fun `buildRoomMembers prefers the profile display name, then handle, then the join or participant name, then the fallback`() {
+        val withDisplayName = buildRoomMembers(
+            listOf(participant("did:plc:them")),
+            hostDid = null,
+            profiles = mapOf("did:plc:them" to UserSummary("did:plc:them", "them.bsky.social", displayName = "Them")),
+            join = join,
+            fallbackName = "Listener",
+        ).members.single()
+        assertEquals("Them", withDisplayName.name)
+
+        val withHandleOnly = buildRoomMembers(
+            listOf(participant("did:plc:them")),
+            hostDid = null,
+            profiles = mapOf("did:plc:them" to UserSummary("did:plc:them", "them.bsky.social")),
+            join = join,
+            fallbackName = "Listener",
+        ).members.single()
+        assertEquals("@them.bsky.social", withHandleOnly.name)
+
+        val local = buildRoomMembers(
+            listOf(participant("did:plc:me", isLocal = true)),
+            hostDid = null,
+            profiles = emptyMap(),
+            join = join,
+            fallbackName = "Listener",
+        ).members.single()
+        assertEquals("Me", local.name)
+
+        val remoteWithSdkName = buildRoomMembers(
+            listOf(participant("did:plc:them", name = "Their SDK name")),
+            hostDid = null,
+            profiles = emptyMap(),
+            join = join,
+            fallbackName = "Listener",
+        ).members.single()
+        assertEquals("Their SDK name", remoteWithSdkName.name)
+
+        val fallback = buildRoomMembers(
+            listOf(participant("did:plc:them")),
+            hostDid = null,
+            profiles = emptyMap(),
+            join = join,
+            fallbackName = "Listener",
+        ).members.single()
+        assertEquals("Listener", fallback.name)
+    }
+
+    @Test
+    fun `buildRoomMembers marks the member whose identity matches hostDid as host`() {
+        val result = buildRoomMembers(
+            listOf(participant("did:plc:host", name = "Host"), participant("did:plc:them", name = "Them")),
+            hostDid = "did:plc:host",
+            profiles = emptyMap(),
+            join = join,
+            fallbackName = "Listener",
+        )
+        assertTrue(result.members.first { it.identity == "did:plc:host" }.isHost)
+        assertFalse(result.members.first { it.identity == "did:plc:them" }.isHost)
+    }
+
+    @Test
+    fun `buildRoomMembers only raises a hand for someone who cannot already publish`() {
+        val result = buildRoomMembers(
+            listOf(
+                participant("did:plc:listener", name = "Listener", canPublish = false, handRaised = true),
+                participant("did:plc:speaker", name = "Speaker", canPublish = true, handRaised = true),
+            ),
+            hostDid = null,
+            profiles = emptyMap(),
+            join = join,
+            fallbackName = "Listener",
+        )
+        assertTrue(result.members.first { it.identity == "did:plc:listener" }.handRaised)
+        assertFalse(result.members.first { it.identity == "did:plc:speaker" }.handRaised)
+    }
+
+    @Test
+    fun `buildRoomMembers sorts the host first, then who is on stage, then name`() {
+        val result = buildRoomMembers(
+            listOf(
+                participant("did:plc:z-listener", name = "Zed", canPublish = false),
+                participant("did:plc:guest", name = "Guest", canPublish = true),
+                participant("did:plc:host", name = "Host", canPublish = true),
+                participant("did:plc:a-listener", name = "Abby", canPublish = false),
+            ),
+            hostDid = "did:plc:host",
+            profiles = emptyMap(),
+            join = join,
+            fallbackName = "Listener",
+        )
+        assertEquals(listOf("Host", "Guest", "Abby", "Zed"), result.members.map { it.name })
+    }
+
+    @Test
+    fun `buildRoomMembers reports remote audio only from a non-local publication`() {
+        val fromRemote = buildRoomMembers(
+            listOf(participant("did:plc:me", isLocal = true, hasAudioPublication = true), participant("did:plc:them", hasAudioPublication = true)),
+            hostDid = null,
+            profiles = emptyMap(),
+            join = join,
+            fallbackName = "Listener",
+        )
+        assertTrue(fromRemote.remoteAudio)
+
+        val onlyLocal = buildRoomMembers(
+            listOf(participant("did:plc:me", isLocal = true, hasAudioPublication = true)),
+            hostDid = null,
+            profiles = emptyMap(),
+            join = join,
+            fallbackName = "Listener",
+        )
+        assertFalse(onlyLocal.remoteAudio)
+    }
+
+    // foregroundServiceTypeFor
+
+    @Test
+    fun `foregroundServiceTypeFor picks microphone while publishing, media playback otherwise`() {
+        assertEquals(ServiceInfo.FOREGROUND_SERVICE_TYPE_MICROPHONE, foregroundServiceTypeFor(publishing = true))
+        assertEquals(ServiceInfo.FOREGROUND_SERVICE_TYPE_MEDIA_PLAYBACK, foregroundServiceTypeFor(publishing = false))
+    }
+}

@@ -1562,8 +1562,6 @@ to edge.
   wrapping that test's own render in the real provider is the smaller
   change — it usually is, once there's more than a line or two of
   provider-shaped state to fake.
-||||||| e1a3800
-
 
 ## android/.../ui/ShowScreen.kt and ios/Rabble/Views/ShowView.swift (a join button inside the idle/failed branch never needs its own busy label)
 
@@ -1588,3 +1586,58 @@ to edge.
   per-button label. Before adding a disabled/busy state to a button in this
   branch, check whether the outer branch switch already makes it
   unreachable; don't copy the existing dead pattern as if it were live.
+
+## android/.../RoomHolder.kt (an old Room instance's own Disconnected can outlive its collector)
+
+- `RoomHolder` owns the LiveKit `Room` connection at application scope
+  (issue #398) and swaps to a new `Room` instance on a call-mode change or a
+  `stage()` reconnect: the old room is disconnected and released, then a new
+  one is created and a new `events.collect` is started on it. LiveKit does
+  not guarantee the old room's own `RoomEvent.Disconnected` is dispatched
+  before that swap finishes — it can still arrive after the new collector is
+  installed. Acting on it unconditionally tore down the session that had
+  just replaced it. `startEventCollection` now ignores a `Disconnected`
+  event unless `lkRoom === room` (the instance the collector was started
+  for is still the one the holder currently tracks). Any future direct
+  `room.events.collect` on a `Room` this holder can later replace needs the
+  same identity check before acting on `Disconnected`, not just this one.
+
+## android/.../RoomHolder.kt and ui/ShowScreen.kt (a holder-bound suspend call must run in the holder's own scope, not a screen's)
+
+- `RoomHolder` outlives any one `ShowScreen` composable (issue #398), but
+  `setOnAir` used to be a `suspend fun` awaited from `ShowScreen`'s own
+  `rememberCoroutineScope` — cancellable by navigating away, which the move
+  to an application-scoped holder was specifically meant to stop mattering.
+  Its `catch (e: Exception)` also swallowed `CancellationException`, the
+  same shape `android/.../ui/HomeScreen.kt (debounced search: don't swallow
+  CancellationException)` above already bans, just reintroduced on a
+  holder-bound call instead of a `LaunchedEffect`. Fixed by making
+  `RoomHolder.setOnAir` a plain `fun` that launches in the holder's own
+  `scope`, rethrows `CancellationException`, and reports its result back to
+  whichever screen is mounted through the `onShowUpdated` callback. Any
+  future method added to `RoomHolder` that calls the API and updates
+  `RoomState` needs the same shape — launch in the holder's own scope, never
+  `suspend` for a screen to await — and a screen wrapper around it should
+  never be a `scope.launch { try { ... } catch (e: Exception) { ... } }`
+  around a holder call; that pattern is the holder's job now, not the
+  screen's.
+
+## android/.../RoomHolder.kt (a single app-wide callback slot must still be gated by showId)
+
+- `RoomHolder`'s cosmetic callbacks (`onShowPatch`, `onReaction`,
+  `onShowUpdated`) were plain public vars that `ShowScreen` set in its
+  `DisposableEffect(Unit)` and nulled on dispose, with no check that the
+  showId they were registered for was the one the holder was actually
+  connected to. The `RoomState` the UI reads is already filtered by showId
+  (issue #398, t6), but this callback path bypassed that filter entirely: a
+  screen mounted for show B, while the holder was still connected to show
+  A (the window between B mounting and B's own `joinShow()` tearing A
+  down), received A's `space_updated` patch, A's reactions and A's
+  `setOnAir` result, and applied them to its own, unrelated `Show`. Fixed by
+  `setScreenCallbacks(showId, ...)`/`clearScreenCallbacks(showId)`, which
+  store the showId the callbacks were registered for and gate every
+  dispatch (`notifyShowPatch`/`notifyReaction`/`notifyShowUpdated`) on it
+  matching `currentShowId`. Any future per-screen callback added to a
+  holder this shape (one slot, multiple possible screens) needs the same
+  showId gate at the point it is invoked, not just at the point `RoomState`
+  is read.

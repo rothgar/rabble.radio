@@ -54,6 +54,8 @@ struct ConnectedRoom {
     var invited: Set<String> = []
     /// A pending invite from the host awaiting our accept/decline (issue #247).
     var invitePending: Bool = false
+    /// Listener only: local playback muted via the lock screen (issue #399).
+    var listenerMuted: Bool = false
 
     var isHost: Bool { join.role == "host" }
     var onStage: Bool { join.onStage }
@@ -113,12 +115,20 @@ final class ShowModel: ObservableObject {
     private var autoJoined = false
     private var reconnecting = false
     private var pollTask: Task<Void, Never>?
+    private var interruptionObserver: NSObjectProtocol?
+    private var routeChangeObserver: NSObjectProtocol?
 
     init(env: AppEnvironment, showId: String) {
         self.env = env
         self.showId = showId
         delegate = RoomEvents(model: self)
         lkRoom = Room(delegate: delegate)
+        observeAudioSession()
+    }
+
+    deinit {
+        if let interruptionObserver { NotificationCenter.default.removeObserver(interruptionObserver) }
+        if let routeChangeObserver { NotificationCenter.default.removeObserver(routeChangeObserver) }
     }
 
     var isHost: Bool { room.connected?.isHost ?? false }
@@ -169,6 +179,10 @@ final class ShowModel: ObservableObject {
 
     private func connect(with join: JoinResponse, enableMic: Bool) async throws {
         try await lkRoom.connect(url: join.wsUrl, token: join.token, connectOptions: connectOptions(for: join))
+        // Hold the session open for the duration of the show (issue #399):
+        // the LiveKit SDK configures the shared AVAudioSession on connect,
+        // this just keeps it active rather than creating one.
+        try? AVAudioSession.sharedInstance().setActive(true)
         var micOn = false
         if enableMic, await micPermission() {
             do {
@@ -185,6 +199,7 @@ final class ShowModel: ObservableObject {
         registerLiveActivityBridge()
         if let current = room.connected {
             LiveActivityController.shared.start(showId: showId, content: liveActivityContent(current))
+            NowPlayingController.shared.start(info: nowPlayingInfo(current)) { [weak self] in self?.toggleNowPlaying() }
         }
     }
 
@@ -205,10 +220,16 @@ final class ShowModel: ObservableObject {
         pollTask?.cancel()
         pollTask = nil
         let r = lkRoom!
-        Task { await r.disconnect() }
+        Task {
+            await r.disconnect()
+            // Only after LiveKit's own teardown has actually run, matching
+            // handleDisconnect()'s ordering (issue #399).
+            try? AVAudioSession.sharedInstance().setActive(false, options: .notifyOthersOnDeactivation)
+        }
         room = .idle
         Diagnostics.clearRoom()
         LiveActivityController.shared.end()
+        NowPlayingController.shared.end()
     }
 
     func toggleMic() {
@@ -225,6 +246,44 @@ final class ShowModel: ObservableObject {
                 update { $0.notice = error.localizedDescription }
             }
         }
+    }
+
+    /// Listener only: mute or unmute what we hear from the room locally, for
+    /// the lock screen's play/pause pair (issue #399). Remote audio stays
+    /// subscribed, just disabled, so toggling back is instant.
+    func toggleListenerAudio() {
+        guard let current = room.connected, !current.onStage else { return }
+        let next = !current.listenerMuted
+        update { $0.listenerMuted = next }
+        applyListenerAudioState(next)
+    }
+
+    private func applyListenerAudioState(_ muted: Bool) {
+        let publications = lkRoom.remoteParticipants.values.flatMap { $0.audioTracks.compactMap { $0 as? RemoteTrackPublication } }
+        // One Task applying every publication in order, rather than one per
+        // publication: keeps two calls (a toggle racing a new subscription)
+        // from landing out of order (issue #399).
+        Task {
+            for publication in publications {
+                try? await publication.set(enabled: !muted)
+            }
+        }
+    }
+
+    /// A remote audio track that subscribes after the listener already muted
+    /// the room locally starts enabled; bring just that one in line, rather
+    /// than re-touching every track on every member-list refresh (issue #399).
+    fileprivate func applyListenerMuteState(to publication: RemoteTrackPublication) {
+        guard publication.kind == .audio, let current = room.connected, !current.onStage, current.listenerMuted else { return }
+        Task { try? await publication.set(enabled: false) }
+    }
+
+    /// Lock screen / Control Center play-pause pair (issue #399): there is no
+    /// "pause" for a live room, so this maps to the mic while on stage, local
+    /// playback otherwise.
+    private func toggleNowPlaying() {
+        guard let current = room.connected else { return }
+        if current.onStage { toggleMic() } else { toggleListenerAudio() }
     }
 
     /// Listener only: raise or lower a hand. Carried as a LiveKit participant
@@ -467,6 +526,7 @@ final class ShowModel: ObservableObject {
             invitePending: current.invitePending
         )
         LiveActivityController.shared.update(content: liveActivityContent(current))
+        NowPlayingController.shared.update(nowPlayingInfo(current))
     }
 
     /// The Lock Screen / Dynamic Island's view of the room (issue #285): the
@@ -483,6 +543,19 @@ final class ShowModel: ObservableObject {
             listening: current.listening,
             onStage: current.onStage,
             micOn: current.micOn
+        )
+    }
+
+    /// The lock screen / Control Center Now Playing info (issue #399): same
+    /// speaker resolution as the Live Activity, with the mute state the
+    /// play/pause pair reflects and toggles.
+    private func nowPlayingInfo(_ current: ConnectedRoom) -> NowPlayingController.Info {
+        let onStageMembers = current.members.filter { $0.onStage }
+        let speaker = onStageMembers.first { $0.speaking } ?? onStageMembers.first { $0.isHost } ?? onStageMembers.first
+        return NowPlayingController.Info(
+            title: show?.title ?? "",
+            speakerName: speaker?.name ?? show?.host.label ?? String(localized: "Rabble"),
+            muted: current.onStage ? !current.micOn : current.listenerMuted
         )
     }
 
@@ -655,7 +728,56 @@ final class ShowModel: ObservableObject {
             room = .idle
             Diagnostics.clearRoom()
             LiveActivityController.shared.end()
+            NowPlayingController.shared.end()
+            try? AVAudioSession.sharedInstance().setActive(false, options: .notifyOthersOnDeactivation)
         }
+    }
+
+    // MARK: Audio session (issue #399)
+
+    /// Registered once for the model's lifetime; the handlers below no-op
+    /// while no room is connected.
+    private func observeAudioSession() {
+        let center = NotificationCenter.default
+        interruptionObserver = center.addObserver(forName: AVAudioSession.interruptionNotification, object: nil, queue: .main) { [weak self] note in
+            Task { @MainActor in self?.handleAudioInterruption(note) }
+        }
+        routeChangeObserver = center.addObserver(forName: AVAudioSession.routeChangeNotification, object: nil, queue: .main) { [weak self] note in
+            Task { @MainActor in self?.handleAudioRouteChange(note) }
+        }
+    }
+
+    /// A call (or another app) can take the audio session from under the
+    /// room; reactivate it once that interruption ends so playback resumes
+    /// instead of staying silent (issue #399).
+    private func handleAudioInterruption(_ note: Notification) {
+        guard room.connected != nil,
+              let info = note.userInfo,
+              let typeValue = info[AVAudioSessionInterruptionTypeKey] as? UInt,
+              let type = AVAudioSession.InterruptionType(rawValue: typeValue) else { return }
+        switch type {
+        case .began:
+            update { $0.notice = String(localized: "Audio paused — a call or another app took over.") }
+        case .ended:
+            let optionsValue = info[AVAudioSessionInterruptionOptionKey] as? UInt ?? 0
+            if AVAudioSession.InterruptionOptions(rawValue: optionsValue).contains(.shouldResume) {
+                try? AVAudioSession.sharedInstance().setActive(true)
+                update { $0.notice = nil }
+            }
+        @unknown default:
+            break
+        }
+    }
+
+    /// Unplugging headphones can also leave the session needing a nudge; do
+    /// it quietly, there being no real interruption to tell the user about.
+    private func handleAudioRouteChange(_ note: Notification) {
+        guard room.connected != nil,
+              let info = note.userInfo,
+              let reasonValue = info[AVAudioSessionRouteChangeReasonKey] as? UInt,
+              let reason = AVAudioSession.RouteChangeReason(rawValue: reasonValue),
+              reason == .oldDeviceUnavailable else { return }
+        try? AVAudioSession.sharedInstance().setActive(true)
     }
 }
 
@@ -674,7 +796,10 @@ private final class RoomEvents: RoomDelegate {
     func room(_ room: Room, participantDidConnect participant: RemoteParticipant) { refresh() }
     func room(_ room: Room, participantDidDisconnect participant: RemoteParticipant) { refresh() }
     func room(_ room: Room, didUpdateSpeakingParticipants participants: [Participant]) { refresh() }
-    func room(_ room: Room, participant: RemoteParticipant, didPublishTrack publication: RemoteTrackPublication) { refresh() }
+    func room(_ room: Room, participant: RemoteParticipant, didPublishTrack publication: RemoteTrackPublication) {
+        refresh()
+        Task { @MainActor [model] in model?.applyListenerMuteState(to: publication) }
+    }
     func room(_ room: Room, participant: RemoteParticipant, didUnpublishTrack publication: RemoteTrackPublication) { refresh() }
     func room(_ room: Room, participant: LocalParticipant, didPublishTrack publication: LocalTrackPublication) { refresh() }
     func room(_ room: Room, participant: LocalParticipant, didUnpublishTrack publication: LocalTrackPublication) { refresh() }

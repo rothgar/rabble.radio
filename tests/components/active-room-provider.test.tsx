@@ -61,9 +61,11 @@ const boundary = vi.hoisted(() => {
 });
 
 let pathname = '/stations';
+const routerPush = vi.fn();
 
 vi.mock('next/navigation', () => ({
   usePathname: () => pathname,
+  useRouter: () => ({ push: routerPush }),
 }));
 
 vi.mock('livekit-client', () => ({
@@ -129,8 +131,20 @@ const PAYLOAD: JoinPayload = {
 };
 
 function Harness(): ReactElement {
-  const { session, connectionError, barVisible, muted, connecting, echo, signalEcho, join, leave, setHost, setMuted } =
-    useActiveRoom();
+  const {
+    session,
+    connectionError,
+    barVisible,
+    muted,
+    connecting,
+    echo,
+    signalEcho,
+    join,
+    leave,
+    setHost,
+    setMuted,
+    setLastOnStage,
+  } = useActiveRoom();
   return (
     <div>
       <p data-testid="session">{session ? JSON.stringify(session) : 'none'}</p>
@@ -144,6 +158,12 @@ function Harness(): ReactElement {
       </button>
       <button onClick={() => join(PAYLOAD)} data-testid="join">
         join
+      </button>
+      <button
+        onClick={() => join({ ...PAYLOAD, isHost: false, role: 'audience' })}
+        data-testid="join-audience"
+      >
+        join as audience
       </button>
       <button onClick={() => join({ ...PAYLOAD, spaceId: 'sp2', title: 'Other show' })} data-testid="join-other">
         join other
@@ -162,6 +182,9 @@ function Harness(): ReactElement {
       </button>
       <button onClick={() => setMuted(false)} data-testid="unmute">
         unmute
+      </button>
+      <button onClick={() => setLastOnStage(true)} data-testid="set-last-on-stage">
+        set last on stage
       </button>
     </div>
   );
@@ -184,6 +207,7 @@ function LogoHarness(): ReactElement {
 beforeEach(() => {
   boundary.reset();
   pathname = '/stations';
+  routerPush.mockClear();
   mediaSessionHandlers.clear();
   fakeMediaSession.metadata = null;
   fakeMediaSession.playbackState = 'none';
@@ -207,9 +231,9 @@ describe('<ActiveRoomProvider />', () => {
     expect(screen.getByTestId('session').textContent).toContain('"spaceId":"sp1"');
   });
 
-  it('disconnects the previous room when joining a different show', async () => {
+  it('disconnects the previous room when joining a different show as a listener (no gate)', async () => {
     renderHarness();
-    fireEvent.click(screen.getByTestId('join'));
+    fireEvent.click(screen.getByTestId('join-audience'));
     await waitFor(() => expect(boundary.instances).toHaveLength(1));
     const first = boundary.instances[0];
 
@@ -218,6 +242,90 @@ describe('<ActiveRoomProvider />', () => {
 
     expect(first.disconnect).toHaveBeenCalledTimes(1);
     expect(screen.getByTestId('session').textContent).toContain('"spaceId":"sp2"');
+    expect(screen.queryByRole('dialog')).toBeNull();
+  });
+
+  // issue #418: a host joining a different show would otherwise be dropped
+  // from their own in silence — the webhook takes it off air a few seconds
+  // later with nobody told. Gated in join() itself, the one place every path
+  // that swaps rooms goes through.
+  describe('leaving a hosted show to join another', () => {
+    it('asks instead of swapping immediately, and keeps the hosted room connected', async () => {
+      renderHarness();
+      fireEvent.click(screen.getByTestId('join'));
+      await waitFor(() => expect(boundary.instances).toHaveLength(1));
+      const first = boundary.instances[0];
+
+      fireEvent.click(screen.getByTestId('join-other'));
+
+      expect(screen.getByRole('dialog')).toBeInTheDocument();
+      expect(boundary.instances).toHaveLength(1);
+      expect(first.disconnect).not.toHaveBeenCalled();
+      expect(screen.getByTestId('session').textContent).toContain('"spaceId":"sp1"');
+    });
+
+    it('says the show stays open when another speaker remains on stage', () => {
+      renderHarness();
+      fireEvent.click(screen.getByTestId('join'));
+      fireEvent.click(screen.getByTestId('join-other'));
+
+      expect(screen.getByRole('dialog')).toHaveTextContent(
+        "Joining Other show means leaving this show. It stays open, and you can come back from your shows list."
+      );
+    });
+
+    it('warns it will take the show off air when the host is alone on stage', () => {
+      renderHarness();
+      fireEvent.click(screen.getByTestId('join'));
+      fireEvent.click(screen.getByTestId('set-last-on-stage'));
+      fireEvent.click(screen.getByTestId('join-other'));
+
+      expect(screen.getByRole('dialog')).toHaveTextContent(
+        "You're the last one on stage. Joining Other show will take this show off air."
+      );
+    });
+
+    it('"Stay" cancels the join, leaves the hosted room connected, and returns to it', async () => {
+      renderHarness();
+      fireEvent.click(screen.getByTestId('join'));
+      await waitFor(() => expect(boundary.instances).toHaveLength(1));
+      const first = boundary.instances[0];
+
+      fireEvent.click(screen.getByTestId('join-other'));
+      fireEvent.click(screen.getByTestId('switch-show-stay'));
+
+      expect(screen.queryByRole('dialog')).toBeNull();
+      expect(boundary.instances).toHaveLength(1);
+      expect(first.disconnect).not.toHaveBeenCalled();
+      expect(routerPush).toHaveBeenCalledWith('/show/sp1');
+    });
+
+    it('closes on Escape the same way as "Stay"', async () => {
+      renderHarness();
+      fireEvent.click(screen.getByTestId('join'));
+      await waitFor(() => expect(boundary.instances).toHaveLength(1));
+
+      fireEvent.click(screen.getByTestId('join-other'));
+      fireEvent.keyDown(document.body, { key: 'Escape' });
+
+      expect(screen.queryByRole('dialog')).toBeNull();
+      expect(routerPush).toHaveBeenCalledWith('/show/sp1');
+    });
+
+    it('"Join" disconnects the hosted room and connects the new one', async () => {
+      renderHarness();
+      fireEvent.click(screen.getByTestId('join'));
+      await waitFor(() => expect(boundary.instances).toHaveLength(1));
+      const first = boundary.instances[0];
+
+      fireEvent.click(screen.getByTestId('join-other'));
+      fireEvent.click(screen.getByTestId('switch-show-join'));
+
+      await waitFor(() => expect(boundary.instances).toHaveLength(2));
+      expect(first.disconnect).toHaveBeenCalledTimes(1);
+      expect(screen.getByTestId('session').textContent).toContain('"spaceId":"sp2"');
+      expect(screen.queryByRole('dialog')).toBeNull();
+    });
   });
 
   it('disconnects the room and clears the session on leave', async () => {

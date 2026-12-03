@@ -502,6 +502,7 @@ function Inner({
 }: InnerProps): ReactElement {
   const participants = useParticipants();
   const { localParticipant } = useLocalParticipant();
+  const { setLastOnStage } = useActiveRoom();
   // Music plays while nobody is sending audio: the show is off air, or it is
   // on air but no microphone (host's own included, so a solo host's device
   // mutes itself the moment it starts broadcasting) is published (the demo
@@ -660,6 +661,14 @@ function Inner({
     if (localOnStage) return 'speaker';
     return 'audience';
   }, [isHost, localOnStage]);
+
+  // Mirrors the condition BottomControlBar's own `lastOnStage` prop below
+  // uses, up to ActiveRoomProvider: its "leave your show?" join gate
+  // (issue #418) needs the same answer for a show it isn't rendering
+  // anymore, once the user has navigated away to join another one.
+  useEffect(() => {
+    setLastOnStage(isLive && localOnStage && speakers.length <= 1);
+  }, [setLastOnStage, isLive, localOnStage, speakers.length]);
 
   // Fallback for a `stage_invite` data message missed on the wire (a reload
   // right after the host invites, a dropped data channel): poll the status

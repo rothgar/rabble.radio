@@ -49,6 +49,7 @@ function baseSession(overrides: Partial<ActiveRoomSession> = {}): ActiveRoomSess
     host: { handle: 'host.bsky.social', displayName: 'Host', avatarUrl: null },
     shareableUrl: 'https://rabble.example/show/sp1',
     isLive: true,
+    lastOnStage: false,
     ...overrides,
   };
 }

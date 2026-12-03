@@ -61,6 +61,7 @@ let pathname = '/stations';
 
 vi.mock('next/navigation', () => ({
   usePathname: () => pathname,
+  useRouter: () => ({ push: vi.fn() }),
 }));
 
 vi.mock('livekit-client', () => ({

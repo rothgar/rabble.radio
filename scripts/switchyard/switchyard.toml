@@ -86,6 +86,9 @@ timeout_ms = 1200000
 [targets.qb2]
 id = "qwen3.8-27b-qb2"
 llm_client = "qb2"
+# Claude Code asks for effort "high", which this model refuses with a 400
+# ("Supported types are xhigh (default), medium, and low"), like flash-next.
+reasoning_effort = "medium"
 
 # Delivery boxes' subagents (CLAUDE_CODE_SUBAGENT_MODEL), so they don't take
 # the spark pair's eight slots from the triage loops.

@@ -202,9 +202,6 @@
     "Invited": {
       "extractionState": "manual"
     },
-    "Invited to the stage? Enter the studio": {
-      "extractionState": "manual"
-    },
     "Join": {
       "extractionState": "manual"
     },
@@ -556,6 +553,9 @@
     "The host is off air right now. Get notified the moment they go live.": {
       "extractionState": "manual"
     },
+    "The host is off air right now. Join to be in the audience the moment they go live.": {
+      "extractionState": "manual"
+    },
     "The host is off air. You can join and wait in the studio; audio starts when they go on air.": {
       "extractionState": "manual"
     },
@@ -629,6 +629,9 @@
       "extractionState": "manual"
     },
     "You haven't hosted a show yet. Start one and it gets its own page you can share.": {
+      "extractionState": "manual"
+    },
+    "You'll be in the audience, ready the moment the host goes on air.": {
       "extractionState": "manual"
     },
     "You'll be notified": {

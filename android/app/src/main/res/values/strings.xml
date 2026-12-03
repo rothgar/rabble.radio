@@ -191,6 +191,8 @@
     <string name="show_not_started">This show hasn\'t started yet.</string>
     <string name="show_not_started_scheduled">This show hasn\'t started yet — planned for %1$s.</string>
     <string name="show_off_air_notify_prompt">The host is off air right now. Get notified the moment they go live.</string>
+    <string name="show_off_air_join_prompt">The host is off air right now. Join to be in the audience the moment they go live.</string>
+    <string name="show_off_air_join_caption">You\'ll be in the audience, ready the moment the host goes on air.</string>
     <string name="show_notified_on">You\'ll be notified</string>
     <string name="show_notify_me">Notify me</string>
     <string name="show_notify_on_body">We\'ll notify you when the host goes on air. Tap again to cancel. Checks run about every 15 minutes.</string>
@@ -202,7 +204,6 @@
     <string name="show_host_follow_off_body">Get notified whenever %1$s goes on air, on any show, not just this one.</string>
     <string name="show_follow_on_body">We\'ll tell you whenever %1$s goes on air. Tap again to stop.</string>
     <string name="show_follow_off_body">Get notified whenever %1$s goes on air.</string>
-    <string name="show_enter_studio">Invited to the stage? Enter the studio</string>
     <string name="show_anon_listen_body">Listen without an account. You count toward the listener total but stay invisible; sign in to take the stage.</string>
     <string name="show_join_live_body">The show is on air. Joining puts you in the audience.</string>
     <string name="show_join_offair_body">The host is off air. You can join and wait in the studio; audio starts when they go on air.</string>

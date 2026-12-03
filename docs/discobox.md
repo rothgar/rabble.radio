@@ -24,11 +24,14 @@ rabble.radio on its own.
 | `.discobox/skills/rabble-design-system` | Link to the design-system skill so non-Claude harnesses get it too. |
 | `.discobox/skills/frontend-design/` | Anthropic's `frontend-design` skill (Apache-2.0, vendored): aesthetic direction for new or reshaped UI. Workers load it for issues that change how a screen looks. |
 | `.discobox/skills/mobile-apps/` | The Android and iOS clients: screens, the flows they share with the web and their wire contract, screen conventions, how to build and verify each. Loaded before touching `android/`, `ios/` or a shared flow. |
+| Project skills (`discobox admin skills ls`) | Outside skills every new worker box gets, each pinned to a reviewed commit. Android, from Google's [android/skills](https://github.com/android/skills): `ios-to-android` (parity work), `android-cli`, `testing-setup`, `adaptive` (Fold), `edge-to-edge`, `jetpack-compose-performance`, `anr-audit-and-fix`, `r8-analyzer`, `android-profiler`, `android-permissions-security`, `android-intent-security`, `agp-9-upgrade`, `navigation-3`. [anthropics/skills](https://github.com/anthropics/skills): `webapp-testing`, `skill-creator`. [mattpocock/skills](https://github.com/mattpocock/skills): `tdd`, `diagnosing-bugs`, `codebase-design`, `prototype`, `writing-for-agents`. Left out on purpose: the rest of Google's set (Wear, TV, Auto, XR, camera, on-device AI, billing), Anthropic's document and art skills and its `frontend-design` (vendored above), and Matt Pocock's `triage`, `to-spec`, `to-tickets`, `pr` and `code-review`, which would compete with the factory's own triage, PR format and `discobox-review`. Every skill's description sits in every box's context, so add one with `discobox admin skills add OWNER/REPO@SHA//PATH` only when workers need it. The manager runs with `--no-project-skills` and does not get them. |
 | `.discobox/review/*.md` | Two extra reviewers for `discobox-review`: `design-system` and `security`. |
 | `CLAUDE.md`, "Working in a discobox" | The rules a worker keeps (PR from `discobox/issue-<N>`, no deploys). |
 
-Boxes have no secrets. Bluesky login, deploys, R2, push and the mobile apps
-are out of reach; the recipes say so and workers state it in each PR.
+Boxes have no secrets. Bluesky login, deploys, R2, push and the iOS app are
+out of reach; the recipes say so and workers state it in each PR. Android is
+not: pre-harness gives Gradle the box's egress proxy and CA, and `/dev/kvm`
+runs the emulator (`verify-recipes`, Android).
 
 ## Labels
 

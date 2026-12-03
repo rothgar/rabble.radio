@@ -69,4 +69,39 @@ else
   log "local D1 migration failed (not fatal); run: pnpm d1:migrate:local"
 fi
 
+# Gradle (Android). The box reaches the internet only through its egress proxy,
+# which re-signs TLS with the box's own CA. Node, curl and Python are pointed at
+# the system bundle that holds that CA; Java is not: it ignores HTTPS_PROXY and
+# trusts only its JDK's cacerts, so the wrapper and plugin resolution
+# (com.android.application) failed. Give every Gradle JVM the proxy and a trust
+# store built from the system bundle (openssl's -jdktrust marks each CA as
+# trusted for Java; no JDK needed here). Not fatal: only Android work needs it.
+if [ -n "${HTTPS_PROXY:-${https_proxy:-}}" ] && [ -f /etc/ssl/certs/ca-certificates.crt ]; then
+  proxy="${HTTPS_PROXY:-${https_proxy}}"; proxy="${proxy#*://}"; proxy="${proxy%%/*}"; proxy="${proxy##*@}"
+  phost="${proxy%:*}"; pport="${proxy##*:}"
+  mkdir -p "$HOME/.gradle"
+  store="$HOME/.gradle/box-truststore.p12"
+  if [ ! -f "$store" ] || [ /etc/ssl/certs/ca-certificates.crt -nt "$store" ]; then
+    openssl pkcs12 -export -nokeys -in /etc/ssl/certs/ca-certificates.crt \
+      -jdktrust anyExtendedKeyUsage -passout pass:changeit -out "$store" 2>/dev/null \
+      || log "building the Java trust store failed (not fatal); Gradle downloads will fail"
+  fi
+  # Java's nonProxyHosts takes |-separated names and *-wildcards, not CIDRs.
+  nonproxy="$(printf '%s' "${NO_PROXY:-${no_proxy:-localhost}}" | tr ',' '\n' | grep -v / | paste -sd '|')"
+  props="$HOME/.gradle/gradle.properties"
+  if [ ! -f "$props" ] || grep -q '^# rabble pre-harness' "$props"; then
+    cat > "$props" <<PROPS
+# rabble pre-harness: the box's egress proxy and its CA for every Gradle JVM.
+systemProp.http.proxyHost=$phost
+systemProp.http.proxyPort=$pport
+systemProp.https.proxyHost=$phost
+systemProp.https.proxyPort=$pport
+systemProp.http.nonProxyHosts=$nonproxy
+systemProp.javax.net.ssl.trustStore=$store
+systemProp.javax.net.ssl.trustStoreType=PKCS12
+systemProp.javax.net.ssl.trustStorePassword=changeit
+PROPS
+  fi
+fi
+
 log "ready: pnpm typecheck | pnpm lint | pnpm test | app at http://localhost:3000 (service 'web')"

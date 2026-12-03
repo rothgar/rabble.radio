@@ -1,6 +1,6 @@
 ---
 name: verify-recipes
-description: How to verify a rabble.radio change at runtime inside a discobox — the web app on :3000 against the local D1 with demo shows, the LiveKit dev server for the live room, headless Chromium screenshots in light and dark mode at phone width, anonymous listener joins through the API, and what cannot run in a box (Bluesky login, deploys, the Android and iOS apps). The generic `verify` skill reads this first. Use when verifying a change, reproducing a reported bug, or taking the screenshots a PR needs.
+description: How to verify a rabble.radio change at runtime inside a discobox — the web app on :3000 against the local D1 with demo shows, the LiveKit dev server for the live room, headless Chromium screenshots in light and dark mode at phone width, anonymous listener joins through the API, the Android app in the emulator, and what cannot run in a box (Bluesky login, deploys, the iOS app). The generic `verify` skill reads this first. Use when verifying a change, reproducing a reported bug, or taking the screenshots a PR needs.
 ---
 
 # Verifying rabble.radio in a box
@@ -271,7 +271,7 @@ every PR (`checks` job) plus, since issue #255, a conditional `android` job
 (`./gradlew assembleDebug testDebugUnitTest`) gated on `android/**` changes —
 a box can't dispatch GitHub Actions itself, so a PR editing `ci.yml` is
 verified by running the exact job steps locally instead (the Android section
-below has the `nix-shell`/proxy recipe for `assembleDebug`/`testDebugUnitTest`;
+below says how `assembleDebug`/`testDebugUnitTest` run in a box;
 breaking a file under `app/src/main` or `app/src/test` and re-running is how
 to confirm the job would actually fail the way the workflow intends).
 
@@ -279,28 +279,18 @@ to confirm the job would actually fail the way the workflow intends).
 
 - **Deploying** (`pnpm cf:deploy`, `pnpm d1:migrate:remote`, R2 uploads,
   TestFlight): never from a box. The owner deploys after merging.
-- **Android** (`android/`): no emulator, but a real `assembleDebug` /
-  `bundleRelease` build works from `cd android && nix-shell` — use `gradle`
-  (on `$PATH` in the shell, from `pkgs.gradle_9`), not `./gradlew`: the
-  wrapper tries to download its own Gradle zip and that download, and AGP's
-  fetch from Google's Maven repo, both go through the sandbox's MITM proxy,
-  whose CA the JVM's bundled `cacerts` doesn't trust (`curl` trusts it
-  because the system CA bundle already has it). Fix once per shell:
-
-  ```bash
-  JDK_CACERTS="$JAVA_HOME/lib/security/cacerts"   # set by shell.nix
-  cp "$JDK_CACERTS" /path/outside/the/repo/cacerts-with-mitm
-  chmod u+w /path/outside/the/repo/cacerts-with-mitm   # cp preserves read-only
-  keytool -importcert -noprompt -trustcacerts -alias discobox-mitm \
-    -file /etc/discobox/proxy/mitm-ca.crt \
-    -keystore /path/outside/the/repo/cacerts-with-mitm -storepass changeit
-  proxy=${https_proxy#http://}   # host:port this box's proxy actually listens on
-  export GRADLE_OPTS="-Dhttps.proxyHost=${proxy%:*} -Dhttps.proxyPort=${proxy##*:} \
-    -Dhttp.proxyHost=${proxy%:*} -Dhttp.proxyPort=${proxy##*:} \
-    -Djavax.net.ssl.trustStore=/path/outside/the/repo/cacerts-with-mitm \
-    -Djavax.net.ssl.trustStorePassword=changeit"
-  gradle --no-daemon assembleDebug
-  ```
+- **Android** (`android/`): builds, unit tests and the emulator all work in a
+  box. `.discobox/scripts/pre-harness` points every Gradle JVM at the box's
+  egress proxy and at a trust store holding the proxy's CA
+  (`~/.gradle/gradle.properties`, `~/.gradle/box-truststore.p12`), so
+  `cd android && nix-shell --run './gradlew testDebugUnitTest'` and
+  `./gradlew assembleDebug` download what they need (a first run takes about
+  a minute and a half). `/dev/kvm` is there: the emulator recipe in
+  `android/README.md` boots an API 35 AVD in about half a minute; install the
+  debug APK, drive it with `adb shell input`, and take screenshots with
+  `adb exec-out screencap -p`. If Gradle still answers PKIX or "Could not
+  resolve" for a plugin, check `~/.gradle/gradle.properties` exists (pre-harness
+  writes it) before anything else.
 
   A release
   build needs a throwaway keystore to exercise `signingConfigs.release`:

@@ -152,8 +152,11 @@ two theme files mirror them.
   (AGP 9.5, Gradle 9.8 via the wrapper, compileSdk 37; do not change these
   versions to fix a build). Emulator recipe in `android/README.md`; point a
   build at a dev server with `-PrabbleBaseUrl=http://10.0.2.2:3000`. In a
-  discobox the SDK is usually absent: a compile may work with the `nix`
-  feature and is slow; there is no emulator. Say in the PR what was built.
+  discobox all of it works: the SDK, JDK and Gradle come from `nix-shell`,
+  pre-harness gives Gradle the box's proxy and CA, and `/dev/kvm` runs the
+  emulator (an API 35 AVD boots in about half a minute). Verify Android
+  changes on the emulator with screenshots, as the web is verified in
+  Chromium (`verify-recipes`, Android). Say in the PR what was built and run.
 - **iOS**: macOS only (`ios/README.md`: sync to the Mac mini, `xcodebuild`
   against an iPhone simulator (`RABBLE_SIMULATOR` picks which), `simctl` screenshots, the
   `-showId … -autoJoin` launch arguments). Unverifiable from a box or from
@@ -168,7 +171,7 @@ two theme files mirror them.
 - **Tests**: Android has a JVM unit-test suite (`android/app/src/test/`),
   starting with `data/Models.kt`'s `fromJson` parsing; run it with
   `cd android && nix-shell --run './gradlew testDebugUnitTest'` (no emulator
-  needed). iOS still has none. The server side of every shared flow is
+  needed; works in a box). iOS still has none. The server side of every shared flow is
   covered in `tests/api` and `tests/lib`; a wire change adds or updates
   those tests. Keep old response fields when adding new ones so older
   installed app builds keep working.

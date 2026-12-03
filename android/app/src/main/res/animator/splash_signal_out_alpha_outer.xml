@@ -1,0 +1,9 @@
+<!-- Outer arc's stroke opacity, 90ms behind the inner arc, matching
+     splash_signal_out_scale_outer.xml. -->
+<objectAnimator xmlns:android="http://schemas.android.com/apk/res/android"
+    android:propertyName="strokeAlpha"
+    android:valueFrom="0"
+    android:valueTo="1"
+    android:duration="520"
+    android:startOffset="90"
+    android:interpolator="@interpolator/signal_out" />

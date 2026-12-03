@@ -1,23 +1,35 @@
 ---
 name: feedback-intake
-description: Turn reports from the site's feedback button (GET /api/feedback on https://rabble.rodeo, read with the FEEDBACK_READ_TOKEN credential) into GitHub issues the owner decides on — grouped by symptom, de-duplicated against open issues, labelled `feedback` and `status/needs-decision` so the factory never starts work on them without the owner's say. Use when asked to process, triage or review feedback, or when a box is started with /feedback-intake.
+description: Turn reports from the feedback button on both sites (GET /api/feedback on https://rabble.rodeo with the FEEDBACK_READ_TOKEN credential and on https://rabble.radio with FEEDBACK_READ_TOKEN_PROD; the Play and TestFlight apps post to rabble.radio) into GitHub issues the owner decides on — grouped by symptom, de-duplicated against open issues, labelled `feedback` and `status/needs-decision` so the factory never starts work on them without the owner's say. Use when asked to process, triage or review feedback, or when a box is started with /feedback-intake.
 ---
 # Feedback intake
 
-People press the feedback button on rabble.rodeo and in the apps; the
-reports land in the `Feedback` table and nowhere else. This pass reads the
-new ones and files an issue for each distinct, actionable thing, as a
-proposal for the owner. It never changes code and never marks anything
-ready for work.
+People press the feedback button on the web sites and in the apps; the
+reports land in the `Feedback` table of whichever site received them and
+nowhere else. There are two sites with two databases: rabble.rodeo (the
+development site; its web button and local app builds) and rabble.radio
+(production; the Play and TestFlight apps are built against it, so most app
+reports are there). This pass reads the new ones from both and files an
+issue for each distinct, actionable thing, as a proposal for the owner. It
+never changes code and never marks anything ready for work.
 
 ## 1. Read the reports
 
 ```bash
-eval "$(discobox-access env)"   # delivers FEEDBACK_READ_TOKEN and GH_TOKEN
-curl -sS -H "Authorization: Bearer $FEEDBACK_READ_TOKEN" \
-  'https://rabble.rodeo/api/feedback?limit=200' | jq '.feedback' > /tmp/feedback.json
-jq -r '.[] | "\(.id)\t\(.createdAt)\t\(.category)/\(.platform)\t\(.message|.[0:80])"' /tmp/feedback.json
+eval "$(discobox-access env)"   # delivers FEEDBACK_READ_TOKEN, FEEDBACK_READ_TOKEN_PROD and GH_TOKEN
+read_site() {  # read_site SITE TOKEN → reports tagged with their site
+  curl -sS -H "Authorization: Bearer $2" "https://$1/api/feedback?limit=200" \
+    | jq --arg site "$1" '.feedback | map(. + {site: $site})'
+}
+{
+  read_site rabble.rodeo "$FEEDBACK_READ_TOKEN"
+  [ -n "${FEEDBACK_READ_TOKEN_PROD:-}" ] && read_site rabble.radio "$FEEDBACK_READ_TOKEN_PROD"
+} | jq -s 'add | sort_by(.createdAt)' > /tmp/feedback.json
+jq -r '.[] | "\(.id)\t\(.site)\t\(.createdAt)\t\(.category)/\(.platform)\t\(.message|.[0:80])"' /tmp/feedback.json
 ```
+
+If `FEEDBACK_READ_TOKEN_PROD` is missing, say so in the intake log: the
+production reports were not read this run.
 
 Each report has `id`, `message`, `category` (problem, idea, other, beta),
 `platform` (web, android, ios), `appVersion`, `page`, `spaceId`, `handle`
@@ -77,12 +89,13 @@ settings. Do not add `bug`, `enhancement`, a priority or any other
 Body, at most 15 lines. The repository is public: never quote the report
 or name the reporter. Paraphrase the problem in your own words with no
 names, handles, emails or pasted text; the verbatim report stays in
-`/admin/feedback`, which the marker line links to.
+`/admin/feedback` on the site the report came from (`site` in the JSON),
+which the From line names.
 
 ```
 **Report:** <your paraphrase of the problem, one or two sentences, no quotes>
 
-**From:** <"signed in" or "signed out">, <platform> <appVersion or build id>, on <page or show> at <createdAt>
+**From:** <"signed in" or "signed out">, <platform> <appVersion or build id>, on <site> <page or show> at <createdAt>
 **Context:** <one line from the diagnostics that matters, or "nothing notable">
 **Looks like:** <your one-sentence reading: what is probably wrong or being asked>
 **Suggested next step:** <reproduce via ..., ask the reporter ..., or product call>

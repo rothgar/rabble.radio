@@ -307,6 +307,20 @@ discobox secret create --name feedback-read --type token --route 'GET rabble.rod
 discobox secret bind feedback-read --harness aperture-qa --as FEEDBACK_READ_TOKEN --for forever
 ```
 
+The Play and TestFlight apps are built against rabble.radio, so their
+reports land in production's database. The intake reads that too through a
+second credential, made the same way against the production Worker:
+
+```sh
+TOKEN=$(openssl rand -hex 32)
+printf '%s' "$TOKEN" | pnpm exec wrangler secret put FEEDBACK_READ_TOKEN --env production
+discobox secret create --name feedback-read-prod --type token --route 'GET rabble.radio/api/feedback' \
+  --ttl forever --max-binding-ttl forever --token "$TOKEN"
+discobox secret bind feedback-read-prod --harness aperture-qa --as FEEDBACK_READ_TOKEN_PROD --for forever
+```
+
+Without it the intake reads rabble.rodeo only and says so in its log.
+
 ## Usage limits: when the factory goes quiet
 
 Every Claude Code box (manager, workers, QA) shares the one Claude

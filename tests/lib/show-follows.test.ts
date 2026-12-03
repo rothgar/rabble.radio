@@ -9,12 +9,14 @@ const m = vi.hoisted(() => ({
   findMany: vi.fn(),
   updateMany: vi.fn(),
   spaceFindMany: vi.fn(),
+  participationFindMany: vi.fn(async (): Promise<{ spaceId: string; identity: string }[]> => []),
 }));
 
 vi.mock('@/lib/db', () => ({
   prisma: {
     showFollow: m,
     space: { findMany: m.spaceFindMany },
+    showParticipation: { findMany: m.participationFindMany },
   },
 }));
 
@@ -102,6 +104,23 @@ describe('takeDueShowFollows', () => {
       where: { did: 'did:a', spaceId: { in: ['sp1'] } },
       data: { notifiedAt: NOW },
     });
+  });
+
+  it('does not surface a show the viewer is already present in', async () => {
+    const NOW = new Date('2026-12-01T00:00:00Z');
+    m.findMany.mockResolvedValueOnce([
+      {
+        spaceId: 'sp1',
+        space: {
+          title: 'The Weekly Show',
+          host: { did: 'did:h', handle: 'h.test', displayName: null, avatarUrl: null },
+        },
+      },
+    ]);
+    m.participationFindMany.mockResolvedValueOnce([{ spaceId: 'sp1', identity: 'did:a' }]);
+    const due = await takeDueShowFollows('did:a', NOW);
+    expect(due).toEqual([]);
+    expect(m.updateMany).not.toHaveBeenCalled();
   });
 
   it('does not write when nothing is live and followed', async () => {

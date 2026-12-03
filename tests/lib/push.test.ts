@@ -23,6 +23,7 @@ const m = vi.hoisted(() => ({
   showFollowUpdateMany: vi.fn(),
   resetHostFollowNotifications: vi.fn(async () => undefined),
   resetShowFollowNotifications: vi.fn(async () => undefined),
+  getPresentIdentities: vi.fn(async () => new Map()),
   buildPushPayload: vi.fn(),
   sendFcmMessage: vi.fn(),
   fcmConfigured: vi.fn(),
@@ -53,6 +54,7 @@ vi.mock('@/lib/db', () => ({
 }));
 vi.mock('@/lib/host-follows', () => ({ resetHostFollowNotifications: m.resetHostFollowNotifications }));
 vi.mock('@/lib/show-follows', () => ({ resetShowFollowNotifications: m.resetShowFollowNotifications }));
+vi.mock('@/lib/follows', () => ({ getPresentIdentities: m.getPresentIdentities }));
 vi.mock('@block65/webcrypto-web-push', () => ({ buildPushPayload: m.buildPushPayload }));
 vi.mock('@/lib/fcm', () => ({ sendFcmMessage: m.sendFcmMessage, fcmConfigured: m.fcmConfigured }));
 
@@ -382,6 +384,36 @@ describe('pushHostFollowersOnAir', () => {
     });
   });
 
+  it('does not push to a follower already present in the room', async () => {
+    m.hostFollowFindMany.mockResolvedValue([{ did: 'did:a' }, { did: 'did:b' }]);
+    m.getPresentIdentities.mockResolvedValueOnce(new Map([['sp1', ['did:a']]]));
+    m.findMany.mockResolvedValue([SUB]);
+    const fetchImpl = vi.fn(async () => new Response(null, { status: 201 })) as unknown as typeof fetch;
+    const out = await pushHostFollowersOnAir(
+      { id: 'sp1', title: 'Morning', host: { did: 'did:host', handle: 'h.test', displayName: 'Host' } },
+      'https://rabble.rodeo',
+      ENV,
+      fetchImpl
+    );
+    expect(out).toEqual({ users: 1, delivered: 1 });
+    expect(m.hostFollowUpdateMany).toHaveBeenCalledWith({
+      where: { hostDid: 'did:host', did: { in: ['did:b'] } },
+      data: { notifiedAt: expect.any(Date) },
+    });
+  });
+
+  it('skips the push entirely when every follower is already present', async () => {
+    m.hostFollowFindMany.mockResolvedValue([{ did: 'did:a' }]);
+    m.getPresentIdentities.mockResolvedValueOnce(new Map([['sp1', ['did:a']]]));
+    const out = await pushHostFollowersOnAir(
+      { id: 'sp1', title: 'Morning', host: { did: 'did:host', handle: 'h.test', displayName: 'Host' } },
+      'https://rabble.rodeo',
+      ENV
+    );
+    expect(out).toEqual({ users: 0, delivered: 0 });
+    expect(m.buildPushPayload).not.toHaveBeenCalled();
+  });
+
   it('never throws', async () => {
     m.resetHostFollowNotifications.mockRejectedValueOnce(new Error('d1 down'));
     expect(
@@ -501,6 +533,24 @@ describe('pushShowFollowersOnAir', () => {
     );
     expect(m.showFollowUpdateMany).toHaveBeenCalledWith({
       where: { spaceId: 'sp1', did: { in: ['did:a'] } },
+      data: { notifiedAt: expect.any(Date) },
+    });
+  });
+
+  it('does not push to a follower already present in the room', async () => {
+    m.showFollowFindMany.mockResolvedValue([{ did: 'did:a' }, { did: 'did:b' }]);
+    m.getPresentIdentities.mockResolvedValueOnce(new Map([['sp1', ['did:a']]]));
+    m.findMany.mockResolvedValue([SUB]);
+    const fetchImpl = vi.fn(async () => new Response(null, { status: 201 })) as unknown as typeof fetch;
+    const out = await pushShowFollowersOnAir(
+      { id: 'sp1', title: 'The Weekly Show', host: { handle: 'h.test', displayName: 'Host' } },
+      'https://rabble.rodeo',
+      ENV,
+      fetchImpl
+    );
+    expect(out).toEqual({ users: 1, delivered: 1 });
+    expect(m.showFollowUpdateMany).toHaveBeenCalledWith({
+      where: { spaceId: 'sp1', did: { in: ['did:b'] } },
       data: { notifiedAt: expect.any(Date) },
     });
   });

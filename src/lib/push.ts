@@ -13,6 +13,7 @@ import { prisma } from '@/lib/db';
 import { logger } from '@/lib/logger';
 import { resetHostFollowNotifications } from '@/lib/host-follows';
 import { resetShowFollowNotifications } from '@/lib/show-follows';
+import { getPresentIdentities } from '@/lib/follows';
 import { chunk, BIND_CHUNK_SIZE } from '@/lib/bind-limit';
 import { fcmConfigured, sendFcmMessage, type DevicePlatform } from '@/lib/fcm';
 
@@ -361,9 +362,11 @@ export async function pushRemindersOnAir(
 
 /**
  * A host went on air: push to everyone following that host (on any show,
- * not just this one) and mark those follows notified. Clears the followers'
- * notified flag first so a host who has gone live before still reaches
- * them for this session. Best-effort; never throws.
+ * not just this one) and mark those follows notified, except anyone already
+ * present in the room (issue #384: being in the show already tells them
+ * it's live). Clears the followers' notified flag first so a host who has
+ * gone live before still reaches them for this session. Best-effort; never
+ * throws.
  */
 export async function pushHostFollowersOnAir(
   space: { id: string; title: string; host: { did: string; handle: string; displayName?: string | null } },
@@ -373,10 +376,15 @@ export async function pushHostFollowersOnAir(
 ): Promise<{ users: number; delivered: number }> {
   try {
     await resetHostFollowNotifications(space.host.did);
-    const follows = await prisma.hostFollow.findMany({
+    const allFollows = await prisma.hostFollow.findMany({
       where: { hostDid: space.host.did, notifiedAt: null },
       select: { did: true },
     });
+    if (allFollows.length === 0) return { users: 0, delivered: 0 };
+    const present = new Set(
+      (await getPresentIdentities([space.id])).get(space.id) ?? []
+    );
+    const follows = allFollows.filter((f) => !present.has(f.did));
     if (follows.length === 0) return { users: 0, delivered: 0 };
     const hostName = space.host.displayName?.trim() || `@${space.host.handle}`;
     const payload: PushPayload = {
@@ -485,9 +493,10 @@ export async function pushHostFollowersOnScheduled(
 
 /**
  * A show went on air: push to everyone following that exact show (not the
- * host's other shows) and mark those follows notified. Clears the show's
- * notified flag first so the same follow fires again for this session.
- * Best-effort; never throws.
+ * host's other shows) and mark those follows notified, except anyone
+ * already present in the room (issue #384: being in the show already tells
+ * them it's live). Clears the show's notified flag first so the same follow
+ * fires again for this session. Best-effort; never throws.
  */
 export async function pushShowFollowersOnAir(
   space: { id: string; title: string; host: { handle: string; displayName?: string | null } },
@@ -497,10 +506,15 @@ export async function pushShowFollowersOnAir(
 ): Promise<{ users: number; delivered: number }> {
   try {
     await resetShowFollowNotifications(space.id);
-    const follows = await prisma.showFollow.findMany({
+    const allFollows = await prisma.showFollow.findMany({
       where: { spaceId: space.id, notifiedAt: null },
       select: { did: true },
     });
+    if (allFollows.length === 0) return { users: 0, delivered: 0 };
+    const present = new Set(
+      (await getPresentIdentities([space.id])).get(space.id) ?? []
+    );
+    const follows = allFollows.filter((f) => !present.has(f.did));
     if (follows.length === 0) return { users: 0, delivered: 0 };
     const hostName = space.host.displayName?.trim() || `@${space.host.handle}`;
     const payload: PushPayload = {

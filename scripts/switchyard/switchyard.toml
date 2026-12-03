@@ -71,6 +71,29 @@ id = "qwen3.8-flash-next"
 type = "passthrough"
 target = "efficient"
 
+# Qwen3.8-27B on qb2 (Tenstorrent; homelab-flux vllm-system/qwen38-27b-qb2.yaml),
+# through Aperture so its use is metered (provider `qwen38-27b-qb2` there, with a
+# fixed model list: discovery would poll it awake). It scales to zero after 30
+# idle minutes and qb2 powers off; the next request wakes both and is held by
+# the KEDA interceptor until the model answers (~5 min from off), hence its own
+# client with a longer timeout than aperture_chat.
+[llm_clients.qb2]
+format = "openai_chat"
+base_url = "https://ai.gerbil-dragon.ts.net/v1"
+forward_auth = false
+timeout_ms = 1200000
+
+[targets.qb2]
+id = "qwen3.8-27b-qb2"
+llm_client = "qb2"
+
+# Delivery boxes' subagents (CLAUDE_CODE_SUBAGENT_MODEL), so they don't take
+# the spark pair's eight slots from the triage loops.
+[routes.qb2]
+id = "qwen3.8-27b-qb2"
+type = "passthrough"
+target = "qb2"
+
 # Delivery boxes (aperture-deliver) point ANTHROPIC_BASE_URL here so their
 # subagents can run on the local model (CLAUDE_CODE_SUBAGENT_MODEL =
 # qwen3.8-flash-next); the main loop stays on Sonnet through this passthrough.

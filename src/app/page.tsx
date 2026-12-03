@@ -9,6 +9,7 @@
 // are in right now).
 
 import { Suspense, type ReactElement } from 'react';
+import type { Metadata } from 'next';
 import Link from 'next/link';
 import { getSpacesForUser, toPublicSpace } from '@/lib/spaces';
 import { getCurrentUser } from '@/lib/session';
@@ -25,6 +26,20 @@ import { SearchBox } from '@/components/SearchBox';
 import { Button, PageLayout } from '@/components/ui';
 
 export const dynamic = 'force-dynamic';
+
+const HOME_TITLE = 'Rabble Radio — live audio shows for the AT Protocol';
+const HOME_DESCRIPTION =
+  'Listen to anyone on air right now, no account needed. Sign in to react, take the stage, get notified about shows, or host your own.';
+
+export const metadata: Metadata = {
+  title: HOME_TITLE,
+  description: HOME_DESCRIPTION,
+  openGraph: {
+    title: HOME_TITLE,
+    description: HOME_DESCRIPTION,
+    images: [{ url: '/play-feature-1024x500.png', width: 1024, height: 500 }],
+  },
+};
 
 function SectionHeading({ title, hint, href, hrefLabel }: { title: string; hint?: string; href?: string; hrefLabel?: string }): ReactElement {
   return (

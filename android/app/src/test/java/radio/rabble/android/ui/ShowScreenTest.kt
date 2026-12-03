@@ -132,4 +132,22 @@ class ShowScreenTest {
     fun `stageMembers is empty when only the host is connected`() {
         assertTrue(stageMembers(listOf(member("host", isHost = true, onStage = true))).isEmpty())
     }
+
+    // offAirPromptFor
+
+    @Test
+    fun `offAirPromptFor offers the reminder only while the show is still scheduled`() {
+        assertEquals(OffAirPrompt.SCHEDULED, offAirPromptFor("scheduled"))
+    }
+
+    @Test
+    fun `offAirPromptFor offers a Join once the show is off air but no longer scheduled`() {
+        assertEquals(OffAirPrompt.JOIN, offAirPromptFor("active"))
+    }
+
+    @Test
+    fun `offAirPromptFor falls back to the reminder once the show has ended or expired`() {
+        assertEquals(OffAirPrompt.NOTIFY, offAirPromptFor("ended"))
+        assertEquals(OffAirPrompt.NOTIFY, offAirPromptFor("expired"))
+    }
 }

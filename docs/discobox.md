@@ -342,9 +342,34 @@ forwarded, so Aperture meters the routed traffic under the host's user.
 Since 2026-12-03 the manager also sends `rebase` and `fix-ci` jobs to
 `switchyard-triage` (`harnessByJob`), and `aperture-deliver` points its base
 URL at Switchyard too: its main loop stays on `claude-sonnet-5` through a
-passthrough route, while `CLAUDE_CODE_SUBAGENT_MODEL=qwen3.8-flash-next` runs
-its subagents (code search and reading) on the local model. `aperture-design`
-stays on Aperture directly.
+passthrough route. `aperture-design` stays on Aperture directly.
+
+Delivery subagents ran on the local model (`CLAUDE_CODE_SUBAGENT_MODEL=
+qwen3.8-flash-next`) for a few hours on 2026-12-03 and were taken back off:
+the gr8 engine serving it (`vllm-system/lws/qwen38-flash-next.yaml` in
+homelab-flux) runs at most `SESS=8` sequences (the engine's maximum) and then
+re-prefilled every turn (no prefix-cache hits; ~32k-token prompts, ~36 s to
+first token), so six boxes' parallel review subagents queued behind each other
+and stalled. Prefix reuse (`REUSE: "1"`, homelab-flux fa1ee97) has been on
+since: a 38k-token conversation's next turn went from 87 s to 9.6 s, with 24
+new tokens prefilled. Watch `vllm:prefix_cache_hits_total` against
+`vllm:prefix_cache_queries_total` before moving subagents back.
+
+Since then delivery subagents run on a model of their own:
+`CLAUDE_CODE_SUBAGENT_MODEL=qwen3.8-27b-qb2` on `aperture-deliver`, Switchyard
+route `qwen3.8-27b-qb2` → Aperture (provider `qwen38-27b-qb2`, metered) → the
+Qwen3.8-27B DFlash build on qb2, the Tenstorrent box (homelab-flux
+`vllm-system/qwen38-27b-qb2*.yaml`). A KEDA HTTP scaler holds the first request,
+wakes qb2 through nodenap and scales the model to zero after 30 idle minutes,
+so a subagent after a quiet spell waits about 5 minutes; the harness sets
+`API_TIMEOUT_MS=1200000` (and Switchyard's qb2 client 20 min) to cover it. Two
+things to keep: the Deployment must not set `replicas` (Flux would scale it
+back to zero under KEDA), and the Aperture provider lists its model instead of
+using discovery (polling would keep qb2 awake). A subagent's WebSearch hits the
+same Switchyard 500 as above. Read its
+load from `/metrics` on the `qwen38-flash-next-api` service (Prometheus
+doesn't scrape it): `vllm:num_requests_running`, `g6:s2_queued`,
+`g6:s2_admission_stalls_total`.
 
 Both harnesses set `CLAUDE_CODE_MAX_CONTEXT_TOKENS=200000`. Claude Code doesn't
 know the model name `switchyard`, assumes a 1M-token window and so never
@@ -353,6 +378,19 @@ compacts in time; the conversation then outgrows qwen's 262,144-token window
 window behind the OAuth login, and every tier answers HTTP 400. Symptom: a
 burst of `upstream_error (HTTP 400 Bad Request)` in the container log and a box
 stuck repeating the same turn.
+
+`switchyard-triage` also denies the WebSearch tool (`permissions.deny` in its
+`.claude/settings.json`). WebSearch sends Anthropic's built-in `web_search`
+tool, which Switchyard cannot encode for qwen's OpenAI chat wire format
+(`encode_openai_tools` in `switchyard-translation`, unchanged upstream as of
+2026-12-03): every such turn the judge sends to the efficient tier fails with
+HTTP 500 `lossy conversion rejected: MCP and provider tool encoding is not
+implemented`, and Claude Code retries it until it gives up. Triage, rebase and
+fix-ci don't need the web; research boxes run on `aperture-deliver`, whose
+Sonnet passthrough carries the tool unchanged, though a WebSearch from one of
+its qwen subagents would hit the same 500. Do not route a harness that
+needs WebSearch through the composite route, and keep the deny when recreating
+the config with `scripts/discobox-gateway-harness.sh`, which doesn't write it.
 
 What to compare before moving another job: triage comments and labels on the
 issues the experiment handled against the Sonnet-only ones before it, and the

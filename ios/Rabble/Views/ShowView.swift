@@ -379,8 +379,9 @@ private struct RoomPanel: View {
             .wideButton()
         }
         if !show.isLive, !model.isHostOfShow {
-            // Scheduled or just off air: nothing to listen to yet, offer a reminder.
+            // Scheduled, just off air, or ended: three different prompts (issue #396).
             let scheduled = show.status == "scheduled"
+            let offAir = show.status == "active"
             // Built with String(localized:), not `+`: concatenating a literal loses
             // its catalog lookup (the combined value is a plain String by then).
             let notStartedMessage: String = {
@@ -389,24 +390,28 @@ private struct RoomPanel: View {
             }()
             Text(scheduled
                  ? notStartedMessage
+                 : offAir
+                 ? String(localized: "The host is off air right now. Join to be in the audience the moment they go live.")
                  : String(localized: "The host is off air right now. Get notified the moment they go live."))
                 .foregroundStyle(RabbleColors.textSecondary)
-            if model.signedIn {
-                Button {
-                    model.toggleRemind()
-                } label: {
-                    Label(model.remindBusy ? "Saving…" : (model.reminded ? "You'll be notified" : "Notify me"),
-                          systemImage: model.reminded ? "bell.fill" : "bell")
+            if !offAir {
+                if model.signedIn {
+                    Button {
+                        model.toggleRemind()
+                    } label: {
+                        Label(model.remindBusy ? "Saving…" : (model.reminded ? "You'll be notified" : "Notify me"),
+                              systemImage: model.reminded ? "bell.fill" : "bell")
+                    }
+                    .buttonStyle(.borderedProminent)
+                    .disabled(model.remindBusy)
+                    .wideButton()
+                    Text(model.reminded
+                         ? "We'll notify you when the host goes on air. Tap again to cancel. Checks run when the app wakes up, about every 15 minutes."
+                         : "Get a notification when the host goes on air.")
+                        .font(RabbleFont.style(.caption)).foregroundStyle(RabbleColors.textTertiary)
+                } else {
+                    Button("Sign in to get notified", action: onLogin).buttonStyle(.bordered).wideButton()
                 }
-                .buttonStyle(.borderedProminent)
-                .disabled(model.remindBusy)
-                .wideButton()
-                Text(model.reminded
-                     ? "We'll notify you when the host goes on air. Tap again to cancel. Checks run when the app wakes up, about every 15 minutes."
-                     : "Get a notification when the host goes on air.")
-                    .font(RabbleFont.style(.caption)).foregroundStyle(RabbleColors.textTertiary)
-            } else {
-                Button("Sign in to get notified", action: onLogin).buttonStyle(.bordered).wideButton()
             }
             if model.signedIn, !show.host.isSystem {
                 Button {
@@ -438,13 +443,19 @@ private struct RoomPanel: View {
                      : "Get notified whenever \(show.title) goes on air.")
                     .font(RabbleFont.style(.caption)).foregroundStyle(RabbleColors.textTertiary)
             }
-            if model.signedIn, !scheduled {
-                // Guests the host wants on stage before air can still get in.
-                Button(model.room.isJoining ? "Opening…" : "Invited to the stage? Enter the studio") { model.joinShow() }
-                    .font(RabbleFont.style(.caption))
-                    .foregroundStyle(RabbleColors.textTertiary)
-                    .disabled(model.room.isJoining)
-                    .frame(minHeight: 44)
+            if offAir {
+                // Off air, not scheduled: every listener, signed in or anonymous, can
+                // join early and sit in the audience ready for on air (issue #396).
+                Button(String(localized: "Join")) { model.joinShow() }
+                    .buttonStyle(.borderedProminent)
+                    .wideButton()
+                Text("You'll be in the audience, ready the moment the host goes on air.")
+                    .font(RabbleFont.style(.caption)).foregroundStyle(RabbleColors.textTertiary)
+                if !model.signedIn {
+                    // Join replaced the anonymous viewer's only reminder affordance here;
+                    // keep a way to sign in so this screen isn't a dead end.
+                    Button("Sign in", action: onLogin).buttonStyle(.bordered).wideButton()
+                }
             }
         } else if !model.signedIn {
             Text("Listen without an account. You count toward the listener total but stay invisible; sign in to take the stage.")

@@ -601,18 +601,32 @@ to edge.
 
 ## ios/RabbleUITests/LeaveConfirmationUITests.swift (setUp warmup)
 
-- There are now two independent, layered warm-ups for the same cold-start
-  problem (#212), and they are not redundant with each other: the CI-level
-  "Warm the show and join routes" `curl` step above only pays for Next.js's
-  first route compile and `createRoom()`'s first server-side call into
-  LiveKit — it never opens a real client connection. This file's `setUp()`
-  pays the other cost, a real simulator app launch and a real LiveKit room
-  connection from a client, by retrying a launch-and-wait pass (untimed and
-  unasserted) up to 3 times until it actually observes the reaction bar — a
-  single 30s wait was not reliably long enough on a cold GitHub-hosted
-  runner (a failing run's xcresult showed the app launch alone taking ~57s).
-  Dropping either warm-up because "the other already warms things up" would
-  silently reopen #212.
+- There are three independent, layered warm-ups for the same cold-start
+  problem (#212, #432), and they are not redundant with each other. The
+  CI-level "Warm the show and join routes" `curl` step above pays for
+  Next.js's first route compile and `createRoom()`'s first server-side call
+  into LiveKit — it never opens a real client connection.
+  `ios/scripts/run-ui-tests.sh`'s warm launch pays the app's own first process
+  start after an install (dyld closures for the LiveKit and Firebase images,
+  container setup, the SwiftUI first frame), which is the window #432's
+  "Timed out while requesting launch progress" runs out inside; it launches
+  plain, deliberately without `-showId`/`-autoJoin`, so it never joins
+  `demo_space_1` ahead of the suite, and it terminates the app before XCTest
+  starts. This file's `setUp()` pays the third, a real LiveKit room connection
+  from a client, by retrying a launch-and-wait pass (untimed and unasserted)
+  up to 3 times until it actually observes the reaction bar — a single 30s
+  wait was not reliably long enough on a cold GitHub-hosted runner (a failing
+  run's xcresult showed the app launch alone taking ~57s). Dropping any one of
+  the three because "the others already warm things up" silently reopens #212
+  or #432.
+- Every launch in this file goes through `launchRoom()`, which terminates
+  first and polls `app.state` until the process is really gone, and
+  `tearDown()` leaves nothing running for the suites that follow. XCTest is
+  not known to bring the app down between suites, so `RabbleUITests` and
+  `ShowRoomUITests` would otherwise launch on top of this class's still-up
+  app — the condition that makes a launch never report its progress. Check
+  that any new launch here goes through the helper rather than calling
+  `app.launch()` directly; that is what the diff hides.
 
 ## .github/workflows/deploy.yml (ios job: generic-destination archive diagnostics)
 

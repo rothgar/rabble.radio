@@ -1,0 +1,14 @@
+{
+  "mcpServers": {
+    "ios-checkout": {
+      "type": "http",
+      "url": "http://10.1.1.66:8765/checkout/mcp",
+      "headers": { "Authorization": "Bearer ${IOS_MCP_TOKEN:-unset}" }
+    },
+    "ios-xcode": {
+      "type": "http",
+      "url": "http://10.1.1.66:8765/xcode/mcp",
+      "headers": { "Authorization": "Bearer ${IOS_MCP_TOKEN:-unset}" }
+    }
+  }
+}

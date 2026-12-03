@@ -1,6 +1,6 @@
 ---
 name: verify-recipes
-description: How to verify a rabble.radio change at runtime inside a discobox — the web app on :3000 against the local D1 with demo shows, the LiveKit dev server for the live room, headless Chromium screenshots in light and dark mode at phone width, anonymous listener joins through the API, the Android app in the emulator, and what cannot run in a box (Bluesky login, deploys, the iOS app). The generic `verify` skill reads this first. Use when verifying a change, reproducing a reported bug, or taking the screenshots a PR needs.
+description: How to verify a rabble.radio change at runtime inside a discobox — the web app on :3000 against the local D1 with demo shows, the LiveKit dev server for the live room, headless Chromium screenshots in light and dark mode at phone width, anonymous listener joins through the API, the Android app in the emulator, the iOS app on the Mac mini's simulator over MCP, and what cannot run in a box (Bluesky login, deploys). The generic `verify` skill reads this first. Use when verifying a change, reproducing a reported bug, or taking the screenshots a PR needs.
 ---
 
 # Verifying rabble.radio in a box
@@ -311,7 +311,11 @@ to confirm the job would actually fail the way the workflow intends).
   already registered" error, even though the APK was actually written:
   `rm -rf android/app/build android/build android/.gradle` and rebuild
   clean rather than trusting that failure.
-- **iOS** (`ios/`): macOS only. Unverifiable here; say so.
+- **iOS** (`ios/`): macOS only, so not in the box, but the Mac mini is
+  reachable over MCP: the `ios-checkout` and `ios-xcode` servers build a
+  pushed branch and run it on a simulator there, with screenshots and taps
+  (`scripts/ios-mcp/README.md`, `mobile-apps`). Without them, say iOS was not
+  verified.
 - **Push notifications, recordings to R2, Bluesky posting**: external
   services with no dev-mode stand-in. Covered by tests only.
 

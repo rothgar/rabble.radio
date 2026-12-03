@@ -159,8 +159,13 @@ two theme files mirror them.
   Chromium (`verify-recipes`, Android). Say in the PR what was built and run.
 - **iOS**: macOS only (`ios/README.md`: sync to the Mac mini, `xcodebuild`
   against an iPhone simulator (`RABBLE_SIMULATOR` picks which), `simctl` screenshots, the
-  `-showId … -autoJoin` launch arguments). Unverifiable from a box or from
-  Linux; say so rather than guessing. New Swift files under `ios/Rabble/`
+  `-showId … -autoJoin` launch arguments). From a discobox, use the
+  `ios-checkout` and `ios-xcode` MCP servers (`scripts/ios-mcp/README.md`):
+  push your branch, `checkout` it on the Mac mini, then `build_run_sim`,
+  `screenshot`, `snapshot_ui`/`tap`/`type_text` and `test_sim` with the
+  returned `projectPath` and scheme `Rabble` on "iPhone 17 Pro". The app
+  there cannot reach the box's `localhost:3000`. If the servers are missing
+  or answer 401, say in the PR that iOS was not verified. New Swift files under `ios/Rabble/`
   are picked up by the synchronized project; no project edit is needed.
 - **Screenshots** for a PR or a design proposal: phone portrait, light and
   dark, home and the room with at least one speaker. Android:

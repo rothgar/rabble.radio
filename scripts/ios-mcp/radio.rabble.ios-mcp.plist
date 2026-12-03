@@ -1,0 +1,46 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<!--
+  The iOS MCP endpoint on the Mac mini (scripts/ios-mcp/README.md): mcp-proxy
+  on :8765 in front of MobileBuildMCP and the checkout server, as the standard
+  user `ai`. A LaunchDaemon (not an agent) because `ai` never logs in to the
+  desktop. Install once, as an administrator:
+
+    sudo cp radio.rabble.ios-mcp.plist /Library/LaunchDaemons/
+    sudo launchctl bootstrap system /Library/LaunchDaemons/radio.rabble.ios-mcp.plist
+-->
+<plist version="1.0">
+<dict>
+  <key>Label</key>
+  <string>radio.rabble.ios-mcp</string>
+  <key>UserName</key>
+  <string>ai</string>
+  <key>GroupName</key>
+  <string>staff</string>
+  <key>WorkingDirectory</key>
+  <string>/Users/ai/rabble-mcp</string>
+  <key>ProgramArguments</key>
+  <array>
+    <string>/Users/ai/bin/mcp-proxy</string>
+    <string>--config</string>
+    <string>/Users/ai/rabble-mcp/config.json</string>
+  </array>
+  <key>EnvironmentVariables</key>
+  <dict>
+    <key>HOME</key>
+    <string>/Users/ai</string>
+    <key>PATH</key>
+    <string>/opt/homebrew/bin:/Users/ai/.npm-global/bin:/usr/bin:/bin:/usr/sbin:/sbin</string>
+  </dict>
+  <key>RunAtLoad</key>
+  <true/>
+  <key>KeepAlive</key>
+  <true/>
+  <key>ThrottleInterval</key>
+  <integer>30</integer>
+  <key>StandardOutPath</key>
+  <string>/Users/ai/rabble-mcp/logs/proxy.log</string>
+  <key>StandardErrorPath</key>
+  <string>/Users/ai/rabble-mcp/logs/proxy.log</string>
+</dict>
+</plist>

@@ -27,6 +27,7 @@ import { RoomContext, RoomAudioRenderer } from '@livekit/components-react';
 import { Room, RoomEvent } from 'livekit-client';
 import type { SignalMotion } from '@/components/ui/SignalMark';
 import { Button } from '@/components/ui';
+import { readMicPreference } from '@/lib/mic-preference';
 
 export type SpaceRole = 'host' | 'audience';
 
@@ -216,6 +217,11 @@ export function ActiveRoomProvider({
     // previously connected to before starting the new one.
     roomRef.current?.disconnect();
 
+    // The saved deviceId (issue #443) is a plain, non-"exact" constraint, so
+    // a device that has since disappeared (unplugged, OS default changed)
+    // falls back to the browser's current default instead of failing.
+    const savedDeviceId = readMicPreference().deviceId;
+
     const next = new Room({
       adaptiveStream: true,
       dynacast: true,
@@ -224,6 +230,7 @@ export function ActiveRoomProvider({
       // `beforeunload`, which fires on exactly that, not only on a real
       // navigation away. The app owns leaving, via the Leave button.
       disconnectOnPageLeave: false,
+      ...(savedDeviceId ? { audioCaptureDefaults: { deviceId: savedDeviceId } } : {}),
       ...(payload.iceServers && payload.iceServers.length > 0
         ? { rtcConfig: { iceServers: payload.iceServers } }
         : {}),

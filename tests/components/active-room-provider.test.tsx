@@ -14,6 +14,7 @@ import {
   useHeaderLogoMotion,
   type JoinPayload,
 } from '@/components/ActiveRoomProvider';
+import { MIC_STORAGE_KEY } from '@/lib/mic-preference';
 
 const boundary = vi.hoisted(() => {
   const instances: Array<{
@@ -22,6 +23,7 @@ const boundary = vi.hoisted(() => {
     startAudio: ReturnType<typeof vi.fn>;
     once: ReturnType<typeof vi.fn>;
     emitConnected: () => void;
+    options: Record<string, unknown>;
   }> = [];
   const audioRendererCalls: Array<{ muted?: boolean }> = [];
   let nextConnectResult: 'resolve' | 'reject' = 'resolve';
@@ -40,7 +42,9 @@ const boundary = vi.hoisted(() => {
     emitConnected(): void {
       this.handlers.get('connected')?.();
     }
-    constructor() {
+    options: Record<string, unknown>;
+    constructor(options: Record<string, unknown> = {}) {
+      this.options = options;
       instances.push(this);
     }
   }
@@ -212,6 +216,7 @@ beforeEach(() => {
   fakeMediaSession.metadata = null;
   fakeMediaSession.playbackState = 'none';
   fakeMediaSession.setActionHandler.mockClear();
+  window.localStorage.clear();
 });
 
 describe('<ActiveRoomProvider />', () => {
@@ -543,5 +548,24 @@ describe('<ActiveRoomProvider />', () => {
 
     fireEvent.click(screen.getByTestId('signal-echo-out'));
     expect(screen.getByTestId('logo-motion').textContent).toBe('out');
+  });
+
+  // issue #443: a saved microphone device is passed to the Room so the host
+  // isn't switched to whatever device happens to be the OS default.
+  it('passes a saved mic deviceId as audioCaptureDefaults when joining', async () => {
+    window.localStorage.setItem(MIC_STORAGE_KEY, JSON.stringify({ enabled: true, deviceId: 'mic-42' }));
+    renderHarness();
+    fireEvent.click(screen.getByTestId('join'));
+
+    await waitFor(() => expect(boundary.instances).toHaveLength(1));
+    expect(boundary.instances[0].options.audioCaptureDefaults).toEqual({ deviceId: 'mic-42' });
+  });
+
+  it('omits audioCaptureDefaults with no saved mic preference', async () => {
+    renderHarness();
+    fireEvent.click(screen.getByTestId('join'));
+
+    await waitFor(() => expect(boundary.instances).toHaveLength(1));
+    expect(boundary.instances[0].options.audioCaptureDefaults).toBeUndefined();
   });
 });

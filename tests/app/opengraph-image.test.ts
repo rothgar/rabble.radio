@@ -8,9 +8,11 @@
 // uncaught throw mid-render is a bare 500 with no image at all (see
 // REVIEW.md).
 
+import { readFileSync } from 'node:fs';
 import { readFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { afterEach, describe, expect, it, vi } from 'vitest';
+import { MONOGRAM_LETTER_PATH, MONOGRAM_WAVE_ARCS, MONOGRAM_WAVE_DOT } from '@/lib/brand-mark';
 import type { PublicHost, PublicSpace } from '@/types';
 
 const originalAppUrl = process.env.NEXT_PUBLIC_APP_URL;
@@ -225,5 +227,96 @@ describe('opengraph-image for /show/[id]', () => {
     const calledUrls = (global.fetch as ReturnType<typeof vi.fn>).mock.calls.map((c) => c[0]);
     expect(calledUrls).toContain(avatarUrl);
     expect((await response.arrayBuffer()).byteLength).toBeGreaterThan(0);
+  });
+});
+
+/* The monogram is drawn twice: src/components/ui/Logo.tsx's `Monogram` in the
+   DOM (Tailwind, so it can take `var(--color-accent)`), and inline in this
+   satori render, which has no CSS engine and so spells its paints out as hex
+   literals (see src/lib/brand-mark.ts). Spelling them out is the one place
+   the brand palette can silently drift, because nothing resolves the token
+   any more -- so these read the literals back and compare them to the tokens
+   the DOM copy resolves to, the same way tests/design/contrast.test.ts reads
+   globals.css. */
+
+const css = readFileSync(join(process.cwd(), 'src', 'app', 'globals.css'), 'utf8');
+
+const rootVars = (() => {
+  const start = css.indexOf(':root {');
+  if (start < 0) throw new Error('no :root block in globals.css');
+  const vars = new Map<string, string>();
+  for (const m of css.slice(start, css.indexOf('\n}', start)).matchAll(/(--[a-z0-9-]+):\s*([^;]+);/g)) {
+    vars.set(m[1], m[2].trim());
+  }
+  return vars;
+})();
+
+function token(name: string): string {
+  const value = rootVars.get(name);
+  if (value === undefined) throw new Error(`${name} is not defined in globals.css`);
+  return value
+    .replace(/var\((--[a-z0-9-]+)\)/g, (_, ref: string) => token(ref))
+    .toLowerCase();
+}
+
+interface RenderedElement {
+  type: string;
+  props: Record<string, unknown>;
+}
+
+/** Every DOM element in a rendered tree, in document order. */
+function flatten(node: unknown, out: RenderedElement[] = []): RenderedElement[] {
+  if (Array.isArray(node)) {
+    for (const child of node) flatten(child, out);
+  } else if (node && typeof node === 'object') {
+    const { type, props } = node as { type?: unknown; props?: Record<string, unknown> };
+    if (typeof type === 'string') out.push({ type, props: props ?? {} });
+    flatten(props?.children, out);
+  }
+  return out;
+}
+
+/** Render the branding-only image, capturing the element tree satori is given. */
+async function renderedMonogram(): Promise<RenderedElement[]> {
+  let tree: unknown = null;
+  vi.doMock('next/og', () => ({
+    ImageResponse: class {
+      constructor(element: unknown) {
+        tree = element;
+      }
+    },
+  }));
+  process.env.NEXT_PUBLIC_APP_URL = 'https://rabble.radio';
+  mockFetch({ spaceRow: null });
+
+  const { default: Image } = await import('@/app/show/[id]/opengraph-image');
+  await Image({ params: Promise.resolve({ id: 'missing' }) });
+  vi.doUnmock('next/og');
+
+  const elements = flatten(tree);
+  expect(elements.length, 'the opengraph image rendered nothing').toBeGreaterThan(0);
+  return elements;
+}
+
+describe('opengraph-image monogram colours', () => {
+  it('paints the wave dot and arcs in Rebel Red, the red the on-site mark uses', async () => {
+    const rebelRed = token('--color-accent');
+    const elements = await renderedMonogram();
+
+    const dot = elements.filter((e) => e.type === 'circle' && e.props.cx === MONOGRAM_WAVE_DOT.cx);
+    expect(dot.length, 'the wave dot was not rendered').toBe(1);
+    const arcs = elements.filter((e) => e.type === 'path' && MONOGRAM_WAVE_ARCS.includes(e.props.d as string));
+    expect(arcs.length, 'the wave arcs were not rendered').toBe(MONOGRAM_WAVE_ARCS.length);
+
+    for (const paint of [dot[0].props.fill, ...arcs.map((a) => a.props.stroke)] as string[]) {
+      expect(paint.toLowerCase()).toBe(rebelRed);
+    }
+  });
+
+  it('paints the letter in Retro Teal, the ink the on-site mark uses', async () => {
+    const elements = await renderedMonogram();
+    const letter = elements.filter((e) => e.type === 'path' && e.props.d === MONOGRAM_LETTER_PATH);
+    expect(letter.length, 'the letter was not rendered').toBe(1);
+    expect((letter[0].props.fill as string).toLowerCase()).toBe(token('--color-ink'));
   });
 });

@@ -15,6 +15,7 @@ import {
   createContext,
   useCallback,
   useContext,
+  useEffect,
   useMemo,
   useRef,
   useState,
@@ -80,11 +81,14 @@ interface ActiveRoomContextValue {
    * bottom padding) reads this single flag rather than re-deriving it.
    */
   barVisible: boolean;
+  /** True while the lock-screen/notification "mute" control has silenced the room. */
+  muted: boolean;
   join: (payload: JoinPayload) => void;
   leave: () => void;
   setLive: (isLive: boolean) => void;
   setTitle: (title: string) => void;
   setHost: (host: ActiveRoomSession['host']) => void;
+  setMuted: (muted: boolean) => void;
 }
 
 const ActiveRoomContext = createContext<ActiveRoomContextValue | null>(null);
@@ -105,7 +109,11 @@ export function ActiveRoomProvider({
   const [session, setSession] = useState<ActiveRoomSession | null>(null);
   const [connectionError, setConnectionError] = useState<string | null>(null);
   const [room, setRoom] = useState<Room | null>(null);
+  const [muted, setMutedState] = useState(false);
   const roomRef = useRef<Room | null>(null);
+  // Mirrors `muted` for the visibilitychange handler below, which must not
+  // re-subscribe on every mute toggle just to read the current value.
+  const mutedRef = useRef(false);
 
   const leave = useCallback(() => {
     roomRef.current?.disconnect();
@@ -113,6 +121,8 @@ export function ActiveRoomProvider({
     setRoom(null);
     setSession(null);
     setConnectionError(null);
+    mutedRef.current = false;
+    setMutedState(false);
   }, []);
 
   const join = useCallback((payload: JoinPayload) => {
@@ -123,6 +133,11 @@ export function ActiveRoomProvider({
     const next = new Room({
       adaptiveStream: true,
       dynacast: true,
+      // A listener switching browser tab or app is not a leave (issue #382):
+      // livekit-client's own default tears the room down on `pagehide` /
+      // `beforeunload`, which fires on exactly that, not only on a real
+      // navigation away. The app owns leaving, via the Leave button.
+      disconnectOnPageLeave: false,
       ...(payload.iceServers && payload.iceServers.length > 0
         ? { rtcConfig: { iceServers: payload.iceServers } }
         : {}),
@@ -131,6 +146,8 @@ export function ActiveRoomProvider({
 
     setConnectionError(null);
     setRoom(next);
+    mutedRef.current = false;
+    setMutedState(false);
     setSession({
       spaceId: payload.spaceId,
       identity: payload.identity,
@@ -173,6 +190,69 @@ export function ActiveRoomProvider({
     setSession((prev) => (prev ? { ...prev, host } : prev));
   }, []);
 
+  const setMuted = useCallback((next: boolean) => {
+    mutedRef.current = next;
+    setMutedState(next);
+  }, []);
+
+  // livekit-client registers its `freeze` hook unconditionally, outside
+  // `disconnectOnPageLeave`: a backgrounded mobile-browser tab that the OS
+  // freezes still disconnects without this. Suppressing the event here,
+  // before the SDK's own listener on the same `window` target ever sees it,
+  // only works because this effect runs on mount — before any `Room` is
+  // created and adds its own listener in `connect()`. This also means a
+  // 'freeze' listener added anywhere else in the app while this provider is
+  // mounted (always) would never fire; there is none today.
+  useEffect(() => {
+    const onFreeze = (event: Event): void => {
+      event.stopImmediatePropagation();
+    };
+    window.addEventListener('freeze', onFreeze);
+    return () => window.removeEventListener('freeze', onFreeze);
+  }, []);
+
+  // The SDK's own foreground recovery only replays video elements
+  // (livekit-client Track.ts handleAppVisibilityChanged); a remote audio
+  // element the browser paused while backgrounded is never resumed. Kick it
+  // on every return to the foreground — unless the lock-screen mute control
+  // is on, since `room.startAudio()` unconditionally sets every attached
+  // audio element's `.muted` back to `false` (livekit-client, `startAudio`),
+  // which would silently fight the mute this same effect must not undo.
+  useEffect(() => {
+    const onVisibilityChange = (): void => {
+      if (document.visibilityState !== 'visible') return;
+      if (mutedRef.current) return;
+      void Promise.resolve(roomRef.current?.startAudio?.()).catch(() => {});
+    };
+    document.addEventListener('visibilitychange', onVisibilityChange);
+    return () => document.removeEventListener('visibilitychange', onVisibilityChange);
+  }, []);
+
+  // Lock-screen / notification controls for the room (issue #382, revising
+  // the #285 decision that kept MPNowPlayingInfoCenter out of scope). There
+  // is no native "mute" action, so this maps the universal pause/play pair
+  // onto muting playback locally rather than leaving the room.
+  useEffect(() => {
+    if (typeof navigator === 'undefined' || !('mediaSession' in navigator)) return;
+    const mediaSession = navigator.mediaSession;
+    if (!session) {
+      mediaSession.metadata = null;
+      mediaSession.setActionHandler('play', null);
+      mediaSession.setActionHandler('pause', null);
+      return;
+    }
+    if (typeof MediaMetadata !== 'undefined') {
+      mediaSession.metadata = new MediaMetadata({
+        title: session.title,
+        artist: session.host.displayName ?? `@${session.host.handle}`,
+        artwork: session.host.avatarUrl ? [{ src: session.host.avatarUrl }] : [],
+      });
+    }
+    mediaSession.playbackState = muted ? 'paused' : 'playing';
+    mediaSession.setActionHandler('pause', () => setMuted(true));
+    mediaSession.setActionHandler('play', () => setMuted(false));
+  }, [session, muted, setMuted]);
+
   const pathname = usePathname();
   const barVisible =
     session !== null &&
@@ -180,8 +260,19 @@ export function ActiveRoomProvider({
     pathname !== `/show/${encodeURIComponent(session.spaceId)}`;
 
   const value = useMemo<ActiveRoomContextValue>(
-    () => ({ session, connectionError, barVisible, join, leave, setLive, setTitle, setHost }),
-    [session, connectionError, barVisible, join, leave, setLive, setTitle, setHost]
+    () => ({
+      session,
+      connectionError,
+      barVisible,
+      muted,
+      join,
+      leave,
+      setLive,
+      setTitle,
+      setHost,
+      setMuted,
+    }),
+    [session, connectionError, barVisible, muted, join, leave, setLive, setTitle, setHost, setMuted]
   );
 
   return (
@@ -193,7 +284,7 @@ export function ActiveRoomProvider({
             (the bar itself, ReminderToasts), which padding on this
             non-positioned wrapper does not affect. */}
         <div className={barVisible ? 'pb-24' : undefined}>{children}</div>
-        {room ? <RoomAudioRenderer /> : null}
+        {room ? <RoomAudioRenderer muted={muted} /> : null}
       </RoomContext.Provider>
     </ActiveRoomContext.Provider>
   );

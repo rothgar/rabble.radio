@@ -1450,3 +1450,41 @@ to edge.
   rejection. Check any future change to `isUnregistered()` keeps requiring
   that structured detail rather than reaching for the HTTP status as a
   shortcut.
+
+## src/components/ActiveRoomProvider.tsx (a backgrounded host keeps publishing — deliberate, not a gap)
+
+- `disconnectOnPageLeave: false` (issue #382) applies to every `join()`,
+  host included: a host who backgrounds the app now keeps publishing their
+  mic, with no auto-mute and no on-screen indicator (`PersistentShowBar`
+  only renders in the foreground). That is the owner's explicit decision on
+  #382 ("yes, if a host switches apps their audio should not be muted"),
+  not an oversight. Before this fix, backgrounding happened to mute a host
+  by disconnecting the whole room; don't reach for that as a safety net
+  again — a host-side auto-mute-on-background needs a fresh owner decision,
+  not a revert of this fix.
+
+## src/components/ActiveRoomProvider.tsx (the `freeze` listener is page-wide, and `startAudio()` fights the mute)
+
+- The provider's own `window.addEventListener('freeze', ...)` calls
+  `stopImmediatePropagation()` to stop livekit-client's own freeze-driven
+  disconnect (issue #382). That suppresses the `freeze` event for the
+  *entire page* for as long as the provider is mounted — always — not just
+  for LiveKit's listener. Any future `window.addEventListener('freeze', ...)`
+  added elsewhere in the app would silently never fire; there is none today,
+  but check again before adding one.
+- `room.startAudio()` (livekit-client) unconditionally sets every attached
+  remote-audio element's `.muted` back to `false` and plays it, with no
+  awareness of this app's own mute state. The foreground-recovery effect
+  that calls it on `visibilitychange` must gate on the current `muted` ref
+  first, or it silently un-mutes a listener who muted from the lock screen
+  the next time they background and foreground the tab. Any other code path
+  that calls `room.startAudio()` needs the same guard.
+- `<RoomAudioRenderer muted={muted} />` (`@livekit/components-react`) isn't
+  a purely local mute either: its `muted` prop is documented `@alpha` on
+  its own public type ("the server will stop sending audio track data to
+  the client"), and under the hood it calls
+  `RemoteTrackPublication.setEnabled(!muted)` per track — a signal message
+  to the SFU, not an instant toggle. Unmuting from the lock screen has a
+  resubscribe round trip before sound resumes; that's accepted as the
+  bandwidth-correct behaviour for a backgrounded listener, not a bug, but a
+  future change shouldn't assume muting this way is instant.

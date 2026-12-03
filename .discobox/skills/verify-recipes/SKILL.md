@@ -153,6 +153,34 @@ can see each other's state.
 Audio itself (someone actually speaking) has no headless surface: say so in
 the PR when a change is about audio quality or device handling.
 
+### Page-lifecycle behaviour (pagehide/freeze/visibilitychange, Media Session)
+
+A change to how the room reacts to the page backgrounding (issue #382) runs
+for real in headless Chromium over raw CDP (`--remote-debugging-port`, then
+`Runtime.evaluate` through its WebSocket — Node 22+'s global `WebSocket`
+needs no package): navigate, click Listen, then
+`window.dispatchEvent(new Event('pagehide'))` / `('freeze')` and read back
+`document.querySelectorAll('audio').length` plus the console (`connection
+state changed: connected -> disconnected` is unambiguous when a disconnect
+really happened; its absence after the event is the proof it didn't). The
+authoritative source is the LiveKit dev server's own logs, not the page:
+`docker logs -f rabble-livekit | grep -iE
+'RemoveParticipant|signal connection closed'` (it's the `rabble-livekit`
+container the `livekit` boot service runs) — a real disconnect always shows
+up there, a merely-reactive React state change might not.
+
+To check Media Session wiring (lock-screen controls), inject a capture shim
+before navigation (`Page.addScriptToEvaluateOnNewDocument`) that wraps
+`navigator.mediaSession.setActionHandler` to stash each handler on
+`window.__mediaHandlers`, then invoke the real handler the app registered
+(`window.__mediaHandlers.pause()`) the same way the OS would — this calls
+the app's actual code, not a mock. `navigator.mediaSession.playbackState`
+reflects the result immediately. The demo seed rooms have no second,
+actually-publishing participant, so a mute path that goes through
+`RemoteTrackPublication.setEnabled` (a signal round trip, not a plain
+`audio.muted`) can't be exercised end-to-end in a box; say so rather than
+claiming it.
+
 ## Driving custom-worker.ts (the deployed Worker entrypoint)
 
 `next dev` never runs `custom-worker.ts` — it only runs the Next.js app, so a

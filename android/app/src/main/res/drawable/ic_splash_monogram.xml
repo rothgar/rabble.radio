@@ -7,7 +7,13 @@
      SignalMark/Monogram (globals.css). Rest state here is the animation's
      settled end frame (arcs at full scale, opaque): this drawable is also
      what shows before the animated-vector's own first frame renders, and
-     after API 33's reduced-motion setting skips the animation outright. -->
+     what the system renders instead of playing the motion at all when
+     `Settings.Global.ANIMATOR_DURATION_SCALE` is 0 — the same signal
+     `isReduceMotionEnabled()` (ui/Common.kt) reads. Confirmed on an API 35
+     emulator (issue #428); not re-checked on physical hardware, but this is
+     framework animator-scale handling, not GPU/device-specific rendering.
+     No app-side reduce-motion check is needed for this asset: the platform
+     already skips it. -->
 <vector xmlns:android="http://schemas.android.com/apk/res/android"
     android:width="108dp" android:height="108dp"
     android:viewportWidth="108" android:viewportHeight="108">

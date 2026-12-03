@@ -1533,20 +1533,19 @@ to edge.
 
 ## android/app/src/main/res/values-v31/themes.xml (splash animated icon has no reduce-motion path)
 
-- `windowSplashScreenAnimatedIcon` has no OS hook to skip the animation when
-  the user has animations disabled — a theme XML can't branch on
-  `Settings.Global` animation scales or `AccessibilityManager
-  .areAnimationsDisabled()`. Web's equivalent (`globals.css`'s `.signal-arc {
-  animation: none }` default, enabled only under `prefers-reduced-motion:
-  no-preference`) has no Android counterpart here, and the app already has
-  the primitive to check (`isReduceMotionEnabled()`, `ShowScreen.kt:961`)
-  but it never runs this early in the launch. Fixing this needs the
-  `androidx.core.splashscreen` `installSplashScreen()`/`setAnimatedIconIcon`
-  API wired into `MainActivity.onCreate` and verifying on a real device
-  whether the system still plays the AVD regardless — neither of which this
-  sandbox can do (no Android SDK/emulator). Filed as a follow-up issue
-  rather than guessed at blind; check it's been done before shipping
-  another splash/launch-time animated asset.
+- `windowSplashScreenAnimatedIcon` has no OS hook in the theme XML to skip
+  the animation when the user has animations disabled — a theme can't
+  branch on `Settings.Global` animation scales or `AccessibilityManager
+  .areAnimationsDisabled()`. **Resolved in issue #428**: confirmed on an API
+  35 emulator that the system itself already skips playing the AVD when
+  `Settings.Global.ANIMATOR_DURATION_SCALE` is 0 (the same signal
+  `isReduceMotionEnabled()`, `ui/Common.kt`, reads) and renders
+  `ic_splash_monogram.xml`'s settled end frame instead — so no app-side
+  check (`installSplashScreen()`/`setAnimatedIconIcon`, or gating the theme
+  attribute itself) is needed for this asset. Before assuming the same of
+  a *new* splash/launch-time animated asset, re-check on a device or
+  emulator rather than relying on this note: nothing here is a documented
+  platform guarantee, only an observed result.
 
 ## src/components/ActiveRoomProvider.tsx (useActiveRoomOptional is a test convenience, not a production fallback)
 

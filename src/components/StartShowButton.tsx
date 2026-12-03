@@ -10,6 +10,7 @@
 
 import type { ReactElement } from 'react';
 import { Button } from '@/components/ui';
+import { useActiveRoomOptional } from '@/components/ActiveRoomProvider';
 import { useStartShow } from '@/components/useStartShow';
 
 export interface StartShowButtonProps {
@@ -31,6 +32,22 @@ export function StartShowButton({
   spaceId,
 }: StartShowButtonProps): ReactElement {
   const { busy, error, start } = useStartShow();
+  const { session } = useActiveRoomOptional() ?? {};
+
+  if (session?.isHost) {
+    return (
+      <Button
+        href={`/show/${encodeURIComponent(session.spaceId)}`}
+        size={size}
+        variant={variant}
+        fullWidth={fullWidth}
+        className={className}
+        data-testid="start-show-button"
+      >
+        Back to studio
+      </Button>
+    );
+  }
 
   return (
     <div className={fullWidth ? 'flex w-full flex-col gap-2' : 'inline-flex flex-col gap-2'}>

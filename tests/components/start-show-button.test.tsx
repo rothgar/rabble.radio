@@ -12,8 +12,9 @@ vi.mock('next/navigation', () => ({
 }));
 
 const signalEchoMock = vi.fn();
+const activeRoomMock = vi.fn();
 vi.mock('@/components/ActiveRoomProvider', () => ({
-  useActiveRoomOptional: () => ({ signalEcho: signalEchoMock }),
+  useActiveRoomOptional: () => activeRoomMock(),
 }));
 
 import { StartShowButton } from '@/components/StartShowButton';
@@ -21,6 +22,8 @@ import { StartShowButton } from '@/components/StartShowButton';
 beforeEach(() => {
   pushMock.mockReset();
   signalEchoMock.mockReset();
+  activeRoomMock.mockReset();
+  activeRoomMock.mockReturnValue({ signalEcho: signalEchoMock });
   sessionStorage.clear();
 });
 
@@ -105,5 +108,28 @@ describe('<StartShowButton spaceId />', () => {
     const [, init] = fetchMock.mock.calls[0] as [string, RequestInit];
     expect(JSON.parse(init.body as string)).toEqual({ startNow: true, spaceId: 'sp2' });
     vi.unstubAllGlobals();
+  });
+});
+
+describe('<StartShowButton /> while already hosting a show', () => {
+  it('links back to the studio instead of starting another show (issue #417)', () => {
+    activeRoomMock.mockReturnValue({
+      signalEcho: signalEchoMock,
+      session: { spaceId: 'sp-live', isHost: true, isLive: true },
+    });
+    render(<StartShowButton />);
+    expect(screen.queryByText('Start a show')).not.toBeInTheDocument();
+    const back = screen.getByTestId('start-show-button');
+    expect(back).toHaveAttribute('href', '/show/sp-live');
+  });
+
+  it('ignores a spaceId prop and links back to the session, not the prop (issue #417)', () => {
+    activeRoomMock.mockReturnValue({
+      signalEcho: signalEchoMock,
+      session: { spaceId: 'sp-live', isHost: true, isLive: true },
+    });
+    render(<StartShowButton spaceId="sp-other" label="Reopen" />);
+    const back = screen.getByTestId('start-show-button');
+    expect(back).toHaveAttribute('href', '/show/sp-live');
   });
 });

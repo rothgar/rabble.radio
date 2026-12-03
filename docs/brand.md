@@ -69,6 +69,12 @@ letter, mustard dot and waves on teal.
   `prefers-color-scheme` rule), `src/app/apple-icon.png`, `public/logo.png`
   (push notifications, light only); React: `Monogram` / `Wordmark` in
   `src/components/ui/Logo.tsx`
+- `public/play-feature-1024x500.png` — the home page's link-preview image
+  (`src/app/page.tsx`'s `openGraph.images`): a flattened copy of the Play
+  Console feature graphic, `android/store/play-feature-1024x500.png` (16-bit
+  RGBA; `public/` needs 8-bit RGB, no alpha, since a transparent preview
+  lands on black in some clients). Re-copy and reflatten by hand when the
+  store graphic changes; there's no regenerate script for it yet.
 - Android: adaptive icon `res/mipmap-anydpi-v26/ic_launcher.xml`, foreground
   `res/drawable/ic_launcher_foreground.xml` with a dark counterpart in
   `res/drawable-night/`; the background colour follows

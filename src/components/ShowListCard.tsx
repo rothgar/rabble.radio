@@ -2,9 +2,9 @@
 //
 // A show row for the home page with a one-tap action: Listen for on-air
 // shows (anonymous listening is allowed, so no sign-in gate), Replay for
-// finished shows with a recording, Notify me for scheduled ones. Shows
-// social context for signed-in viewers: "you follow the host" and who they
-// follow is in the room.
+// finished shows with a recording, Join for off-air shows (issue #380), and
+// Notify me for scheduled ones. Shows social context for signed-in viewers:
+// "you follow the host" and who they follow is in the room.
 
 import type { ReactElement } from 'react';
 import Link from 'next/link';
@@ -37,11 +37,14 @@ function Avatar({ name, url, size = 40 }: { name: string; url: string | null; si
   );
 }
 
-export function actionFor(space: PublicSpace): { label: string; href: string; kind: 'listen' | 'replay' | 'notify' | 'open' } {
+export function actionFor(space: PublicSpace): { label: string; href: string; kind: 'listen' | 'replay' | 'join' | 'notify' | 'open' } {
   const base = `/show/${encodeURIComponent(space.id)}`;
   if (space.isLive) return { label: 'Listen', href: `${base}?listen=1`, kind: 'listen' };
   if (space.replay) return { label: 'Replay', href: base, kind: 'replay' };
-  // Scheduled or simply off air: nothing to listen to yet, so offer a reminder.
+  // Off air (created, not yet broadcasting): join and wait instead of a
+  // reminder, matching the show page (issue #380).
+  if (space.status === 'active') return { label: 'Join', href: base, kind: 'join' };
+  // Scheduled, ended or expired: nothing to listen to yet, so offer a reminder.
   return { label: space.reminded ? 'Notifying you' : 'Notify me', href: base, kind: 'notify' };
 }
 

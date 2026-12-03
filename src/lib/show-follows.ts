@@ -10,6 +10,7 @@
 
 import { prisma } from '@/lib/db';
 import { chunk } from '@/lib/bind-limit';
+import { getPresentIdentities } from '@/lib/follows';
 
 export interface DueShowFollow {
   spaceId: string;
@@ -59,9 +60,11 @@ export async function resetShowFollowNotifications(spaceId: string): Promise<voi
 
 /**
  * Follows whose show is live right now and have not fired for this session
- * yet. Marks them notified so the next poll does not repeat them. Shape
- * matches DueReminder (src/lib/reminders.ts) so clients can treat all three
- * kinds the same way.
+ * yet, excluding any show the viewer is already present in (issue #384:
+ * being in the room already tells them it's live). Marks the rest notified
+ * so the next poll does not repeat them; a show skipped only for presence
+ * stays due, so leaving it still gets notified. Shape matches DueReminder
+ * (src/lib/reminders.ts) so clients can treat all three kinds the same way.
  */
 export async function takeDueShowFollows(did: string, now: Date = new Date()): Promise<DueShowFollow[]> {
   // Filters on the follow row's own relation to its Space instead of
@@ -69,13 +72,17 @@ export async function takeDueShowFollows(did: string, now: Date = new Date()): P
   // `in:` filter — that second filter's parameter count used to grow with
   // the viewer's follow count and crossed D1's 98-bind-parameter limit for
   // an active account (issue #325, #326).
-  const follows = await prisma.showFollow.findMany({
+  const allFollows = await prisma.showFollow.findMany({
     where: { did, notifiedAt: null, space: { isLive: true } },
     select: {
       spaceId: true,
       space: { select: { title: true, host: { select: { did: true, handle: true, displayName: true, avatarUrl: true } } } },
     },
   });
+  if (allFollows.length === 0) return [];
+
+  const present = await getPresentIdentities(allFollows.map((f) => f.spaceId));
+  const follows = allFollows.filter((f) => !(present.get(f.spaceId) ?? []).includes(did));
   if (follows.length === 0) return [];
 
   // Marks notified batch by batch (bounded by how many of the viewer's

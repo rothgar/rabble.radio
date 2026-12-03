@@ -10,6 +10,7 @@ const m = vi.hoisted(() => ({
   updateMany: vi.fn(),
   spaceFindMany: vi.fn(),
   userFindMany: vi.fn(),
+  participationFindMany: vi.fn(async (): Promise<{ spaceId: string; identity: string }[]> => []),
 }));
 
 vi.mock('@/lib/db', () => ({
@@ -17,6 +18,7 @@ vi.mock('@/lib/db', () => ({
     hostFollow: m,
     space: { findMany: m.spaceFindMany },
     user: { findMany: m.userFindMany },
+    showParticipation: { findMany: m.participationFindMany },
   },
 }));
 
@@ -204,6 +206,55 @@ describe('takeDueHostFollows', () => {
     expect(due).toHaveLength(90);
     expect(due.map((d) => d.host.did)).toEqual(spaces.slice(0, 90).map((s) => s.hostId));
     expect(m.updateMany).toHaveBeenCalledTimes(2);
+  });
+
+  it('does not surface a show the viewer is already present in', async () => {
+    const NOW = new Date('2026-12-01T00:00:00Z');
+    m.spaceFindMany.mockResolvedValueOnce([
+      {
+        id: 'sp1',
+        title: 'Live now',
+        hostId: 'did:h',
+        host: { did: 'did:h', handle: 'h.test', displayName: null, avatarUrl: null },
+        speakers: [],
+      },
+    ]);
+    m.findMany.mockResolvedValueOnce([{ hostDid: 'did:h' }]);
+    m.participationFindMany.mockResolvedValueOnce([{ spaceId: 'sp1', identity: 'did:a' }]);
+    const due = await takeDueHostFollows('did:a', NOW);
+    expect(due).toEqual([]);
+    expect(m.updateMany).not.toHaveBeenCalled();
+  });
+
+  it('still surfaces a followed show the viewer is not present in, even when present in another', async () => {
+    const NOW = new Date('2026-12-01T00:00:00Z');
+    m.spaceFindMany.mockResolvedValueOnce([
+      {
+        id: 'sp1',
+        title: 'Live now',
+        hostId: 'did:h1',
+        host: { did: 'did:h1', handle: 'h1.test', displayName: null, avatarUrl: null },
+        speakers: [],
+      },
+      {
+        id: 'sp2',
+        title: 'Also live',
+        hostId: 'did:h2',
+        host: { did: 'did:h2', handle: 'h2.test', displayName: null, avatarUrl: null },
+        speakers: [],
+      },
+    ]);
+    m.findMany.mockResolvedValueOnce([{ hostDid: 'did:h1' }, { hostDid: 'did:h2' }]);
+    // The viewer is present in sp1 (already watching did:h1) but not sp2.
+    m.participationFindMany.mockResolvedValueOnce([{ spaceId: 'sp1', identity: 'did:a' }]);
+    const due = await takeDueHostFollows('did:a', NOW);
+    expect(due).toEqual([
+      { spaceId: 'sp2', title: 'Also live', host: { did: 'did:h2', handle: 'h2.test', displayName: null, avatarUrl: null } },
+    ]);
+    expect(m.updateMany).toHaveBeenCalledWith({
+      where: { did: 'did:a', hostDid: { in: ['did:h2'] } },
+      data: { notifiedAt: NOW },
+    });
   });
 
   it('keeps the on-air lookup bound by who is live, not by the viewer’s follow count', async () => {

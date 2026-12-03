@@ -8,6 +8,7 @@
 
 import { prisma } from '@/lib/db';
 import { chunk, BIND_CHUNK_SIZE } from '@/lib/bind-limit';
+import { getPresentIdentities } from '@/lib/follows';
 
 export interface DueHostFollow {
   spaceId: string;
@@ -67,9 +68,12 @@ export async function resetHostFollowNotifications(hostDid: string): Promise<voi
 /**
  * Follows whose followed person is on-air right now — hosting or guesting
  * as a speaker (StageSpeaker, added by acceptStageInvite) — and have not
- * fired for this session yet. Marks them notified so the next poll does not
- * repeat them. Shape matches DueReminder (src/lib/reminders.ts) so clients
- * can treat both the same way.
+ * fired for this session yet, excluding any show the viewer is already
+ * present in (issue #384: being in the room already tells them it's live).
+ * Marks the rest notified so the next poll does not repeat them; a show
+ * skipped only for presence stays due, so leaving it still gets notified.
+ * Shape matches DueReminder (src/lib/reminders.ts) so clients can treat both
+ * the same way.
  */
 export async function takeDueHostFollows(did: string, now: Date = new Date()): Promise<DueHostFollow[]> {
   // Reads the live spaces first (bounded by how many shows are on air right
@@ -109,6 +113,10 @@ export async function takeDueHostFollows(did: string, now: Date = new Date()): P
   }
   if (followedDids.size === 0) return [];
 
+  // Who's already in each live room, so a viewer already present in the
+  // show that just went live isn't told to come watch it (issue #384).
+  const present = await getPresentIdentities(liveSpaces.map((s) => s.id));
+
   // One due item per followed person on air: if someone is somehow on-air
   // (as host or guest) on two spaces at once, the oldest space wins (see
   // REVIEW.md on this file for the gap that leaves — the other room's
@@ -116,6 +124,7 @@ export async function takeDueHostFollows(did: string, now: Date = new Date()): P
   const byOnAirDid = new Map<string, (typeof liveSpaces)[number]>();
   const guestDids = new Set<string>();
   for (const space of liveSpaces) {
+    if ((present.get(space.id) ?? []).includes(did)) continue;
     const candidateDids = new Set(
       space.speakers.map((s) => s.identity).filter((identity) => followedDids.has(identity))
     );

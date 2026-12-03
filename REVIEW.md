@@ -1519,17 +1519,17 @@ to edge.
   bandwidth-correct behaviour for a backgrounded listener, not a bug, but a
   future change shouldn't assume muting this way is instant.
 
-## android/app/src/main/res/drawable(-night)/ic_splash_monogram.xml (brand red must come from globals.css, not the stale launcher icon)
+## android/app/src/main/res/drawable(-night)/ic_splash_monogram.xml (brand red must come from globals.css, not another drawable)
 
-- `ic_launcher_foreground.xml` and `colors.xml`'s `brand_red` still carry an
-  older Rebel Red (`#E63946`) that `src/app/globals.css`'s `--brand-red`
-  moved on from (`#E32231`); nothing keeps them in sync. `ic_splash_monogram.xml`
-  (issue #352) was first written by copying `ic_launcher_foreground.xml`'s
-  geometry and inherited its stale color along with it. Any new Android mark
-  asset — copied from an existing drawable or not — must take red from
-  `src/app/globals.css`'s current `--brand-red`, never from another Android
-  resource file, until `ic_launcher_foreground.xml`/`colors.xml` are updated
-  to match (a separate issue, not #352's).
+- `ic_launcher_foreground.xml` and `colors.xml`'s `brand_red` now match
+  `src/app/globals.css`'s `--brand-red` (`#E32231`, issue #413); before that
+  fix they'd drifted to an older Rebel Red (`#E63946`) that
+  `ic_splash_monogram.xml` (issue #352) inherited by copying
+  `ic_launcher_foreground.xml`'s geometry. Nothing keeps Android's
+  hand-authored hex values in sync with `globals.css` automatically, so any
+  new Android mark asset — copied from an existing drawable or not — must
+  take red from `globals.css`'s current `--brand-red`, never from another
+  Android resource file, which can itself have drifted.
 
 ## android/app/src/main/res/values-v31/themes.xml (splash animated icon has no reduce-motion path)
 

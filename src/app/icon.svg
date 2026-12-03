@@ -1,6 +1,6 @@
 <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1024 1024">
   <style>
-    .bg{fill:#F1FAEE}.mark{fill:#073B4C}.wave-fill{fill:#E63946}.wave-stroke{stroke:#E63946}
+    .bg{fill:#F1FAEE}.mark{fill:#073B4C}.wave-fill{fill:#E32231}.wave-stroke{stroke:#E32231}
     @media (prefers-color-scheme: dark){.bg{fill:#073B4C}.mark{fill:#F1FAEE}.wave-fill{fill:#F9C74F}.wave-stroke{stroke:#F9C74F}}
   </style>
   <rect class="bg" width="1024" height="1024"/>

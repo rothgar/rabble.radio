@@ -222,6 +222,27 @@ manager then triages like any other:
    Run a pass now with `scripts/qa-live-box.sh`;
    `systemctl --user list-timers rabble-qa.timer` shows the next run.
 
+### QA account
+
+Boxes act as the Bluesky account `rabble-qa.bsky.social` on rabble.rodeo
+without signing in (Bluesky's sign-in shows an hCaptcha to automation): the
+owner signs in once in a browser and the session cookie becomes the
+`rabble-qa-session` project secret, delivered as `RABBLE_QA_SESSION`. Its
+routes are `rabble.rodeo` with `rabble.rodeo/api/auth/**` blocked, so a box
+can neither send it elsewhere nor sign it out, and boxes only ever hold a
+sentinel. The cookie lasts 30 days; `scripts/qa-live.mjs` fails its
+`qa session` check once it no longer signs in. To renew:
+
+1. In a private window, sign in to https://rabble.rodeo as rabble-qa.
+2. DevTools, Application, Cookies, `https://rabble.rodeo`: copy the value of
+   `bs_spaces_session` (it starts with `Fe26.2*`), and close the window
+   without signing out.
+3. `discobox secret update rabble-qa-session --token "$(wl-paste)"` (or paste
+   it into a file and use `--token "$(cat FILE)"`), then delete the file.
+
+Signing out of that session anywhere, or rotating the dev Worker's
+`SESSION_SECRET`, ends it early.
+
 The same daily box then runs `/feedback-intake`
 (`.discobox/skills/feedback-intake/`): it reads new reports from the site's
 feedback button through `GET /api/feedback` with the `FEEDBACK_READ_TOKEN`

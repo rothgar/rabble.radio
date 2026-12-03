@@ -6,6 +6,11 @@
 // Exit 1 when any check fails. Used after every deploy by
 // .github/workflows/deploy.yml and as the first step of the qa-live skill
 // (the QA box reads the JSON and investigates what failed).
+//
+// With RABBLE_QA_SESSION set (a box bound to the `rabble-qa-session` secret;
+// docs/discobox.md, "QA account"), it also checks that the session still
+// signs in as rabble-qa.bsky.social on rabble.rodeo: the cookie lasts 30
+// days, and this is where its expiry shows up.
 
 const arg = (name, dflt) => (process.argv.find((a) => a.startsWith(`--${name}=`)) ?? `--${name}=${dflt}`).split('=').slice(1).join('=');
 const base = arg('base', 'https://rabble.rodeo').replace(/\/$/, '');
@@ -124,6 +129,18 @@ await check('push vapid', async () => {
   expect(r.status === 200, `GET /api/push/vapid -> ${r.status}`);
   const j = await r.json();
   expect(typeof j.publicKey === 'string' && j.publicKey.length > 20, 'vapid: no publicKey');
+});
+
+const QA_HANDLE = 'rabble-qa.bsky.social';
+await check('qa session', async () => {
+  const cookie = process.env.RABBLE_QA_SESSION;
+  if (!cookie) return 'skipped (RABBLE_QA_SESSION not set)';
+  if (new URL(base).hostname !== 'rabble.rodeo') return 'skipped (the QA session is for rabble.rodeo only)';
+  const r = await req('/api/me', { headers: { cookie: `bs_spaces_session=${cookie}` } });
+  const handle = r.status === 200 ? (await r.json()).handle : null;
+  expect(handle === QA_HANDLE,
+    `GET /api/me as rabble-qa -> ${r.status}${handle ? ` (${handle})` : ''}: the QA session expired; the owner signs in again (docs/discobox.md, "QA account")`);
+  return `signed in as ${handle}`;
 });
 
 const failed = results.filter((r) => !r.ok);

@@ -267,6 +267,13 @@ then use `Target.createTarget`/`Target.attachToTarget`, `Network.setCookie`
 `Page.navigate`, and `Page.captureScreenshot` over the tab's WebSocket
 (Node 22+ has a global `WebSocket` and `fetch`, no extra package needed).
 
+A **real** signed-in session exists on the deployed dev site only: the QA
+account `rabble-qa.bsky.social` on rabble.rodeo, delivered as
+`RABBLE_QA_SESSION` by `eval "$(discobox-access env)"` (the `qa-live` skill,
+"Signed in as rabble-qa"). Use it to confirm a merged change on rabble.rodeo
+the same way; never against the local app (it is a stand-in the proxy only
+swaps on requests to rabble.rodeo), and never to post to Bluesky.
+
 Routes/pages this can't reach (LiveKit grants beyond listener, Bluesky
 posting, anything needing a *real* Bluesky identity) are still verified by:
 

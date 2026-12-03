@@ -49,9 +49,32 @@ with `--use-fake-ui-for-media-stream --use-fake-device-for-media-stream`)
 and screenshot the room. A listener must not be asked for microphone
 access.
 
-Not problems: no live shows, pages that need a Bluesky login (`/me`,
-creating a show, host controls), audio quality, and anything the Android or
-iOS apps do.
+### Signed in as rabble-qa
+
+The box can act as the QA account, `rabble-qa.bsky.social`, on rabble.rodeo
+only: `eval "$(discobox-access env)"` delivers `RABBLE_QA_SESSION`, a stand-in
+for its `bs_spaces_session` cookie that the box's proxy swaps for the real
+one on requests to rabble.rodeo (and refuses on `/api/auth/**`, so the box
+cannot sign it out). If `qa session` in step 1 failed, the session expired:
+skip this part and say so in the run summary; it is the owner's to renew,
+not an issue to file.
+
+```bash
+eval "$(discobox-access env)"
+curl -s -b "bs_spaces_session=$RABBLE_QA_SESSION" https://rabble.rodeo/api/me | jq '{handle, displayName}'
+```
+
+For screenshots, set the cookie over CDP (`Network.setCookie`, domain
+`rabble.rodeo`, `secure: true`, `httpOnly: true`) the way `verify-recipes`
+does for a local login, then check `/me` and, on a live show, the reaction
+bar and raising a hand. Starting a show is allowed: title it
+`QA check, ignore`, end it within the run, and confirm it is gone from
+`/api/spaces`. Never post to Bluesky, follow, block or report anyone, or
+change the account's settings, and leave reminders as they were.
+
+Not problems: no live shows, audio quality, and anything the Android or iOS
+apps do. Pages that need a login are problems only when the signed-in pass
+above shows them broken.
 
 ## 3. File issues
 

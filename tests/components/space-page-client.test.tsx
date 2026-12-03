@@ -43,7 +43,9 @@ vi.mock('livekit-client', () => ({
   Room: class FakeRoom {
     connect = vi.fn(async () => undefined);
     disconnect = vi.fn();
+    once = vi.fn();
   },
+  RoomEvent: { Connected: 'connected' },
 }));
 
 vi.mock('@livekit/components-react', async () => {
@@ -497,8 +499,7 @@ describe('SpacePageClient button press/hover feedback (DESIGN.md Motion & Micro-
       />
     );
     const className = screen.getByTestId('join-button').className;
-    expect(className).toContain('transition-colors');
-    expect(className).toContain('active:opacity-80');
+    expect(className).toContain('pressable');
   });
 
   it('gives the "Join the show" button hover/press transition classes', async () => {
@@ -507,8 +508,7 @@ describe('SpacePageClient button press/hover feedback (DESIGN.md Motion & Micro-
       expect(screen.getByTestId('join-button')).toBeInTheDocument();
     });
     const className = screen.getByTestId('join-button').className;
-    expect(className).toContain('transition-colors');
-    expect(className).toContain('active:opacity-80');
+    expect(className).toContain('pressable');
   });
 
   it('gives the anonymous "Listen" button hover/press transition classes', () => {
@@ -516,8 +516,7 @@ describe('SpacePageClient button press/hover feedback (DESIGN.md Motion & Micro-
       <SpacePageClient {...baseProps()} isAuthenticated={false} isHost={false} />
     );
     const className = screen.getByTestId('listen-button').className;
-    expect(className).toContain('transition-colors');
-    expect(className).toContain('active:opacity-80');
+    expect(className).toContain('pressable');
   });
 
   it('gives the adjacent "Sign in" link the same hover/press transition classes', () => {
@@ -525,8 +524,7 @@ describe('SpacePageClient button press/hover feedback (DESIGN.md Motion & Micro-
       <SpacePageClient {...baseProps()} isAuthenticated={false} isHost={false} />
     );
     const className = screen.getByTestId('space-signin-link').className;
-    expect(className).toContain('transition-colors');
-    expect(className).toContain('active:opacity-80');
+    expect(className).toContain('pressable');
   });
 
   it('gives the off-air "Join" button hover/press transition classes', () => {
@@ -534,8 +532,89 @@ describe('SpacePageClient button press/hover feedback (DESIGN.md Motion & Micro-
       <SpacePageClient {...baseProps()} isHost={false} isLive={false} status="active" reminded={false} />
     );
     const className = screen.getByTestId('join-button').className;
-    expect(className).toContain('transition-colors');
-    expect(className).toContain('active:opacity-80');
+    expect(className).toContain('pressable');
+  });
+});
+
+// issue #352: Join, Listen and Open the studio had no icon; the design adds
+// one (the signal mark), settled until a join is actually connecting.
+describe('SpacePageClient join family signal mark (issue #352)', () => {
+  it('adds a settled signal mark to "Open the studio"', () => {
+    renderPage(
+      <SpacePageClient
+        {...baseProps()}
+        isHost
+        isLive={false}
+        status="active"
+        replay={{
+          recordingId: 'rec1',
+          audioUrl: '/api/recordings/rec1/audio',
+          contentType: 'audio/mp4',
+          startedAt: '2026-11-07T00:00:00.000Z',
+          endedAt: null,
+          durationSeconds: null,
+          sizeBytes: null,
+        }}
+      />
+    );
+    const button = screen.getByTestId('join-button');
+    expect(button.querySelector('path.signal-arc')).not.toBeNull();
+    expect(button.querySelector('[data-anim]')).toBeNull();
+  });
+
+  it('adds a settled signal mark to the anonymous "Listen" button', () => {
+    renderPage(<SpacePageClient {...baseProps()} isAuthenticated={false} isHost={false} />);
+    const button = screen.getByTestId('listen-button');
+    expect(button.querySelector('path.signal-arc')).not.toBeNull();
+    expect(button.querySelector('[data-anim]')).toBeNull();
+  });
+
+  it('adds a settled signal mark to "Join the show"', async () => {
+    renderPage(<SpacePageClient {...baseProps()} isHost={false} />);
+    await waitFor(() => expect(screen.getByTestId('join-button')).toBeInTheDocument());
+    expect(screen.getByTestId('join-button').querySelector('path.signal-arc')).not.toBeNull();
+  });
+
+  // Review round 1 (reviewer, t8): `activeRoom.connecting` only turns true
+  // inside `activeRoom.join()`, which sets `session` in the same commit —
+  // the button is unmounted (replaced by SpaceRoom) before that loop could
+  // ever render. `joining` is this component's own token-fetch flag and is
+  // what's actually on screen for the wait the user experiences, so the
+  // loop keys on that instead.
+  it('loops the signal mark on "Join the show" while the join request is in flight', async () => {
+    let resolveJoin: (value: unknown) => void = () => {};
+    global.fetch = vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
+      const url = typeof input === 'string' ? input : input.toString();
+      if (url.endsWith('/join') && init?.method === 'POST') {
+        return new Promise((resolve) => {
+          resolveJoin = resolve;
+        }) as unknown as Response;
+      }
+      return { ok: true, status: 200, json: async () => ({ posts: [] }) } as unknown as Response;
+    }) as unknown as typeof fetch;
+
+    renderPage(<SpacePageClient {...baseProps()} isHost={false} />);
+    await waitFor(() => expect(screen.getByTestId('join-button')).toBeInTheDocument());
+    const button = screen.getByTestId('join-button');
+    expect(button.querySelector('[data-anim]')).toBeNull();
+
+    fireEvent.click(button);
+    await waitFor(() => expect(button.querySelector('[data-anim="in-repeat"]')).not.toBeNull());
+
+    resolveJoin({
+      ok: true,
+      status: 200,
+      json: async () => ({
+        token: 'jwt-token',
+        wsUrl: 'wss://livekit.example.com',
+        role: 'audience',
+        roomName: 'space-room',
+        identity: 'anon-1',
+        handle: 'anon',
+        anonymous: true,
+      }),
+    });
+    await waitFor(() => expect(screen.getByTestId('space-room')).toBeInTheDocument());
   });
 });
 

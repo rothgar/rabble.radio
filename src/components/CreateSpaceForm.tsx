@@ -21,6 +21,7 @@ import Link from 'next/link';
 import type { PublicSpace } from '@/types';
 import { isValidTag, MAX_TAGS_PER_SHOW, YOUTUBE_CATEGORIES } from '@/lib/tags';
 import { AudiencePicker, type AudienceInvitee } from '@/components/AudiencePicker';
+import { useActiveRoomOptional } from '@/components/ActiveRoomProvider';
 
 type Mode = 'now' | 'schedule';
 
@@ -82,6 +83,7 @@ function computeDefaultSchedule(now: Date = new Date()): string {
 export function CreateSpaceForm(): ReactElement {
   const router = useRouter();
   const searchParams = useSearchParams();
+  const { signalEcho } = useActiveRoomOptional() ?? {};
   const [title, setTitle] = useState('');
   const [description, setDescription] = useState('');
   const [mode, setMode] = useState<Mode>('now');
@@ -250,6 +252,10 @@ export function CreateSpaceForm(): ReactElement {
               JSON.stringify(join)
             );
           }
+          // The show exists and the studio is opening — the header logo
+          // echoes `signal-out` once (issue #352). A scheduled show (below)
+          // doesn't open a studio, so it doesn't echo.
+          signalEcho?.('out');
           router.push(`/show/${body.space.id}`);
           return;
         }
@@ -262,7 +268,7 @@ export function CreateSpaceForm(): ReactElement {
         setSubmitting(false);
       }
     },
-    [audience, description, invitees, mode, router, scheduleInput, submitting, tags, title]
+    [audience, description, invitees, mode, router, scheduleInput, signalEcho, submitting, tags, title]
   );
 
   const submitLabel = submitting
@@ -407,7 +413,7 @@ export function CreateSpaceForm(): ReactElement {
           <button
             type="submit"
             disabled={submitting}
-            className="rounded-l-md bg-[var(--color-accent)] px-4 py-2 text-sm font-medium text-white transition-colors duration-150 hover:bg-[var(--color-accent-hover)] active:opacity-80 disabled:opacity-50"
+            className="rounded-l-md bg-[var(--color-accent)] px-4 py-2 text-sm font-medium text-white pressable hover:bg-[var(--color-accent-hover)] disabled:opacity-50"
             data-testid="submit-button"
           >
             {submitLabel}

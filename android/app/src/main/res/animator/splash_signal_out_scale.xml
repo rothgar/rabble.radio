@@ -1,0 +1,17 @@
+<!-- Inner arc's group: scale 0.3 -> 1.0 over the signal-out curve (the
+     overshoot-and-settle spring), matching globals.css's signal-out
+     keyframe and DESIGN.md's `signal-out` motion token (520ms). -->
+<set xmlns:android="http://schemas.android.com/apk/res/android">
+    <objectAnimator
+        android:propertyName="scaleX"
+        android:valueFrom="0.3"
+        android:valueTo="1.0"
+        android:duration="520"
+        android:interpolator="@interpolator/signal_out" />
+    <objectAnimator
+        android:propertyName="scaleY"
+        android:valueFrom="0.3"
+        android:valueTo="1.0"
+        android:duration="520"
+        android:interpolator="@interpolator/signal_out" />
+</set>

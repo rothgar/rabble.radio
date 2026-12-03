@@ -1,0 +1,17 @@
+<!-- API 31+ (Android 12) dark-appearance override: values-night/themes.xml's
+     style plus the animated splash icon (issue #352), same reasoning as
+     values-v31/themes.xml: a same-named style fully replaces the base one
+     at this qualifier, so every item from values-night/themes.xml is
+     repeated here. -->
+<resources>
+    <style name="Theme.Rabble" parent="android:Theme.Material.NoActionBar">
+        <item name="android:windowBackground">#062B38</item>
+        <item name="android:statusBarColor">#062B38</item>
+        <item name="android:navigationBarColor">#062B38</item>
+        <item name="android:windowLightStatusBar">false</item>
+        <item name="android:windowLightNavigationBar">false</item>
+        <item name="android:windowSplashScreenBackground">#062B38</item>
+        <item name="android:windowSplashScreenAnimatedIcon">@drawable/avd_splash_monogram</item>
+        <item name="android:windowSplashScreenIconBackgroundColor">#062B38</item>
+    </style>
+</resources>

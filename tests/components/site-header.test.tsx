@@ -10,6 +10,21 @@ vi.mock('next/navigation', () => ({
   useRouter: () => ({ push: pushMock }),
 }));
 
+// issue #352: the header echoes the signal-arc vocabulary — `connecting`
+// wins (the one allowed repeat), otherwise a one-shot `echo`.
+const activeRoom = vi.hoisted(() => ({
+  connecting: false,
+  echo: null as { motion: 'out' | 'off'; key: number } | null,
+}));
+vi.mock('@/components/ActiveRoomProvider', () => ({
+  useHeaderLogoMotion: () => ({
+    motion: activeRoom.connecting ? 'in-repeat' : activeRoom.echo?.motion,
+    playKey: activeRoom.echo?.key,
+  }),
+  // StartShowButton (rendered for a signed-in host) uses this via useStartShow.
+  useActiveRoomOptional: () => null,
+}));
+
 import { SiteHeader } from '@/components/SiteHeader';
 
 const fetchMock = vi.fn();
@@ -18,6 +33,8 @@ beforeEach(() => {
   fetchMock.mockReset();
   fetchMock.mockResolvedValue({ status: 401, json: async () => null });
   vi.stubGlobal('fetch', fetchMock);
+  activeRoom.connecting = false;
+  activeRoom.echo = null;
 });
 
 afterEach(() => {
@@ -44,6 +61,28 @@ describe('<SiteHeader />', () => {
     const text = within(brand).getByText('rabble radio');
     expect(text.className).toContain('sr-only');
     expect(text.className).not.toContain('hidden');
+  });
+
+  it('plays no motion on the logo on page load or while idle', () => {
+    const { container } = render(<SiteHeader />);
+    expect(container.querySelector('[data-anim]')).toBeNull();
+  });
+
+  it("repeats signal-in on the logo while a room is connecting — the one allowed repeat", () => {
+    activeRoom.connecting = true;
+    const { container } = render(<SiteHeader />);
+    expect(container.querySelector('[data-anim="in-repeat"]')).not.toBeNull();
+  });
+
+  it('plays a one-shot echo on the logo, overridden by connecting if both are set', () => {
+    activeRoom.echo = { motion: 'out', key: 1 };
+    const { container, rerender } = render(<SiteHeader />);
+    expect(container.querySelector('[data-anim="out"]')).not.toBeNull();
+
+    activeRoom.connecting = true;
+    rerender(<SiteHeader />);
+    expect(container.querySelector('[data-anim="in-repeat"]')).not.toBeNull();
+    expect(container.querySelector('[data-anim="out"]')).toBeNull();
   });
 });
 

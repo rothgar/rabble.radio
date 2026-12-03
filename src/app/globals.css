@@ -173,6 +173,17 @@
   --shadow-sm: 0 0 0 1.5px var(--color-border);
   --shadow-md: 0 0 0 1.5px var(--color-border), 4px 4px 0 rgba(7, 59, 76, 0.18);
   --shadow-lg: 0 0 0 2px var(--color-border),   8px 8px 0 rgba(7, 59, 76, 0.18);
+
+  /* ── Motion ──────────────────────────────────────────────────────────── */
+  /* The signal-arc vocabulary's two tokens (DESIGN.md's `motion.signal-out`/
+     `signal-in`), as CSS custom properties so each is declared once. */
+  /* Sampled off the running prototype: scale 0.30 → 0.58 → 1.076 → 1.0, an
+     overshoot-and-settle curve that needs no spring-physics library. */
+  --ease-spring: cubic-bezier(0.34, 1.8, 0.64, 1);
+  --ease-signal-in: cubic-bezier(0.2, 0.8, 0.3, 1);
+  --duration-signal-out: 520ms;
+  --duration-signal-in: 420ms;
+  --duration-signal-off: 240ms;
 }
 
 /* ─── Dark appearance ─────────────────────────────────────────────────────
@@ -321,13 +332,34 @@
   100% { transform: translate(-50%, -100%) translateY(-200px) translateX(var(--drift, 0px)) scale(0.95); opacity: 0; }
 }
 
+/* The signal-arc vocabulary (issue #352): one shape, the arc pair around a
+   dot (SignalMark, the header Monogram), in two directions.
+   `signal-out` springs the arcs outward from the dot — "you are
+   transmitting" (going on air, starting a show). `signal-in` brings them in
+   from outside and lands — "you are tuned in" (joining, listening). Going
+   off air reuses `signal-out` reversed and faster, retracting to a bare
+   dot. Each is a one-shot state change, not ambient motion: see the
+   do's-and-don'ts in DESIGN.md. */
+@keyframes signal-out {
+  from { opacity: 0; transform: scale(0.3); }
+  to   { opacity: 1; transform: scale(1); }
+}
+
+@keyframes signal-in {
+  from { opacity: 0; transform: scale(1.6); }
+  to   { opacity: 1; transform: scale(1); }
+}
+
 /* Ambient motion only: conveys no state change on its own (the "On air" text
    and the reaction emoji already do), so it's the part prefers-reduced-motion
    asks us to drop. Explicitly `none` by default, turned on below under
    `no-preference`, so a user who never gets asked (no media support) still
-   gets no motion rather than relying on the query matching. */
+   gets no motion rather than relying on the query matching. The signal arcs
+   (an action motion, not ambient) follow the same shape: settled by default,
+   so a reduced-motion visitor still sees a complete, static mark. */
 .animate-pulse-live,
-.animate-float-up {
+.animate-float-up,
+.signal-arc {
   animation: none;
 }
 
@@ -339,6 +371,44 @@
   .animate-float-up {
     animation: float-up var(--float-ms, 3200ms) linear forwards;
   }
+
+  /* Inner arc first, outer 90ms behind. */
+  .signal-arc[data-anim="out"] {
+    animation: signal-out var(--duration-signal-out) var(--ease-spring) both;
+  }
+  .signal-arc[data-anim="out"][data-part="outer"] {
+    animation-delay: 90ms;
+  }
+
+  /* Outer arc first, inner 80ms behind. */
+  .signal-arc[data-anim="in"],
+  .signal-arc[data-anim="in-repeat"] {
+    animation: signal-in var(--duration-signal-in) var(--ease-signal-in) both;
+  }
+  .signal-arc[data-anim="in-repeat"] {
+    animation-iteration-count: infinite;
+  }
+  .signal-arc[data-anim="in"][data-part="inner"],
+  .signal-arc[data-anim="in-repeat"][data-part="inner"] {
+    animation-delay: 80ms;
+  }
+
+  /* Going off air: the same spring, reversed and faster — arcs retract to
+     a bare dot. */
+  .signal-arc[data-anim="off"] {
+    animation: signal-out var(--duration-signal-off) ease-in reverse both;
+  }
+}
+
+/* Press travel: a pressed control drops 1px and dims to 80% opacity, no
+   transition in either direction (DESIGN.md Motion & Micro-interaction).
+   One declaration so it doesn't live in 50 class strings. */
+.pressable {
+  transition: color 150ms, background-color 150ms, border-color 150ms;
+}
+.pressable:active {
+  transform: translateY(1px);
+  opacity: 0.8;
 }
 
 /* ─── Base ───────────────────────────────────────────────────────────────── */

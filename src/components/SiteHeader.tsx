@@ -9,6 +9,7 @@ import { FeedbackButton } from '@/components/FeedbackButton';
 import { ThemeToggle } from '@/components/ThemeToggle';
 import { AppInstallBanner } from '@/components/AppInstallBanner';
 import { Button, Wordmark } from '@/components/ui';
+import { useHeaderLogoMotion } from '@/components/ActiveRoomProvider';
 
 export interface Me {
   did: string;
@@ -36,6 +37,11 @@ export interface SiteHeaderProps {
  */
 export function SiteHeader({ initialMe }: SiteHeaderProps = {}): ReactElement {
   const [me, setMe] = useState<Me | null | undefined>(initialMe);
+  // issue #352, the owner's addition: the header logo echoes the
+  // signal-arc vocabulary the buttons use. See useHeaderLogoMotion's own
+  // doc comment for why this isn't just reading `echo` straight off the
+  // context.
+  const { motion: logoMotion, playKey: logoPlayKey } = useHeaderLogoMotion();
 
   useEffect(() => {
     let cancelled = false;
@@ -81,7 +87,7 @@ export function SiteHeader({ initialMe }: SiteHeaderProps = {}): ReactElement {
         className="flex min-h-touch min-w-touch items-center gap-2 text-[var(--color-text)]"
         data-testid="site-brand"
       >
-        <Wordmark compact />
+        <Wordmark compact motion={logoMotion} playKey={logoPlayKey} />
       </Link>
 
       <nav className="flex items-center gap-3">

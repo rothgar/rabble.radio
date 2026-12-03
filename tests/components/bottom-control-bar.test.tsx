@@ -3,10 +3,22 @@
 // Verifies the per-role control buttons render and that every action button
 // keeps a 44px minimum touch target (min-h-touch).
 
-import { describe, it, expect, vi } from 'vitest';
+import { describe, it, expect, vi, beforeEach } from 'vitest';
 import { fireEvent, render, screen } from '@testing-library/react';
 import { BottomControlBar } from '@/components/BottomControlBar';
 import { NocturneShell } from '@/components/NocturneShell';
+
+const signalEchoMock = vi.fn();
+vi.mock('@/components/ActiveRoomProvider', () => ({
+  useActiveRoomOptional: () => ({ signalEcho: signalEchoMock }),
+  // NocturneShell (rendered by the "leave confirmation" tests below) echoes
+  // the signal-arc vocabulary on its own Wordmark too (issue #352).
+  useHeaderLogoMotion: () => ({ motion: undefined, playKey: undefined }),
+}));
+
+beforeEach(() => {
+  signalEchoMock.mockReset();
+});
 
 function baseProps() {
   return {
@@ -60,11 +72,29 @@ describe('<BottomControlBar />', () => {
     }
   });
 
-  it('gives the on-air toggle the standard pressed-state feedback (DESIGN.md Motion & Micro-interaction: a pressed control drops to 80% opacity)', () => {
+  it('gives the on-air toggle the standard pressed-state feedback (DESIGN.md Motion & Micro-interaction: a pressed control drops 1px and dims to 80% opacity)', () => {
     render(
       <BottomControlBar role="host" {...baseProps()} onAir={false} onToggleOnAir={vi.fn()} />
     );
-    expect(screen.getByTestId('bottom-bar-on-air').className).toContain('active:opacity-80');
+    expect(screen.getByTestId('bottom-bar-on-air').className).toContain('pressable');
+  });
+
+  it("plays the on-air toggle's own signal mark on a real on-air transition, not on first render", () => {
+    const { container, rerender } = render(
+      <BottomControlBar role="host" {...baseProps()} onAir={false} onToggleOnAir={vi.fn()} />
+    );
+    expect(container.querySelector('[data-anim]')).toBeNull();
+
+    rerender(<BottomControlBar role="host" {...baseProps()} onAir onToggleOnAir={vi.fn()} />);
+    expect(container.querySelector('[data-anim="out"]')).not.toBeNull();
+    expect(signalEchoMock).toHaveBeenCalledWith('out');
+
+    signalEchoMock.mockClear();
+    rerender(<BottomControlBar role="host" {...baseProps()} onAir={false} onToggleOnAir={vi.fn()} />);
+    expect(container.querySelector('[data-anim="off"]')).not.toBeNull();
+    // Going off air doesn't echo to the header — the owner's addition
+    // only names going on air.
+    expect(signalEchoMock).not.toHaveBeenCalled();
   });
 
   it('anonymous listeners get a sign-in link instead of raise hand', () => {

@@ -8,8 +8,6 @@ describe('DeleteSpaceButton press/hover feedback (DESIGN.md Motion & Micro-inter
   it('gives the "Close station" button hover/press transition classes', () => {
     render(<DeleteSpaceButton spaceId="sp1" />);
     const className = screen.getByTestId('delete-space-button').className;
-    expect(className).toContain('transition-colors');
-    expect(className).toContain('duration-150');
-    expect(className).toContain('active:opacity-80');
+    expect(className).toContain('pressable');
   });
 });

@@ -23,7 +23,8 @@ import {
 import type { ReactElement, ReactNode } from 'react';
 import { usePathname } from 'next/navigation';
 import { RoomContext, RoomAudioRenderer } from '@livekit/components-react';
-import { Room } from 'livekit-client';
+import { Room, RoomEvent } from 'livekit-client';
+import type { SignalMotion } from '@/components/ui/SignalMark';
 
 export type SpaceRole = 'host' | 'audience';
 
@@ -83,6 +84,24 @@ interface ActiveRoomContextValue {
   barVisible: boolean;
   /** True while the lock-screen/notification "mute" control has silenced the room. */
   muted: boolean;
+  /**
+   * True from `join()` until the room connects or the attempt fails. The
+   * header logo (SiteHeader) repeats `signal-in` for as long as this is
+   * true — the one allowed repeat, a loading state that ends (issue #352).
+   */
+  connecting: boolean;
+  /**
+   * A one-shot signal-arc motion for the header logo to echo, set by
+   * `signalEcho` (issue #352: "going on air or starting a show" has no
+   * connecting phase of its own to hang an animation on, unlike join/listen,
+   * which already gets one via `connecting`). Also used to land the
+   * connecting repeat: `in-repeat` stops the instant `connecting` goes
+   * false, which can cut the loop off mid-cycle, so a successful connect
+   * fires one more `in` pass here to settle the arcs cleanly instead of
+   * snapping to rest.
+   */
+  echo: { motion: Extract<SignalMotion, 'out' | 'in' | 'off'>; key: number } | null;
+  signalEcho: (motion: Extract<SignalMotion, 'out' | 'in' | 'off'>) => void;
   join: (payload: JoinPayload) => void;
   leave: () => void;
   setLive: (isLive: boolean) => void;
@@ -101,6 +120,49 @@ export function useActiveRoom(): ActiveRoomContextValue {
   return ctx;
 }
 
+/**
+ * Like `useActiveRoom`, but `null` outside a provider instead of throwing —
+ * for a component (StartShowButton, CreateSpaceForm, SiteHeader) whose own
+ * tests render it standalone, with no room to echo to.
+ */
+export function useActiveRoomOptional(): ActiveRoomContextValue | null {
+  return useContext(ActiveRoomContext);
+}
+
+/**
+ * Drives the header logo's motion for whichever header is on screen
+ * (SiteHeader everywhere; NocturneShell's own header once the room has
+ * taken over the page — src/app/show/[id]/page.tsx:399 unmounts SiteHeader
+ * the same moment `connecting` goes true, so NocturneShell is the only
+ * logo visible for the whole connecting window). `connecting` wins — the
+ * one allowed repeat, a loading state that ends — otherwise a one-shot
+ * `echo` plays once.
+ *
+ * "Once" means once per actual action, not once per mount: `echo` lives in
+ * the provider and outlives the component reading it, so whatever echo
+ * already existed when this hook's component mounted is the baseline, not
+ * something to play now — only an echo that arrives *after* mount is new.
+ * Without that, a stale echo (going on air, say) replays as a page-load
+ * reveal on every later mount of either header (a route change, or
+ * SiteHeader unmounting and NocturneShell mounting in its place), which
+ * is exactly what DESIGN.md's "Motion answers an action... no page-load
+ * reveals" rules out.
+ */
+export function useHeaderLogoMotion(): { motion: SignalMotion | undefined; playKey: number | undefined } {
+  const activeRoom = useActiveRoomOptional();
+  const echo = activeRoom?.echo;
+  const [played, setPlayed] = useState<{ motion: Extract<SignalMotion, 'out' | 'in' | 'off'>; key: number } | null>(null);
+  const seenKey = useRef(echo?.key ?? 0);
+  useEffect(() => {
+    if (!echo || echo.key === seenKey.current) return;
+    seenKey.current = echo.key;
+    setPlayed({ motion: echo.motion, key: echo.key });
+  }, [echo]);
+
+  if (activeRoom?.connecting) return { motion: 'in-repeat', playKey: undefined };
+  return { motion: played?.motion, playKey: played?.key };
+}
+
 export function ActiveRoomProvider({
   children,
 }: {
@@ -110,10 +172,18 @@ export function ActiveRoomProvider({
   const [connectionError, setConnectionError] = useState<string | null>(null);
   const [room, setRoom] = useState<Room | null>(null);
   const [muted, setMutedState] = useState(false);
+  const [connecting, setConnecting] = useState(false);
+  const [echo, setEcho] = useState<ActiveRoomContextValue['echo']>(null);
+  const echoCounter = useRef(0);
   const roomRef = useRef<Room | null>(null);
   // Mirrors `muted` for the visibilitychange handler below, which must not
   // re-subscribe on every mute toggle just to read the current value.
   const mutedRef = useRef(false);
+
+  const signalEcho = useCallback((motion: Extract<SignalMotion, 'out' | 'in' | 'off'>) => {
+    echoCounter.current += 1;
+    setEcho({ motion, key: echoCounter.current });
+  }, []);
 
   const leave = useCallback(() => {
     roomRef.current?.disconnect();
@@ -121,6 +191,7 @@ export function ActiveRoomProvider({
     setRoom(null);
     setSession(null);
     setConnectionError(null);
+    setConnecting(false);
     mutedRef.current = false;
     setMutedState(false);
   }, []);
@@ -145,9 +216,15 @@ export function ActiveRoomProvider({
     roomRef.current = next;
 
     setConnectionError(null);
+    setConnecting(true);
     setRoom(next);
     mutedRef.current = false;
     setMutedState(false);
+    next.once(RoomEvent.Connected, () => {
+      if (roomRef.current !== next) return;
+      setConnecting(false);
+      signalEcho('in');
+    });
     setSession({
       spaceId: payload.spaceId,
       identity: payload.identity,
@@ -170,11 +247,12 @@ export function ActiveRoomProvider({
     next.connect(payload.wsUrl, payload.token).catch((err: unknown) => {
       // A later join (or leave) already replaced this room; ignore the stale rejection.
       if (roomRef.current !== next) return;
+      setConnecting(false);
       setConnectionError(
         err instanceof Error ? err.message : 'Connection error.'
       );
     });
-  }, []);
+  }, [signalEcho]);
 
   const setLive = useCallback((isLive: boolean) => {
     setSession((prev) => (prev ? { ...prev, isLive } : prev));
@@ -265,6 +343,9 @@ export function ActiveRoomProvider({
       connectionError,
       barVisible,
       muted,
+      connecting,
+      echo,
+      signalEcho,
       join,
       leave,
       setLive,
@@ -272,7 +353,21 @@ export function ActiveRoomProvider({
       setHost,
       setMuted,
     }),
-    [session, connectionError, barVisible, muted, join, leave, setLive, setTitle, setHost, setMuted]
+    [
+      session,
+      connectionError,
+      barVisible,
+      muted,
+      connecting,
+      echo,
+      signalEcho,
+      join,
+      leave,
+      setLive,
+      setTitle,
+      setHost,
+      setMuted,
+    ]
   );
 
   return (

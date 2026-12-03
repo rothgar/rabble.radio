@@ -11,10 +11,16 @@ vi.mock('next/navigation', () => ({
   useRouter: () => ({ push: pushMock }),
 }));
 
+const signalEchoMock = vi.fn();
+vi.mock('@/components/ActiveRoomProvider', () => ({
+  useActiveRoomOptional: () => ({ signalEcho: signalEchoMock }),
+}));
+
 import { StartShowButton } from '@/components/StartShowButton';
 
 beforeEach(() => {
   pushMock.mockReset();
+  signalEchoMock.mockReset();
   sessionStorage.clear();
 });
 
@@ -47,6 +53,8 @@ describe('<StartShowButton />', () => {
     const stored = JSON.parse(sessionStorage.getItem('rabble_join_sp-new') ?? '{}');
     expect(stored.token).toBe('jwt');
     expect(stored.role).toBe('host');
+    // issue #352: the header logo echoes `signal-out` once the show exists.
+    expect(signalEchoMock).toHaveBeenCalledWith('out');
   });
 
   it('surfaces an error when the request fails', async () => {
@@ -62,6 +70,7 @@ describe('<StartShowButton />', () => {
       expect(screen.getByTestId('start-show-error')).toHaveTextContent('LiveKit is down')
     );
     expect(pushMock).not.toHaveBeenCalled();
+    expect(signalEchoMock).not.toHaveBeenCalled();
   });
 
   it('sends signed-out users to login', async () => {

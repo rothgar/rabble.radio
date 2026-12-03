@@ -37,6 +37,7 @@ const boundary = vi.hoisted(() => {
       window.addEventListener('freeze', this.onPageLeave);
     });
     disconnect = vi.fn();
+    once = vi.fn();
     private onPageLeave = (): void => {
       this.disconnect();
     };
@@ -62,7 +63,10 @@ vi.mock('next/navigation', () => ({
   usePathname: () => pathname,
 }));
 
-vi.mock('livekit-client', () => ({ Room: boundary.FakeRoom }));
+vi.mock('livekit-client', () => ({
+  Room: boundary.FakeRoom,
+  RoomEvent: { Connected: 'connected' },
+}));
 
 vi.mock('@livekit/components-react', async () => {
   const React = await import('react');

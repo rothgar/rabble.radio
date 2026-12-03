@@ -1,0 +1,18 @@
+<!-- Outer arc's group: the same spring, 90ms behind the inner arc: "inner
+     first, outer 90ms behind" (DESIGN.md Motion & Micro-interaction). -->
+<set xmlns:android="http://schemas.android.com/apk/res/android">
+    <objectAnimator
+        android:propertyName="scaleX"
+        android:valueFrom="0.3"
+        android:valueTo="1.0"
+        android:duration="520"
+        android:startOffset="90"
+        android:interpolator="@interpolator/signal_out" />
+    <objectAnimator
+        android:propertyName="scaleY"
+        android:valueFrom="0.3"
+        android:valueTo="1.0"
+        android:duration="520"
+        android:startOffset="90"
+        android:interpolator="@interpolator/signal_out" />
+</set>

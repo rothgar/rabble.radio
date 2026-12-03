@@ -41,37 +41,39 @@ code, and mistakes already made there.
   (`SpeakerCard`'s report dialog) repeated the same drift until issue #11's
   review caught it. Check a new dialog's buttons against `Button` first.
 - The same hand-rolling means a motion fix lands as N copies instead of one.
-  Issue #352 gave `ACTION_BTN` (used well beyond the leave dialog — the
-  on-air, mic, leave and raise-hand controls) and the four hand-rolled
-  join/listen/sign-in elements in `SpacePageClient.tsx` (the "Open the
-  studio", "Listen" and "Join the show" buttons, plus the "Sign in" link
-  beside "Listen") (`transition-colors duration-150 active:opacity-80`)
-  individually, because none of them compose `Button`, which already
-  carries that pattern on every variant. A future motion-token change (or
-  the next missed property) has to be found and fixed in all five places;
-  migrating them to `Button` would get it for free. Check whether a
-  hand-rolled button in this file can move to `Button` before patching
-  another property onto it.
-- Issue #352's second delivery (the five CTAs its re-triage found still
-  missing the same pattern: `CreateSpaceForm.tsx`'s submit button,
-  `ShowListCard.tsx`'s action link, `DeleteSpaceButton.tsx`'s close-station
-  button, `AudienceRows.tsx`'s invite chip, and a sixth hand-rolled element
-  in `SpacePageClient.tsx` itself — the "Invited to the stage? Enter the
-  studio" link) repeated the same drift rather than closing it: only
-  `DeleteSpaceButton.tsx` moved to `<Button variant="danger" fullWidth>`,
-  since its classes were already a byte-for-byte match for that variant.
-  The other four keep hand-rolled classes because `Button`'s variants don't
-  cover their shapes as drawn — `CreateSpaceForm`'s submit button is one
-  half of a split button (`rounded-l-md`, glued edge-to-edge to the caret
-  toggle's `rounded-r-md border-l`), the exact shape the "split buttons"
-  note below already tracks and `Button` has no variant for; `ShowListCard`'s
-  action link switches colour by `action.kind`; `AudienceRows`'s invite chip
-  is a sub-44px pill already tracked by the touch-target note below; and
-  `SpacePageClient`'s "Enter the studio" is underlined text, not a bordered
-  control — so a future motion-token change still has to be re-applied to
-  all of them by hand. Before patching another property onto any of these
-  four, check whether `Button` has grown (or should grow) a variant that
-  actually fits its shape, not just whether one exists today.
+  A previous pass gave `ACTION_BTN` (used well beyond the leave dialog — the
+  on-air, mic, leave and raise-hand controls), `CreateSpaceForm.tsx`'s
+  submit button, and the four hand-rolled join/listen/sign-in elements in
+  `SpacePageClient.tsx` (the "Open the studio", "Listen" and "Join the show"
+  buttons, plus the "Sign in" link beside "Listen") the same
+  `transition-colors duration-150 active:opacity-80` individually, because
+  none of them compose `Button`, which already carries that pattern on
+  every variant; `DeleteSpaceButton.tsx`'s close-station button did move to
+  `<Button variant="danger" fullWidth>`, since its classes were already a
+  byte-for-byte match for that variant. `ShowListCard.tsx`'s action link
+  and `AudienceRows.tsx`'s invite chip don't compose `Button` either
+  (`ShowListCard`'s switches colour by `action.kind`, `Button` has no
+  variant for that; `AudienceRows`'s chip is a sub-44px pill already tracked
+  by the touch-target note below) and kept their own hand-rolled copies.
+  Before patching another property onto any hand-rolled button in this
+  file, check whether `Button` has grown (or should grow) a variant that
+  fits its shape, not just whether one exists today.
+- Issue #352 (the signal-arc delivery) was the predicted "next motion-token
+  change", and added a `.pressable` class to `globals.css` precisely so it
+  wouldn't need re-applying by hand everywhere: `Button`'s `classes()`,
+  `ACTION_BTN`, `CreateSpaceForm`'s submit button, all four `SpacePageClient`
+  join/listen/sign-in elements, `ShowListCard`'s action link and
+  `AudienceRows`'s invite chip all now compose `.pressable` instead of
+  carrying `transition-colors`/`active:opacity-80`/`active:translate-y-px`
+  as literal copies — one declaration, nine call sites. `.pressable` is a
+  plain CSS class, not tied to `Button`, so `ShowListCard` and
+  `AudienceRows` could move to it even without `Button` growing a variant
+  for their shapes; that's why they're on the list above despite the shape
+  blockers still applying to a move to the `Button` *component*. The
+  "Invited to the stage? Enter the studio" link this note previously
+  tracked here no longer exists — removed by issue #380's host-invited
+  rework (commit c446c9e; c4109072/c410907 is the earlier commit that
+  added it) before this change.
 - A portaled dialog's own `onKeyDown` only ever fires for an Escape pressed
   while focus is already somewhere inside its subtree. Neither dialog here
   moves focus into itself when it opens (no `autoFocus`/`ref.focus()` — it
@@ -854,6 +856,15 @@ to edge.
   other from one test file. Add or update the test in both when changing
   `Wordmark`'s accessible-name or touch-target behaviour — the same pairing
   the touch-target note above already groups these two files under.
+- The same pairing caught a second bug in issue #352: `SiteHeader` unmounts
+  the instant `session` is set in `ActiveRoomProvider` (synchronous, at
+  `join()`'s call time, before the room actually connects), so for the
+  entire "connecting" window it is `NocturneShell`'s own `Wordmark` on
+  screen, not `SiteHeader`'s. A brand-motion change driven by room state
+  (the signal-arc echo, the connecting-state repeat) has to be wired through
+  both headers' mount points or it silently never plays. `useHeaderLogoMotion`
+  (`ActiveRoomProvider.tsx`) is the shared hook both now call for exactly
+  this reason — extend it, don't re-derive motion ad hoc in one header.
 
 ## scripts/log-triage.mjs and scripts/latency-triage.mjs (deploy-vs-fix skip only covers the gone-quiet case)
 
@@ -1488,6 +1499,52 @@ to edge.
   resubscribe round trip before sound resumes; that's accepted as the
   bandwidth-correct behaviour for a backgrounded listener, not a bug, but a
   future change shouldn't assume muting this way is instant.
+
+## android/app/src/main/res/drawable(-night)/ic_splash_monogram.xml (brand red must come from globals.css, not the stale launcher icon)
+
+- `ic_launcher_foreground.xml` and `colors.xml`'s `brand_red` still carry an
+  older Rebel Red (`#E63946`) that `src/app/globals.css`'s `--brand-red`
+  moved on from (`#E32231`); nothing keeps them in sync. `ic_splash_monogram.xml`
+  (issue #352) was first written by copying `ic_launcher_foreground.xml`'s
+  geometry and inherited its stale color along with it. Any new Android mark
+  asset — copied from an existing drawable or not — must take red from
+  `src/app/globals.css`'s current `--brand-red`, never from another Android
+  resource file, until `ic_launcher_foreground.xml`/`colors.xml` are updated
+  to match (a separate issue, not #352's).
+
+## android/app/src/main/res/values-v31/themes.xml (splash animated icon has no reduce-motion path)
+
+- `windowSplashScreenAnimatedIcon` has no OS hook to skip the animation when
+  the user has animations disabled — a theme XML can't branch on
+  `Settings.Global` animation scales or `AccessibilityManager
+  .areAnimationsDisabled()`. Web's equivalent (`globals.css`'s `.signal-arc {
+  animation: none }` default, enabled only under `prefers-reduced-motion:
+  no-preference`) has no Android counterpart here, and the app already has
+  the primitive to check (`isReduceMotionEnabled()`, `ShowScreen.kt:961`)
+  but it never runs this early in the launch. Fixing this needs the
+  `androidx.core.splashscreen` `installSplashScreen()`/`setAnimatedIconIcon`
+  API wired into `MainActivity.onCreate` and verifying on a real device
+  whether the system still plays the AVD regardless — neither of which this
+  sandbox can do (no Android SDK/emulator). Filed as a follow-up issue
+  rather than guessed at blind; check it's been done before shipping
+  another splash/launch-time animated asset.
+
+## src/components/ActiveRoomProvider.tsx (useActiveRoomOptional is a test convenience, not a production fallback)
+
+- `useActiveRoomOptional()` returns `null` outside a provider so SiteHeader,
+  StartShowButton, CreateSpaceForm and BottomControlBar can each render
+  standalone in their own unit tests. In production every one of them is
+  always inside the root `ActiveRoomProvider` (`src/app/layout.tsx` wraps
+  the whole app) — the `null` branch never actually runs there. That's a
+  deliberate trade: `useActiveRoom()` (throws outside a provider) stays the
+  one to reach for in any new code that isn't a leaf component needing a
+  bare unit test, so a missing provider stays loud. Don't add a new
+  `useXOptional` pattern to make a test easier before checking whether
+  wrapping that test's own render in the real provider is the smaller
+  change — it usually is, once there's more than a line or two of
+  provider-shaped state to fake.
+||||||| e1a3800
+
 
 ## android/.../ui/ShowScreen.kt and ios/Rabble/Views/ShowView.swift (a join button inside the idle/failed branch never needs its own busy label)
 

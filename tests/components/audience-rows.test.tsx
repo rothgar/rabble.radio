@@ -112,8 +112,6 @@ describe('AudienceRows invite button press/hover feedback (DESIGN.md Motion & Mi
       />
     );
     const className = screen.getByTestId('audience-invite-did:plc:a').className;
-    expect(className).toContain('transition-colors');
-    expect(className).toContain('duration-150');
-    expect(className).toContain('active:opacity-80');
+    expect(className).toContain('pressable');
   });
 });

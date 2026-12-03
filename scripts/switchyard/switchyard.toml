@@ -72,13 +72,14 @@ type = "passthrough"
 target = "efficient"
 
 # Qwen3.8-27B on qb2 (Tenstorrent; homelab-flux vllm-system/qwen38-27b-qb2.yaml),
-# straight to the model rather than through Aperture. It scales to zero after 30
+# through Aperture so its use is metered (provider `qwen38-27b-qb2` there, with a
+# fixed model list: discovery would poll it awake). It scales to zero after 30
 # idle minutes and qb2 powers off; the next request wakes both and is held by
-# the KEDA interceptor until the model answers, several minutes, hence the long
-# timeout.
+# the KEDA interceptor until the model answers (~5 min from off), hence its own
+# client with a longer timeout than aperture_chat.
 [llm_clients.qb2]
 format = "openai_chat"
-base_url = "http://qwen38-27b-qb2.gerbil-dragon.ts.net:8000/v1"
+base_url = "https://ai.gerbil-dragon.ts.net/v1"
 forward_auth = false
 timeout_ms = 1200000
 

@@ -9,6 +9,7 @@ import org.junit.Assert.assertNotEquals
 import org.junit.Assert.assertTrue
 import org.junit.Before
 import org.junit.Test
+import radio.rabble.android.data.JoinResponse
 
 class ShowScreenTest {
 
@@ -149,5 +150,61 @@ class ShowScreenTest {
     fun `offAirPromptFor falls back to the reminder once the show has ended or expired`() {
         assertEquals(OffAirPrompt.NOTIFY, offAirPromptFor("ended"))
         assertEquals(OffAirPrompt.NOTIFY, offAirPromptFor("expired"))
+    }
+
+    // shouldConfirmShowSwitch / isLastOnStage (issue #440: the app-wide
+    // session (issue #398) outliving the screen is what lets a host
+    // silently swap out of their own show by opening another one).
+
+    private fun connected(
+        showId: String,
+        role: String = "host",
+        onAir: Boolean = false,
+        members: List<RoomMember> = emptyList(),
+    ) = RoomState.Connected(
+        showId = showId,
+        join = JoinResponse(
+            token = "t",
+            wsUrl = "wss://example",
+            role = role,
+            roomName = showId,
+            identity = "did:example:1",
+            handle = "host",
+        ),
+        onAir = onAir,
+        members = members,
+    )
+
+    @Test
+    fun `shouldConfirmShowSwitch asks before swapping a different show out from under its own host`() {
+        assertTrue(shouldConfirmShowSwitch(connected(showId = "A", role = "host"), targetShowId = "B"))
+    }
+
+    @Test
+    fun `shouldConfirmShowSwitch lets a listener or speaker swap quietly`() {
+        assertFalse(shouldConfirmShowSwitch(connected(showId = "A", role = "audience"), targetShowId = "B"))
+        assertFalse(shouldConfirmShowSwitch(connected(showId = "A", role = "speaker"), targetShowId = "B"))
+    }
+
+    @Test
+    fun `shouldConfirmShowSwitch never asks for the show already connected`() {
+        assertFalse(shouldConfirmShowSwitch(connected(showId = "A", role = "host"), targetShowId = "A"))
+    }
+
+    @Test
+    fun `shouldConfirmShowSwitch never asks when nothing is connected yet`() {
+        assertFalse(shouldConfirmShowSwitch(RoomState.Idle, targetShowId = "B"))
+    }
+
+    @Test
+    fun `isLastOnStage is true only on air with no one else sharing the stage`() {
+        val host = member("host", isHost = true, onStage = true)
+        assertTrue(isLastOnStage(connected(showId = "A", onAir = true, members = listOf(host))))
+        assertFalse(isLastOnStage(connected(showId = "A", onAir = false, members = listOf(host))))
+        assertFalse(
+            isLastOnStage(
+                connected(showId = "A", onAir = true, members = listOf(host, member("guest", isHost = false, onStage = true)))
+            )
+        )
     }
 }

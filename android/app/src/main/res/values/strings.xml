@@ -182,6 +182,9 @@
     <string name="show_leave_body_listener">You\'ll stop listening and leave the room.</string>
     <string name="show_leave_body_last_on_stage">You\'re the last one on stage. Leaving will take the show off air.</string>
     <string name="show_leave_body_stage">You\'ll leave the studio. The show stays open and you can come back from your shows list.</string>
+    <string name="show_switch_title">Leave %1$s?</string>
+    <string name="show_switch_body_last_on_stage">You\'re the last one on stage. Joining %1$s will take this show off air.</string>
+    <string name="show_switch_body_stage">Joining %1$s means leaving this show. It stays open, and you can come back from your shows list.</string>
     <string name="show_host_fallback">The host</string>
     <string name="show_invite_title">%1$s invited you to the stage</string>
     <string name="show_invite_body">Join as a speaker, muted until you choose to unmute.</string>

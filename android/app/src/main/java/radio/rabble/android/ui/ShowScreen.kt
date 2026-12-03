@@ -151,6 +151,20 @@ internal fun offAirPromptFor(status: String): OffAirPrompt = when (status) {
 }
 
 /**
+ * Whether joining [targetShowId] should ask first instead of swapping rooms
+ * silently: [holderRoom] is the app-wide session's own state (issue #398),
+ * which outlives any one screen, so this is true exactly when it is
+ * connected as host to some *other* show (issue #440, mirroring
+ * `ActiveRoomProvider.join()`'s gate on web, issue #418).
+ */
+internal fun shouldConfirmShowSwitch(holderRoom: RoomState, targetShowId: String): Boolean =
+    holderRoom is RoomState.Connected && holderRoom.join.role == "host" && holderRoom.showId != targetShowId
+
+/** Whether the connected show is on air with no one else on stage — leaving it would take it off air. */
+internal fun isLastOnStage(holderRoom: RoomState): Boolean =
+    holderRoom is RoomState.Connected && holderRoom.onAir && holderRoom.members.count { it.onStage } <= 1
+
+/**
  * A reaction in flight. `origin` is the centre of the sender's avatar in
  * root coordinates (px); null when their tile is not on screen, in which
  * case it rises from the bottom centre.
@@ -172,6 +186,8 @@ sealed interface RoomState {
     data class Connected(
         val showId: String,
         val join: JoinResponse,
+        /** The connected show's title, so a different screen can name it in its own "leave this show?" gate (issue #440) without fetching the show itself. */
+        val title: String = "",
         val members: List<RoomMember> = emptyList(),
         val anonymousListeners: Int = 0,
         val micOn: Boolean = false,
@@ -213,6 +229,7 @@ fun ShowScreen(app: RabbleApp, showId: String, sessionVersion: Int, onLogin: () 
     var signedIn by remember { mutableStateOf(false) }
     var floating by remember { mutableStateOf<List<FloatingEmoji>>(emptyList()) }
     var editing by remember { mutableStateOf(false) }
+    var confirmSwitchShow by remember { mutableStateOf(false) }
     var autoJoined by remember { mutableStateOf(false) }
     var reminded by remember { mutableStateOf(false) }
     var remindBusy by remember { mutableStateOf(false) }
@@ -383,7 +400,7 @@ fun ShowScreen(app: RabbleApp, showId: String, sessionVersion: Int, onLogin: () 
     }
     fun requestMicPermission() { micPermission.launch(Manifest.permission.RECORD_AUDIO) }
 
-    fun joinShow() {
+    fun startJoin() {
         val show = (state as? ShowState.Ready)?.show
         app.roomHolder.joinShow(
             showId = showId,
@@ -393,6 +410,20 @@ fun ShowScreen(app: RabbleApp, showId: String, sessionVersion: Int, onLogin: () 
             showIsLive = show?.isLive ?: false,
             requestMicPermission = ::requestMicPermission,
         )
+    }
+
+    /**
+     * A host already connected to a different show is about to leave it in
+     * silence (issue #440, mirroring `ActiveRoomProvider.join()`'s gate on
+     * web, issue #418) — ask first, reusing `confirmLeave`'s copy and
+     * behaviour below, and only swap once they confirm.
+     */
+    fun joinShow() {
+        if (shouldConfirmShowSwitch(holderRoom, showId)) {
+            confirmSwitchShow = true
+            return
+        }
+        startJoin()
     }
 
     /**
@@ -526,6 +557,26 @@ fun ShowScreen(app: RabbleApp, showId: String, sessionVersion: Int, onLogin: () 
                 TextButton(onClick = { confirmLeave = false; leave(); onBack() }, modifier = Modifier.height(44.dp)) { Text(stringResource(R.string.action_leave), color = RabbleColors.LiveText) }
             },
             dismissButton = { TextButton(onClick = { confirmLeave = false }, modifier = Modifier.height(44.dp)) { Text(stringResource(R.string.action_stay)) } },
+        )
+    }
+
+    if (confirmSwitchShow) {
+        val hosted = holderRoom as? RoomState.Connected
+        val hostedLastOnStage = isLastOnStage(holderRoom)
+        val targetTitle = (state as? ShowState.Ready)?.show?.title.orEmpty()
+        AlertDialog(
+            onDismissRequest = { confirmSwitchShow = false },
+            title = { Text(stringResource(R.string.show_switch_title, hosted?.title.orEmpty())) },
+            text = {
+                Text(
+                    if (hostedLastOnStage) stringResource(R.string.show_switch_body_last_on_stage, targetTitle)
+                    else stringResource(R.string.show_switch_body_stage, targetTitle)
+                )
+            },
+            confirmButton = {
+                TextButton(onClick = { confirmSwitchShow = false; startJoin() }, modifier = Modifier.height(44.dp)) { Text(stringResource(R.string.action_join)) }
+            },
+            dismissButton = { TextButton(onClick = { confirmSwitchShow = false }, modifier = Modifier.height(44.dp)) { Text(stringResource(R.string.action_stay)) } },
         )
     }
 

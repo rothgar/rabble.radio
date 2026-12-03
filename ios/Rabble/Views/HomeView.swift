@@ -68,22 +68,42 @@ struct HomeView: View {
                 LoginView { showLogin = false; env.sessionVersion += 1 }
             }
             .task(id: env.sessionVersion) { await load() }
-            .onChange(of: env.pendingShowId) { _, _ in openPendingShow() }
+            .onChange(of: env.pendingShowId) { _, _ in Task { await openPendingShow() } }
         }
         .environmentObject(nav)
+        .alert(
+            "Leave \(nav.pendingShowSwitch?.hostingTitle ?? "")?",
+            isPresented: Binding(get: { nav.pendingShowSwitch != nil }, set: { if !$0 { nav.cancelShowSwitch() } })
+        ) {
+            Button("Stay", role: .cancel) { nav.cancelShowSwitch() }
+            Button("Join") { nav.confirmShowSwitch() }
+        } message: {
+            if let pending = nav.pendingShowSwitch {
+                Text(pending.lastOnStage
+                     ? "You're the last one on stage. Joining \(pending.targetTitle) will take this show off air."
+                     : "Joining \(pending.targetTitle) means leaving this show. It stays open, and you can come back from your shows list.")
+            }
+        }
         .onAppear {
             Diagnostics.screen = "home"
-            openPendingShow()
+            Task { await openPendingShow() }
         }
     }
 
     /// A reminder notification was tapped (or a launch argument named a show): jump to it.
-    private func openPendingShow() {
+    private func openPendingShow() async {
         guard let wanted = env.pendingShowId else { return }
         env.pendingShowId = nil
         let autoJoin = env.pendingAutoJoin
         env.pendingAutoJoin = false
-        nav.push(.show(id: wanted, autoJoin: autoJoin))
+        guard let hostingShow = env.hostingShow, hostingShow.id != wanted else {
+            nav.push(.show(id: wanted, autoJoin: autoJoin))
+            return
+        }
+        // Still hosting a different show: fetch its title (not loaded yet
+        // here) to name it in the "leave this show?" alert.
+        let title = (try? await env.api.show(id: wanted))?.title ?? wanted
+        nav.goToShow(id: wanted, title: title, autoJoin: autoJoin, hostingShow: hostingShow)
     }
 
     private func load() async {
@@ -107,7 +127,7 @@ struct HomeView: View {
         Task {
             do {
                 let show = try await env.api.startShow(showId: showId)
-                nav.push(.show(id: show.id, autoJoin: true))
+                nav.goToShow(id: show.id, title: show.title, autoJoin: true, hostingShow: env.hostingShow)
             } catch {
                 startError = error.localizedDescription
             }
@@ -179,8 +199,12 @@ struct HomeView: View {
     }
 
     private func showLink(_ show: Show) -> some View {
-        NavigationLink(value: Route.show(id: show.id, autoJoin: false)) { ShowCard(show: show, viewerDid: me?.did) }
-            .buttonStyle(.plain)
+        Button {
+            nav.goToShow(id: show.id, title: show.title, hostingShow: env.hostingShow)
+        } label: {
+            ShowCard(show: show, viewerDid: me?.did)
+        }
+        .buttonStyle(.plain)
     }
 
     /// Cycles system -> light -> dark; the same setting lives on the account screen.

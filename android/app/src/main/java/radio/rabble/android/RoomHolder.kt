@@ -455,6 +455,7 @@ class RoomHolder(private val app: RabbleApp) {
         _state.value = RoomState.Connected(
             showId = showId,
             join = join,
+            title = sessionTitle,
             micOn = micOn,
             onAir = previous?.onAir ?: showIsLive,
         )

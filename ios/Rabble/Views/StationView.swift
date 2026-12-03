@@ -2,6 +2,7 @@ import SwiftUI
 
 struct StationView: View {
     @EnvironmentObject private var env: AppEnvironment
+    @EnvironmentObject private var nav: Navigator
     let tag: String
     @State private var shows: [Show]?
     @State private var error: String?
@@ -32,8 +33,12 @@ struct StationView: View {
                             }
                             LazyVGrid(columns: showCardGridColumns, alignment: .leading, spacing: 12) {
                                 ForEach(shows) { show in
-                                    NavigationLink(value: Route.show(id: show.id, autoJoin: false)) { ShowCard(show: show, viewerDid: me?.did) }
-                                        .buttonStyle(.plain)
+                                    Button {
+                                        nav.goToShow(id: show.id, title: show.title, hostingShow: env.hostingShow)
+                                    } label: {
+                                        ShowCard(show: show, viewerDid: me?.did)
+                                    }
+                                    .buttonStyle(.plain)
                                 }
                             }
                         }

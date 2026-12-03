@@ -184,7 +184,10 @@ final class ShowModel: ObservableObject {
         // this just keeps it active rather than creating one.
         try? AVAudioSession.sharedInstance().setActive(true)
         var micOn = false
-        if enableMic, await micPermission() {
+        // A host who last left their mic off (saved preference, issue #449)
+        // stays muted here too: no permission prompt either, since nothing is
+        // about to auto-enable.
+        if enableMic, MicPreference.enabled, await micPermission() {
             do {
                 try await lkRoom.localParticipant.setMicrophone(enabled: true)
                 micOn = true
@@ -241,9 +244,11 @@ final class ShowModel: ObservableObject {
                 update { $0.notice = String(localized: "Microphone access is off for Rabble in Settings.") }
                 return
             }
+            let next = !current.micOn
             do {
-                try await lkRoom.localParticipant.setMicrophone(enabled: !current.micOn)
-                update { $0.micOn = !current.micOn }
+                try await lkRoom.localParticipant.setMicrophone(enabled: next)
+                update { $0.micOn = next }
+                MicPreference.enabled = next
             } catch {
                 update { $0.notice = error.localizedDescription }
             }

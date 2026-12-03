@@ -28,6 +28,7 @@ import org.json.JSONObject
 import radio.rabble.android.data.ApiException
 import radio.rabble.android.data.Diagnostics
 import radio.rabble.android.data.JoinResponse
+import radio.rabble.android.data.MicPreference
 import radio.rabble.android.data.PublicHost
 import radio.rabble.android.data.Show
 import radio.rabble.android.data.UserSummary
@@ -285,7 +286,10 @@ class RoomHolder(private val app: RabbleApp) {
             try {
                 val join = app.api.join(showId)
                 val onStage = join.role != "audience"
-                if (onStage && !hasMicPermission()) requestMicPermission()
+                // A host who last left their mic off (saved preference, issue
+                // #449) stays muted here too: no permission prompt either,
+                // since nothing is about to auto-enable.
+                if (onStage && MicPreference.isEnabled(app) && !hasMicPermission()) requestMicPermission()
                 connectWith(showId, join, enableMic = onStage, showIsLive = showIsLive)
                 startStagePoll(showId)
             } catch (e: ApiException) {
@@ -316,6 +320,10 @@ class RoomHolder(private val app: RabbleApp) {
             lkRoom?.localParticipant?.setMicrophoneEnabled(true)
             updateConnected { it.copy(micOn = true) }
             updateForegroundService()
+            // The deferred half of a deliberate toggleMic() unmute (permission
+            // was missing, now granted): the preference (issue #449) must be
+            // written here too, not just in toggleMic's own direct path.
+            MicPreference.setEnabled(app, true)
         }
     }
 
@@ -326,9 +334,11 @@ class RoomHolder(private val app: RabbleApp) {
             return
         }
         scope.launch {
-            lkRoom?.localParticipant?.setMicrophoneEnabled(!current.micOn)
-            updateConnected { it.copy(micOn = !current.micOn) }
+            val next = !current.micOn
+            lkRoom?.localParticipant?.setMicrophoneEnabled(next)
+            updateConnected { it.copy(micOn = next) }
             updateForegroundService()
+            MicPreference.setEnabled(app, next)
         }
     }
 
@@ -449,7 +459,7 @@ class RoomHolder(private val app: RabbleApp) {
         }
         val room = lkRoom!!
         room.connect(join.wsUrl, join.token, connectOptionsFor(join))
-        val micOn = enableMic && hasMicPermission()
+        val micOn = enableMic && MicPreference.isEnabled(app) && hasMicPermission()
         if (micOn) room.localParticipant.setMicrophoneEnabled(true)
         val previous = _state.value as? RoomState.Connected
         _state.value = RoomState.Connected(

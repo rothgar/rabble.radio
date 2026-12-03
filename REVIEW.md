@@ -1671,3 +1671,17 @@ to edge.
   match, by parsing the real `globals.css` the same way its other cases do;
   any future change to either the CSS duration or the JS constant that
   leaves the other behind fails that test.
+
+## android/.../RoomHolder.kt, ios/.../ShowModel.swift (every deliberate-unmute path writes the mic preference, not just the obvious one)
+
+- A persisted preference written on "the user deliberately toggled the
+  mic" (issue #449) has more than one code path that counts as that
+  action: `toggleMic()`'s own direct enable, but also
+  `onMicPermissionGranted()` on Android (the deferred second half of the
+  same tap, once the OS permission prompt it triggered resolves). Review
+  round 1 (`reviewer`) caught that the first fix wrote the preference only
+  in `toggleMic()`, leaving a host who unmutes through the permission-grant
+  path (preference off, OS permission since revoked, taps mic, grants the
+  prompt) to join their next show muted again despite having just chosen
+  to unmute. Any future deliberate-mic-state-change path on either platform
+  needs the same write, not just the one that looks like "the toggle".

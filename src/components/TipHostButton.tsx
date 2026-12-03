@@ -5,9 +5,10 @@
 // "Tip this host" (issue #260). Opens a small dialog to pick an amount,
 // then POSTs to /api/hosts/[did]/tip and redirects the browser to the
 // Stripe Checkout URL it returns — Apple Pay/Google Pay ride along
-// automatically, no bespoke wallet code. Works signed in or anonymous; if
-// Stripe isn't configured yet the POST 503s and the dialog shows that as a
-// plain error rather than hiding the button.
+// automatically, no bespoke wallet code. Works signed in or anonymous.
+// Callers gate rendering on tipsEnabled() (src/lib/payments.ts) so this
+// never mounts while Stripe isn't configured (issue #416); the route's own
+// 503 stays as defence in depth.
 
 import { useCallback, useState, type ReactElement } from 'react';
 import { createPortal } from 'react-dom';

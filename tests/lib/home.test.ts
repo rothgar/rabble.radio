@@ -12,7 +12,7 @@ function show(overrides: Partial<PublicSpace>): PublicSpace {
     tags: [], createdAt: '', updatedAt: '', shareableUrl: '',
     host: { did: 'did:h', handle: 'h', displayName: null, avatarUrl: null },
     onStageHosts: [{ did: 'did:h', handle: 'h', displayName: null, avatarUrl: null }],
-    replay: null, reminded: false, isNamedShow: false, podcastFeedEnabled: false, podcastFeedUrl: null,
+    replay: null, reminded: false, isNamedShow: false, podcastFeedEnabled: false, podcastFeedUrl: null, tipsEnabled: false,
     ...overrides,
   };
 }

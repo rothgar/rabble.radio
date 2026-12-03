@@ -39,6 +39,7 @@ function space(overrides: Partial<PublicSpace> = {}): PublicSpace {
     isNamedShow: false,
     podcastFeedEnabled: false,
     podcastFeedUrl: null,
+    tipsEnabled: false,
     ...overrides,
   };
 }

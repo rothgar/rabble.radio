@@ -27,13 +27,13 @@ function topHost(overrides: Partial<TopHost> = {}): TopHost {
 
 describe('HostCard', () => {
   it('shows a follow button for signed-out visitors that links to login', () => {
-    render(<HostCard host={topHost()} rank={1} isAuthenticated={false} following={false} />);
+    render(<HostCard host={topHost()} rank={1} isAuthenticated={false} following={false} tipsEnabled />);
     const link = screen.getByTestId('follow-host-signin') as HTMLAnchorElement;
     expect(link.getAttribute('href')).toBe('/login?next=%2Fhosts');
   });
 
   it('shows the current follow state for signed-in viewers', () => {
-    render(<HostCard host={topHost()} rank={1} isAuthenticated following />);
+    render(<HostCard host={topHost()} rank={1} isAuthenticated following tipsEnabled />);
     expect(screen.getByTestId('follow-host-button').textContent).toMatch(/following host/i);
   });
 
@@ -44,14 +44,20 @@ describe('HostCard', () => {
         rank={1}
         isAuthenticated={false}
         following={false}
+        tipsEnabled
       />
     );
     expect(screen.getByTestId('supporter-badge')).toBeTruthy();
     expect(screen.getByTestId('tip-host-button')).toBeTruthy();
   });
 
+  it('hides the Tip button while Stripe is not configured', () => {
+    render(<HostCard host={topHost()} rank={1} isAuthenticated={false} following={false} tipsEnabled={false} />);
+    expect(screen.queryByTestId('tip-host-button')).toBeNull();
+  });
+
   it('is not clickable to follow for a signed-out visitor', () => {
-    render(<HostCard host={topHost()} rank={1} isAuthenticated={false} following={false} />);
+    render(<HostCard host={topHost()} rank={1} isAuthenticated={false} following={false} tipsEnabled />);
     expect(screen.queryByTestId('host-avatar-follow')).toBeNull();
   });
 
@@ -59,7 +65,7 @@ describe('HostCard', () => {
     fetchMock
       .mockResolvedValueOnce({ ok: true, status: 200, json: async () => ({ following: true }) })
       .mockResolvedValueOnce({ ok: true, status: 200, json: async () => ({ following: false }) });
-    render(<HostCard host={topHost()} rank={1} isAuthenticated following={false} />);
+    render(<HostCard host={topHost()} rank={1} isAuthenticated following={false} tipsEnabled />);
 
     const avatar = screen.getByTestId('host-avatar-follow');
     expect(avatar.getAttribute('aria-pressed')).toBe('false');
@@ -79,7 +85,7 @@ describe('HostCard', () => {
 
   it('syncs the avatar when the follow is toggled through the button instead', async () => {
     fetchMock.mockResolvedValueOnce({ ok: true, status: 200, json: async () => ({ following: true }) });
-    render(<HostCard host={topHost()} rank={1} isAuthenticated following={false} />);
+    render(<HostCard host={topHost()} rank={1} isAuthenticated following={false} tipsEnabled />);
 
     fireEvent.click(screen.getByTestId('follow-host-button'));
 

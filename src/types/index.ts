@@ -107,6 +107,8 @@ export interface PublicSpace {
   podcastFeedEnabled: boolean;
   /** This show's own feed URL, scoped to just its published recordings; null when disabled. */
   podcastFeedUrl: string | null;
+  /** True once Stripe is configured (STRIPE_SECRET_KEY set); gates the Tip button. */
+  tipsEnabled: boolean;
   /** Signed-in viewers: the host is someone they follow on Bluesky. */
   hostFollowed?: boolean;
   /** True when the viewer asked to be notified whenever this host goes on air, any show. */

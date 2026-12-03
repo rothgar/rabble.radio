@@ -52,6 +52,13 @@ same as the build above. The result bundle is copied back to
 No signing is needed: like the debug build, the test target is
 unsigned/simulator-only.
 
+It runs `xcodebuild` twice — `build-for-testing`, then a launch of the app on
+the booted simulator, then `test-without-building` — so the app's cold first
+launch (dyld closures for the LiveKit and Firebase images, container setup) is
+paid before XCTest starts rather than inside the first test's launch, which is
+what makes a launch time out asking for its progress (#432). The warm-up is
+best effort: when it can't run it says why and the suite runs anyway.
+
 The suite (`RabbleUITests/`) covers home (asserting `ON AIR NOW` and
 `STATIONS`; `FOR YOU` is not covered since it needs a signed-in follow
 relationship, which cannot be driven headlessly), opening a room with

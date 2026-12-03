@@ -23,6 +23,8 @@ interface HostCardProps {
   rank: number;
   isAuthenticated: boolean;
   following: boolean;
+  /** True once Stripe is configured; gates the Tip button next to Follow. */
+  tipsEnabled: boolean;
 }
 
 function formatWhen(iso: string): string {
@@ -35,7 +37,13 @@ function formatWhen(iso: string): string {
   });
 }
 
-export function HostCard({ host, rank, isAuthenticated, following: initialFollowing }: HostCardProps): ReactElement {
+export function HostCard({
+  host,
+  rank,
+  isAuthenticated,
+  following: initialFollowing,
+  tipsEnabled,
+}: HostCardProps): ReactElement {
   const profileUrl = `https://bsky.app/profile/${encodeURIComponent(host.host.handle)}`;
   const origin = defaultPublicOrigin();
   const name = host.host.displayName?.trim() || host.host.handle;
@@ -96,7 +104,9 @@ export function HostCard({ host, rank, isAuthenticated, following: initialFollow
           size="sm"
           loginNext="/hosts"
         />
-        <TipHostButton hostDid={host.host.did} hostName={name} returnPath="/hosts" size="sm" />
+        {tipsEnabled ? (
+          <TipHostButton hostDid={host.host.did} hostName={name} returnPath="/hosts" size="sm" />
+        ) : null}
       </div>
 
       {host.upcoming.length > 0 ? (

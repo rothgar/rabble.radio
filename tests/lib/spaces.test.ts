@@ -26,6 +26,14 @@ const { mockEndShowSession } = vi.hoisted(() => ({
   mockEndShowSession: vi.fn(async () => undefined),
 }));
 
+const { mockTipsEnabled } = vi.hoisted(() => ({
+  mockTipsEnabled: vi.fn(() => false),
+}));
+
+vi.mock('@/lib/payments', () => ({
+  tipsEnabled: mockTipsEnabled,
+}));
+
 vi.mock('@/lib/metrics', () => ({
   startShowSession: vi.fn(async () => undefined),
   endShowSession: mockEndShowSession,
@@ -921,6 +929,16 @@ describe('toPublicSpace', () => {
       'https://rabble.example'
     );
     expect(hostless.host.isSystem).toBe(true);
+  });
+
+  it('carries tipsEnabled from src/lib/payments (issue #416)', () => {
+    mockTipsEnabled.mockReturnValueOnce(false);
+    const off = toPublicSpace(makeSpaceRow({ tags: [] }) as never, 'https://rabble.example');
+    expect(off.tipsEnabled).toBe(false);
+
+    mockTipsEnabled.mockReturnValueOnce(true);
+    const on = toPublicSpace(makeSpaceRow({ tags: [] }) as never, 'https://rabble.example');
+    expect(on.tipsEnabled).toBe(true);
   });
 });
 

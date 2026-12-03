@@ -9,6 +9,7 @@ import { normalizeTags } from '@/lib/tags';
 import { endShowSession } from '@/lib/metrics';
 import { isSystemHost, SYSTEM_HOST_DID } from '@/lib/system-host';
 import { SPACE_AUDIENCE } from '@/lib/audience';
+import { tipsEnabled } from '@/lib/payments';
 import type { PublicHost, PublicReplay, PublicSpace, ShowInviteEntry } from '@/types';
 
 // Local model shapes that mirror the Prisma schema. We define them by hand so
@@ -1097,6 +1098,7 @@ export function toPublicSpace(
     musicOnStage: space.musicOnStage ?? true,
     podcastFeedEnabled,
     podcastFeedUrl,
+    tipsEnabled: tipsEnabled(),
     audience: space.audience,
     ...(extras.inviteDids !== undefined ? { inviteDids: extras.inviteDids } : {}),
   };

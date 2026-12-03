@@ -57,6 +57,7 @@ function space(onStageHosts: PublicHost[]): PublicSpace {
     isNamedShow: true,
     podcastFeedEnabled: false,
     podcastFeedUrl: null,
+    tipsEnabled: false,
   } as PublicSpace;
 }
 

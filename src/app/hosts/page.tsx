@@ -9,6 +9,7 @@ import { getTopHosts } from '@/lib/hosts';
 import { getFollowedHostDids } from '@/lib/host-follows';
 import { getBlockedDids } from '@/lib/blocks';
 import { getCurrentUser } from '@/lib/session';
+import { tipsEnabled } from '@/lib/payments';
 import { HostCard } from '@/components/HostCard';
 import { SiteHeader } from '@/components/SiteHeaderServer';
 import { Footer } from '@/components/Footer';
@@ -33,6 +34,7 @@ export default async function HostsPage(): Promise<ReactElement> {
     user?.did ?? null,
     hosts.map((h) => h.host.did)
   );
+  const showTips = tipsEnabled();
 
   return (
     <div className="flex min-h-screen flex-col">
@@ -68,6 +70,7 @@ export default async function HostsPage(): Promise<ReactElement> {
               rank={i + 1}
               isAuthenticated={Boolean(user)}
               following={followedHostDids.has(host.host.did)}
+              tipsEnabled={showTips}
             />
           ))}
         </div>

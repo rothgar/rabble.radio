@@ -60,6 +60,8 @@ export interface SpacePageClientProps {
   musicMood?: string | null;
   /** On stage vs. removed to the audience while live. */
   musicOnStage?: boolean;
+  /** True once Stripe is configured; gates the Tip button next to Follow. */
+  tipsEnabled?: boolean;
   /**
    * Called whenever the joined state changes (`true` once the user is in
    * the room, `false` after leaving). Lets the surrounding page swap its
@@ -106,6 +108,7 @@ export function SpacePageClient({
   showFollowed = false,
   musicMood = null,
   musicOnStage = true,
+  tipsEnabled = false,
   onJoinedChange,
 }: SpacePageClientProps): ReactElement {
   const [joining, setJoining] = useState(false);
@@ -564,13 +567,15 @@ export function SpacePageClient({
               following={hostSubscribed}
               loginNext={`/show/${spaceId}`}
             />
-            <TipHostButton
-              hostDid={hostState.did}
-              hostName={hostState.displayName?.trim() || `@${hostState.handle}`}
-              returnPath={`/show/${spaceId}`}
-              spaceId={spaceId}
-              size="md"
-            />
+            {tipsEnabled ? (
+              <TipHostButton
+                hostDid={hostState.did}
+                hostName={hostState.displayName?.trim() || `@${hostState.handle}`}
+                returnPath={`/show/${spaceId}`}
+                spaceId={spaceId}
+                size="md"
+              />
+            ) : null}
           </div>
         ) : null}
         {isNamedShow ? (

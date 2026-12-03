@@ -13,7 +13,7 @@ function show(overrides: Partial<PublicSpace>): PublicSpace {
     tags: ['Music'], createdAt: '', updatedAt: '', shareableUrl: '',
     host: { did: 'did:h', handle: 'host.test', displayName: 'Host', avatarUrl: null },
     onStageHosts: [{ did: 'did:h', handle: 'host.test', displayName: 'Host', avatarUrl: null }],
-    replay: null, reminded: false, isNamedShow: true, podcastFeedEnabled: false, podcastFeedUrl: null,
+    replay: null, reminded: false, isNamedShow: true, podcastFeedEnabled: false, podcastFeedUrl: null, tipsEnabled: false,
     ...overrides,
   };
 }

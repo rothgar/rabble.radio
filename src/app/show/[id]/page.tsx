@@ -434,6 +434,7 @@ export default function SpacePage(): ReactElement {
           showFollowed={view.showFollowed ?? false}
           musicMood={view.musicMood ?? null}
           musicOnStage={view.musicOnStage ?? true}
+          tipsEnabled={view.tipsEnabled}
           onJoinedChange={setInRoom}
         />
 

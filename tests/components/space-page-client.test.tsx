@@ -85,6 +85,7 @@ function baseProps() {
     host: { did: 'did:plc:host', handle: 'host.bsky.social' },
     shareableUrl: 'https://rabble.example/space/sp-auto-join',
     recording: null,
+    tipsEnabled: true,
   };
 }
 
@@ -397,6 +398,20 @@ describe('SpacePageClient scheduled and replay branches', () => {
       <SpacePageClient {...baseProps()} isHost={false} isLive={false} status="active" reminded={false} />
     );
     expect(screen.getByTestId('tip-host-button')).toHaveTextContent('Tip');
+  });
+
+  it('hides the Tip button while Stripe is not configured', () => {
+    renderPage(
+      <SpacePageClient
+        {...baseProps()}
+        isHost={false}
+        isLive={false}
+        status="active"
+        reminded={false}
+        tipsEnabled={false}
+      />
+    );
+    expect(screen.queryByTestId('tip-host-button')).toBeNull();
   });
 
   it('offers a follow-show button for a named show, not for the host default title', () => {

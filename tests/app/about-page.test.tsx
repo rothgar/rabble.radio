@@ -15,6 +15,9 @@ describe('/about', () => {
     expect(screen.getByTestId('about-justin-link').getAttribute('href')).toBe(
       'https://justingarrison.com'
     );
+    expect(screen.getByTestId('about-kofi-link').getAttribute('href')).toBe(
+      'https://ko-fi.com/jgarr'
+    );
   });
 
   it('covers how hosts, stations and shows work', () => {

@@ -321,7 +321,10 @@ user unit (`scripts/systemd/`; install like the QA timer:
 reads every live box's screen (`discobox capture`), matches the limit
 message, and asks the gateway's local `qwen3.8-flash-next` (OpenAI chat
 endpoint, thinking off, no usage limit, about two seconds a box) to
-classify any screen that matches nothing. A stopped box is recorded in
+classify any screen that matches nothing; its `usage_limit` verdict counts
+only when the last dozen lines also contain "limit" and "reset", since on
+its own it once mistook a manager discussing a limit issue for one stopped
+on a limit (#457). A stopped box is recorded in
 `~/.local/state/rabble-boxwatch/state.json` and reported once on one issue
 titled "Claude usage limit reached", labelled `ops`; when the reset time
 has passed (parsed from the message, zone included), it types `continue`

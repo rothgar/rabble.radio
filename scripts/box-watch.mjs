@@ -139,6 +139,15 @@ async function type(id, text) {
   await sh(DISCOBOX, ['send-key', id, 'Enter']);
 }
 
+// The last lines of the screen, where Claude Code prints its limit banner.
+// "limit" and "reset(s)" both within them is the corroboration the LLM
+// verdict needs; a mention higher up (an issue title, a comment being read)
+// does not count.
+function hasLimitBanner(text) {
+  const tail = text.trimEnd().split('\n').slice(-12).join('\n');
+  return /\blimit\b/i.test(tail) && /\breset/i.test(tail);
+}
+
 // ------------------------------------------------------------------------ LLM
 async function classify(text) {
   const body = {
@@ -375,7 +384,16 @@ for (const box of boxes) {
     try {
       const c = await classify(text);
       dbg(`${box.id}: llm says ${JSON.stringify(c)}`);
-      if (c.status === 'usage_limit') limited = { kind: 'usage', resetsText: c.resets_at ?? null, via: 'llm' };
+      // The judge alone is not enough to act on: it once read a manager that was
+      // merely discussing a usage-limit issue as being stopped on one, which
+      // filed an ops issue and moved the manager to the fallback model (#457).
+      // A real limit banner always has "limit" and "resets" in its last lines,
+      // so require that corroboration before trusting the verdict.
+      if (c.status === 'usage_limit' && !hasLimitBanner(text)) {
+        log(`${box.id} (${box.name}): llm says usage_limit but the screen shows no limit banner; ignoring`);
+      } else if (c.status === 'usage_limit') {
+        limited = { kind: 'usage', resetsText: c.resets_at ?? null, via: 'llm' };
+      }
     } catch (e) { dbg(`${box.id}: llm failed: ${e.message.split('\n')[0]}`); }
   }
 

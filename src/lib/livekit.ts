@@ -214,24 +214,31 @@ export function getEgressClient(): EgressClient {
 
 /**
  * Map an internal role to LiveKit VideoGrant flags.
+ *
+ * Only `host` carries `canPublish` in the token itself. A `speaker` token
+ * (minted by `acceptStageInvite` and the join route's seated-speaker
+ * reconnect) gets the same grant as `audience`: a kept token must not be
+ * able to re-open the mic on its own (issue #540). Publish rights for a
+ * speaker come only from the server's live `updateParticipant` call — on
+ * accept, and from the webhook's `participant_joined` handler when a
+ * seated speaker's new connection appears.
  */
 function videoGrantForRole(role: SpaceRole): {
   canPublish: boolean;
   canSubscribe: boolean;
   canPublishData: boolean;
 } {
-  if (role === 'audience') {
+  if (role === 'host') {
     return {
-      canPublish: false,
+      canPublish: true,
       canSubscribe: true,
-      canPublishData: false,
+      canPublishData: true,
     };
   }
-  // host and speaker both get full publish / subscribe / data rights.
   return {
-    canPublish: true,
+    canPublish: false,
     canSubscribe: true,
-    canPublishData: true,
+    canPublishData: false,
   };
 }
 

@@ -1,8 +1,10 @@
 // tests/security/authorization.test.ts
 //
 // Consolidated security/authorization tests. Verifies:
-//   - LiveKit audience tokens cannot publish audio (canPublish === false).
-//   - LiveKit speaker/host tokens can publish audio (canPublish === true).
+//   - LiveKit audience and speaker tokens cannot publish audio on their own
+//     (canPublish === false): a speaker's publish rights come only from the
+//     server's live grant, never baked into the token (issue #540).
+//   - LiveKit host tokens can publish audio (canPublish === true).
 //   - Non-host users cannot POST /api/spaces/:id/live (403).
 //   - Non-host users cannot invoke host-only stage actions (403).
 //   - OAuth callback with mismatched state returns 400.
@@ -220,7 +222,7 @@ describe('LiveKit token grants', () => {
     expect(payload.video?.canSubscribe).toBe(true);
   });
 
-  it('speaker token has canPublish=true', async () => {
+  it('speaker token has canPublish=false (issue #540: publish rights come only from the live grant)', async () => {
     const { generateToken } = await import('@/lib/livekit');
     const { token } = await generateToken({
       room: 'space-sp1',
@@ -230,7 +232,7 @@ describe('LiveKit token grants', () => {
     const payload = JSON.parse(
       Buffer.from(token.split('.')[1], 'base64').toString('utf8')
     ) as { video?: { canPublish?: boolean; canSubscribe?: boolean } };
-    expect(payload.video?.canPublish).toBe(true);
+    expect(payload.video?.canPublish).toBe(false);
     expect(payload.video?.canSubscribe).toBe(true);
   });
 

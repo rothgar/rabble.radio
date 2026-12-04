@@ -194,6 +194,38 @@ actually-publishing participant, so a mute path that goes through
 `audio.muted`) can't be exercised end-to-end in a box; say so rather than
 claiming it.
 
+## Driving the LiveKit webhook route (src/app/api/livekit/webhook)
+
+The box's local LiveKit server runs plain `livekit-server --dev --bind
+0.0.0.0` (no config file), so it never calls the app's webhook route itself —
+there's no real `participant_left` to observe. Hand-sign one instead; the
+route's own signature check (`WebhookReceiver.receive`, HS256 JWT with an
+`iss` matching `LIVEKIT_API_KEY` and a `sha256` claim of the body) verifies a
+correctly-built request exactly the same as a real one from LiveKit:
+
+```js
+import { SignJWT } from 'jose';               // already a dependency
+import { createHash } from 'node:crypto';
+const body = JSON.stringify({ event: 'participant_left', room: { name: `space-${spaceId}` }, participant: { identity } });
+const sha256 = createHash('sha256').update(body).digest('base64');
+const token = await new SignJWT({ sha256 }).setProtectedHeader({ alg: 'HS256' })
+  .setIssuer('devkey').setExpirationTime('5m').sign(new TextEncoder().encode('secret'));
+await fetch('http://localhost:3000/api/livekit/webhook', {
+  method: 'POST', headers: { 'content-type': 'application/webhook+json', authorization: token }, body,
+});
+```
+
+Run this as a standalone script in the repo root (bare `import 'jose'` needs
+its `node_modules`), not pasted into `node -e`. `getRoomParticipantSummary`
+answers `{speakers: 0, listeners: 0}` for any room LiveKit has never created
+(`src/lib/livekit.ts`), so a `Space` row with no real LiveKit room behind it
+already exercises the "stage empty" path for real — no need to connect an
+actual participant to prove the never-aired/off-air/on-air branches fire and
+mutate the real local D1 (insert a throwaway `Space` row — and a
+`ShowSession` row too for the on-air case, since `endLiveShow` closes the
+open session — then read the row back after the ~10s confirmation window).
+Delete the throwaway rows afterward; they're not seed data.
+
 ## Driving custom-worker.ts (the deployed Worker entrypoint)
 
 `next dev` never runs `custom-worker.ts` — it only runs the Next.js app, so a

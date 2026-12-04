@@ -202,7 +202,7 @@ describe('leave confirmation', () => {
     render(<BottomControlBar role="host" {...baseProps()} lastOnStage />);
     fireEvent.click(screen.getByTestId('bottom-bar-leave'));
     expect(screen.getByTestId('leave-dialog')).toHaveTextContent(
-      "You're the last one on stage. Leaving will take the show off air."
+      "You're the last one on stage. Leaving will end the show."
     );
   });
 
@@ -210,7 +210,7 @@ describe('leave confirmation', () => {
     render(<BottomControlBar role="speaker" {...baseProps()} lastOnStage />);
     fireEvent.click(screen.getByTestId('bottom-bar-leave'));
     expect(screen.getByTestId('leave-dialog')).toHaveTextContent(
-      "You're the last one on stage. Leaving will take the show off air."
+      "You're the last one on stage. Leaving will end the show."
     );
   });
 

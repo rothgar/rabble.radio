@@ -10,6 +10,7 @@ import { NextRequest } from 'next/server';
 const {
   mockReceive,
   mockGetSpaceById,
+  mockExpireSpace,
   mockRecordJoin,
   mockRecordLeave,
   mockGetOpenSession,
@@ -20,6 +21,7 @@ const {
 } = vi.hoisted(() => ({
   mockReceive: vi.fn(),
   mockGetSpaceById: vi.fn(),
+  mockExpireSpace: vi.fn(async () => undefined),
   mockRecordJoin: vi.fn(async () => undefined),
   mockRecordLeave: vi.fn(async () => undefined),
   mockGetOpenSession: vi.fn(),
@@ -47,6 +49,7 @@ vi.mock('@/lib/livekit', () => ({
 
 vi.mock('@/lib/spaces', () => ({
   getSpaceById: mockGetSpaceById,
+  expireSpace: mockExpireSpace,
   SPACE_STATUS: {
     SCHEDULED: 'scheduled',
     ACTIVE: 'active',
@@ -173,6 +176,9 @@ describe('POST /api/livekit/webhook', () => {
       // One read to trigger the confirmation, five to confirm it.
       expect(mockGetRoomParticipantSummary).toHaveBeenCalledTimes(6);
       expect(mockEndLiveShow).toHaveBeenCalledWith('sp1', { did: 'did:plc:host' });
+      // The show leaves the home page right away rather than waiting for the
+      // cron sweep's TTL (issue #462).
+      expect(mockExpireSpace).toHaveBeenCalledWith('sp1');
       // Captured once before waiting, re-checked once after: still the same session.
       expect(mockGetOpenSession).toHaveBeenCalledTimes(2);
     } finally {
@@ -288,21 +294,48 @@ describe('POST /api/livekit/webhook', () => {
     expect(mockEndLiveShow).not.toHaveBeenCalled();
   });
 
-  it('does not end or delete a show that aired before and is now off air', async () => {
-    // Off air, but lastLiveAt/sessionCount (from the base fixture) show it
-    // has already had a show — the regression the never-aired delete path
-    // must not cause.
+  it('expires a show that aired before once its empty stage is confirmed, off air (issue #462)', async () => {
+    vi.useFakeTimers();
+    try {
+      // Off air, but lastLiveAt/sessionCount (from the base fixture) show it
+      // has already had a show: no live session to end, just the show
+      // itself leaving the home page — the replay stays.
+      const airedOffAir = { ...space, isLive: false };
+      mockGetSpaceById.mockResolvedValueOnce(airedOffAir);
+      mockReceive.mockResolvedValueOnce({
+        event: 'participant_left',
+        room: { name: 'space-sp1' },
+        participant: { identity: 'did:plc:host' },
+      });
+      mockGetRoomParticipantSummary.mockResolvedValue({ speakers: 0, listeners: 3 });
+      mockGetSpaceById.mockResolvedValueOnce(airedOffAir);
+      const { POST } = await import('@/app/api/livekit/webhook/route');
+      const res = await POST(post({}));
+      expect(res.status).toBe(200);
+      expect(mockExpireSpace).not.toHaveBeenCalled();
+      const task = mockRunInBackground.mock.calls[0][0] as Promise<unknown>;
+      await vi.advanceTimersByTimeAsync(10_000);
+      await task;
+      expect(mockEndLiveShow).not.toHaveBeenCalled();
+      expect(mockSpaceDelete).not.toHaveBeenCalled();
+      expect(mockExpireSpace).toHaveBeenCalledWith('sp1');
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it('does not expire a show that aired before while a co-host is still on stage', async () => {
     mockGetSpaceById.mockResolvedValueOnce({ ...space, isLive: false });
     mockReceive.mockResolvedValueOnce({
       event: 'participant_left',
       room: { name: 'space-sp1' },
       participant: { identity: 'did:plc:host' },
     });
+    mockGetRoomParticipantSummary.mockResolvedValueOnce({ speakers: 1, listeners: 3 });
     const { POST } = await import('@/app/api/livekit/webhook/route');
     await POST(post({}));
-    expect(mockGetRoomParticipantSummary).not.toHaveBeenCalled();
-    expect(mockEndLiveShow).not.toHaveBeenCalled();
-    expect(mockSpaceDelete).not.toHaveBeenCalled();
+    expect(mockRunInBackground).not.toHaveBeenCalled();
+    expect(mockExpireSpace).not.toHaveBeenCalled();
   });
 
   it('deletes a show that never went on air once the host leaves its empty room', async () => {
@@ -341,26 +374,32 @@ describe('POST /api/livekit/webhook', () => {
     }
   });
 
-  it('does not delete a show that never went on air while someone else is still in the room', async () => {
-    mockGetSpaceById.mockResolvedValueOnce({
-      ...space,
-      isLive: false,
-      lastLiveAt: null,
-      sessionCount: 0,
-    });
-    mockReceive.mockResolvedValueOnce({
-      event: 'participant_left',
-      room: { name: 'space-sp1' },
-      participant: { identity: 'did:plc:host' },
-    });
-    mockGetRoomParticipantSummary.mockResolvedValueOnce({ speakers: 0, listeners: 1 });
-    const { POST } = await import('@/app/api/livekit/webhook/route');
-    await POST(post({}));
-    expect(mockRunInBackground).not.toHaveBeenCalled();
-    expect(mockSpaceDelete).not.toHaveBeenCalled();
+  it('deletes a show that never went on air even with a listener still in the room, once the stage is empty', async () => {
+    // Issue #462: the never-aired delete now keys off the empty stage, not
+    // an empty room — a listener hanging around does not keep it alive.
+    vi.useFakeTimers();
+    try {
+      const neverAired = { ...space, isLive: false, lastLiveAt: null, sessionCount: 0 };
+      mockGetSpaceById.mockResolvedValueOnce(neverAired);
+      mockReceive.mockResolvedValueOnce({
+        event: 'participant_left',
+        room: { name: 'space-sp1' },
+        participant: { identity: 'did:plc:host' },
+      });
+      mockGetRoomParticipantSummary.mockResolvedValue({ speakers: 0, listeners: 1 });
+      mockGetSpaceById.mockResolvedValueOnce(neverAired);
+      const { POST } = await import('@/app/api/livekit/webhook/route');
+      await POST(post({}));
+      const task = mockRunInBackground.mock.calls[0][0] as Promise<unknown>;
+      await vi.advanceTimersByTimeAsync(10_000);
+      await task;
+      expect(mockSpaceDelete).toHaveBeenCalledWith({ where: { id: 'sp1' } });
+    } finally {
+      vi.useRealTimers();
+    }
   });
 
-  it('does not delete a show that never went on air when a non-host participant leaves', async () => {
+  it('does not delete a show that never went on air while a co-host is still on stage', async () => {
     mockGetSpaceById.mockResolvedValueOnce({
       ...space,
       isLive: false,
@@ -372,9 +411,10 @@ describe('POST /api/livekit/webhook', () => {
       room: { name: 'space-sp1' },
       participant: { identity: 'did:plc:guest' },
     });
+    mockGetRoomParticipantSummary.mockResolvedValueOnce({ speakers: 1, listeners: 0 });
     const { POST } = await import('@/app/api/livekit/webhook/route');
     await POST(post({}));
-    expect(mockGetRoomParticipantSummary).not.toHaveBeenCalled();
+    expect(mockRunInBackground).not.toHaveBeenCalled();
     expect(mockSpaceDelete).not.toHaveBeenCalled();
   });
 

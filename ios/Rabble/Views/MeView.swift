@@ -217,7 +217,7 @@ struct MeView: View {
             HStack(alignment: .top) {
                 VStack(alignment: .leading, spacing: 2) {
                     Text(show.title).font(RabbleFont.style(.headline)).lineLimit(2)
-                    Text("\(show.sessionCount) \(show.sessionCount == 1 ? "session" : "sessions") · \(show.totalListeners) \(show.totalListeners == 1 ? "listener" : "listeners") · \(show.likeCount) \(show.likeCount == 1 ? "like" : "likes")")
+                    Text("\(show.sessionCount) \(String(localized: show.sessionCount == 1 ? "session" : "sessions")) · \(show.totalListeners) \(String(localized: show.totalListeners == 1 ? "listener" : "listeners")) · \(show.likeCount) \(String(localized: show.likeCount == 1 ? "like" : "likes"))")
                         .font(RabbleFont.style(.caption)).foregroundStyle(RabbleColors.textSecondary)
                 }
                 Spacer(minLength: 8)
@@ -267,7 +267,7 @@ struct MeView: View {
             HostFollowAvatar(host: joined.host, following: joined.hostSubscribed)
             VStack(alignment: .leading, spacing: 2) {
                 Text(joined.title).font(RabbleFont.style(.headline)).lineLimit(1)
-                Text("@\(joined.host.handle) · \(joined.role == "audience" ? "listened" : "on stage")")
+                Text("@\(joined.host.handle) · \(String(localized: joined.role == "audience" ? "listened" : "on stage"))")
                     .font(RabbleFont.style(.caption)).foregroundStyle(RabbleColors.textTertiary).lineLimit(1)
             }
             Spacer(minLength: 8)

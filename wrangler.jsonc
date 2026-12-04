@@ -25,7 +25,11 @@
   "routes": [{ "pattern": "rabble.rodeo", "custom_domain": true }],
   "observability": { "enabled": true },
   // Plain config. Secrets (SESSION_SECRET, JWKS_PRIVATE_KEY, LIVEKIT_*, S3_*,
-  // STRIPE_SECRET_KEY, STRIPE_WEBHOOK_SECRET) are set with `wrangler secret put`.
+  // STRIPE_SECRET_KEY, STRIPE_WEBHOOK_SECRET, STRIPE_SUBSCRIPTIONS_WEBHOOK_SECRET)
+  // are set with `wrangler secret put`. STRIPE_PRICE_PLUS/STRIPE_PRICE_PRO
+  // (issue #482) are the DJ/Producer monthly price ids — not secret, so
+  // they're committed here like VAPID_PUBLIC_KEY (docs/DEPLOY.md); these are
+  // the test-mode prices for rabble.rodeo.
   "vars": {
     "APP_NAME": "Rabble",
     "PUBLIC_URL": "https://rabble.rodeo",
@@ -50,7 +54,12 @@
     // announcements from; not secret. The ATPROTO_APP_PROFILE_PASSWORD app
     // password is a secret, and is left unset here on purpose so the dev
     // Worker's watcher stays a no-op (docs/DEPLOY.md).
-    "ATPROTO_APP_PROFILE_IDENTIFIER": "rabble.radio"
+    "ATPROTO_APP_PROFILE_IDENTIFIER": "rabble.radio",
+    // Stripe Checkout subscription prices (issue #482), test mode. The
+    // secret key and both webhook secrets are still STRIPE_SECRET_KEY /
+    // STRIPE_WEBHOOK_SECRET / STRIPE_SUBSCRIPTIONS_WEBHOOK_SECRET above.
+    "STRIPE_PRICE_PLUS": "price_1Uj0y7DSUo3ShbTDhF1aZGnb",
+    "STRIPE_PRICE_PRO": "price_1Uj0yhDSUo3ShbTDazUFmuqi"
     // Cloudflare Web Analytics is off until the owner creates the site
     // (Account Home → Web Analytics → Add a site) and adds
     // "NEXT_PUBLIC_CF_BEACON_TOKEN" here with the beacon token it prints.
@@ -95,7 +104,11 @@
         "VAPID_PUBLIC_KEY": "BNHs4j8QOgekeOp9ICPToxt9xRuNplblaDiCG2nm_oVBb08_OvteEpnIPxht7EvoXQoPEyxNPZOr1qIMKm05ug0",
         // The rabble.radio account the popular-show watcher (issue #175)
         // posts announcements from; see the top-level vars.
-        "ATPROTO_APP_PROFILE_IDENTIFIER": "rabble.radio"
+        "ATPROTO_APP_PROFILE_IDENTIFIER": "rabble.radio",
+        // Stripe Checkout subscription prices (issue #482), live mode; see
+        // the top-level vars.
+        "STRIPE_PRICE_PLUS": "price_1Uj0oFDSUo3ShbTDIwH7K3JA",
+        "STRIPE_PRICE_PRO": "price_1Uj0oSDSUo3ShbTDUFGpdL2P"
         // Add "NEXT_PUBLIC_CF_BEACON_TOKEN" here once a production Web
         // Analytics site exists for rabble.radio; see the top-level vars.
       }

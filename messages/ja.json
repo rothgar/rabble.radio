@@ -176,7 +176,38 @@
     "unlimitedShowLength": "番組時間の上限なし",
     "minShows": "{minutes}分の番組",
     "recording": "録音",
-    "podcastFeed": "ポッドキャストフィード"
+    "podcastFeed": "ポッドキャストフィード",
+    "seePlans": "プランを見る"
+  },
+  "PlansPage": {
+    "title": "プラン",
+    "description": "パイレーツ(無料)、DJ(月額3ドル)、プロデューサー(月額7ドル) — 番組に合うものをお選びください。",
+    "currentPlan": "あなたのプラン",
+    "free": "無料",
+    "priceMonthly": "月額{amount}ドル",
+    "noListenerCap": "アプリのリスナー数上限なし",
+    "listenersCount": "リスナー{count}人",
+    "noStageSizeCap": "ステージ人数上限なし",
+    "onStageCount": "ステージ{count}人",
+    "unlimitedShowLength": "番組時間の上限なし",
+    "minShows": "{minutes}分の番組",
+    "recording": "録音",
+    "podcastFeed": "ポッドキャストフィード",
+    "subscribeTo": "{plan}に登録する",
+    "switchTo": "{plan}に切り替える",
+    "signInToSubscribe": "登録するにはサインイン",
+    "manageSubscriptionTitle": "お支払い",
+    "manageSubscription": "サブスクリプションを管理"
+  },
+  "SubscribeButton": {
+    "starting": "開始しています…",
+    "couldNotStart": "チェックアウトを開始できませんでした",
+    "couldNotStartPeriod": "チェックアウトを開始できませんでした。"
+  },
+  "ManageSubscriptionButton": {
+    "opening": "開いています…",
+    "couldNotOpen": "お支払い管理を開けませんでした",
+    "couldNotOpenPeriod": "お支払い管理を開けませんでした。"
   },
   "Logo": {
     "wordmark": "rabble radio"
@@ -378,6 +409,7 @@
     "modeNowHint": "スタジオを開き、準備ができたら配信を開始します",
     "modeScheduleHint": "日時を選択すると、フォロワーはリマインダーを設定できます",
     "scheduleLockedMessage": "番組の予約は有料プランの機能です。今すぐ開始することはできます。",
+    "seePlans": "プランを見る",
     "scheduleLater": "後で予約する",
     "scheduleHint": "15分単位、最大30日後まで指定できます。",
     "tagsLabel": "タグ",
@@ -664,7 +696,8 @@
     "searchHandle": "ハンドルを検索",
     "removeInvitee": "{name}を削除",
     "nobodyInvitedYet": "まだ招待された人はいません。上でハンドルを検索してください。",
-    "lockedMessage": "参加できる人を選ぶには有料プランが必要です。あなたの番組は誰でも参加できます。"
+    "lockedMessage": "参加できる人を選ぶには有料プランが必要です。あなたの番組は誰でも参加できます。",
+    "seePlans": "プランを見る"
   },
   "AddToCalendar": {
     "addToCalendar": "カレンダーに追加",

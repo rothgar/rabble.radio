@@ -75,6 +75,8 @@ vi.mock('@/lib/db', () => ({
     stageSpeaker: { findUnique: vi.fn(async () => null) },
     // The per-hour create limit (issue #265): well under it throughout.
     space: { count: vi.fn(async () => 0) },
+    // No one in this flow has a Stripe subscription.
+    subscription: { findMany: vi.fn(async () => []) },
   },
 }));
 

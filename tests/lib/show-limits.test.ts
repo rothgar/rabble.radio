@@ -2,12 +2,13 @@
 
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
-const { mockFindUnique } = vi.hoisted(() => ({
+const { mockFindUnique, mockFindManySubscriptions } = vi.hoisted(() => ({
   mockFindUnique: vi.fn(),
+  mockFindManySubscriptions: vi.fn(async (): Promise<{ plan: string }[]> => []),
 }));
 
 vi.mock('@/lib/db', () => ({
-  prisma: { user: { findUnique: mockFindUnique } },
+  prisma: { user: { findUnique: mockFindUnique }, subscription: { findMany: mockFindManySubscriptions } },
 }));
 
 import {
@@ -34,6 +35,7 @@ function row(overrides: Record<string, unknown> = {}) {
 
 beforeEach(() => {
   vi.clearAllMocks();
+  mockFindManySubscriptions.mockResolvedValue([]);
   delete process.env.ADMIN_DIDS;
 });
 

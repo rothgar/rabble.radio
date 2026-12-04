@@ -48,6 +48,10 @@ vi.mock('@/lib/admin', () => ({
 vi.mock('@/lib/feedback', () => ({ isFeedbackAdmin: mockIsFeedbackAdmin }));
 vi.mock('@/lib/reports', () => ({ isReportAdmin: mockIsReportAdmin }));
 vi.mock('next/navigation', () => ({ notFound: mockNotFound }));
+vi.mock('@/lib/plans', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('@/lib/plans')>()),
+  subscriptionPlanFor: vi.fn(async () => null),
+}));
 vi.mock('@/components/SiteHeaderServer', () => ({ SiteHeader: () => <header data-testid="site-header" /> }));
 vi.mock('@/components/AdminUserActions', () => ({
   AdminUserActions: ({ did }: { did: string }) => <div data-testid={`admin-actions-${did}`} />,

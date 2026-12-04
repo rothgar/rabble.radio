@@ -29,7 +29,8 @@ export const TIP_MAX_CENTS = 50_000;
 let cachedClient: Stripe | null = null;
 let cachedKey: string | null = null;
 
-function readEnv(name: string, env: Record<string, string | undefined>): string | undefined {
+/** Trim an env var and treat blank as unset; shared with src/lib/subscriptions.ts. */
+export function readEnv(name: string, env: Record<string, string | undefined>): string | undefined {
   const raw = env[name];
   if (typeof raw !== 'string') return undefined;
   const trimmed = raw.trim();
@@ -94,15 +95,20 @@ export async function createTipCheckoutSession(
   return { id: session.id, url: session.url };
 }
 
-/** Verify and parse a Stripe webhook request without node:crypto. */
+/**
+ * Verify and parse a Stripe webhook request without node:crypto.
+ * `secretEnvVar` lets a second endpoint (src/app/api/subscriptions/webhook)
+ * sign with its own secret instead of the tips webhook's.
+ */
 export async function constructWebhookEvent(
   payload: string,
   signature: string,
-  env: Record<string, string | undefined> = process.env
+  env: Record<string, string | undefined> = process.env,
+  secretEnvVar: string = 'STRIPE_WEBHOOK_SECRET'
 ): Promise<Stripe.Event> {
-  const secret = readEnv('STRIPE_WEBHOOK_SECRET', env);
+  const secret = readEnv(secretEnvVar, env);
   if (!secret) {
-    throw new PaymentsConfigError('STRIPE_WEBHOOK_SECRET is not configured.');
+    throw new PaymentsConfigError(`${secretEnvVar} is not configured.`);
   }
   const stripe = getStripeClient(env);
   return stripe.webhooks.constructEventAsync(

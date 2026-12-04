@@ -13,7 +13,7 @@ import { mockSession, prismaStub } from '../helpers/mocks';
 // vi.mock factories run lazily at test time and can call the
 // tests/helpers/mocks builders directly.
 const mockGetCurrentUser = mockSession();
-const prisma = prismaStub({ user: ['findUnique'] });
+const prisma = prismaStub({ user: ['findUnique'], subscription: ['findMany'] });
 
 const {
   mockGetSpaceById,
@@ -113,6 +113,7 @@ beforeEach(() => {
     displayName: 'Alice',
     avatarUrl: 'https://cdn.example/avatar.png',
   });
+  prisma.subscription.findMany.mockResolvedValue([]);
   mockGetIceServers.mockResolvedValue(null);
   mockGetRoomAudienceSummary.mockResolvedValue({ signedInListeners: 0, anonymousIdentities: [] });
 });

@@ -2,12 +2,13 @@
 
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
-const { mockFindUnique } = vi.hoisted(() => ({
+const { mockFindUnique, mockFindManySubscriptions } = vi.hoisted(() => ({
   mockFindUnique: vi.fn(),
+  mockFindManySubscriptions: vi.fn(async (): Promise<{ plan: string }[]> => []),
 }));
 
 vi.mock('@/lib/db', () => ({
-  prisma: { user: { findUnique: mockFindUnique } },
+  prisma: { user: { findUnique: mockFindUnique }, subscription: { findMany: mockFindManySubscriptions } },
 }));
 
 import { PLAN_LIMITS, planFor, resolvePlan, subscriptionPlanFor } from '@/lib/plans';
@@ -17,6 +18,7 @@ const originalAdminDids = process.env.ADMIN_DIDS;
 
 beforeEach(() => {
   vi.clearAllMocks();
+  mockFindManySubscriptions.mockResolvedValue([]);
   delete process.env.ADMIN_DIDS;
 });
 
@@ -26,8 +28,23 @@ afterEach(() => {
 });
 
 describe('subscriptionPlanFor', () => {
-  it('stubs null until a later issue adds a Subscription table', async () => {
+  it('is null with no active subscription row', async () => {
+    mockFindManySubscriptions.mockResolvedValueOnce([]);
     await expect(subscriptionPlanFor('did:plc:a')).resolves.toBeNull();
+  });
+
+  it('reads the single active row', async () => {
+    mockFindManySubscriptions.mockResolvedValueOnce([{ plan: 'plus' }]);
+    await expect(subscriptionPlanFor('did:plc:a')).resolves.toBe('plus');
+    expect(mockFindManySubscriptions).toHaveBeenCalledWith({
+      where: { did: 'did:plc:a', status: { in: ['active', 'trialing', 'past_due'] } },
+      select: { plan: true },
+    });
+  });
+
+  it('picks the highest plan across two providers', async () => {
+    mockFindManySubscriptions.mockResolvedValueOnce([{ plan: 'plus' }, { plan: 'pro' }]);
+    await expect(subscriptionPlanFor('did:plc:a')).resolves.toBe('pro');
   });
 });
 

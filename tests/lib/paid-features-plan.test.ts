@@ -2,10 +2,13 @@
 
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
-const { mockFindUnique } = vi.hoisted(() => ({ mockFindUnique: vi.fn() }));
+const { mockFindUnique, mockFindManySubscriptions } = vi.hoisted(() => ({
+  mockFindUnique: vi.fn(),
+  mockFindManySubscriptions: vi.fn(async (): Promise<{ plan: string }[]> => []),
+}));
 
 vi.mock('@/lib/db', () => ({
-  prisma: { user: { findUnique: mockFindUnique } },
+  prisma: { user: { findUnique: mockFindUnique }, subscription: { findMany: mockFindManySubscriptions } },
 }));
 
 import { canUsePaidFeatures } from '@/lib/paid-features';
@@ -16,6 +19,7 @@ const originalAdminDids = process.env.ADMIN_DIDS;
 
 beforeEach(() => {
   vi.clearAllMocks();
+  mockFindManySubscriptions.mockResolvedValue([]);
   delete process.env.ADMIN_DIDS;
 });
 

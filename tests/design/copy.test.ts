@@ -65,7 +65,15 @@ function findBlueskyMentions(file: string): Mention[] {
       const isModuleSpecifier =
         (ts.isImportDeclaration(node.parent) || ts.isExportDeclaration(node.parent)) &&
         node.parent.moduleSpecifier === node;
-      if (!isModuleSpecifier) {
+      // A `t('signInWithBluesky')` call's first argument is a message *key*
+      // (an identifier that happens to contain the word), not copy — the
+      // actual English/Japanese text it names lives in messages/*.json and
+      // is checked by findBlueskyMentionsInMessages below.
+      const isTranslationKeyArgument =
+        ts.isCallExpression(node.parent) &&
+        node.parent.expression.getText(sourceFile) === 't' &&
+        node.parent.arguments[0] === node;
+      if (!isModuleSpecifier && !isTranslationKeyArgument) {
         const text = node.kind === ts.SyntaxKind.JsxText ? node.getText(sourceFile) : (node as ts.LiteralLikeNode).text;
         if (/bluesky/i.test(text)) {
           const trimmed = text.trim();
@@ -80,20 +88,46 @@ function findBlueskyMentions(file: string): Mention[] {
   return mentions;
 }
 
+type MessageTree = { [key: string]: string | MessageTree };
+
+/** Same check as findBlueskyMentions, over the English and Japanese message files (issue #497). */
+function findBlueskyMentionsInMessages(file: string): Mention[] {
+  const relative = file.slice(root.length + 1);
+  const tree = JSON.parse(readFileSync(file, 'utf8')) as MessageTree;
+  const mentions: Mention[] = [];
+  function visit(node: MessageTree, path: string): void {
+    for (const [k, v] of Object.entries(node)) {
+      const next = path ? `${path}.${k}` : k;
+      if (typeof v === 'string') {
+        if (/bluesky/i.test(v)) mentions.push({ key: `${relative} ${next}`, where: `${relative} ${next}: ${v}` });
+      } else {
+        visit(v, next);
+      }
+    }
+  }
+  visit(tree, '');
+  return mentions;
+}
+
 // Each entry is `<file> <literal text>` for one of the mentions
 // `findBlueskyMentions` reports: the sign-in control itself, and
 // labels/ids that name a real bsky.app destination (DESIGN.md's Voice &
-// Content Strategy).
+// Content Strategy). For messages/*.json, the entry is `<file> <message key>`.
 const WEB_ALLOWLIST = new Set<string>([
   'src/app/login/page.tsx Bluesky',
   'src/app/login/page.tsx /api/auth/bluesky',
-  'src/app/login/page.tsx Sign in with Bluesky',
-  'src/components/AudienceBubbles.tsx on Bluesky',
-  'src/components/HostCard.tsx View on Bluesky',
   'src/components/ShareButtons.tsx share-bluesky-button',
   'src/components/ShareEntry.tsx share-entry-bluesky',
-  'src/components/ShareEntry.tsx Share on Bluesky',
-  'src/components/ShareEntry.tsx Copy link or share on Bluesky',
+  'messages/en.json LoginPage.signInWithBluesky',
+  'messages/ja.json LoginPage.signInWithBluesky',
+  'messages/en.json AudienceBubbles.onBluesky',
+  'messages/ja.json AudienceBubbles.onBluesky',
+  'messages/en.json HostCard.viewOnBluesky',
+  'messages/ja.json HostCard.viewOnBluesky',
+  'messages/en.json ShareEntry.shareOnBluesky',
+  'messages/ja.json ShareEntry.shareOnBluesky',
+  'messages/en.json ShareEntry.copyLinkOrShareOnBluesky',
+  'messages/ja.json ShareEntry.copyLinkOrShareOnBluesky',
 ]);
 
 describe('user-facing copy does not name Bluesky', () => {
@@ -106,6 +140,17 @@ describe('user-facing copy does not name Bluesky', () => {
   it('web copy', () => {
     const offenders = files
       .flatMap(findBlueskyMentions)
+      .filter(({ key }) => !WEB_ALLOWLIST.has(key))
+      .map(({ where }) => where);
+    expect(offenders).toEqual([]);
+  });
+
+  it('web copy (messages/*.json)', () => {
+    const offenders = [
+      join(root, 'messages', 'en.json'),
+      join(root, 'messages', 'ja.json'),
+    ]
+      .flatMap(findBlueskyMentionsInMessages)
       .filter(({ key }) => !WEB_ALLOWLIST.has(key))
       .map(({ where }) => where);
     expect(offenders).toEqual([]);

@@ -1,18 +1,14 @@
 // src/lib/paid-features.ts
 //
 // Features that need a paid plan, any tier: scheduling a show and
-// restricting who can join one (issue #331's audiences). The plan model
-// (issue #478) isn't built yet, so for now "paid" means what the platform
-// can already grant: a platform admin, or a host with an active admin gift
-// (#476's per-host limit override on User). When #478 lands, the body of
-// `canUsePaidFeatures` becomes "planFor(did) is not Free" and nothing that
-// calls it changes.
+// restricting who can join one (issue #331's audiences). "Paid" is whatever
+// planFor (src/lib/plans.ts) resolves above Free: a platform admin, an
+// active subscription, or an active admin-gifted plan. #476's per-host
+// numeric overrides (maxListeners/maxShowMinutes/limitsUntil) are a
+// separate, narrower cap layered on top by showLimitsFor
+// (src/lib/show-limits.ts) and don't imply a paid plan.
 
-import { prisma } from '@/lib/db';
-// The ADMIN_DIDS check itself, not src/lib/admin.ts: that module pulls in
-// LiveKit and the live-show sweep, which a page rendering the create form
-// has no use for.
-import { didAllowlist, isAllowlisted } from '@/lib/did-allowlist';
+import { planFor } from '@/lib/plans';
 
 /** Shown wherever a locked option explains itself, and returned by the API. */
 export const PAID_FEATURE_MESSAGES = {
@@ -27,13 +23,6 @@ export async function canUsePaidFeatures(
   user: { did: string; handle: string },
   now: Date = new Date()
 ): Promise<boolean> {
-  if (isAllowlisted(user, didAllowlist(process.env.ADMIN_DIDS))) return true;
-  const row = await prisma.user.findUnique({
-    where: { did: user.did },
-    select: { maxListeners: true, maxShowMinutes: true, limitsUntil: true },
-  });
-  if (!row) return false;
-  const gifted = row.maxListeners !== null || row.maxShowMinutes !== null;
-  const active = row.limitsUntil === null || row.limitsUntil > now;
-  return gifted && active;
+  const { plan } = await planFor(user.did, now);
+  return plan !== 'free';
 }

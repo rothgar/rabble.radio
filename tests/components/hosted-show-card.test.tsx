@@ -176,7 +176,7 @@ describe('<HostedShowCard />', () => {
     render(<HostedShowCard space={space()} recordings={[]} canRecord={false} />);
     expect(screen.queryByText('No recordings yet.')).toBeNull();
     expect(screen.getByTestId('no-recording-upgrade-note')).toHaveTextContent(
-      "Shows on the Free plan aren't recorded. Upgrade to Plus or Pro to get replays."
+      "Shows on the Pirate plan aren't recorded. Upgrade to DJ or Producer to get replays."
     );
   });
 
@@ -185,7 +185,7 @@ describe('<HostedShowCard />', () => {
     const toggle = screen.getByTestId('recording-publish-toggle');
     expect(toggle).toBeDisabled();
     expect(screen.getByTestId('recording-publish-locked-note')).toHaveTextContent(
-      'Publishing episodes to your podcast feed is part of the Pro plan.'
+      'Publishing episodes to your podcast feed is part of the Producer plan.'
     );
     expect(screen.getByTestId('paid-tag')).toBeInTheDocument();
   });

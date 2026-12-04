@@ -11,6 +11,7 @@ const m = vi.hoisted(() => ({
   getRecordingById: vi.fn(),
   setRecordingPublished: vi.fn(),
   signedUrlFor: vi.fn(async () => 'https://signed.example/file.mp4'),
+  limitsFor: vi.fn(),
 }));
 
 vi.mock('@/lib/session', () => ({ getCurrentUser: m.getCurrentUser }));
@@ -22,6 +23,10 @@ vi.mock('@/lib/recording', () => ({
   RecordingStateError: class RecordingStateError extends Error {
     code = 'not_ready';
   },
+}));
+vi.mock('@/lib/plans', () => ({
+  limitsFor: m.limitsFor,
+  PLAN_DISPLAY_NAMES: { free: 'Free', plus: 'Plus', pro: 'Pro', admin: 'Admin' },
 }));
 vi.mock('@/lib/logger', () => ({
   logger: { info: vi.fn(), warn: vi.fn(), error: vi.fn(), debug: vi.fn() },
@@ -55,6 +60,8 @@ beforeEach(() => {
   m.setRecordingPublished.mockImplementation(async (id: string, published: boolean) =>
     rec({ id, published })
   );
+  // Pro by default; the plan gate has its own tests below.
+  m.limitsFor.mockResolvedValue({ hasPodcastFeed: true });
 });
 
 describe('POST /api/recordings/[id]/publish', () => {
@@ -90,6 +97,25 @@ describe('POST /api/recordings/[id]/publish', () => {
     const { POST } = await import('@/app/api/recordings/[id]/publish/route');
     const res = await POST(publishReq({ published: true }), ctx);
     expect(res.status).toBe(409);
+  });
+
+  it('refuses to publish for a host below Pro (issue #481)', async () => {
+    m.limitsFor.mockResolvedValueOnce({ hasPodcastFeed: false });
+    const { POST } = await import('@/app/api/recordings/[id]/publish/route');
+    const res = await POST(publishReq({ published: true }), ctx);
+    expect(res.status).toBe(403);
+    const body = await res.json();
+    expect(body.error).toBe('plan_required');
+    expect(m.setRecordingPublished).not.toHaveBeenCalled();
+  });
+
+  it('still allows a host below Pro to unpublish (issue #481)', async () => {
+    m.limitsFor.mockResolvedValueOnce({ hasPodcastFeed: false });
+    m.getRecordingById.mockResolvedValueOnce(rec({ published: true }));
+    const { POST } = await import('@/app/api/recordings/[id]/publish/route');
+    const res = await POST(publishReq({ published: false }), ctx);
+    expect(res.status).toBe(200);
+    expect(m.setRecordingPublished).toHaveBeenCalledWith('rec1', false);
   });
 });
 

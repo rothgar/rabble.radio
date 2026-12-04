@@ -8,12 +8,13 @@
 // separate, narrower cap layered on top by showLimitsFor
 // (src/lib/show-limits.ts) and don't imply a paid plan.
 
-import { planFor } from '@/lib/plans';
+import { planFor, PLAN_DISPLAY_NAMES } from '@/lib/plans';
 
 /** Shown wherever a locked option explains itself, and returned by the API. */
 export const PAID_FEATURE_MESSAGES = {
   schedule: 'Scheduling a show is part of a paid plan.',
   audience: 'Choosing who can join is part of a paid plan.',
+  podcastPublish: `Publishing episodes to your podcast feed is part of the ${PLAN_DISPLAY_NAMES.pro} plan.`,
 } as const;
 
 /** The error code the create and edit routes return for a locked feature. */

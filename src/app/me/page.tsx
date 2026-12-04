@@ -150,6 +150,8 @@ export default async function MePage(): Promise<ReactElement> {
                   key={space.id}
                   space={space}
                   recordings={recordingsBySpace.get(space.id) ?? []}
+                  canRecord={limits.canRecord}
+                  hasPodcastFeed={limits.hasPodcastFeed}
                 />
               ))}
             </div>

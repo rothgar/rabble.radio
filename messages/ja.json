@@ -338,7 +338,8 @@
     "statusLive": "配信中",
     "statusScheduled": "予約済み",
     "statusOffAir": "オフエア",
-    "statusEnded": "終了"
+    "statusEnded": "終了",
+    "noReplayUpgradeHint": "この番組の再生はありません。今後の番組を録音するには{plusPlan}または{proPlan}にアップグレードしてください。"
   },
   "ReactionBar": {
     "sendReaction": "リアクションを送る",
@@ -442,6 +443,8 @@
     "turnOn": "オンにする",
     "feedUpdateFailed": "番組のフィードを更新できませんでした。",
     "noRecordings": "まだ録音はありません。",
+    "noRecordingUpgradeMessage": "{freePlan}プランの番組は録音されません。再生を利用するには{plusPlan}または{proPlan}にアップグレードしてください。",
+    "publishLockedMessage": "ポッドキャストフィードへのエピソードの公開は{plan}プランの機能です。",
     "backToRoom": "ルームに戻る",
     "showPage": "番組ページ",
     "show": "番組",

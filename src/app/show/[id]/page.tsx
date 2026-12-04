@@ -426,6 +426,8 @@ export default function SpacePage(): ReactElement {
           audience={view.audience}
           inviteDids={view.inviteDids}
           hostPaidFeatures={view.hostPaidFeatures ?? false}
+          hostCanRecord={view.hostCanRecord ?? true}
+          hostUpgradePlanNames={view.hostUpgradePlanNames}
           host={{
             did: view.host.did,
             handle: view.host.handle,

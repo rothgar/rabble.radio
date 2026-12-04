@@ -9,8 +9,10 @@
 import { useCallback, useState, type ReactElement } from 'react';
 import { useLocale, useTranslations } from 'next-intl';
 import { Button, Card } from '@/components/ui';
+import { PaidTag } from '@/components/PaidTag';
 import { StartShowButton } from '@/components/StartShowButton';
 import { formatLocalDateTime, formatSize } from '@/lib/format';
+import { PLAN_DISPLAY_NAMES } from '@/lib/plans';
 import type { PublicSpace } from '@/types';
 
 export interface HostedRecording {
@@ -26,6 +28,10 @@ export interface HostedRecording {
 export interface HostedShowCardProps {
   space: PublicSpace;
   recordings: HostedRecording[];
+  /** Whether this host's plan records shows into replays (src/lib/plans.ts). */
+  canRecord?: boolean;
+  /** Whether this host's plan can publish recordings to a podcast feed. */
+  hasPodcastFeed?: boolean;
 }
 
 export function formatHosted(seconds: number): string {
@@ -54,7 +60,13 @@ function statusLabel(space: PublicSpace, t: (key: string) => string): { label: s
   }
 }
 
-function RecordingRow({ recording: initial }: { recording: HostedRecording }): ReactElement {
+function RecordingRow({
+  recording: initial,
+  hasPodcastFeed,
+}: {
+  recording: HostedRecording;
+  hasPodcastFeed: boolean;
+}): ReactElement {
   const t = useTranslations('HostedShowCard');
   const locale = useLocale();
   const [recording, setRecording] = useState(initial);
@@ -89,6 +101,9 @@ function RecordingRow({ recording: initial }: { recording: HostedRecording }): R
   }, [busy, recording.id, recording.published, t]);
 
   const playable = recording.status === 'available';
+  // Publishing (not unpublishing) needs Pro: a lapsed Pro host can still take
+  // an already-published episode down, just not add a new one (issue #481).
+  const publishLocked = !hasPodcastFeed && !recording.published;
   const meta = [formatLocalDateTime(recording.startedAt, locale), formatSize(recording.sizeBytes)]
     .filter(Boolean)
     .join(' · ');
@@ -119,6 +134,11 @@ function RecordingRow({ recording: initial }: { recording: HostedRecording }): R
             {error}
           </span>
         ) : null}
+        {publishLocked ? (
+          <p className="text-caption text-[var(--color-text-secondary)]" data-testid="recording-publish-locked-note">
+            {t('publishLockedMessage', { plan: PLAN_DISPLAY_NAMES.pro })}
+          </p>
+        ) : null}
       </div>
       <div className="flex shrink-0 items-center gap-2">
         {playable ? (
@@ -131,11 +151,12 @@ function RecordingRow({ recording: initial }: { recording: HostedRecording }): R
             {t('download')}
           </Button>
         ) : null}
+        {publishLocked ? <PaidTag /> : null}
         <Button
           type="button"
           variant={recording.published ? 'secondary' : 'primary'}
           size="sm"
-          disabled={!playable || busy}
+          disabled={!playable || busy || publishLocked}
           onClick={() => {
             void toggle();
           }}
@@ -275,7 +296,12 @@ function PodcastFeedToggle({ spaceId, enabled: initialEnabled, feedUrl: initialF
   );
 }
 
-export function HostedShowCard({ space, recordings }: HostedShowCardProps): ReactElement {
+export function HostedShowCard({
+  space,
+  recordings,
+  canRecord = true,
+  hasPodcastFeed = true,
+}: HostedShowCardProps): ReactElement {
   const t = useTranslations('HostedShowCard');
   const badge = statusLabel(space, (key) => t(key));
   const stats = [
@@ -308,11 +334,20 @@ export function HostedShowCard({ space, recordings }: HostedShowCardProps): Reac
       {recordings.length > 0 ? (
         <ul className="flex flex-col gap-2" data-testid="hosted-show-recordings">
           {recordings.map((r) => (
-            <RecordingRow key={r.id} recording={r} />
+            <RecordingRow key={r.id} recording={r} hasPodcastFeed={hasPodcastFeed} />
           ))}
         </ul>
-      ) : (
+      ) : canRecord ? (
         <p className="text-caption text-[var(--color-text-tertiary)]">{t('noRecordings')}</p>
+      ) : (
+        <p className="flex items-center gap-2 text-caption text-[var(--color-text-tertiary)]" data-testid="no-recording-upgrade-note">
+          <PaidTag />
+          {t('noRecordingUpgradeMessage', {
+            freePlan: PLAN_DISPLAY_NAMES.free,
+            plusPlan: PLAN_DISPLAY_NAMES.plus,
+            proPlan: PLAN_DISPLAY_NAMES.pro,
+          })}
+        </p>
       )}
 
       <ShareLine url={space.shareableUrl} />

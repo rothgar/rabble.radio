@@ -140,6 +140,10 @@ export interface PublicSpace {
   inviteDids?: ShowInviteEntry[];
   /** Host-only: the host has a paid plan, so restricting who can join is unlocked (src/lib/paid-features.ts). */
   hostPaidFeatures?: boolean;
+  /** Host-only: whether the host's plan records shows into replays (src/lib/plans.ts#PlanLimits.canRecord). */
+  hostCanRecord?: boolean;
+  /** Host-only: the Plus/Pro plans' current display names (src/lib/plans.ts#PLAN_DISPLAY_NAMES), for the "wasn't recorded" upgrade hint. */
+  hostUpgradePlanNames?: { plus: string; pro: string };
   /** Distinct identities who ever reached speaker/host, cumulative for the life of the show, including the host. Attached by decoratePublicSpaces. */
   hostsCount?: number;
   /** Distinct identities other than the host who were ever in the room, cumulative for the life of the show. Attached by decoratePublicSpaces. */

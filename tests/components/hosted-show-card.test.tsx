@@ -172,6 +172,38 @@ describe('<HostedShowCard />', () => {
     );
   });
 
+  it('shows an upgrade hint instead of "No recordings yet" for a Free host (issue #481)', () => {
+    render(<HostedShowCard space={space()} recordings={[]} canRecord={false} />);
+    expect(screen.queryByText('No recordings yet.')).toBeNull();
+    expect(screen.getByTestId('no-recording-upgrade-note')).toHaveTextContent(
+      "Shows on the Free plan aren't recorded. Upgrade to Plus or Pro to get replays."
+    );
+  });
+
+  it('disables publishing for a host below Pro, with an upgrade hint (issue #481)', () => {
+    render(<HostedShowCard space={space()} recordings={[available]} hasPodcastFeed={false} />);
+    const toggle = screen.getByTestId('recording-publish-toggle');
+    expect(toggle).toBeDisabled();
+    expect(screen.getByTestId('recording-publish-locked-note')).toHaveTextContent(
+      'Publishing episodes to your podcast feed is part of the Pro plan.'
+    );
+    expect(screen.getByTestId('paid-tag')).toBeInTheDocument();
+  });
+
+  it('still lets a host below Pro unpublish an already-published episode (issue #481)', () => {
+    render(
+      <HostedShowCard
+        space={space()}
+        recordings={[{ ...available, published: true }]}
+        hasPodcastFeed={false}
+      />
+    );
+    const toggle = screen.getByTestId('recording-publish-toggle');
+    expect(toggle).not.toBeDisabled();
+    expect(toggle).toHaveTextContent('Unpublish');
+    expect(screen.queryByTestId('recording-publish-locked-note')).toBeNull();
+  });
+
   it('surfaces an error and leaves the feed off when the toggle request fails', async () => {
     global.fetch = vi.fn().mockResolvedValue({
       ok: false,

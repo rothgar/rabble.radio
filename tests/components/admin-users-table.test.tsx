@@ -22,6 +22,9 @@ function user(overrides: Partial<AdminUserStatsView> = {}): AdminUserStatsView {
     hoursListened: 0,
     showsHosted: 0,
     lastActiveAt: null,
+    maxListeners: null,
+    maxShowMinutes: null,
+    limitsUntil: null,
     ...overrides,
   };
 }

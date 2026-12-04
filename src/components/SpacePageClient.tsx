@@ -88,6 +88,10 @@ interface JoinResponse {
   anonymous?: boolean;
   /** Server-side on-air state at join time. */
   onAir?: boolean;
+  /** Duration cap's deadline (issue #476), null off air or unlimited. */
+  endsAt?: string | null;
+  /** The cap behind `endsAt`, for the "reached its N-minute limit" message. */
+  maxShowMinutes?: number | null;
   /** Per-join STUN/TURN servers; absent when no relay is configured. */
   iceServers?: RTCIceServer[];
 }
@@ -141,6 +145,15 @@ export function SpacePageClient({
     },
     [activeRoom, spaceId]
   );
+  // Duration cap (issue #476): learned from the join/live-start response,
+  // null off air or unlimited. SpaceRoom owns the countdown and reports
+  // back the fresh deadline once the host goes on air.
+  const [endsAt, setEndsAt] = useState<string | null>(null);
+  const [maxShowMinutes, setMaxShowMinutes] = useState<number | null>(null);
+  const setEndsAtAndMinutes = useCallback((nextEndsAt: string | null, nextMaxShowMinutes: number | null) => {
+    setEndsAt(nextEndsAt);
+    setMaxShowMinutes(nextMaxShowMinutes);
+  }, []);
   // Show details can change while in the room (the host renames the show
   // or picks topics), so they live in state seeded from the page props.
   const [details, setDetails] = useState<ShowDetails>({
@@ -384,6 +397,7 @@ export function SpacePageClient({
         isLive: onAir,
       });
       if (typeof body.onAir === 'boolean') setLive(body.onAir);
+      setEndsAtAndMinutes(body.endsAt ?? null, body.maxShowMinutes ?? null);
     } catch (err) {
       setError(
         err instanceof Error ? err.message : 'Unexpected error joining the show.'
@@ -392,7 +406,7 @@ export function SpacePageClient({
     } finally {
       setJoining(false);
     }
-  }, [activeRoom, details.title, isHost, joining, live, setLive, shareableUrl, spaceId]);
+  }, [activeRoom, details.title, isHost, joining, live, setEndsAtAndMinutes, setLive, shareableUrl, spaceId]);
 
   // Claim a hostless placeholder (issue #265), then join as its new host:
   // re-running the normal join flow is what picks up the host role, since
@@ -457,6 +471,9 @@ export function SpacePageClient({
         shareableUrl={shareableUrl}
         isLive={live}
         onLiveChange={setLive}
+        endsAt={endsAt}
+        maxShowMinutes={maxShowMinutes}
+        onEndsAtChange={setEndsAtAndMinutes}
         neverWentLive={neverWentLive}
         scheduled={status === 'scheduled'}
         spaceId={spaceId}

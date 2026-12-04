@@ -10,14 +10,22 @@
 //                      and start the recording.
 //   action: 'end'   -> set Space.isLive=false, close the audience's
 //                      subscribe permission again, delete the record, end
-//                      the session and stop the recording.
+//                      the session and stop the recording. An optional
+//                      `reason: 'duration_limit'` (sent by the host's own
+//                      client when its countdown reaches zero, issue #476)
+//                      is broadcast with `on_air_changed` so the host sees
+//                      why the show ended; omitted for a normal manual end.
 //
 // Every participant in the room gets an `on_air_changed` data message so
 // their UI follows without a reload.
 //
 // Response:
-//   { ok: true, space: PublicSpace, record?: unknown }
+//   { ok: true, space: PublicSpace, record?: unknown, endsAt?: string | null, maxShowMinutes?: number | null }
 //   { ok: false, error: string, message?: string }
+//
+// `endsAt`/`maxShowMinutes` (action: 'start') describe the duration cap
+// (issue #476, src/lib/show-limits.ts); both null when this host is
+// unlimited.
 
 import { NextResponse, type NextRequest } from 'next/server';
 import {
@@ -51,6 +59,7 @@ import {
   MIN_FOLLOWERS,
   MIN_FOLLOWS,
 } from '@/lib/host-eligibility';
+import { showLimitsFor } from '@/lib/show-limits';
 
 export const dynamic = 'force-dynamic';
 export const runtime = 'nodejs';
@@ -58,7 +67,11 @@ export const runtime = 'nodejs';
 interface LiveBody {
   action?: unknown;
   thumb?: unknown;
+  reason?: unknown;
 }
+
+const END_REASONS = ['duration_limit'] as const;
+type EndReason = (typeof END_REASONS)[number];
 
 export async function POST(
   request: NextRequest,
@@ -129,11 +142,20 @@ export async function POST(
       }
 
       const updated = await setSpaceLive(space.id, true);
-      await startShowSession({
+      const openSession = await startShowSession({
         spaceId: space.id,
         hostDid: user.did,
         tags: space.tags,
       });
+      // Duration cap (issue #476): when this host's show is capped, tell
+      // the client when it will end so it can count down and end the show
+      // itself; the five-minute cron sweep is the backstop if it doesn't.
+      const limits = await showLimitsFor(user.did);
+      const startedAt = openSession?.startedAt ?? new Date();
+      const endsAt =
+        limits.maxShowMinutes !== null
+          ? new Date(startedAt.getTime() + limits.maxShowMinutes * 60_000).toISOString()
+          : null;
       // A restricted show (issue #331) never publishes the public "going
       // live" banner: that record sits in the host's own Bluesky repo,
       // visible to anyone who reads their profile, which would defeat the
@@ -229,6 +251,8 @@ export async function POST(
           space: toPublicSpace(updated, origin),
           record: result.record,
           uri: result.uri,
+          endsAt,
+          maxShowMinutes: limits.maxShowMinutes,
           ...(recordingError ? { recordingError } : {}),
         },
         { status: 200 }
@@ -236,7 +260,10 @@ export async function POST(
     }
 
     // action === 'end'
-    const { space: updated, atproto } = await endLiveShow(space.id, session);
+    const endReason: EndReason | undefined = END_REASONS.includes(body.reason as EndReason)
+      ? (body.reason as EndReason)
+      : undefined;
+    const { space: updated, atproto } = await endLiveShow(space.id, session, endReason);
 
     return NextResponse.json(
       {

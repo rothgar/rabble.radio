@@ -93,8 +93,10 @@ import {
   createRoom,
   generateToken,
   getRoomAudienceSummary,
+  getRoomListenerCheck,
   getRoomParticipantSummary,
   muteParticipant,
+  ROOM_MAX_PARTICIPANTS,
   setAudienceSubscriptions,
   getLiveKitClient,
   getLiveKitConfig,
@@ -269,6 +271,14 @@ describe('createRoom', () => {
     expect(c.createRoom).toHaveBeenCalledTimes(1);
     expect(c.createRoom).toHaveBeenCalledWith(
       expect.objectContaining({ name: 'space-abc123' })
+    );
+  });
+
+  it('sets maxParticipants comfortably above the default listener cap (issue #476)', async () => {
+    await createRoom('abc123');
+    const c = lastRoomClient();
+    expect(c.createRoom).toHaveBeenCalledWith(
+      expect.objectContaining({ maxParticipants: ROOM_MAX_PARTICIPANTS })
     );
   });
 
@@ -453,6 +463,59 @@ describe('getRoomAudienceSummary', () => {
     );
     const summary = await getRoomAudienceSummary('space-x');
     expect(summary).toBeNull();
+  });
+});
+
+describe('getRoomListenerCheck', () => {
+  it('counts only listen-only participants and flags a matching identity', async () => {
+    getLiveKitClient();
+    const client = lastRoomClient();
+    client.listParticipants.mockResolvedValueOnce([
+      { identity: 'did:plc:host', permission: { canPublish: true, canSubscribe: true } },
+      { identity: 'did:plc:a', permission: { canPublish: false, canSubscribe: true } },
+      { identity: 'did:plc:b', permission: { canPublish: false, canSubscribe: true } },
+    ]);
+    const check = await getRoomListenerCheck('space-x', 'did:plc:a');
+    expect(check).toEqual({ listenerCount: 2, alreadyPresent: true });
+  });
+
+  it('is not present when the identity is not in the room', async () => {
+    getLiveKitClient();
+    const client = lastRoomClient();
+    client.listParticipants.mockResolvedValueOnce([
+      { identity: 'did:plc:a', permission: { canPublish: false, canSubscribe: true } },
+    ]);
+    const check = await getRoomListenerCheck('space-x', 'did:plc:new');
+    expect(check).toEqual({ listenerCount: 1, alreadyPresent: false });
+  });
+
+  it('reads a room LiveKit no longer has as empty, without listing participants', async () => {
+    getLiveKitClient();
+    const client = lastRoomClient();
+    client.listRooms.mockResolvedValueOnce([]);
+    const check = await getRoomListenerCheck('space-closed', 'did:plc:a');
+    expect(check).toEqual({ listenerCount: 0, alreadyPresent: false });
+    expect(client.listParticipants).not.toHaveBeenCalled();
+  });
+
+  it('reads a not_found answer as an empty room', async () => {
+    getLiveKitClient();
+    const client = lastRoomClient();
+    client.listParticipants.mockRejectedValueOnce(
+      Object.assign(new Error('requested room does not exist'), { code: 'not_found', status: 404 })
+    );
+    const check = await getRoomListenerCheck('space-x', 'did:plc:a');
+    expect(check).toEqual({ listenerCount: 0, alreadyPresent: false });
+  });
+
+  it('returns null (fail open) on any other LiveKit error', async () => {
+    getLiveKitClient();
+    const client = lastRoomClient();
+    client.listRooms.mockRejectedValueOnce(
+      Object.assign(new Error('invalid token'), { code: 'unauthenticated', status: 401 })
+    );
+    const check = await getRoomListenerCheck('space-x', 'did:plc:a');
+    expect(check).toBeNull();
   });
 });
 

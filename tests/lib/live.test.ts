@@ -5,6 +5,7 @@ import { beforeEach, describe, expect, it, vi } from 'vitest';
 const {
   mockSetSpaceLive,
   mockEndShowSession,
+  mockGetOpenSession,
   mockDeleteLiveStatus,
   mockSetAudienceSubscriptions,
   mockBroadcastRoomData,
@@ -12,9 +13,12 @@ const {
   mockFindActiveRecordingForSpace,
   mockCompleteRecording,
   mockFailRecording,
+  mockSpaceFindMany,
+  mockShowLimitsFor,
 } = vi.hoisted(() => ({
   mockSetSpaceLive: vi.fn(),
   mockEndShowSession: vi.fn(async () => undefined),
+  mockGetOpenSession: vi.fn(async (): Promise<{ startedAt: Date } | null> => null),
   mockDeleteLiveStatus: vi.fn(),
   mockSetAudienceSubscriptions: vi.fn(async () => 0),
   mockBroadcastRoomData: vi.fn(async () => true),
@@ -22,12 +26,18 @@ const {
   mockFindActiveRecordingForSpace: vi.fn(),
   mockCompleteRecording: vi.fn(async () => true),
   mockFailRecording: vi.fn(async () => undefined),
+  mockSpaceFindMany: vi.fn(async (): Promise<{ id: string; hostId: string }[]> => []),
+  mockShowLimitsFor: vi.fn(async (): Promise<{ maxListeners: number | null; maxShowMinutes: number | null }> => ({
+    maxListeners: 100,
+    maxShowMinutes: 75,
+  })),
 }));
 
-vi.mock('@/lib/db', () => ({ prisma: {} }));
+vi.mock('@/lib/db', () => ({ prisma: { space: { findMany: mockSpaceFindMany } } }));
 vi.mock('@/lib/spaces', () => ({ setSpaceLive: mockSetSpaceLive }));
-vi.mock('@/lib/metrics', () => ({ endShowSession: mockEndShowSession }));
+vi.mock('@/lib/metrics', () => ({ endShowSession: mockEndShowSession, getOpenSession: mockGetOpenSession }));
 vi.mock('@/lib/atproto', () => ({ deleteLiveStatus: mockDeleteLiveStatus }));
+vi.mock('@/lib/show-limits', () => ({ showLimitsFor: mockShowLimitsFor }));
 vi.mock('@/lib/livekit', () => ({
   roomNameForSpace: (id: string) => `space-${id}`,
   setAudienceSubscriptions: mockSetAudienceSubscriptions,
@@ -40,13 +50,14 @@ vi.mock('@/lib/recording', () => ({
   failRecording: mockFailRecording,
 }));
 
-import { endLiveShow } from '@/lib/live';
+import { endLiveShow, endOverlongShows } from '@/lib/live';
 
 beforeEach(() => {
   vi.clearAllMocks();
   mockSetSpaceLive.mockResolvedValue({ id: 'sp1', isLive: false });
   mockDeleteLiveStatus.mockResolvedValue({ ok: true });
   mockFindActiveRecordingForSpace.mockResolvedValue(null);
+  mockShowLimitsFor.mockResolvedValue({ maxListeners: 100, maxShowMinutes: 75 });
 });
 
 describe('endLiveShow', () => {
@@ -82,5 +93,72 @@ describe('endLiveShow', () => {
   it('swallows a recording lookup failure', async () => {
     mockFindActiveRecordingForSpace.mockRejectedValueOnce(new Error('egress down'));
     await expect(endLiveShow('sp1', { did: 'did:plc:host' })).resolves.toBeDefined();
+  });
+
+  it('broadcasts the reason when given one, omits it for a plain manual end', async () => {
+    await endLiveShow('sp1', { did: 'did:plc:host' }, 'duration_limit');
+    expect(mockBroadcastRoomData).toHaveBeenCalledWith('space-sp1', {
+      type: 'on_air_changed',
+      spaceId: 'sp1',
+      onAir: false,
+      reason: 'duration_limit',
+    });
+  });
+});
+
+describe('endOverlongShows (issue #476)', () => {
+  it('ends a live show whose open session has run past the host effective limit', async () => {
+    mockSpaceFindMany.mockResolvedValueOnce([{ id: 'sp1', hostId: 'did:plc:host' }]);
+    mockGetOpenSession.mockResolvedValueOnce({ startedAt: new Date('2026-12-04T12:00:00Z') });
+    const now = new Date('2026-12-04T13:16:00Z'); // 76 minutes in, past the 75-minute default
+    const ended = await endOverlongShows(now);
+    expect(ended).toBe(1);
+    expect(mockSetSpaceLive).toHaveBeenCalledWith('sp1', false);
+    expect(mockBroadcastRoomData).toHaveBeenCalledWith('space-sp1', {
+      type: 'on_air_changed',
+      spaceId: 'sp1',
+      onAir: false,
+      reason: 'duration_limit',
+    });
+  });
+
+  it('leaves a show alone while still inside its limit', async () => {
+    mockSpaceFindMany.mockResolvedValueOnce([{ id: 'sp1', hostId: 'did:plc:host' }]);
+    mockGetOpenSession.mockResolvedValueOnce({ startedAt: new Date('2026-12-04T12:00:00Z') });
+    const now = new Date('2026-12-04T13:00:00Z'); // 60 minutes in, still under 75
+    const ended = await endOverlongShows(now);
+    expect(ended).toBe(0);
+    expect(mockSetSpaceLive).not.toHaveBeenCalled();
+  });
+
+  it('never ends an unlimited host (a platform admin)', async () => {
+    mockSpaceFindMany.mockResolvedValueOnce([{ id: 'sp1', hostId: 'did:plc:admin' }]);
+    mockShowLimitsFor.mockResolvedValueOnce({ maxListeners: null, maxShowMinutes: null });
+    const ended = await endOverlongShows(new Date('2026-12-04T23:59:00Z'));
+    expect(ended).toBe(0);
+    expect(mockGetOpenSession).not.toHaveBeenCalled();
+    expect(mockSetSpaceLive).not.toHaveBeenCalled();
+  });
+
+  it('skips a space with no open session', async () => {
+    mockSpaceFindMany.mockResolvedValueOnce([{ id: 'sp1', hostId: 'did:plc:host' }]);
+    mockGetOpenSession.mockResolvedValueOnce(null);
+    const ended = await endOverlongShows(new Date('2026-12-04T23:59:00Z'));
+    expect(ended).toBe(0);
+    expect(mockSetSpaceLive).not.toHaveBeenCalled();
+  });
+
+  it('does not let one failing space stop the sweep over the rest', async () => {
+    mockSpaceFindMany.mockResolvedValueOnce([
+      { id: 'sp1', hostId: 'did:plc:host1' },
+      { id: 'sp2', hostId: 'did:plc:host2' },
+    ]);
+    mockGetOpenSession
+      .mockResolvedValueOnce({ startedAt: new Date('2026-12-04T12:00:00Z') })
+      .mockResolvedValueOnce({ startedAt: new Date('2026-12-04T12:00:00Z') });
+    mockSetSpaceLive.mockRejectedValueOnce(new Error('db down')).mockResolvedValueOnce({ id: 'sp2', isLive: false });
+    const ended = await endOverlongShows(new Date('2026-12-04T13:30:00Z'));
+    expect(ended).toBe(1);
+    expect(mockSetSpaceLive).toHaveBeenCalledTimes(2);
   });
 });

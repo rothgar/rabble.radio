@@ -1016,3 +1016,159 @@ describe('<SpaceRoom /> host_changed while already in the room (issue #317)', ()
     expect(queryByTestId('host-changed-toast')).not.toBeInTheDocument();
   });
 });
+
+describe('<SpaceRoom /> show duration cap (issue #476)', () => {
+  function emitData(payload: Record<string, unknown>): void {
+    if (!activeFakeRoom) throw new Error('No room provided in this test.');
+    activeFakeRoom.emit('dataReceived', new TextEncoder().encode(JSON.stringify(payload)));
+  }
+
+  beforeEach(() => {
+    vi.useFakeTimers();
+    vi.setSystemTime(new Date('2026-12-04T12:00:00Z'));
+  });
+
+  afterEach(() => {
+    vi.useRealTimers();
+  });
+
+  it('shows the countdown in the last 10 minutes, for host and listener alike', () => {
+    const { getByTestId } = render(
+      <SpaceRoom
+        {...baseProps({
+          role: 'audience',
+          isLive: true,
+          endsAt: new Date('2026-12-04T12:04:00Z').toISOString(),
+        })}
+      />
+    );
+    const el = getByTestId('show-duration-countdown');
+    expect(el.textContent).toContain('4:00');
+    expect(el.getAttribute('role')).toBe('alert');
+  });
+
+  it('renders nothing when off air, even with a stale endsAt', () => {
+    const { queryByTestId } = render(
+      <SpaceRoom
+        {...baseProps({
+          role: 'audience',
+          isLive: false,
+          endsAt: new Date('2026-12-04T12:04:00Z').toISOString(),
+        })}
+      />
+    );
+    expect(queryByTestId('show-duration-countdown')).not.toBeInTheDocument();
+  });
+
+  it("the host's client ends the show itself once the countdown reaches zero", async () => {
+    const onLiveChange = vi.fn();
+    const fetchMock = vi.fn(async () => ({
+      ok: true,
+      status: 200,
+      json: async () => ({ ok: true, space: {}, endsAt: null, maxShowMinutes: null }),
+    }));
+    vi.stubGlobal('fetch', fetchMock as unknown as typeof fetch);
+
+    render(
+      <SpaceRoom
+        {...baseProps({
+          role: 'host',
+          isHost: true,
+          isLive: true,
+          onLiveChange,
+          endsAt: new Date('2026-12-04T12:00:05Z').toISOString(),
+          maxShowMinutes: 75,
+        })}
+      />
+    );
+
+    await act(async () => {
+      vi.advanceTimersByTime(5_000);
+      await Promise.resolve();
+      await Promise.resolve();
+    });
+
+    expect(fetchMock).toHaveBeenCalledWith(
+      '/api/spaces/sp1/live',
+      expect.objectContaining({
+        method: 'POST',
+        body: JSON.stringify({ action: 'end', reason: 'duration_limit' }),
+      })
+    );
+    expect(onLiveChange).toHaveBeenCalledWith(false);
+  });
+
+  it('never auto-ends the show for a listener, only shows the countdown', async () => {
+    const fetchMock = vi.fn(async () => ({ ok: true, status: 200, json: async () => ({}) }));
+    vi.stubGlobal('fetch', fetchMock as unknown as typeof fetch);
+
+    const { getByTestId } = render(
+      <SpaceRoom
+        {...baseProps({
+          role: 'audience',
+          isHost: false,
+          isLive: true,
+          endsAt: new Date('2026-12-04T12:00:05Z').toISOString(),
+        })}
+      />
+    );
+
+    await act(async () => {
+      vi.advanceTimersByTime(5_000);
+      await Promise.resolve();
+    });
+
+    expect(fetchMock).not.toHaveBeenCalledWith('/api/spaces/sp1/live', expect.anything());
+    expect(getByTestId('show-duration-countdown').textContent).toBe('This show has reached its time limit.');
+  });
+
+  it('shows the host a message naming the limit once a duration-limit end is reported', () => {
+    const { getByTestId, queryByTestId, rerender } = render(
+      <SpaceRoom
+        {...baseProps({
+          role: 'host',
+          isHost: true,
+          isLive: true,
+          endsAt: new Date('2026-12-04T13:15:00Z').toISOString(),
+          maxShowMinutes: 75,
+        })}
+      />
+    );
+    expect(queryByTestId('show-limit-reached')).not.toBeInTheDocument();
+
+    // The server broadcasts this on_air_changed with a reason whichever
+    // client (or the cron backstop) actually ended the show, so this client
+    // learns why even when it wasn't the one that triggered the end.
+    act(() => {
+      emitData({ type: 'on_air_changed', spaceId: 'sp1', onAir: false, reason: 'duration_limit' });
+    });
+    rerender(
+      <SpaceRoom
+        {...baseProps({
+          role: 'host',
+          isHost: true,
+          isLive: false,
+          endsAt: new Date('2026-12-04T13:15:00Z').toISOString(),
+          maxShowMinutes: 75,
+        })}
+      />
+    );
+
+    expect(getByTestId('show-limit-reached').textContent).toBe('Your show reached its 75-minute limit.');
+  });
+
+  it('clears the limit-reached message once the show goes live again', () => {
+    const { getByTestId, queryByTestId, rerender } = render(
+      <SpaceRoom {...baseProps({ role: 'host', isHost: true, isLive: true, maxShowMinutes: 75 })} />
+    );
+    act(() => {
+      emitData({ type: 'on_air_changed', spaceId: 'sp1', onAir: false, reason: 'duration_limit' });
+    });
+    rerender(<SpaceRoom {...baseProps({ role: 'host', isHost: true, isLive: false, maxShowMinutes: 75 })} />);
+    expect(getByTestId('show-limit-reached')).toBeTruthy();
+
+    rerender(<SpaceRoom {...baseProps({ role: 'host', isHost: true, isLive: true, maxShowMinutes: 75 })} />);
+    rerender(<SpaceRoom {...baseProps({ role: 'host', isHost: true, isLive: false, maxShowMinutes: 75 })} />);
+    expect(queryByTestId('show-limit-reached')).not.toBeInTheDocument();
+  });
+});

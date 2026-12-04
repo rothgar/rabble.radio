@@ -13,7 +13,7 @@
 // persistent ban.
 
 import { prisma } from '@/lib/db';
-import { removeParticipant, roomNameForSpace } from '@/lib/livekit';
+import { removeParticipant, roomNameForSpace, ROOM_MAX_PARTICIPANTS } from '@/lib/livekit';
 import { recordLeave } from '@/lib/metrics';
 import { endLiveShow } from '@/lib/live';
 import { logger } from '@/lib/logger';
@@ -523,6 +523,11 @@ export interface AdminUserRow {
   createdAt: Date;
   bannedAt: Date | null;
   banReason: string | null;
+  /** Show-limit override (issue #476, src/lib/show-limits.ts). Null = default. */
+  maxListeners: number | null;
+  maxShowMinutes: number | null;
+  /** Expiry for the override above; null means it never expires. */
+  limitsUntil: Date | null;
 }
 
 const userSelect = {
@@ -532,6 +537,9 @@ const userSelect = {
   createdAt: true,
   bannedAt: true,
   banReason: true,
+  maxListeners: true,
+  maxShowMinutes: true,
+  limitsUntil: true,
 } as const;
 
 export async function listUsersForAdmin(limit = 50): Promise<AdminUserRow[]> {
@@ -604,4 +612,50 @@ export async function unbanUser(did: string): Promise<AdminUserRow> {
     data: { bannedAt: null, banReason: null },
     select: userSelect,
   });
+}
+
+export interface SetShowLimitsInput {
+  /** Gifted listener cap, or null/undefined for the default. */
+  maxListeners?: number | null;
+  /** Gifted show-length cap in minutes, or null/undefined for the default. */
+  maxShowMinutes?: number | null;
+  /** Expiry for the gift, or null/undefined for one that never expires. */
+  limitsUntil?: Date | null;
+}
+
+function validatedPositiveInt(value: number | null | undefined, field: string, max?: number): number | null {
+  if (value === null || value === undefined) return null;
+  if (!Number.isInteger(value) || value <= 0 || (max !== undefined && value > max)) {
+    throw new AdminActionError(
+      max !== undefined ? `${field} must be an integer between 1 and ${max}.` : `${field} must be a positive integer.`
+    );
+  }
+  return value;
+}
+
+/**
+ * Gift (or edit) a host's show-limit override. Both fields are optional so
+ * an admin can gift just a bigger audience, just a longer show, or both;
+ * omitted fields fall back to the platform default (src/lib/show-limits.ts).
+ */
+export async function setShowLimits(did: string, input: SetShowLimitsInput): Promise<AdminUserRow> {
+  if (!did) throw new AdminActionError('did is required.');
+  const maxListeners = validatedPositiveInt(input.maxListeners, 'maxListeners', ROOM_MAX_PARTICIPANTS);
+  const maxShowMinutes = validatedPositiveInt(input.maxShowMinutes, 'maxShowMinutes');
+  const existing = await prisma.user.findUnique({ where: { did }, select: { did: true } });
+  if (!existing) throw new AdminActionError('user_not_found');
+  return prisma.user.update({
+    where: { did },
+    data: {
+      maxListeners,
+      maxShowMinutes,
+      limitsUntil: input.limitsUntil ?? null,
+    },
+    select: userSelect,
+  });
+}
+
+/** Clear a host's show-limit override, dropping them back to the defaults. */
+export async function clearShowLimits(did: string): Promise<AdminUserRow> {
+  return setShowLimits(did, { maxListeners: null, maxShowMinutes: null, limitsUntil: null });
 }

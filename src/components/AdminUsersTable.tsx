@@ -18,6 +18,10 @@ export interface AdminUserStatsView {
   hoursListened: number;
   showsHosted: number;
   lastActiveAt: string | null;
+  /** Show-limit override (issue #476). Null fields mean "use the default". */
+  maxListeners: number | null;
+  maxShowMinutes: number | null;
+  limitsUntil: string | null;
 }
 
 type SortKey = 'createdAt' | 'hoursHosted' | 'hoursGuested' | 'hoursListened' | 'showsHosted' | 'lastActiveAt';
@@ -120,7 +124,13 @@ export function AdminUsersTable({ users }: AdminUsersTableProps): ReactElement {
                 <td className="py-2 pr-2">{u.lastActiveAt ? formatUtcDateTime(new Date(u.lastActiveAt)) : 'never'}</td>
                 <td className="py-2 pr-2">{formatUtcDateTime(new Date(u.createdAt))}</td>
                 <td className="py-2">
-                  <AdminUserActions did={u.did} bannedAt={u.bannedAt} />
+                  <AdminUserActions
+                    did={u.did}
+                    bannedAt={u.bannedAt}
+                    maxListeners={u.maxListeners}
+                    maxShowMinutes={u.maxShowMinutes}
+                    limitsUntil={u.limitsUntil}
+                  />
                 </td>
               </tr>
             ))}
@@ -175,7 +185,13 @@ export function AdminUsersTable({ users }: AdminUsersTableProps): ReactElement {
                   last active {u.lastActiveAt ? formatUtcDateTime(new Date(u.lastActiveAt)) : 'never'}
                 </span>
               </div>
-              <AdminUserActions did={u.did} bannedAt={u.bannedAt} />
+              <AdminUserActions
+                did={u.did}
+                bannedAt={u.bannedAt}
+                maxListeners={u.maxListeners}
+                maxShowMinutes={u.maxShowMinutes}
+                limitsUntil={u.limitsUntil}
+              />
             </Card>
           </li>
         ))}

@@ -18,8 +18,15 @@
 // each other. The live route flips the permission for everyone in the room
 // when the host goes on air.
 //
+// A listener (not the host or a speaker on stage) joining a show already at
+// its listener cap (issue #476, src/lib/show-limits.ts) gets 403
+// `{ error: 'show_full' }` instead of a token; someone already in the room
+// is always readmitted regardless of the count, and the check fails open
+// if LiveKit can't be read. This runs alongside the anonymous-guest ratio
+// cap (issue #474, below): an anonymous guest must clear both.
+//
 // Returns:
-//   { token, wsUrl, role, roomName, identity, handle, displayName, avatarUrl, anonymous }
+//   { token, wsUrl, role, roomName, identity, handle, displayName, avatarUrl, anonymous, onAir, endsAt, maxShowMinutes }
 
 import { NextResponse, type NextRequest } from 'next/server';
 import {
@@ -27,6 +34,7 @@ import {
   generateToken,
   getLiveKitClient,
   getRoomAudienceSummary,
+  getRoomListenerCheck,
   LiveKitConfigError,
   roomNameForSpace,
   type SpaceRole,
@@ -40,7 +48,8 @@ import { prisma } from '@/lib/db';
 import { createLogger, correlationIdFromRequest } from '@/lib/logger';
 import { anonymousListenerLimit, newAnonymousIdentity } from '@/lib/anonymous';
 import { getIceServers, type IceServer } from '@/lib/turn';
-import { recordJoin } from '@/lib/metrics';
+import { getOpenSession, recordJoin } from '@/lib/metrics';
+import { showLimitsFor } from '@/lib/show-limits';
 
 export const dynamic = 'force-dynamic';
 export const runtime = 'nodejs';
@@ -69,6 +78,16 @@ interface JoinResponseBody {
   anonymous: boolean;
   /** True while the show is on air. Off air, audience tokens cannot subscribe. */
   onAir: boolean;
+  /**
+   * ISO string of when this show's duration cap (issue #476) will end it,
+   * or null when off air or unlimited (a platform admin). The host's
+   * client uses this to show a countdown and end the show itself when it
+   * runs out; the five-minute cron sweep ends it anyway if that client
+   * never checks in.
+   */
+  endsAt: string | null;
+  /** The cap behind `endsAt`, for the "reached its N-minute limit" message. */
+  maxShowMinutes: number | null;
   /**
    * STUN/TURN servers minted for this participant (Cloudflare TURN). Absent
    * when no relay is configured or the credential request failed; clients
@@ -124,6 +143,18 @@ export async function POST(
         ? 'speaker'
         : 'audience';
   const roomName = roomNameForSpace(space.id);
+  const limits = await showLimitsFor(space.hostId);
+
+  // Listener cap (issue #476): hosts and speakers never count against it.
+  // Fail open if LiveKit can't be read — a show is never locked out by an
+  // occupancy check that couldn't run — and always readmit someone already
+  // in the room (a refresh or a reconnect) regardless of the count.
+  if (role === 'audience' && limits.maxListeners !== null) {
+    const check = await getRoomListenerCheck(roomName, user.did);
+    if (check && !check.alreadyPresent && check.listenerCount >= limits.maxListeners) {
+      return jsonError(403, 'show_full', 'This show is full right now.');
+    }
+  }
 
   // Anonymous guests cost the same LiveKit connection-minutes as signed-in
   // listeners but never interact, so cap how many a show admits relative to
@@ -187,6 +218,18 @@ export async function POST(
     log.warn('turn.credentials_failed', { err, spaceId: space.id, did: user.did });
   }
 
+  // When this show's duration is capped and it's already on air, tell the
+  // joining client when it will end so the host's client can count down to
+  // it (issue #476). The host and anyone else are both told: a listener who
+  // reconnects should see the same deadline the host does.
+  let endsAt: string | null = null;
+  if (space.isLive && limits.maxShowMinutes !== null) {
+    const openSession = await getOpenSession(space.id);
+    if (openSession) {
+      endsAt = new Date(openSession.startedAt.getTime() + limits.maxShowMinutes * 60_000).toISOString();
+    }
+  }
+
   try {
     const { token, wsUrl } = await generateToken({
       room: roomName,
@@ -221,6 +264,8 @@ export async function POST(
         anonymous,
         avatarUrl: profile?.avatarUrl ?? null,
         onAir: space.isLive,
+        endsAt,
+        maxShowMinutes: limits.maxShowMinutes,
         ...(iceServers ? { iceServers } : {}),
       } satisfies JoinResponseBody,
       { status: 200 }

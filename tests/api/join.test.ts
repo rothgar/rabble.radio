@@ -27,6 +27,8 @@ const {
   mockListActiveSpeakers,
   mockCanJoinRestrictedSpace,
   mockGetRoomAudienceSummary,
+  mockGetRoomListenerCheck,
+  mockGetOpenSession,
 } = vi.hoisted(() => ({
   mockGetSpaceById: vi.fn(),
   mockGetSpaceBySlug: vi.fn(),
@@ -39,6 +41,13 @@ const {
   mockListActiveSpeakers: vi.fn(async (): Promise<string[]> => []),
   mockCanJoinRestrictedSpace: vi.fn(async () => true),
   mockGetRoomAudienceSummary: vi.fn(),
+  mockGetRoomListenerCheck: vi.fn(
+    async (): Promise<{ listenerCount: number; alreadyPresent: boolean } | null> => ({
+      listenerCount: 0,
+      alreadyPresent: false,
+    })
+  ),
+  mockGetOpenSession: vi.fn(async (): Promise<{ startedAt: Date } | null> => null),
 }));
 
 vi.mock('@/lib/stage', () => ({
@@ -58,6 +67,7 @@ vi.mock('@/lib/metrics', () => ({
   recordJoin: vi.fn(async () => undefined),
   recordLeave: vi.fn(async () => undefined),
   recordStageChange: vi.fn(async () => undefined),
+  getOpenSession: mockGetOpenSession,
 }));
 
 vi.mock('@/lib/turn', () => ({
@@ -81,6 +91,7 @@ vi.mock('@/lib/livekit', () => ({
   generateToken: mockGenerateToken,
   getLiveKitClient: mockGetLiveKitClient,
   getRoomAudienceSummary: mockGetRoomAudienceSummary,
+  getRoomListenerCheck: mockGetRoomListenerCheck,
   roomNameForSpace: (id: string) => `space-${id}`,
   LiveKitConfigError: class LiveKitConfigError extends Error {
     constructor(message: string) {
@@ -193,8 +204,13 @@ describe('POST /api/spaces/[id]/join', () => {
         identity: expect.stringMatching(/^anon:/),
       })
     );
-    // No profile lookup for anonymous listeners.
-    expect(prisma.user.findUnique).not.toHaveBeenCalled();
+    // No *profile* lookup for anonymous listeners — the only
+    // prisma.user.findUnique call is showLimitsFor's own, for the host's
+    // row (issue #476), never the caller's.
+    expect(prisma.user.findUnique).toHaveBeenCalledTimes(1);
+    expect(prisma.user.findUnique).toHaveBeenCalledWith(
+      expect.objectContaining({ where: { did: 'did:plc:host123' } })
+    );
   });
 
   it('reuses the anonymous identity from the rabble_anon_id cookie, and sets it back', async () => {
@@ -455,6 +471,85 @@ describe('POST /api/spaces/[id]/join', () => {
     expect(mockGenerateToken).toHaveBeenCalledWith(
       expect.objectContaining({ role: 'audience', canSubscribe: true })
     );
+  });
+
+  it('includes the duration cap deadline once on air', async () => {
+    mockGetCurrentUser.mockResolvedValueOnce({
+      did: 'did:plc:listener',
+      handle: 'bob.bsky.social',
+    });
+    mockGetSpaceById.mockResolvedValueOnce(makeSpace({ isLive: true, status: 'live' }));
+    mockGetOpenSession.mockResolvedValueOnce({ startedAt: new Date('2026-12-04T12:00:00Z') });
+
+    const { POST } = await import('@/app/api/spaces/[id]/join/route');
+    const res = await POST(jsonRequest('POST', 'http://localhost/api/spaces/sp1/join'), {
+      params: Promise.resolve({ id: 'sp1' }),
+    });
+    expect(res.status).toBe(200);
+    const body = await res.json();
+    expect(body.endsAt).toBe('2026-12-04T13:15:00.000Z');
+  });
+
+  it('is null off air, with no open session, or when the host is unlimited', async () => {
+    mockGetCurrentUser.mockResolvedValueOnce({ did: 'did:plc:listener', handle: 'bob.bsky.social' });
+    mockGetSpaceById.mockResolvedValueOnce(makeSpace());
+    const { POST } = await import('@/app/api/spaces/[id]/join/route');
+    const res = await POST(jsonRequest('POST', 'http://localhost/api/spaces/sp1/join'), {
+      params: Promise.resolve({ id: 'sp1' }),
+    });
+    expect((await res.json()).endsAt).toBeNull();
+  });
+
+  describe('the listener cap (issue #476)', () => {
+    it('refuses a new listener once the room is at the default cap', async () => {
+      mockGetCurrentUser.mockResolvedValueOnce({ did: 'did:plc:listener', handle: 'bob.bsky.social' });
+      mockGetSpaceById.mockResolvedValueOnce(makeSpace());
+      mockGetRoomListenerCheck.mockResolvedValueOnce({ listenerCount: 100, alreadyPresent: false });
+
+      const { POST } = await import('@/app/api/spaces/[id]/join/route');
+      const res = await POST(jsonRequest('POST', 'http://localhost/api/spaces/sp1/join'), {
+        params: Promise.resolve({ id: 'sp1' }),
+      });
+      expect(res.status).toBe(403);
+      expect((await res.json()).error).toBe('show_full');
+      expect(mockGenerateToken).not.toHaveBeenCalled();
+    });
+
+    it('always readmits a listener already in the room, even at the cap', async () => {
+      mockGetCurrentUser.mockResolvedValueOnce({ did: 'did:plc:listener', handle: 'bob.bsky.social' });
+      mockGetSpaceById.mockResolvedValueOnce(makeSpace());
+      mockGetRoomListenerCheck.mockResolvedValueOnce({ listenerCount: 100, alreadyPresent: true });
+
+      const { POST } = await import('@/app/api/spaces/[id]/join/route');
+      const res = await POST(jsonRequest('POST', 'http://localhost/api/spaces/sp1/join'), {
+        params: Promise.resolve({ id: 'sp1' }),
+      });
+      expect(res.status).toBe(200);
+    });
+
+    it('fails open when LiveKit cannot be read', async () => {
+      mockGetCurrentUser.mockResolvedValueOnce({ did: 'did:plc:listener', handle: 'bob.bsky.social' });
+      mockGetSpaceById.mockResolvedValueOnce(makeSpace());
+      mockGetRoomListenerCheck.mockResolvedValueOnce(null);
+
+      const { POST } = await import('@/app/api/spaces/[id]/join/route');
+      const res = await POST(jsonRequest('POST', 'http://localhost/api/spaces/sp1/join'), {
+        params: Promise.resolve({ id: 'sp1' }),
+      });
+      expect(res.status).toBe(200);
+    });
+
+    it('never checks the cap for the host or a stage speaker', async () => {
+      mockGetCurrentUser.mockResolvedValueOnce({ did: 'did:plc:host123', handle: 'alice.bsky.social' });
+      mockGetSpaceById.mockResolvedValueOnce(makeSpace());
+
+      const { POST } = await import('@/app/api/spaces/[id]/join/route');
+      const res = await POST(jsonRequest('POST', 'http://localhost/api/spaces/sp1/join'), {
+        params: Promise.resolve({ id: 'sp1' }),
+      });
+      expect(res.status).toBe(200);
+      expect(mockGetRoomListenerCheck).not.toHaveBeenCalled();
+    });
   });
 
   it('falls back to slug lookup when id does not match', async () => {

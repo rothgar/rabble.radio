@@ -39,6 +39,7 @@ vi.mock('@/lib/db', () => ({
 vi.mock('@/lib/livekit', () => ({
   removeParticipant: mockRemoveParticipant,
   roomNameForSpace: (id: string) => `space-${id}`,
+  ROOM_MAX_PARTICIPANTS: 1000,
 }));
 
 vi.mock('@/lib/metrics', () => ({ recordLeave: mockRecordLeave }));
@@ -50,6 +51,7 @@ import {
   banUser,
   getHostingLeaderboard,
   getListeningLeaderboard,
+  clearShowLimits,
   getPlatformActivity,
   getPlatformOverview,
   getPlatformStatsTotals,
@@ -57,6 +59,7 @@ import {
   isAdmin,
   kickFromPlatform,
   listUsersForAdmin,
+  setShowLimits,
   unbanUser,
 } from '@/lib/admin';
 
@@ -68,6 +71,9 @@ function userRow(overrides: Record<string, unknown> = {}) {
     createdAt: new Date('2026-11-01T00:00:00Z'),
     bannedAt: null,
     banReason: null,
+    maxListeners: null,
+    maxShowMinutes: null,
+    limitsUntil: null,
     ...overrides,
   };
 }
@@ -170,6 +176,62 @@ describe('unbanUser', () => {
   it('throws user_not_found for an unknown did', async () => {
     mockFindUnique.mockResolvedValueOnce(null);
     await expect(unbanUser('did:plc:ghost')).rejects.toThrow('user_not_found');
+  });
+});
+
+describe('setShowLimits', () => {
+  it('gifts a listener cap and a show length, with an expiry', async () => {
+    mockFindUnique.mockResolvedValueOnce({ did: 'did:plc:a' });
+    const until = new Date('2026-12-11T00:00:00Z');
+    mockUpdate.mockResolvedValueOnce(userRow({ maxListeners: 1000, maxShowMinutes: 180, limitsUntil: until }));
+    const out = await setShowLimits('did:plc:a', { maxListeners: 1000, maxShowMinutes: 180, limitsUntil: until });
+    expect(mockUpdate).toHaveBeenCalledWith({
+      where: { did: 'did:plc:a' },
+      data: { maxListeners: 1000, maxShowMinutes: 180, limitsUntil: until },
+      select: expect.any(Object),
+    });
+    expect(out.maxListeners).toBe(1000);
+  });
+
+  it('treats an omitted field as "use the default", never a crash', async () => {
+    mockFindUnique.mockResolvedValueOnce({ did: 'did:plc:a' });
+    mockUpdate.mockResolvedValueOnce(userRow({ maxListeners: 1000 }));
+    await setShowLimits('did:plc:a', { maxListeners: 1000 });
+    expect(mockUpdate).toHaveBeenCalledWith(
+      expect.objectContaining({ data: { maxListeners: 1000, maxShowMinutes: null, limitsUntil: null } })
+    );
+  });
+
+  it('rejects a non-integer or non-positive maxListeners', async () => {
+    await expect(setShowLimits('did:plc:a', { maxListeners: 0 })).rejects.toBeInstanceOf(AdminActionError);
+    await expect(setShowLimits('did:plc:a', { maxListeners: 1.5 })).rejects.toBeInstanceOf(AdminActionError);
+    expect(mockUpdate).not.toHaveBeenCalled();
+  });
+
+  it('rejects a maxListeners above the room cap', async () => {
+    await expect(setShowLimits('did:plc:a', { maxListeners: 1001 })).rejects.toBeInstanceOf(AdminActionError);
+    expect(mockUpdate).not.toHaveBeenCalled();
+  });
+
+  it('rejects an empty did', async () => {
+    await expect(setShowLimits('', {})).rejects.toBeInstanceOf(AdminActionError);
+    expect(mockFindUnique).not.toHaveBeenCalled();
+  });
+
+  it('throws user_not_found for an unknown did', async () => {
+    mockFindUnique.mockResolvedValueOnce(null);
+    await expect(setShowLimits('did:plc:ghost', { maxListeners: 500 })).rejects.toThrow('user_not_found');
+  });
+});
+
+describe('clearShowLimits', () => {
+  it('resets every field to the default', async () => {
+    mockFindUnique.mockResolvedValueOnce({ did: 'did:plc:a' });
+    mockUpdate.mockResolvedValueOnce(userRow());
+    await clearShowLimits('did:plc:a');
+    expect(mockUpdate).toHaveBeenCalledWith(
+      expect.objectContaining({ data: { maxListeners: null, maxShowMinutes: null, limitsUntil: null } })
+    );
   });
 });
 

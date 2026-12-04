@@ -47,6 +47,7 @@ import { FloatingReaction } from '@/components/FloatingReaction';
 import { FeedbackButton } from '@/components/FeedbackButton';
 import { setRoomSnapshot } from '@/lib/diagnostics';
 import { readMicPreference, writeMicPreference } from '@/lib/mic-preference';
+import { ShowDurationBanner } from '@/components/ShowDurationBanner';
 import { ShowEndedFollowPopup } from '@/components/ShowEndedFollowPopup';
 import { StageInvitePrompt } from '@/components/StageInvitePrompt';
 import type { ShowDetails } from '@/components/ShowDetailsForm';
@@ -118,6 +119,20 @@ export interface SpaceRoomProps {
   shareableUrl: string;
   isLive: boolean;
   onLiveChange: (next: boolean) => void;
+  /**
+   * ISO string of when the duration cap (issue #476) will end this show, or
+   * null off air or unlimited. Everyone in the room sees the countdown it
+   * drives; the host's client ends the show itself once it runs out.
+   */
+  endsAt?: string | null;
+  /** The cap behind `endsAt`, for the "reached its N-minute limit" message. */
+  maxShowMinutes?: number | null;
+  /**
+   * Called after the host goes on air with the fresh deadline from the
+   * server (issue #476), so the parent can keep `endsAt`/`maxShowMinutes`
+   * in step the same way `onLiveChange` keeps `isLive` in step.
+   */
+  onEndsAtChange?: (endsAt: string | null, maxShowMinutes: number | null) => void;
   /**
    * True while this show is eligible for the host-leaves-an-empty-room
    * auto-delete (issue #429): never had a session and not `scheduled` —
@@ -332,6 +347,7 @@ function RoomSync({
   onStageInvite,
   onInviteResolved,
   onHostChanged,
+  onDurationLimitReached,
 }: {
   spaceId: string;
   isHost: boolean;
@@ -345,6 +361,12 @@ function RoomSync({
   onStageInvite?: () => void;
   /** A pending invite for `identity` is resolved (accepted, declined, or removed). */
   onInviteResolved?: (identity: string) => void;
+  /**
+   * The show just ended because it hit its duration cap (issue #476),
+   * reported by whichever client actually ended it — the host's own
+   * countdown, another of the host's devices, or the cron backstop.
+   */
+  onDurationLimitReached?: () => void;
   /** Someone else just claimed a hostless show; carries the full new host. */
   onHostChanged?: (host: PublicHost) => void;
 }): null {
@@ -357,6 +379,7 @@ function RoomSync({
         type?: string;
         spaceId?: string;
         onAir?: boolean;
+        reason?: string;
         musicOnStage?: boolean;
         identity?: string;
         host?: Partial<PublicHost>;
@@ -370,6 +393,9 @@ function RoomSync({
       if (!parsed || parsed.spaceId !== spaceId) return;
       if (parsed.type === 'on_air_changed' && typeof parsed.onAir === 'boolean') {
         onLiveChange(parsed.onAir);
+        if (parsed.onAir === false && parsed.reason === 'duration_limit') {
+          onDurationLimitReached?.();
+        }
       } else if (parsed.type === 'space_updated' && typeof parsed.title === 'string') {
         onSpaceUpdated?.({
           title: parsed.title,
@@ -446,6 +472,7 @@ function RoomSync({
     isHost,
     localIdentity,
     onAttributesChanged,
+    onDurationLimitReached,
     onHostChanged,
     onInviteResolved,
     onLiveChange,
@@ -478,6 +505,14 @@ interface InnerProps {
   shareableUrl: string;
   isLive: boolean;
   onLiveChange: (next: boolean) => void;
+  /** The duration cap's deadline (issue #476), or null off air/unlimited. */
+  endsAt: string | null;
+  /** Host only: the local user ends the show itself once `endsAt` passes. */
+  onDurationLimitReached?: () => void;
+  /** Set once this show just ended for hitting `endsAt`, cleared when back on air. */
+  durationLimitReachedMinutes: number | null;
+  /** The show just ended for hitting its duration cap, reported by whichever client ended it. */
+  onShowEndedForDurationLimit: () => void;
   neverWentLive: boolean;
   scheduled: boolean;
   description: string | null;
@@ -518,6 +553,10 @@ function Inner({
   shareableUrl,
   isLive,
   onLiveChange,
+  endsAt,
+  onDurationLimitReached,
+  durationLimitReachedMinutes,
+  onShowEndedForDurationLimit,
   neverWentLive,
   scheduled,
   description,
@@ -1034,6 +1073,14 @@ function Inner({
       {bottomRole === 'host' ? (
         <>
           <p className="text-title font-semibold text-[var(--color-text)]">You&apos;re off air</p>
+          {durationLimitReachedMinutes !== null ? (
+            <p
+              className="text-body font-semibold text-[var(--color-live-text)]"
+              data-testid="show-limit-reached"
+            >
+              Your show reached its {durationLimitReachedMinutes}-minute limit.
+            </p>
+          ) : null}
           <p className="text-body text-[var(--color-text-secondary)]">
             Right now only you and your co-hosts can hear each other. Share the
             link to invite people, bring co-hosts on stage from the Listening
@@ -1075,6 +1122,7 @@ function Inner({
         onStageInvite={onStageInvite}
         onInviteResolved={clearInvited}
         onHostChanged={onHostChanged}
+        onDurationLimitReached={onShowEndedForDurationLimit}
       />
       {stageSlot}
       <NocturneShell
@@ -1090,6 +1138,7 @@ function Inner({
         }
         main={
           <div className="flex flex-col gap-6">
+            <ShowDurationBanner endsAt={isLive ? endsAt : null} onLimitReached={onDurationLimitReached} />
             {onAirError ? (
               <p
                 role="alert"
@@ -1184,6 +1233,9 @@ export function SpaceRoom({
   shareableUrl,
   isLive,
   onLiveChange,
+  endsAt = null,
+  maxShowMinutes = null,
+  onEndsAtChange,
   neverWentLive = false,
   scheduled = false,
   description = null,
@@ -1339,7 +1391,23 @@ export function SpaceRoom({
   // also update locally so the host's UI responds immediately.
   const [onAirBusy, setOnAirBusy] = useState(false);
   const [onAirError, setOnAirError] = useState<string | null>(null);
-  const handleToggleOnAir = useCallback(async () => {
+  // Duration cap (issue #476): set once this show ends for hitting its
+  // limit — by this client's own countdown, another of the host's devices,
+  // or the cron backstop — all reported through the `on_air_changed`
+  // broadcast's `reason` (RoomSync below), never guessed locally. Cleared
+  // the moment the show goes back on air. 75 mirrors
+  // src/lib/show-limits.ts's DEFAULT_MAX_SHOW_MINUTES, duplicated rather
+  // than imported since that module pulls in the Prisma client (server
+  // only) and this component ships to the browser.
+  const FALLBACK_MAX_SHOW_MINUTES = 75;
+  const [limitReachedMinutes, setLimitReachedMinutes] = useState<number | null>(null);
+  useEffect(() => {
+    if (isLive) setLimitReachedMinutes(null);
+  }, [isLive]);
+  const handleShowEndedForDurationLimit = useCallback(() => {
+    setLimitReachedMinutes(maxShowMinutes ?? FALLBACK_MAX_SHOW_MINUTES);
+  }, [maxShowMinutes]);
+  const handleToggleOnAir = useCallback(async (opts?: { reason?: 'duration_limit' }) => {
     if (onAirBusy) return;
     setOnAirBusy(true);
     setOnAirError(null);
@@ -1347,24 +1415,36 @@ export function SpaceRoom({
       const res = await fetch(`/api/spaces/${encodeURIComponent(spaceId)}/live`, {
         method: 'POST',
         headers: { 'content-type': 'application/json' },
-        body: JSON.stringify({ action: isLive ? 'end' : 'start' }),
+        body: JSON.stringify({
+          action: isLive ? 'end' : 'start',
+          ...(opts?.reason ? { reason: opts.reason } : {}),
+        }),
       });
       const body = (await res.json().catch(() => ({}))) as {
         ok?: boolean;
         error?: string;
         message?: string;
+        endsAt?: string | null;
+        maxShowMinutes?: number | null;
       };
       if (!res.ok || body.ok === false) {
         setOnAirError(body.message || body.error || `HTTP ${res.status}`);
         return;
       }
       onLiveChange(!isLive);
+      if (!isLive) {
+        onEndsAtChange?.(body.endsAt ?? null, body.maxShowMinutes ?? null);
+      }
     } catch (err) {
       setOnAirError(err instanceof Error ? err.message : 'Could not change on-air state.');
     } finally {
       setOnAirBusy(false);
     }
-  }, [isLive, onAirBusy, onLiveChange, spaceId]);
+  }, [isLive, onAirBusy, onEndsAtChange, onLiveChange, spaceId]);
+
+  const handleDurationLimitTrigger = useCallback(() => {
+    void handleToggleOnAir({ reason: 'duration_limit' });
+  }, [handleToggleOnAir]);
 
   const removeFloatingReaction = useCallback((id: string) => {
     setFloatingReactions((prev) => prev.filter((r) => r.id !== id));
@@ -1460,6 +1540,10 @@ export function SpaceRoom({
         shareableUrl={shareableUrl}
         isLive={isLive}
         onLiveChange={onLiveChange}
+        endsAt={endsAt}
+        onDurationLimitReached={isHost && isLive ? handleDurationLimitTrigger : undefined}
+        durationLimitReachedMinutes={limitReachedMinutes}
+        onShowEndedForDurationLimit={handleShowEndedForDurationLimit}
         neverWentLive={neverWentLive}
         scheduled={scheduled}
         description={description}

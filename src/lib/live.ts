@@ -1,11 +1,12 @@
 // src/lib/live.ts
 //
 // Shared "end show" teardown, used by POST /api/spaces/[id]/live (action:
-// 'end', the host ending their own show) and by src/lib/admin.ts (an admin
-// kicking or banning a host who is currently live). Flips Space.isLive off,
-// closes the open ShowSession, deletes the host's app.bsky.actor.status/self
-// record and stops any active recording. Does not check who may call it —
-// callers authorize first.
+// 'end', the host ending their own show), by src/lib/admin.ts (an admin
+// kicking or banning a host who is currently live) and by
+// `endOverlongShows` below (the cron backstop for a show past its duration
+// cap, issue #476). Flips Space.isLive off, closes the open ShowSession,
+// deletes the host's app.bsky.actor.status/self record and stops any active
+// recording. Does not check who may call it — callers authorize first.
 
 import {
   broadcastRoomData,
@@ -15,8 +16,10 @@ import {
 } from '@/lib/livekit';
 import { deleteLiveStatus, type BlueskySessionLike, type LiveStatusResult } from '@/lib/atproto';
 import { completeRecording, failRecording, findActiveRecordingForSpace } from '@/lib/recording';
-import { endShowSession } from '@/lib/metrics';
+import { endShowSession, getOpenSession } from '@/lib/metrics';
 import { setSpaceLive, type SpaceWithHost } from '@/lib/spaces';
+import { showLimitsFor } from '@/lib/show-limits';
+import { prisma } from '@/lib/db';
 import { logger } from '@/lib/logger';
 
 export interface EndLiveShowResult {
@@ -24,9 +27,13 @@ export interface EndLiveShowResult {
   atproto: LiveStatusResult;
 }
 
+/** Sent as `reason` on the `on_air_changed` broadcast; omitted for a plain manual end. */
+export type EndShowReason = 'duration_limit';
+
 export async function endLiveShow(
   spaceId: string,
-  session: BlueskySessionLike
+  session: BlueskySessionLike,
+  reason?: EndShowReason
 ): Promise<EndLiveShowResult> {
   const roomName = roomNameForSpace(spaceId);
   const updated = await setSpaceLive(spaceId, false);
@@ -39,6 +46,7 @@ export async function endLiveShow(
     type: 'on_air_changed',
     spaceId,
     onAir: false,
+    ...(reason ? { reason } : {}),
   });
 
   // Stop any active recording for this space. Best-effort.
@@ -56,4 +64,38 @@ export async function endLiveShow(
   }
 
   return { space: updated, atproto };
+}
+
+/**
+ * Cron backstop for the duration cap (issue #476): end any show that has run
+ * past its host's effective `maxShowMinutes`, in case the host's own client
+ * never checked in (offline, closed tab). Normally the host's client ends
+ * the show itself the moment its countdown reaches zero, well before this
+ * runs again, so this only bites when that didn't happen — up to about one
+ * sweep interval late. A host with no duration cap (a platform admin) is
+ * never touched. One space failing to end does not stop the rest of the
+ * sweep.
+ */
+export async function endOverlongShows(now: Date = new Date()): Promise<number> {
+  const liveSpaces = await prisma.space.findMany({
+    where: { isLive: true },
+    select: { id: true, hostId: true },
+  });
+
+  let ended = 0;
+  for (const { id: spaceId, hostId } of liveSpaces) {
+    try {
+      const limits = await showLimitsFor(hostId, now);
+      if (limits.maxShowMinutes === null) continue;
+      const session = await getOpenSession(spaceId);
+      if (!session) continue;
+      const endsAt = session.startedAt.getTime() + limits.maxShowMinutes * 60_000;
+      if (now.getTime() < endsAt) continue;
+      await endLiveShow(spaceId, { did: hostId }, 'duration_limit');
+      ended += 1;
+    } catch (err) {
+      logger.error('live.end_overlong.failed', { err, spaceId });
+    }
+  }
+  return ended;
 }

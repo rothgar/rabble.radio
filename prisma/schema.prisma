@@ -44,6 +44,15 @@ model User {
   /// since most users never visit /me. Unguessable, not a password — a
   /// long random value is enough (owner's call, issue #241).
   followingFeedToken String? @unique
+  /// Per-host override of the default show limits (issue #476),
+  /// `showLimitsFor` in src/lib/show-limits.ts). Null means "use the
+  /// default". Set by a platform admin gifting a host longer/bigger shows
+  /// from /admin, or (later) a paid tier — both write the same fields.
+  maxListeners   Int?
+  maxShowMinutes Int?
+  /// Expiry for the override above; null means it never expires. An
+  /// expired override is treated the same as having none.
+  limitsUntil DateTime?
   createdAt   DateTime @default(now())
   updatedAt   DateTime @updatedAt
 

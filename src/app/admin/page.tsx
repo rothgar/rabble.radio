@@ -134,6 +134,9 @@ export default async function AdminPage(): Promise<ReactElement> {
       hoursListened: stats?.hoursListened ?? 0,
       showsHosted: stats?.showsHosted ?? 0,
       lastActiveAt: stats?.lastActiveAt ? stats.lastActiveAt.toISOString() : null,
+      maxListeners: row.maxListeners,
+      maxShowMinutes: row.maxShowMinutes,
+      limitsUntil: row.limitsUntil ? row.limitsUntil.toISOString() : null,
     };
   });
   // ADMIN_DIDS, FEEDBACK_ADMIN_DIDS and REPORT_ADMIN_DIDS are separate

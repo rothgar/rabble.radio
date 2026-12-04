@@ -3,14 +3,18 @@
 // Weekly show allowance (issue #479): a host's plan caps how many shows
 // they can take on air in a rolling 7-day window (src/lib/plans.ts
 // `PlanLimits.maxShowsPerWeek`; null is unlimited — Pro and admins, and no
-// override raises it per show-limits.ts). Counted by `ShowSession` rows
-// with this host as `hostDid`, `startedAt` in the last 7 days: creating or
+// override raises it per show-limits.ts). Counted by `ShowAiring` rows with
+// this host as `hostDid`, `startedAt` in the last 7 days: creating or
 // scheduling a show doesn't touch it, only going on air does, and
 // `startShowSession` (src/lib/metrics.ts) is idempotent, so re-going live
-// in a session that's still open never opens a second row and never costs
-// the allowance. Checked in POST /api/spaces/[id]/live before a new session
-// opens; read by the web UI so a host sees how many shows they have left
-// before they press Go live.
+// in a session that's still open never writes a second row and never costs
+// the allowance. `ShowAiring` has no relation to Space or ShowSession (both
+// cascade-delete with their Space) on purpose: counting ShowSession rows
+// directly let a host delete an aired show and recreate it to bypass the
+// cap entirely, since Space deletion has no check on whether the show
+// aired. Checked in POST /api/spaces/[id]/live before a new session opens;
+// read by the web UI so a host sees how many shows they have left before
+// they press Go live.
 
 import { prisma } from '@/lib/db';
 import { showLimitsFor } from '@/lib/show-limits';
@@ -39,10 +43,10 @@ export async function weeklyShowUsage(
 
   const windowStart = new Date(now.getTime() - WEEK_MS);
   const [used, oldest] = await Promise.all([
-    prisma.showSession.count({
+    prisma.showAiring.count({
       where: { hostDid, startedAt: { gte: windowStart } },
     }),
-    prisma.showSession.findFirst({
+    prisma.showAiring.findFirst({
       where: { hostDid, startedAt: { gte: windowStart } },
       orderBy: { startedAt: 'asc' },
       select: { startedAt: true },

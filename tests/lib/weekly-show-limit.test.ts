@@ -10,7 +10,7 @@ const { mockShowLimitsFor, mockCount, mockFindFirst } = vi.hoisted(() => ({
 
 vi.mock('@/lib/show-limits', () => ({ showLimitsFor: mockShowLimitsFor }));
 vi.mock('@/lib/db', () => ({
-  prisma: { showSession: { count: mockCount, findFirst: mockFindFirst } },
+  prisma: { showAiring: { count: mockCount, findFirst: mockFindFirst } },
 }));
 
 import { atWeeklyShowLimit, weeklyShowLimitMessage, weeklyShowUsage } from '@/lib/weekly-show-limit';
@@ -30,7 +30,7 @@ describe('weeklyShowUsage', () => {
     expect(mockFindFirst).not.toHaveBeenCalled();
   });
 
-  it('counts ShowSession rows in the last 7 days for a capped plan', async () => {
+  it('counts ShowAiring rows in the last 7 days for a capped plan', async () => {
     mockShowLimitsFor.mockResolvedValueOnce({ maxShowsPerWeek: 3 });
     mockCount.mockResolvedValueOnce(2);
     mockFindFirst.mockResolvedValueOnce({ startedAt: new Date('2026-12-01T00:00:00Z') });

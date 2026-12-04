@@ -16,7 +16,7 @@ import { mockSession, prismaStub } from '../helpers/mocks';
 // builders directly, since by then the rest of this file's top level has
 // already executed.
 const mockGetCurrentUser = mockSession();
-const prisma = prismaStub({ space: ['delete'] });
+const prisma = prismaStub({ space: ['delete'], showAiring: ['delete', 'deleteMany'] });
 
 const {
   mockResolveSpaceForUser,
@@ -241,6 +241,27 @@ describe('DELETE /api/spaces/[id]', () => {
     expect(prisma.space.delete).toHaveBeenCalledWith({
       where: { id: 'sp1' },
     });
+  });
+
+  it('never touches ShowAiring rows (issue #479 weekly-cap integrity: deleting a show must not lower a host\'s weekly usage)', async () => {
+    mockGetCurrentUser.mockResolvedValueOnce(HOST);
+    mockResolveSpaceForUser.mockResolvedValueOnce({
+      space: makeSpace({ isLive: false }),
+      isHost: true,
+    });
+
+    const { DELETE } = await import('@/app/api/spaces/[id]/route');
+    const res = await DELETE(makeRequest('sp1'), {
+      params: Promise.resolve({ id: 'sp1' }),
+    });
+    expect(res.status).toBe(200);
+    // ShowAiring (src/lib/weekly-show-limit.ts) has no relation to Space, on
+    // purpose: counting ShowSession rows directly let a host delete an aired
+    // show and recreate it to bypass the weekly cap, since ShowSession
+    // cascade-deletes with its Space and this route never checked whether
+    // the show had aired. Nothing here may remove a ShowAiring row.
+    expect(prisma.showAiring.delete).not.toHaveBeenCalled();
+    expect(prisma.showAiring.deleteMany).not.toHaveBeenCalled();
   });
 
   it('does not touch the calendar event when none was published', async () => {

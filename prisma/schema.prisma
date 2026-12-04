@@ -292,6 +292,22 @@ model ShowSession {
   @@index([startedAt])
 }
 
+/// One fresh show start, for the weekly show allowance (issue #479,
+/// src/lib/weekly-show-limit.ts). Written once per show start (not per
+/// resumed session) by startShowSession, src/lib/metrics.ts. Deliberately
+/// has no relation to Space or ShowSession: both cascade-delete when their
+/// Space is removed, which would let a host bypass the weekly cap by
+/// deleting an aired show and recreating it. `spaceId` is kept for
+/// debugging only, with no foreign key.
+model ShowAiring {
+  id        String   @id @default(cuid())
+  hostDid   String
+  spaceId   String
+  startedAt DateTime @default(now())
+
+  @@index([hostDid, startedAt])
+}
+
 model ShowSessionTag {
   sessionId String
   tag       String

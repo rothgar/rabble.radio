@@ -82,6 +82,7 @@ fun MeScreen(
     sessionVersion: Int,
     onOpenShow: (String) -> Unit,
     onStartedShow: (String) -> Unit,
+    onCreateShow: () -> Unit,
     onOpenAdmin: () -> Unit,
     onOpenAbout: () -> Unit,
     onLogout: () -> Unit,
@@ -121,6 +122,7 @@ fun MeScreen(
                 val show = api.startShow(showId)
                 onStartedShow(show.id)
             } catch (e: Exception) {
+                // Non-fatal: the card stays tappable to retry.
                 startError = e.message ?: context.getString(R.string.me_error_start)
             } finally {
                 startingId = null
@@ -174,6 +176,7 @@ fun MeScreen(
             is MeState.Ready -> MeContent(
                 s, api, isRefreshing, { reload++ }, padding, onOpenShow, startingId, startError,
                 ::start, ::share, ::shareFeedUrl, ::copyFeedUrl, onOpenAdmin, onOpenAbout, onLogout,
+                onCreateShow,
             )
         }
     }
@@ -197,6 +200,7 @@ private fun MeContent(
     onOpenAdmin: () -> Unit,
     onOpenAbout: () -> Unit,
     onLogout: () -> Unit,
+    onCreateShow: () -> Unit,
 ) {
     val pullState = rememberPullToRefreshState()
     PullToRefreshBox(
@@ -224,13 +228,16 @@ private fun MeContent(
             item(span = { GridItemSpan(maxLineSpan) }) {
                 ProfileHeader(
                     me = s.me,
-                    starting = startingId == "",
-                    error = startError,
-                    onStart = { onStart(null) },
+                    onStartShow = onCreateShow,
                 )
             }
             item(span = { GridItemSpan(maxLineSpan) }) {
                 SectionLabel(stringResource(R.string.me_hosted_section, s.shows.hosted.size))
+            }
+            if (startError != null) {
+                item(span = { GridItemSpan(maxLineSpan) }) {
+                    Text(startError, color = RabbleColors.LiveText, style = MaterialTheme.typography.bodySmall)
+                }
             }
             if (s.shows.hosted.isEmpty()) {
                 item(span = { GridItemSpan(maxLineSpan) }) {
@@ -332,7 +339,7 @@ private fun MeContent(
 }
 
 @Composable
-private fun ProfileHeader(me: Me, starting: Boolean, error: String?, onStart: () -> Unit) {
+private fun ProfileHeader(me: Me, onStartShow: () -> Unit) {
     Card {
         Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
             Row(verticalAlignment = Alignment.CenterVertically) {
@@ -353,10 +360,9 @@ private fun ProfileHeader(me: Me, starting: Boolean, error: String?, onStart: ()
                 color = RabbleColors.TextSecondary,
                 style = MaterialTheme.typography.bodySmall,
             )
-            Button(onClick = onStart, enabled = !starting, modifier = Modifier.fillMaxWidth().height(48.dp)) {
-                Text(if (starting) stringResource(R.string.action_starting_ellipsis) else stringResource(R.string.action_start_a_show))
+            Button(onClick = onStartShow, modifier = Modifier.fillMaxWidth().height(48.dp)) {
+                Text(stringResource(R.string.action_start_a_show))
             }
-            error?.let { Text(it, color = RabbleColors.LiveText, style = MaterialTheme.typography.bodySmall) }
         }
     }
 }

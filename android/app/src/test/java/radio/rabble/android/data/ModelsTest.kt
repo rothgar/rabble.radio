@@ -154,7 +154,8 @@ class ModelsTest {
         "replay":{"recordingId":"rec-1","audioUrl":"/replays/rec-1.m4a"},
         "reminded":true,"hostFollowed":true,"hostSubscribed":true,"isNamedShow":true,"showFollowed":true,
         "followedInRoom":[{"did":"did:plc:friend","handle":"friend.bsky.social"}],
-        "musicMood":"lofi","musicOnStage":false
+        "musicMood":"lofi","musicOnStage":false,
+        "audience":"invited","inviteDids":[{"did":"did:plc:inv","handle":"inv.bsky.social"}],"hostPaidFeatures":true
     }"""
 
     private fun showJsonWithout(key: String): JSONObject = JSONObject(fullShowJson).apply { remove(key) }
@@ -194,6 +195,34 @@ class ModelsTest {
         assertEquals("did:plc:friend", show.followedInRoom[0].did)
         assertEquals("lofi", show.musicMood)
         assertFalse(show.musicOnStage)
+        assertEquals("invited", show.audience)
+        assertEquals(1, show.inviteDids.size)
+        assertEquals("did:plc:inv", show.inviteDids[0].did)
+        assertEquals("inv.bsky.social", show.inviteDids[0].handle)
+        assertTrue(show.hostPaidFeatures)
+    }
+
+    @Test
+    fun `Show parses the audience, invitees and host paid features`() {
+        val show = Show.fromJson(JSONObject(fullShowJson))
+        assertEquals("invited", show.audience)
+        assertEquals(listOf("did:plc:inv"), show.inviteDids.map { it.did })
+        assertTrue(show.hostPaidFeatures)
+    }
+
+    @Test
+    fun `Show defaults a missing audience to public`() {
+        assertEquals("public", Show.fromJson(showJsonWithout("audience")).audience)
+    }
+
+    @Test
+    fun `Show defaults a missing inviteDids to an empty list`() {
+        assertEquals(emptyList<Invitee>(), Show.fromJson(showJsonWithout("inviteDids")).inviteDids)
+    }
+
+    @Test
+    fun `Show defaults a missing hostPaidFeatures to false`() {
+        assertFalse(Show.fromJson(showJsonWithout("hostPaidFeatures")).hostPaidFeatures)
     }
 
     @Test
@@ -433,7 +462,7 @@ class ModelsTest {
 
     // Me
 
-    private val fullMeJson = """{"id":"user-1","did":"did:plc:abc","handle":"alice.bsky.social","displayName":"Alice","avatarUrl":"https://example.com/a.png","isAdmin":true,
+    private val fullMeJson = """{"id":"user-1","did":"did:plc:abc","handle":"alice.bsky.social","displayName":"Alice","avatarUrl":"https://example.com/a.png","isAdmin":true,"paidFeatures":true,
         "followingFeedUrl":"https://rabble.radio/podcast/following/tok123/feed.xml",
         "episodes":[{"replay":{"recordingId":"rec-1","audioUrl":"/replays/rec-1.m4a"},"showId":"space-1","showTitle":"The Daily Show"}],
         "hostEligibility":{"eligible":false,"followers":42,"follows":18,"minFollowers":100,"minFollows":20}}"""
@@ -447,6 +476,7 @@ class ModelsTest {
         assertEquals("Alice", me.displayName)
         assertEquals("https://example.com/a.png", me.avatarUrl)
         assertEquals(true, me.isAdmin)
+        assertEquals(true, me.paidFeatures)
         assertEquals("https://rabble.radio/podcast/following/tok123/feed.xml", me.followingFeedUrl)
         assertEquals(1, me.episodes.size)
         assertEquals("rec-1", me.episodes[0].replay.recordingId)
@@ -487,6 +517,12 @@ class ModelsTest {
     fun `Me defaults a missing isAdmin to false`() {
         val o = JSONObject(fullMeJson).apply { remove("isAdmin") }
         assertEquals(false, Me.fromJson(o).isAdmin)
+    }
+
+    @Test
+    fun `Me defaults a missing paidFeatures to false`() {
+        val o = JSONObject(fullMeJson).apply { remove("paidFeatures") }
+        assertEquals(false, Me.fromJson(o).paidFeatures)
     }
 
     @Test

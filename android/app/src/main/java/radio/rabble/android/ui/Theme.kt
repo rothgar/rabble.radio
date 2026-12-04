@@ -34,6 +34,10 @@ data class RabblePalette(
     val textSecondary: Color,
     val textTertiary: Color,
     val textOnInk: Color,
+    /** Text/icon on the solid accent fill (a primary button, a selected tag); a
+     *  fixed white in both themes, since `accent` itself is fixed red, mirroring
+     *  iOS's `textOnAccent` and this theme's own M3 `onPrimary = Color.White`. */
+    val textOnAccent: Color,
     val accent: Color,
     val accentHover: Color,
     val accentMuted: Color,
@@ -41,6 +45,8 @@ data class RabblePalette(
     val accent2Dark: Color,
     val highlight: Color,
     val highlightMuted: Color,
+    /** Text on a mustard highlight (the "Paid" tag); a fixed teal in both themes, mirroring --color-highlight-text. */
+    val highlightText: Color,
     val border: Color,
     val divider: Color,
     val live: Color,
@@ -63,6 +69,7 @@ val LightPalette = RabblePalette(
     textSecondary = Color(0xFF3D6472),
     textTertiary = Color(0xFF537079),
     textOnInk = Color(0xFFF1FAEE),
+    textOnAccent = Color(0xFFFFFFFF),
     accent = Color(0xFFE32231),        // Rebel Red
     accentHover = Color(0xFFBA2935),
     accentMuted = Color(0xFFE63946).copy(alpha = 0.12f),
@@ -70,6 +77,7 @@ val LightPalette = RabblePalette(
     accent2Dark = Color(0xFF9E4E00),
     highlight = Color(0xFFF9C74F),     // Mustard Yellow
     highlightMuted = Color(0xFFF9C74F).copy(alpha = 0.35f),
+    highlightText = Color(0xFF073B4C), // Fixed teal on the mustard "Paid" tag (both themes)
     border = Color(0xFF073B4C),
     divider = Color(0xFF073B4C).copy(alpha = 0.18f),
     live = Color(0xFFE32231),
@@ -92,6 +100,7 @@ val DarkPalette = RabblePalette(
     textSecondary = Color(0xFFB9D1D8),
     textTertiary = Color(0xFF98B5BE),
     textOnInk = Color(0xFF073B4C),
+    textOnAccent = Color(0xFFFFFFFF),
     accent = Color(0xFFE32231),
     accentHover = Color(0xFFF0515D),
     accentMuted = Color(0xFFE63946).copy(alpha = 0.18f),
@@ -99,6 +108,7 @@ val DarkPalette = RabblePalette(
     accent2Dark = Color(0xFFFFC185),
     highlight = Color(0xFFF9C74F),
     highlightMuted = Color(0xFFF9C74F).copy(alpha = 0.22f),
+    highlightText = Color(0xFF073B4C), // Fixed teal on the mustard "Paid" tag (both themes)
     border = Color(0xFFE9F4EC),
     divider = Color(0xFFF1FAEE).copy(alpha = 0.18f),
     live = Color(0xFFF0515D),
@@ -124,6 +134,7 @@ object RabbleColors {
     val TextSecondary: Color @Composable get() = LocalRabblePalette.current.textSecondary
     val TextTertiary: Color @Composable get() = LocalRabblePalette.current.textTertiary
     val TextOnInk: Color @Composable get() = LocalRabblePalette.current.textOnInk
+    val TextOnAccent: Color @Composable get() = LocalRabblePalette.current.textOnAccent
     val Accent: Color @Composable get() = LocalRabblePalette.current.accent
     val AccentHover: Color @Composable get() = LocalRabblePalette.current.accentHover
     val AccentMuted: Color @Composable get() = LocalRabblePalette.current.accentMuted
@@ -131,6 +142,7 @@ object RabbleColors {
     val Accent2Dark: Color @Composable get() = LocalRabblePalette.current.accent2Dark
     val Highlight: Color @Composable get() = LocalRabblePalette.current.highlight
     val HighlightMuted: Color @Composable get() = LocalRabblePalette.current.highlightMuted
+    val HighlightText: Color @Composable get() = LocalRabblePalette.current.highlightText
     val Border: Color @Composable get() = LocalRabblePalette.current.border
     val Divider: Color @Composable get() = LocalRabblePalette.current.divider
     val Live: Color @Composable get() = LocalRabblePalette.current.live

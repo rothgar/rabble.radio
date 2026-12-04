@@ -36,7 +36,6 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
-import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -57,7 +56,6 @@ import androidx.compose.ui.unit.dp
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.async
 import kotlinx.coroutines.delay
-import kotlinx.coroutines.launch
 import radio.rabble.android.R
 import radio.rabble.android.Tags
 import radio.rabble.android.data.Diagnostics
@@ -87,17 +85,14 @@ fun HomeScreen(
     sessionVersion: Int,
     onOpenShow: (String) -> Unit,
     onOpenStation: (String) -> Unit,
-    onStartedShow: (String) -> Unit,
+    onCreateShow: () -> Unit,
     onLogin: () -> Unit,
     onOpenMe: () -> Unit,
 ) {
-    val scope = rememberCoroutineScope()
     val context = LocalContext.current
     var state by remember { mutableStateOf<HomeState>(HomeState.Loading) }
     var me by remember { mutableStateOf<Me?>(null) }
     var reload by remember { mutableStateOf(0) }
-    var starting by remember { mutableStateOf(false) }
-    var startError by remember { mutableStateOf<String?>(null) }
     var isRefreshing by remember { mutableStateOf(false) }
     var searchQuery by remember { mutableStateOf("") }
     var searchResults by remember { mutableStateOf<List<Show>?>(null) }
@@ -140,22 +135,6 @@ fun HomeScreen(
         isRefreshing = false
     }
 
-    fun startShow(showId: String? = null) {
-        if (starting) return
-        starting = true
-        startError = null
-        scope.launch {
-            try {
-                val show = api.startShow(showId)
-                onStartedShow(show.id)
-            } catch (e: Exception) {
-                startError = e.message ?: context.getString(R.string.home_error_start)
-            } finally {
-                starting = false
-            }
-        }
-    }
-
     Scaffold(
         containerColor = RabbleColors.Bg,
         topBar = {
@@ -188,14 +167,12 @@ fun HomeScreen(
                 signedIn = me != null,
                 viewerDid = me?.did,
                 hostEligibility = me?.hostEligibility,
-                starting = starting,
-                startError = startError,
                 padding = padding,
                 isRefreshing = isRefreshing,
                 onRefresh = { reload++ },
                 onOpenShow = onOpenShow,
                 onOpenStation = onOpenStation,
-                onStartShow = ::startShow,
+                onCreateShow = onCreateShow,
                 onLogin = onLogin,
                 searchQuery = searchQuery,
                 onSearchQueryChange = { searchQuery = it },
@@ -214,14 +191,12 @@ private fun HomeContent(
     signedIn: Boolean,
     viewerDid: String?,
     hostEligibility: HostEligibility?,
-    starting: Boolean,
-    startError: String?,
     padding: PaddingValues,
     isRefreshing: Boolean,
     onRefresh: () -> Unit,
     onOpenShow: (String) -> Unit,
     onOpenStation: (String) -> Unit,
-    onStartShow: (String?) -> Unit,
+    onCreateShow: () -> Unit,
     onLogin: () -> Unit,
     searchQuery: String,
     onSearchQueryChange: (String) -> Unit,
@@ -295,7 +270,7 @@ private fun HomeContent(
             }
         }
         item(span = { GridItemSpan(maxLineSpan) }) {
-            StartShowCard(signedIn, hostEligibility, starting, startError, onStartShow, onLogin)
+            StartShowCard(signedIn, hostEligibility, onCreateShow, onLogin)
         }
         if (shows.isEmpty()) {
             item(span = { GridItemSpan(maxLineSpan) }) {
@@ -375,9 +350,7 @@ private fun SearchField(query: String, onQueryChange: (String) -> Unit) {
 private fun StartShowCard(
     signedIn: Boolean,
     hostEligibility: HostEligibility?,
-    starting: Boolean,
-    error: String?,
-    onStart: (String?) -> Unit,
+    onCreateShow: () -> Unit,
     onLogin: () -> Unit,
 ) {
     Card {
@@ -394,13 +367,11 @@ private fun StartShowCard(
                 // /stations/new (issue #475/#489).
                 Text(hostEligibility.ineligibleMessage(), color = RabbleColors.LiveText, style = MaterialTheme.typography.bodySmall)
             } else if (signedIn) {
-                Button(onClick = { onStart(null) }, enabled = !starting, modifier = Modifier.fillMaxWidth().height(48.dp)) {
-                    // The show exists and the studio is opening: signal-out, once.
-                    SignalMark(moment = if (starting) SignalMoment.Out else SignalMoment.Quiet, size = 18.dp)
+                Button(onClick = onCreateShow, modifier = Modifier.fillMaxWidth().height(48.dp)) {
+                    SignalMark(moment = SignalMoment.Quiet, size = 18.dp)
                     Spacer(Modifier.width(8.dp))
-                    Text(if (starting) stringResource(R.string.action_starting_ellipsis) else stringResource(R.string.action_start_a_show))
+                    Text(stringResource(R.string.action_start_a_show))
                 }
-                error?.let { Text(it, color = RabbleColors.LiveText, style = MaterialTheme.typography.bodySmall) }
             } else {
                 OutlinedButton(onClick = onLogin, modifier = Modifier.fillMaxWidth().height(48.dp)) { Text(stringResource(R.string.home_sign_in_to_start)) }
             }

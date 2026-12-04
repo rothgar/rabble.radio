@@ -116,7 +116,9 @@ import kotlinx.coroutines.launch
 import radio.rabble.android.RabbleApp
 import radio.rabble.android.applyShowPatch
 import radio.rabble.android.hostDisplayName
+import radio.rabble.android.data.Invitee
 import radio.rabble.android.data.JoinResponse
+import radio.rabble.android.data.RabbleApi
 import radio.rabble.android.data.Show
 
 sealed interface ShowState {
@@ -533,11 +535,11 @@ fun ShowScreen(app: RabbleApp, showId: String, sessionVersion: Int, onLogin: () 
         app.roomHolder.setOnAir(showId, false, reason = "duration_limit")
     }
 
-    /** Host only. Rename the show or set a description from inside the room. */
-    fun saveDetails(title: String, description: String) {
+    /** Host only. Rename the show from inside the room. */
+    fun saveDetails(title: String) {
         scope.launch {
             try {
-                state = ShowState.Ready(app.api.updateShow(showId, title = title.trim(), description = description.trim()))
+                state = ShowState.Ready(app.api.updateShow(showId, title = title.trim()))
                 editing = false
             } catch (e: CancellationException) {
                 throw e
@@ -574,7 +576,6 @@ fun ShowScreen(app: RabbleApp, showId: String, sessionVersion: Int, onLogin: () 
         if (show != null) {
             ShowDetailsDialog(
                 title = show.title,
-                description = show.description ?: "",
                 onSave = ::saveDetails,
                 onDismiss = { editing = false },
             )
@@ -717,6 +718,14 @@ fun ShowScreen(app: RabbleApp, showId: String, sessionVersion: Int, onLogin: () 
                             hostFollowBusy = hostFollowBusy,
                             onToggleHostFollow = { toggleHostFollow(s.show.host.did) },
                         )
+                        // Host-only, pre-air: choose who may join (issue #331 / #506).
+                        if (isHostOfShow && !(connected?.onAir ?: s.show.isLive)) {
+                            WhoCanJoinCard(
+                                show = s.show,
+                                api = app.api,
+                                onShowUpdated = { updated -> state = ShowState.Ready(updated) },
+                            )
+                        }
                         if (showReplay && replay != null) {
                             // Off air with a recording: play it instead of opening an empty stage.
                             ReplayPanel(
@@ -855,9 +864,6 @@ private fun ShowHeader(
                 }
                 Spacer(Modifier.width(8.dp))
                 Text(show.host.displayName ?: "@${show.host.handle}", color = RabbleColors.TextSecondary)
-            }
-            show.description?.takeIf { it.isNotBlank() }?.let {
-                Text(it, color = RabbleColors.Text)
             }
             if (show.tags.isNotEmpty()) Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) { show.tags.forEach { Pill(it) } }
 
@@ -1479,10 +1485,88 @@ private fun FloatingReaction(item: FloatingEmoji, overlayOrigin: Offset, overlay
     }
 }
 
+/**
+ * Host-only "Who can join" card (issue #331 / #506): the same [AudiencePicker]
+ * used on the create form, wired to PATCH the live show. Each pick saves on its
+ * own (there is no Save button to forget), and a failed save reverts the picker
+ * to the last server-confirmed values.
+ */
 @Composable
-private fun ShowDetailsDialog(title: String, description: String, onSave: (String, String) -> Unit, onDismiss: () -> Unit) {
+private fun WhoCanJoinCard(show: Show, api: RabbleApi, onShowUpdated: (Show) -> Unit) {
+    val context = LocalContext.current
+    val scope = rememberCoroutineScope()
+    var audience by remember(show.id) { mutableStateOf(show.audience) }
+    var invitees by remember(show.id) { mutableStateOf(show.inviteDids) }
+    var saving by remember { mutableStateOf(false) }
+    var error by remember { mutableStateOf<String?>(null) }
+
+    // Follow the server-confirmed values (after a save or a show reload) so the
+    // picker never lags behind the show's real state.
+    LaunchedEffect(show.audience, show.inviteDids) {
+        audience = show.audience
+        invitees = show.inviteDids
+    }
+
+    fun save(nextAudience: String, nextInvitees: List<Invitee>) {
+        if (saving) return
+        audience = nextAudience
+        invitees = nextInvitees
+        error = null
+        saving = true
+        scope.launch {
+            try {
+                val updated = api.setShowAudience(
+                    show.id,
+                    nextAudience,
+                    if (nextAudience == "invited") nextInvitees else null,
+                )
+                onShowUpdated(updated)
+            } catch (e: Exception) {
+                error = e.message ?: context.getString(R.string.show_error_save_details)
+                audience = show.audience
+                invitees = show.inviteDids
+            } finally {
+                saving = false
+            }
+        }
+    }
+
+    Card {
+        if (show.status == "scheduled") {
+            // The server refuses a restricted audience on a scheduled show
+            // (PATCH /api/spaces/[id] validation), so there's nothing to pick.
+            Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                Text(
+                    stringResource(R.string.audience_who_can_join),
+                    style = MaterialTheme.typography.titleSmall,
+                    fontWeight = FontWeight.SemiBold,
+                )
+                Text(
+                    stringResource(R.string.show_audience_scheduled_note),
+                    color = RabbleColors.TextTertiary,
+                    style = MaterialTheme.typography.bodySmall,
+                )
+            }
+        } else {
+            AudiencePicker(
+                audience = audience,
+                onAudienceChange = { next -> save(next, if (next == "invited") invitees else emptyList()) },
+                invitees = invitees,
+                onInviteesChange = { next -> save(audience, next) },
+                locked = !show.hostPaidFeatures,
+                searchActors = { q -> api.searchActors(q) },
+                disabled = saving,
+            )
+            error?.let {
+                Text(it, color = RabbleColors.LiveText, style = MaterialTheme.typography.bodySmall)
+            }
+        }
+    }
+}
+
+@Composable
+private fun ShowDetailsDialog(title: String, onSave: (String) -> Unit, onDismiss: () -> Unit) {
     var newTitle by remember { mutableStateOf(title) }
-    var newDescription by remember { mutableStateOf(description) }
     AlertDialog(
         onDismissRequest = onDismiss,
         containerColor = RabbleColors.Surface,
@@ -1496,18 +1580,11 @@ private fun ShowDetailsDialog(title: String, description: String, onSave: (Strin
                     singleLine = true,
                     modifier = Modifier.fillMaxWidth(),
                 )
-                OutlinedTextField(
-                    value = newDescription,
-                    onValueChange = { newDescription = it.take(2000) },
-                    label = { Text(stringResource(R.string.show_details_description_label)) },
-                    minLines = 2,
-                    modifier = Modifier.fillMaxWidth(),
-                )
                 Text(stringResource(R.string.show_details_topics_note), color = RabbleColors.TextTertiary, style = MaterialTheme.typography.bodySmall)
             }
         },
         confirmButton = {
-            Button(onClick = { onSave(newTitle, newDescription) }, enabled = newTitle.isNotBlank()) { Text(stringResource(R.string.action_save)) }
+            Button(onClick = { onSave(newTitle) }, enabled = newTitle.isNotBlank()) { Text(stringResource(R.string.action_save)) }
         },
         dismissButton = { TextButton(onClick = onDismiss, modifier = Modifier.height(44.dp)) { Text(stringResource(R.string.action_cancel)) } },
     )

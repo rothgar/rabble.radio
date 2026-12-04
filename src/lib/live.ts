@@ -46,6 +46,8 @@ export async function endLiveShow(
     type: 'on_air_changed',
     spaceId,
     onAir: false,
+    endsAt: null,
+    maxShowMinutes: null,
     ...(reason ? { reason } : {}),
   });
 

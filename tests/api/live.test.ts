@@ -20,6 +20,7 @@ vi.mock('@/lib/show-limits', () => ({
   showLimitsFor: vi.fn(async () => ({ maxListeners: 100, maxShowMinutes: 75 })),
 }));
 import { NextRequest } from 'next/server';
+import { startShowSession } from '@/lib/metrics';
 
 const {
   mockGetCurrentUser,
@@ -234,11 +235,16 @@ describe('POST /api/spaces/[id]/live', () => {
     );
     // Going on air lets the audience hear the stage and tells the room.
     expect(mockSetAudienceSubscriptions).toHaveBeenCalledWith('space-sp1', true);
-    expect(mockBroadcastRoomData).toHaveBeenCalledWith('space-sp1', {
-      type: 'on_air_changed',
-      spaceId: 'sp1',
-      onAir: true,
-    });
+    expect(mockBroadcastRoomData).toHaveBeenCalledWith(
+      'space-sp1',
+      expect.objectContaining({
+        type: 'on_air_changed',
+        spaceId: 'sp1',
+        onAir: true,
+        maxShowMinutes: 75,
+        endsAt: expect.any(String),
+      })
+    );
     // Reminders for this show and this host's followers both get pushed.
     expect(mockPushRemindersOnAir).toHaveBeenCalledWith(
       { id: 'sp1', title: 'My room', host: { handle: 'alice.bsky.social', displayName: null } },
@@ -251,6 +257,40 @@ describe('POST /api/spaces/[id]/live', () => {
     expect(mockPushShowFollowersOnAir).toHaveBeenCalledWith(
       { id: 'sp1', title: 'My room', host: { handle: 'alice.bsky.social', displayName: null } },
       'https://rabble.invalid'
+    );
+  });
+
+  it('start: on-air broadcast carries the fresh endsAt so staying listeners refresh their countdown (issue #503)', async () => {
+    mockGetCurrentUser.mockResolvedValueOnce({
+      did: 'did:plc:host123',
+      handle: 'alice.bsky.social',
+    });
+    mockResolveSpaceForUser.mockResolvedValueOnce({
+      space: makeSpace({ isLive: false }),
+      isHost: true,
+    });
+    mockSetSpaceLive.mockResolvedValueOnce(makeSpace({ isLive: true }));
+    mockPublishLiveStatus.mockResolvedValueOnce({
+      ok: true,
+      uri: 'at://did:plc:host123/app.bsky.actor.status/self',
+      record: { status: 'live' },
+    });
+    vi.mocked(startShowSession).mockResolvedValueOnce({
+      startedAt: new Date('2026-01-01T00:00:00.000Z'),
+    } as never);
+
+    const { POST } = await import('@/app/api/spaces/[id]/live/route');
+    const res = await POST(makeRequest({ action: 'start' }), {
+      params: Promise.resolve({ id: 'sp1' }),
+    });
+    expect(res.status).toBe(200);
+    expect(mockBroadcastRoomData).toHaveBeenCalledWith(
+      'space-sp1',
+      expect.objectContaining({
+        onAir: true,
+        endsAt: '2026-01-01T01:15:00.000Z',
+        maxShowMinutes: 75,
+      })
     );
   });
 
@@ -371,6 +411,8 @@ describe('POST /api/spaces/[id]/live', () => {
       type: 'on_air_changed',
       spaceId: 'sp1',
       onAir: false,
+      endsAt: null,
+      maxShowMinutes: null,
     });
   });
 

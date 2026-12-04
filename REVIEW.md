@@ -110,6 +110,20 @@ code, and mistakes already made there.
   own `sticky top-0 z-30` header — position below it (as `ReminderToasts`
   positions around `PersistentShowBar` via `barVisible`), not merely above it
   with a higher `z-index`.
+- A field added to the `on_air_changed` data message that drives more than
+  cosmetic UI needs the same `!sender` guard `host_changed` already carries
+  (a few lines below), not just the message's own type/field checks: every
+  stage speaker, not only the host, holds LiveKit `canPublishData: true`
+  (`src/lib/livekit.ts`'s `videoGrantForRole`), so anyone on stage can
+  publish a forged `on_air_changed` directly, same as `host_changed`'s own
+  comment already warns. Issue #503 added `endsAt`/`maxShowMinutes` to this
+  message so a listener who stays in the room refreshes the duration-cap
+  countdown — but without the guard, a forged `endsAt` reaches the host's own
+  `ShowDurationBanner`/`onLimitReached` and force-ends their show, something
+  a plain forged `onAir` could never do before (caught in #503's review,
+  round 1). Any further field added to `on_air_changed` that reaches a
+  privileged action (not just a flag the UI merely displays) needs this
+  checked again, not assumed to be as safe as `onAir` itself.
 
 ## src/lib/livekit.ts (participant permission defaults)
 

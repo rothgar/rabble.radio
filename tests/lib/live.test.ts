@@ -71,6 +71,8 @@ describe('endLiveShow', () => {
       type: 'on_air_changed',
       spaceId: 'sp1',
       onAir: false,
+      endsAt: null,
+      maxShowMinutes: null,
     });
     expect(out.atproto).toEqual({ ok: true });
     expect(out.space).toEqual({ id: 'sp1', isLive: false });
@@ -101,6 +103,8 @@ describe('endLiveShow', () => {
       type: 'on_air_changed',
       spaceId: 'sp1',
       onAir: false,
+      endsAt: null,
+      maxShowMinutes: null,
       reason: 'duration_limit',
     });
   });
@@ -118,6 +122,8 @@ describe('endOverlongShows (issue #476)', () => {
       type: 'on_air_changed',
       spaceId: 'sp1',
       onAir: false,
+      endsAt: null,
+      maxShowMinutes: null,
       reason: 'duration_limit',
     });
   });

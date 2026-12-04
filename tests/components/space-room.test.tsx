@@ -1018,9 +1018,9 @@ describe('<SpaceRoom /> host_changed while already in the room (issue #317)', ()
 });
 
 describe('<SpaceRoom /> show duration cap (issue #476)', () => {
-  function emitData(payload: Record<string, unknown>): void {
+  function emitData(payload: Record<string, unknown>, sender?: unknown): void {
     if (!activeFakeRoom) throw new Error('No room provided in this test.');
-    activeFakeRoom.emit('dataReceived', new TextEncoder().encode(JSON.stringify(payload)));
+    activeFakeRoom.emit('dataReceived', new TextEncoder().encode(JSON.stringify(payload)), sender);
   }
 
   beforeEach(() => {
@@ -1170,5 +1170,129 @@ describe('<SpaceRoom /> show duration cap (issue #476)', () => {
     rerender(<SpaceRoom {...baseProps({ role: 'host', isHost: true, isLive: true, maxShowMinutes: 75 })} />);
     rerender(<SpaceRoom {...baseProps({ role: 'host', isHost: true, isLive: false, maxShowMinutes: 75 })} />);
     expect(queryByTestId('show-limit-reached')).not.toBeInTheDocument();
+  });
+
+  it('reports the fresh endsAt/maxShowMinutes from the on_air_changed broadcast when the show goes on air (issue #503)', () => {
+    const onEndsAtChange = vi.fn();
+    render(
+      <SpaceRoom
+        {...baseProps({
+          role: 'audience',
+          isLive: false,
+          endsAt: new Date('2026-12-04T11:00:00Z').toISOString(),
+          onEndsAtChange,
+        })}
+      />
+    );
+
+    act(() => {
+      emitData({
+        type: 'on_air_changed',
+        spaceId: 'sp1',
+        onAir: true,
+        endsAt: new Date('2026-12-04T13:15:00Z').toISOString(),
+        maxShowMinutes: 75,
+      });
+    });
+
+    expect(onEndsAtChange).toHaveBeenCalledWith(new Date('2026-12-04T13:15:00Z').toISOString(), 75);
+  });
+
+  it('clears endsAt via onEndsAtChange when the on_air_changed broadcast reports off air (issue #503)', () => {
+    const onEndsAtChange = vi.fn();
+    render(
+      <SpaceRoom
+        {...baseProps({
+          role: 'audience',
+          isLive: true,
+          endsAt: new Date('2026-12-04T13:15:00Z').toISOString(),
+          onEndsAtChange,
+        })}
+      />
+    );
+
+    act(() => {
+      emitData({ type: 'on_air_changed', spaceId: 'sp1', onAir: false, endsAt: null, maxShowMinutes: null });
+    });
+
+    expect(onEndsAtChange).toHaveBeenCalledWith(null, null);
+  });
+
+  it("a listener who stays through an off-air -> on-air cycle sees the new segment's own countdown, not a stale time-limit message (issue #503)", () => {
+    const onEndsAtChange = vi.fn();
+    const { getByTestId, queryByTestId, rerender } = render(
+      <SpaceRoom
+        {...baseProps({
+          role: 'audience',
+          isLive: false,
+          // Stale deadline already in the past, left over from the segment
+          // before this listener's view last updated.
+          endsAt: new Date('2026-12-04T11:00:00Z').toISOString(),
+          onEndsAtChange,
+        })}
+      />
+    );
+    expect(queryByTestId('show-duration-countdown')).not.toBeInTheDocument();
+
+    act(() => {
+      emitData({
+        type: 'on_air_changed',
+        spaceId: 'sp1',
+        onAir: true,
+        endsAt: new Date('2026-12-04T12:04:00Z').toISOString(),
+        maxShowMinutes: 75,
+      });
+    });
+    expect(onEndsAtChange).toHaveBeenCalledWith(new Date('2026-12-04T12:04:00Z').toISOString(), 75);
+
+    // The parent (SpacePageClient) adopts the fresh deadline the same way it
+    // adopts `onAir`, re-rendering with the new segment's own `endsAt`.
+    rerender(
+      <SpaceRoom
+        {...baseProps({
+          role: 'audience',
+          isLive: true,
+          endsAt: new Date('2026-12-04T12:04:00Z').toISOString(),
+          onEndsAtChange,
+        })}
+      />
+    );
+
+    const el = getByTestId('show-duration-countdown');
+    expect(el.textContent).toContain('4:00');
+    expect(el.textContent).not.toContain('reached its time limit');
+  });
+
+  it('ignores endsAt/maxShowMinutes on an on_air_changed message with a sender, since a stage speaker can publish one too (issue #503)', () => {
+    const onEndsAtChange = vi.fn();
+    render(
+      <SpaceRoom
+        {...baseProps({
+          role: 'audience',
+          isLive: true,
+          endsAt: new Date('2026-12-04T13:15:00Z').toISOString(),
+          onEndsAtChange,
+        })}
+      />
+    );
+
+    act(() => {
+      // Only a server broadcast (broadcastRoomData) carries no `sender`; a
+      // participant's own canPublishData grant (every speaker, not just the
+      // host — src/lib/livekit.ts's videoGrantForRole) lets them publish
+      // this same message type with an attacker-chosen endsAt.
+      emitData(
+        {
+          type: 'on_air_changed',
+          spaceId: 'sp1',
+          onAir: true,
+          endsAt: new Date('2026-12-04T12:00:01Z').toISOString(),
+          maxShowMinutes: 75,
+        },
+        { identity: 'did:plc:speaker' }
+      );
+    });
+
+    expect(onEndsAtChange).not.toHaveBeenCalled();
   });
 });

@@ -243,8 +243,13 @@ async function markSpeaker(spaceId: string, identity: string): Promise<void> {
   });
 }
 
-async function unmarkSpeaker(spaceId: string, identity: string): Promise<void> {
-  await prisma.stageSpeaker.deleteMany({ where: { spaceId, identity } });
+/** Returns the number of rows deleted, so a caller that must not act on
+ * someone with no stage seat (leaveStage) can tell apart from one that
+ * doesn't care because it's already host-gated (removeFromStage,
+ * kickFromSpace, blockFromSpace). */
+async function unmarkSpeaker(spaceId: string, identity: string): Promise<number> {
+  const { count } = await prisma.stageSpeaker.deleteMany({ where: { spaceId, identity } });
+  return count;
 }
 
 /**
@@ -405,14 +410,21 @@ export async function declineStageInvite(
 }
 
 /**
- * Leave stage and re-join as audience. Anyone currently on stage can call
- * this. Revokes LiveKit publish rights live and returns an audience token.
+ * Leave stage and re-join as audience. Only someone who actually held a
+ * stage seat can call this (security review: this route is reachable by
+ * any signed-in caller and mints a fresh token, so it must never become a
+ * side door around the join route's own gates — the weekly listen limit,
+ * blocks, invite-only audiences, a full room). Revokes LiveKit publish
+ * rights live and returns an audience token.
  */
 export async function leaveStage(
   input: LeaveStageInput
 ): Promise<StageTokenResult> {
   const space = await resolveSpace(input.spaceId);
-  await unmarkSpeaker(space.id, input.userDid);
+  const removed = await unmarkSpeaker(space.id, input.userDid);
+  if (removed === 0) {
+    throw new StageError('not_on_stage', 409, 'You are not on stage.');
+  }
   await recordStageChange({ spaceId: space.id, identity: input.userDid, onStage: false });
   // canSubscribe follows the audience rule (space.isLive), not
   // muteParticipant's speaker-mute default of true: otherwise a speaker who

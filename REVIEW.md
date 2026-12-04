@@ -1093,6 +1093,26 @@ to edge.
   never asserts what the claimer's own client displays afterward (as the
   first versions of this issue's tests didn't) will not catch its absence.
 
+## src/lib/stage.ts (leaveStage minted a token with no stage-seat check)
+
+- A security audit (issue #480) caught `leaveStage` minting a fresh audience
+  token for any signed-in caller regardless of whether they ever held a
+  stage seat — `unmarkSpeaker`'s `deleteMany` count was discarded, so a
+  listener the join route refused (weekly listen limit, a block, an
+  invite-only audience, a full room) could call `action: 'leave'` instead
+  and connect anyway, indefinitely, since this path runs none of the join
+  route's gates. Fixed: `unmarkSpeaker` now returns the delete count, and
+  `leaveStage` throws `StageError('not_on_stage', 409, …)` when it's zero
+  before minting anything. `removeFromStage`/`kickFromSpace`/
+  `blockFromSpace` still ignore the count — correctly, since all three are
+  already host-gated (`requireHost`) and act on a `targetIdentity` the host
+  chose, not a self-service path a caller can point at themselves. Any
+  future stage action that mints a token or grants a capability for the
+  *caller themselves* (not host-gated) needs this same "did this caller
+  actually hold the thing they're claiming to give up" check, not just an
+  auth check — being signed in is not the same as being entitled to what
+  the action returns.
+
 ## .github/workflows/ci.yml (dorny/paths-filter on pull_request needs pull-requests: read)
 
 - `dorny/paths-filter` on a `pull_request`-triggered workflow fetches the

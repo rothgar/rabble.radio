@@ -134,6 +134,22 @@ describe('claimWeeklyShowSlot', () => {
     expect([a, b].sort()).toEqual([false, true]);
     expect(sessionsInWindow).toBe(3);
   });
+
+  it('propagates a D1 write failure for a capped plan instead of swallowing it (issue #533)', async () => {
+    mockShowLimitsFor.mockResolvedValueOnce({ maxShowsPerWeek: 3 });
+    mockExecuteRaw.mockRejectedValueOnce(new Error('D1 transient failure'));
+    await expect(claimWeeklyShowSlot('did:plc:a', 'sp1', NOW)).rejects.toThrow(
+      'D1 transient failure'
+    );
+  });
+
+  it('propagates a D1 write failure for an unlimited plan instead of swallowing it (issue #533)', async () => {
+    mockShowLimitsFor.mockResolvedValueOnce({ maxShowsPerWeek: null });
+    mockCreate.mockRejectedValueOnce(new Error('D1 transient failure'));
+    await expect(claimWeeklyShowSlot('did:plc:a', 'sp1', NOW)).rejects.toThrow(
+      'D1 transient failure'
+    );
+  });
 });
 
 describe('weeklyShowLimitMessage', () => {

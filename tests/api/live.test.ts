@@ -383,6 +383,31 @@ describe('POST /api/spaces/[id]/live', () => {
     expect(mockPublishLiveStatus).not.toHaveBeenCalled();
   });
 
+  it('start: refuses with 500 and never marks the show live when the weekly-slot claim fails (issue #533)', async () => {
+    mockGetCurrentUser.mockResolvedValueOnce({
+      did: 'did:plc:host123',
+      handle: 'alice.bsky.social',
+    });
+    mockResolveSpaceForUser.mockResolvedValueOnce({
+      space: makeSpace({ isLive: false }),
+      isHost: true,
+    });
+    // claimWeeklyShowSlot (issue #531) is the one write that counts a fresh
+    // show against the weekly allowance; a failure there must refuse the
+    // start before isLive is ever touched, not let it air uncounted.
+    mockClaimWeeklyShowSlot.mockRejectedValueOnce(new Error('D1 transient failure'));
+
+    const { POST } = await import('@/app/api/spaces/[id]/live/route');
+    const res = await POST(makeRequest({ action: 'start' }), {
+      params: Promise.resolve({ id: 'sp1' }),
+    });
+    expect(res.status).toBe(500);
+    const body = await res.json();
+    expect(body.ok).toBe(false);
+    expect(mockSetSpaceLive).not.toHaveBeenCalled();
+    expect(mockPublishLiveStatus).not.toHaveBeenCalled();
+  });
+
   it('start: re-going live in a session that is still open never checks the weekly cap', async () => {
     mockGetCurrentUser.mockResolvedValueOnce({
       did: 'did:plc:host123',

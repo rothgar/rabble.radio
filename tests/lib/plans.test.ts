@@ -118,11 +118,12 @@ describe('planFor', () => {
 });
 
 describe('PLAN_LIMITS', () => {
-  it('matches the issue #478 table', () => {
+  it('matches the issue #478/#479 table', () => {
     expect(PLAN_LIMITS.free).toEqual({
       maxListeners: 100,
       maxStageSize: 3,
       maxShowMinutes: 75,
+      maxShowsPerWeek: 3,
       canRecord: false,
       hasPodcastFeed: false,
     });
@@ -130,6 +131,7 @@ describe('PLAN_LIMITS', () => {
       maxListeners: 250,
       maxStageSize: 6,
       maxShowMinutes: 120,
+      maxShowsPerWeek: 10,
       canRecord: true,
       hasPodcastFeed: false,
     });
@@ -137,6 +139,7 @@ describe('PLAN_LIMITS', () => {
       maxListeners: null,
       maxStageSize: 6,
       maxShowMinutes: null,
+      maxShowsPerWeek: null,
       canRecord: true,
       hasPodcastFeed: true,
     });
@@ -144,6 +147,7 @@ describe('PLAN_LIMITS', () => {
       maxListeners: null,
       maxStageSize: null,
       maxShowMinutes: null,
+      maxShowsPerWeek: null,
       canRecord: true,
       hasPodcastFeed: true,
     });

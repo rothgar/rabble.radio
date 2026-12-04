@@ -392,7 +392,10 @@
     "scheduleDateRequired": "予約日は必須です。",
     "scheduleDateInvalid": "予約日は無効です。",
     "createFailed": "スペースを作成できませんでした(HTTP {status})。",
-    "unexpectedError": "スペースの作成中に予期しないエラーが発生しました。"
+    "unexpectedError": "スペースの作成中に予期しないエラーが発生しました。",
+    "weeklyShowsLeft": "{count, plural, one {今週はあと # 回配信できます。} other {今週はあと # 回配信できます。}}",
+    "weeklyShowLimitMessage": "今週は{limit}回配信し、プランの上限に達しました。",
+    "weeklyShowLimitNextSlot": "次に配信できるのは{when}です。"
   },
   "ShowDetailsForm": {
     "title": "番組の詳細",

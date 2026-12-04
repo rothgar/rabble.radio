@@ -30,9 +30,18 @@ const state = vi.hoisted(() => ({
 vi.mock('@/lib/metrics', () => ({
   startShowSession: vi.fn(async () => undefined),
   endShowSession: vi.fn(async () => undefined),
+  getOpenSession: vi.fn(async () => null),
   recordJoin: vi.fn(async () => undefined),
   recordLeave: vi.fn(async () => undefined),
   recordStageChange: vi.fn(async () => undefined),
+}));
+
+// Not under test here: the host is nowhere near their weekly show cap in
+// this flow.
+vi.mock('@/lib/weekly-show-limit', () => ({
+  weeklyShowUsage: vi.fn(async () => ({ limit: null, used: 0, resetsAt: null })),
+  atWeeklyShowLimit: () => false,
+  weeklyShowLimitMessage: () => '',
 }));
 
 vi.mock('@/lib/session', () => ({

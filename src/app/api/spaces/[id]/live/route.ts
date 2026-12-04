@@ -30,6 +30,13 @@
 // `endsAt`/`maxShowMinutes` (action: 'start') describe the duration cap
 // (issue #476, src/lib/show-limits.ts); both null when this host is
 // unlimited.
+//
+// A fresh show (action: 'start' with no session already open for this
+// Space) also checks the weekly show allowance (issue #479,
+// src/lib/weekly-show-limit.ts): over the limit, 403
+// `{ ok: false, error: 'weekly_show_limit', message, limit, used, resetsAt }`.
+// Re-going live in a session that's still open never counts as a new show,
+// so it's never refused by this check.
 
 import { NextResponse, type NextRequest } from 'next/server';
 import {
@@ -53,7 +60,7 @@ import {
   startRecording,
 } from '@/lib/livekit';
 import { logger } from '@/lib/logger';
-import { endShowSession, startShowSession } from '@/lib/metrics';
+import { endShowSession, getOpenSession, startShowSession } from '@/lib/metrics';
 import { pushHostFollowersOnAir, pushRemindersOnAir, pushShowFollowersOnAir } from '@/lib/push';
 import { endLiveShow } from '@/lib/live';
 import { isRestrictedAudience, SPACE_AUDIENCE } from '@/lib/audience';
@@ -65,6 +72,7 @@ import {
 } from '@/lib/host-eligibility';
 import { showLimitsFor } from '@/lib/show-limits';
 import { canUsePaidFeatures, PAID_FEATURE_MESSAGES, PLAN_REQUIRED } from '@/lib/paid-features';
+import { atWeeklyShowLimit, weeklyShowLimitMessage, weeklyShowUsage } from '@/lib/weekly-show-limit';
 
 export const dynamic = 'force-dynamic';
 export const runtime = 'nodejs';
@@ -152,6 +160,22 @@ export async function POST(
       // (checked on create/reopen/PATCH) has to be checked here too.
       if (isRestrictedAudience(space.audience) && !(await canUsePaidFeatures(user))) {
         return jsonError(403, PLAN_REQUIRED, PAID_FEATURE_MESSAGES.audience, { ok: false });
+      }
+
+      // Weekly show allowance (issue #479): only a fresh show costs it —
+      // re-going live in a session that's still open isn't a new show
+      // (startShowSession below is idempotent and would simply return it).
+      const alreadyOpen = await getOpenSession(space.id);
+      if (!alreadyOpen) {
+        const usage = await weeklyShowUsage(user.did);
+        if (atWeeklyShowLimit(usage)) {
+          return jsonError(403, 'weekly_show_limit', weeklyShowLimitMessage(usage), {
+            ok: false,
+            limit: usage.limit,
+            used: usage.used,
+            resetsAt: usage.resetsAt,
+          });
+        }
       }
 
       const updated = await setSpaceLive(space.id, true);

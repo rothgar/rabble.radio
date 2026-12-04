@@ -435,7 +435,8 @@ class ModelsTest {
 
     private val fullMeJson = """{"id":"user-1","did":"did:plc:abc","handle":"alice.bsky.social","displayName":"Alice","avatarUrl":"https://example.com/a.png","isAdmin":true,
         "followingFeedUrl":"https://rabble.radio/podcast/following/tok123/feed.xml",
-        "episodes":[{"replay":{"recordingId":"rec-1","audioUrl":"/replays/rec-1.m4a"},"showId":"space-1","showTitle":"The Daily Show"}]}"""
+        "episodes":[{"replay":{"recordingId":"rec-1","audioUrl":"/replays/rec-1.m4a"},"showId":"space-1","showTitle":"The Daily Show"}],
+        "hostEligibility":{"eligible":false,"followers":42,"follows":18,"minFollowers":100,"minFollows":20}}"""
 
     @Test
     fun `Me parses a full payload`() {
@@ -451,6 +452,17 @@ class ModelsTest {
         assertEquals("rec-1", me.episodes[0].replay.recordingId)
         assertEquals("space-1", me.episodes[0].showId)
         assertEquals("The Daily Show", me.episodes[0].showTitle)
+        assertEquals(false, me.hostEligibility.eligible)
+        assertEquals(42, me.hostEligibility.followers)
+        assertEquals(18, me.hostEligibility.follows)
+        assertEquals(100, me.hostEligibility.minFollowers)
+        assertEquals(20, me.hostEligibility.minFollows)
+    }
+
+    @Test
+    fun `Me defaults a missing hostEligibility to eligible`() {
+        val o = JSONObject(fullMeJson).apply { remove("hostEligibility") }
+        assertEquals(HostEligibility(), Me.fromJson(o).hostEligibility)
     }
 
     @Test
@@ -487,6 +499,28 @@ class ModelsTest {
     fun `Me defaults a missing episodes to an empty list`() {
         val o = JSONObject(fullMeJson).apply { remove("episodes") }
         assertTrue(Me.fromJson(o).episodes.isEmpty())
+    }
+
+    // HostEligibility
+
+    @Test
+    fun `HostEligibility defaults a missing object to eligible`() {
+        assertEquals(HostEligibility(), HostEligibility.fromJson(null))
+    }
+
+    @Test
+    fun `HostEligibility defaults missing fields`() {
+        val eligibility = HostEligibility.fromJson(JSONObject("{}"))
+        assertEquals(HostEligibility(), eligibility)
+    }
+
+    @Test
+    fun `HostEligibility formats the ineligible message like the web copy`() {
+        val eligibility = HostEligibility(eligible = false, followers = 42, follows = 18, minFollowers = 100, minFollows = 20)
+        assertEquals(
+            "Hosting needs 100 followers and 20 follows on Bluesky; you have 42 and 18.",
+            eligibility.ineligibleMessage(),
+        )
     }
 
     // FollowingFeedEpisode

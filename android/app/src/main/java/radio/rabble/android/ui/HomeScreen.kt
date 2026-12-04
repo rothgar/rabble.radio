@@ -60,6 +60,7 @@ import kotlinx.coroutines.launch
 import radio.rabble.android.R
 import radio.rabble.android.Tags
 import radio.rabble.android.data.Diagnostics
+import radio.rabble.android.data.HostEligibility
 import radio.rabble.android.data.Me
 import radio.rabble.android.data.RabbleApi
 import radio.rabble.android.data.SessionStore
@@ -185,6 +186,7 @@ fun HomeScreen(
                 api = api,
                 signedIn = me != null,
                 viewerDid = me?.did,
+                hostEligibility = me?.hostEligibility,
                 starting = starting,
                 startError = startError,
                 padding = padding,
@@ -210,6 +212,7 @@ private fun HomeContent(
     api: RabbleApi,
     signedIn: Boolean,
     viewerDid: String?,
+    hostEligibility: HostEligibility?,
     starting: Boolean,
     startError: String?,
     padding: PaddingValues,
@@ -291,7 +294,7 @@ private fun HomeContent(
             }
         }
         item(span = { GridItemSpan(maxLineSpan) }) {
-            StartShowCard(signedIn, starting, startError, onStartShow, onLogin)
+            StartShowCard(signedIn, hostEligibility, starting, startError, onStartShow, onLogin)
         }
         if (shows.isEmpty()) {
             item(span = { GridItemSpan(maxLineSpan) }) {
@@ -370,6 +373,7 @@ private fun SearchField(query: String, onQueryChange: (String) -> Unit) {
 @Composable
 private fun StartShowCard(
     signedIn: Boolean,
+    hostEligibility: HostEligibility?,
     starting: Boolean,
     error: String?,
     onStart: (String?) -> Unit,
@@ -384,17 +388,21 @@ private fun StartShowCard(
                 color = RabbleColors.TextSecondary,
                 style = MaterialTheme.typography.bodySmall,
             )
-            if (signedIn) {
+            if (signedIn && hostEligibility?.eligible == false) {
+                // The requirement, in place of the form: same copy as web's
+                // /stations/new (issue #475/#489).
+                Text(hostEligibility.ineligibleMessage(), color = RabbleColors.LiveText, style = MaterialTheme.typography.bodySmall)
+            } else if (signedIn) {
                 Button(onClick = { onStart(null) }, enabled = !starting, modifier = Modifier.fillMaxWidth().height(48.dp)) {
                     // The show exists and the studio is opening: signal-out, once.
                     SignalMark(moment = if (starting) SignalMoment.Out else SignalMoment.Quiet, size = 18.dp)
                     Spacer(Modifier.width(8.dp))
                     Text(if (starting) stringResource(R.string.action_starting_ellipsis) else stringResource(R.string.action_start_a_show))
                 }
+                error?.let { Text(it, color = RabbleColors.LiveText, style = MaterialTheme.typography.bodySmall) }
             } else {
                 OutlinedButton(onClick = onLogin, modifier = Modifier.fillMaxWidth().height(48.dp)) { Text(stringResource(R.string.home_sign_in_to_start)) }
             }
-            error?.let { Text(it, color = RabbleColors.LiveText, style = MaterialTheme.typography.bodySmall) }
         }
     }
 }

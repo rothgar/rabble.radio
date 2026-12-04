@@ -11,6 +11,10 @@
 // play replays from this JSON instead of parsing the feed's XML). The feed
 // token (src/lib/feed-token.ts) stays off the shared PublicUser type; only
 // this route's body exposes it, as `followingFeedUrl`.
+//
+// `paidFeatures` (src/lib/paid-features.ts) tells the mobile create screen
+// whether scheduling and restricted audiences unlock, before any show
+// exists to carry GET /api/spaces/[id]'s host-only `hostPaidFeatures`.
 
 import { NextResponse } from 'next/server';
 import { prisma } from '@/lib/db';
@@ -22,6 +26,7 @@ import { getPublishedEpisodesForFollowedHosts } from '@/lib/recording';
 import { toPublicReplay } from '@/lib/space-extras';
 import { defaultPublicOrigin } from '@/lib/spaces';
 import { checkHostEligibility, MIN_FOLLOWERS, MIN_FOLLOWS } from '@/lib/host-eligibility';
+import { canUsePaidFeatures } from '@/lib/paid-features';
 import type { FollowingFeedEpisode, MeResponse } from '@/types';
 
 export const dynamic = 'force-dynamic';
@@ -45,13 +50,17 @@ export async function GET(): Promise<NextResponse<MeResponse | { error: string }
   // account's stored cookie renews itself through this call).
   await renewSessionIfStale();
 
-  const [followingFeedToken, hostDids, eligibility] = await Promise.all([
+  const [followingFeedToken, hostDids, eligibility, paidFeatures] = await Promise.all([
     getOrCreateFollowingFeedToken(did),
     getAllFollowedHostDids(did),
     // Display only: a lookup failure here shows the create flow rather than
     // a false "ineligible" (the actual create/go-live routes re-check and
     // fail closed/open on their own terms).
     checkHostEligibility(user, { failOpen: true }),
+    // Same fail-closed-to-locked tolerance as GET /api/spaces/[id]'s
+    // hostPaidFeatures: a lookup failure shows the free, locked UI, never a
+    // false unlock.
+    canUsePaidFeatures(user).catch(() => false),
   ]);
   const publishedEpisodes = await getPublishedEpisodesForFollowedHosts(hostDids);
   const episodes: FollowingFeedEpisode[] = publishedEpisodes.map((e) => ({
@@ -77,6 +86,7 @@ export async function GET(): Promise<NextResponse<MeResponse | { error: string }
       minFollowers: MIN_FOLLOWERS,
       minFollows: MIN_FOLLOWS,
     },
+    paidFeatures,
   };
   return NextResponse.json(body, { status: 200 });
 }

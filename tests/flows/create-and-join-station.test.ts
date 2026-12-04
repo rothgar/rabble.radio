@@ -165,6 +165,7 @@ vi.mock('@/lib/livekit', () => ({
   getLiveKitClient: vi.fn(() => ({})),
   getRoomAudienceSummary: vi.fn(async () => ({ signedInListeners: 0, anonymousIdentities: [] })),
   getRoomListenerIdentities: vi.fn(async () => [] as string[]),
+  getRoomSpeakerIdentities: vi.fn(async () => [] as string[]),
   generateToken: vi.fn(
     async (input: { room: string; identity: string; role: string }) => ({
       token: `tok-${input.role}-${input.identity}`,

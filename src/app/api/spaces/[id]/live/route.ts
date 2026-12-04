@@ -41,7 +41,9 @@
 // `action: 'start'` also backfills the weekly listen limit (issue #480) for
 // anyone already in the room from the pre-show hold: their original join
 // call hit recordJoin before a session existed to record against, so it
-// no-opped silently.
+// no-opped silently. The same backfill covers the stage (issue #539): a
+// co-host, invited speaker, or the host already in the room gets a
+// ShowParticipation row with role 'speaker'/'host' instead of none at all.
 
 import { NextResponse, type NextRequest } from 'next/server';
 import {
@@ -61,6 +63,7 @@ import {
 import {
   broadcastRoomData,
   getRoomListenerIdentities,
+  getRoomSpeakerIdentities,
   roomNameForSpace,
   setAudienceSubscriptions,
   startRecording,
@@ -243,6 +246,23 @@ export async function POST(
       if (preShowListeners) {
         await Promise.all(
           preShowListeners.map((identity) => recordJoin({ spaceId: space.id, identity, role: 'listener' }))
+        );
+      }
+
+      // Same backfill for the stage (issue #539): a co-host, invited
+      // speaker, or the host themself already in the room from the
+      // pre-show hold has the same no-op gap, so their stage time never
+      // reaches hostedSeconds/listener aggregation in endShowSession.
+      const preShowSpeakers = await getRoomSpeakerIdentities(roomName);
+      if (preShowSpeakers) {
+        await Promise.all(
+          preShowSpeakers.map((identity) =>
+            recordJoin({
+              spaceId: space.id,
+              identity,
+              role: identity === user.did ? 'host' : 'speaker',
+            })
+          )
         );
       }
 

@@ -424,9 +424,10 @@ export interface ListenWindowUsage {
    * identity hosted) within the window, in seconds, including a
    * still-open `listenSince` stretch counted up to `now`. */
   secondsUsed: number;
-  /** `joinedAt` of the oldest participation row counted above, or null when
-   * none fall in the window. Used to tell a caller when some of that usage
-   * ages back out of a rolling window. */
+  /** `joinedAt` of the oldest participation row counted above, clipped to
+   * `since` for a row that was already open before the window started, or
+   * null when none fall in the window. Used to tell a caller when some of
+   * that usage ages back out of a rolling window. */
   oldestJoinedAt: Date | null;
 }
 
@@ -446,17 +447,21 @@ export async function getListenWindowUsage(
   const rows = await prisma.showParticipation.findMany({
     where: {
       identity,
-      joinedAt: { gte: since },
+      OR: [{ leftAt: null }, { leftAt: { gte: since } }],
       session: { hostDid: { not: identity } },
     },
     select: { listenSeconds: true, listenSince: true, joinedAt: true },
     orderBy: { joinedAt: 'asc' },
   });
-  const secondsUsed = rows.reduce(
-    (sum, r) => sum + r.listenSeconds + secondsBetween(r.listenSince, now),
-    0
-  );
-  return { secondsUsed, oldestJoinedAt: rows[0]?.joinedAt ?? null };
+  let secondsUsed = 0;
+  let oldestJoinedAt: Date | null = null;
+  for (const r of rows) {
+    const openSince = r.listenSince && r.listenSince < since ? since : r.listenSince;
+    secondsUsed += r.listenSeconds + secondsBetween(openSince, now);
+    const effectiveJoinedAt = r.joinedAt < since ? since : r.joinedAt;
+    if (oldestJoinedAt === null || effectiveJoinedAt < oldestJoinedAt) oldestJoinedAt = effectiveJoinedAt;
+  }
+  return { secondsUsed, oldestJoinedAt };
 }
 
 /**

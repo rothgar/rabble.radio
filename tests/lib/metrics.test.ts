@@ -733,7 +733,7 @@ describe('getListenWindowUsage (issue #480)', () => {
       expect.objectContaining({
         where: {
           identity: 'did:plc:host',
-          joinedAt: { gte: T0 },
+          OR: [{ leftAt: null }, { leftAt: { gte: T0 } }],
           session: { hostDid: { not: 'did:plc:host' } },
         },
       })
@@ -747,13 +747,36 @@ describe('getListenWindowUsage (issue #480)', () => {
     expect(out).toEqual({ secondsUsed: 0, oldestJoinedAt: null });
   });
 
-  it('passes the window edge straight through as the query bound (joinedAt >= since)', async () => {
+  it('passes the window edge straight through as the query bound (leftAt gte since)', async () => {
     const { getListenWindowUsage } = await import('@/lib/metrics');
     m.partFindMany.mockResolvedValueOnce([]);
     const since = at(-60);
     await getListenWindowUsage('did:plc:listener', since, at(0));
     expect(m.partFindMany).toHaveBeenCalledWith(
-      expect.objectContaining({ where: expect.objectContaining({ joinedAt: { gte: since } }) })
+      expect.objectContaining({
+        where: expect.objectContaining({ OR: [{ leftAt: null }, { leftAt: { gte: since } }] }),
+      })
     );
+  });
+
+  it('still meters a listener whose session is older than the window but who is listening now (issue #542)', async () => {
+    const { getListenWindowUsage } = await import('@/lib/metrics');
+    const since = at(-7 * 24 * 3600);
+    m.partFindMany.mockResolvedValueOnce([
+      { listenSeconds: 0, listenSince: at(-3600), joinedAt: at(-10 * 24 * 3600) },
+    ]);
+    const out = await getListenWindowUsage('did:plc:bob', since, at(0));
+    expect(out.secondsUsed).toBe(3600); // the last hour, not zero
+  });
+
+  it('clips an open stretch that started before the window to the window edge (issue #542)', async () => {
+    const { getListenWindowUsage } = await import('@/lib/metrics');
+    const since = at(-7 * 24 * 3600);
+    m.partFindMany.mockResolvedValueOnce([
+      { listenSeconds: 0, listenSince: at(-10 * 24 * 3600), joinedAt: at(-10 * 24 * 3600) },
+    ]);
+    const out = await getListenWindowUsage('did:plc:bob', since, at(0));
+    expect(out.secondsUsed).toBe(7 * 24 * 3600); // clipped to the window, not the full 10 days
+    expect(out.oldestJoinedAt).toEqual(since); // resetsAt anchors to the window edge, not the real join
   });
 });

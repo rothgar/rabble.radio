@@ -3113,6 +3113,61 @@
           }
         }
       }
+    },
+    "Leave %@?": {
+      "extractionState": "manual",
+      "localizations": {
+        "ja": {
+          "stringUnit": {
+            "state": "needs_review",
+            "value": "%@を退出しますか？"
+          }
+        }
+      }
+    },
+    "You're the last one on stage. Joining %@ will end this show.": {
+      "extractionState": "manual",
+      "localizations": {
+        "ja": {
+          "stringUnit": {
+            "state": "needs_review",
+            "value": "あなたはステージにいる最後の一人です。%@に参加すると、この番組は終了します。"
+          }
+        }
+      }
+    },
+    "Joining %@ means leaving this show. It stays open, and you can come back from your shows list.": {
+      "extractionState": "manual",
+      "localizations": {
+        "ja": {
+          "stringUnit": {
+            "state": "needs_review",
+            "value": "%@に参加すると、この番組から離れます。番組は終了しないので、番組一覧から戻ることができます。"
+          }
+        }
+      }
+    },
+    "Audio paused — a call or another app took over.": {
+      "extractionState": "manual",
+      "localizations": {
+        "ja": {
+          "stringUnit": {
+            "state": "needs_review",
+            "value": "音声が一時停止しました — 通話または他のアプリが音声を使用しています。"
+          }
+        }
+      }
+    },
+    "Rabble": {
+      "extractionState": "manual",
+      "localizations": {
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Rabble"
+          }
+        }
+      }
     }
   },
   "version": "1.0"

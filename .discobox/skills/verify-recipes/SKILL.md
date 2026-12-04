@@ -344,6 +344,38 @@ to confirm the job would actually fail the way the workflow intends).
   resolve" for a plugin, check `~/.gradle/gradle.properties` exists (pre-harness
   writes it) before anything else.
 
+  **`10.0.2.2` can be refused** (`Failed to connect to /10.0.2.2:3000`, even
+  though `adb shell ping 10.0.2.2` succeeds) in some boxes' networking: TCP to
+  the host loopback through the emulator's user-mode gateway doesn't reach the
+  `web`/`livekit` boot services, while `adb reverse tcp:3000 tcp:3000` (and
+  `tcp:7880 tcp:7880` for LiveKit) does. That needs the app pointed at
+  `http://127.0.0.1:3000` (`-PrabbleBaseUrl=http://127.0.0.1:3000`) and
+  `127.0.0.1` added to `network_security_config.xml`'s cleartext domains —
+  **a verification-only edit**: revert it (`git checkout --
+  android/app/src/main/res/xml/network_security_config.xml`) before finishing,
+  never commit it alongside a product change.
+
+  **Signing in without Bluesky login**: `LoginScreen.kt` shares its session
+  cookie through the WebView's `CookieManager`, and its WebView is
+  remote-debuggable over CDP with no extra setup — the app never calls
+  `WebView.setWebContentsDebuggingEnabled`, but that call is only needed for a
+  non-debuggable build; `android.debuggable` is true by default for Gradle's
+  `debug` build type (this `app/build.gradle.kts` doesn't override it), and a
+  debuggable app's WebViews are debuggable automatically. Forward the right
+  `webview_devtools_remote_<pid>` socket (`adb shell pidof radio.rabble.android`
+  first — other apps' WebViews show up on the same `adb shell cat
+  /proc/net/unix | grep webview_devtools` listing and answer on `/json/list`
+  with their own package name, not `radio.rabble.android`): `adb forward
+  tcp:9333 localabstract:webview_devtools_remote_<pid>`, open the login screen
+  so the WebView exists, read its page id from `curl -s
+  http://127.0.0.1:9333/json/list`, then over that page's `webSocketDebuggerUrl`
+  send `Network.setCookie` with the seal from this file's "What needs a
+  logged-in user" section (`name: bs_spaces_session`, `domain: 127.0.0.1`,
+  `httpOnly: true` — CDP sets it regardless of `document.cookie`'s own
+  restriction) and `Page.navigate` to any non-`/login` URL on the same origin;
+  `LoginScreen`'s `finishIfSignedIn` detects the cookie and returns to the
+  signed-in app for real, no code change needed.
+
   A release
   build needs a throwaway keystore to exercise `signingConfigs.release`:
   `keytool -genkeypair -v -keystore /tmp/t.keystore -alias t -keyalg RSA

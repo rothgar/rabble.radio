@@ -52,6 +52,7 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.Search
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.async
@@ -169,7 +170,7 @@ fun HomeScreen(
                         TextButton(onClick = onOpenMe, modifier = Modifier.height(44.dp)) {
                             Avatar(user.displayName ?: user.handle, user.avatarUrl, 24)
                             Spacer(Modifier.width(8.dp))
-                            Text("@${user.handle}")
+                            Text("@${user.handle}", maxLines = 1, overflow = TextOverflow.Ellipsis)
                         }
                     } else {
                         TextButton(onClick = onLogin, modifier = Modifier.height(44.dp)) { Text(stringResource(R.string.action_sign_in)) }

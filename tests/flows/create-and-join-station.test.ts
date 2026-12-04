@@ -162,6 +162,7 @@ vi.mock('@/lib/livekit', () => ({
     token: 'tok-host',
     wsUrl: 'wss://rabble-livekit.example',
   })),
+  getRoomListenerCheck: vi.fn(async () => ({ listenerCount: 0, alreadyPresent: false })),
   roomNameForSpace: (id: string) => `space-${id}`,
   startRecording: vi.fn(async () => null),
   stopRecording: vi.fn(async () => false),

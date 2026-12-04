@@ -3,12 +3,22 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { NextRequest } from 'next/server';
 
-const { mockGetCurrentUser, mockIsAdmin, mockBanUser, mockUnbanUser, mockKickFromPlatform } = vi.hoisted(() => ({
+const {
+  mockGetCurrentUser,
+  mockIsAdmin,
+  mockBanUser,
+  mockUnbanUser,
+  mockKickFromPlatform,
+  mockSetShowLimits,
+  mockClearShowLimits,
+} = vi.hoisted(() => ({
   mockGetCurrentUser: vi.fn(),
   mockIsAdmin: vi.fn(),
   mockBanUser: vi.fn(),
   mockUnbanUser: vi.fn(),
   mockKickFromPlatform: vi.fn(),
+  mockSetShowLimits: vi.fn(),
+  mockClearShowLimits: vi.fn(),
 }));
 
 vi.mock('@/lib/session', () => ({ getCurrentUser: mockGetCurrentUser }));
@@ -20,6 +30,8 @@ vi.mock('@/lib/admin', async () => {
     banUser: mockBanUser,
     unbanUser: mockUnbanUser,
     kickFromPlatform: mockKickFromPlatform,
+    setShowLimits: mockSetShowLimits,
+    clearShowLimits: mockClearShowLimits,
   };
 });
 
@@ -109,6 +121,81 @@ describe('POST /api/admin/users', () => {
 
   it('rejects a non-JSON body', async () => {
     const res = await post('not json');
+    expect(res.status).toBe(400);
+  });
+
+  it('gifts a host show limits', async () => {
+    mockSetShowLimits.mockResolvedValueOnce({
+      did: 'did:plc:a',
+      handle: 'alice.test',
+      displayName: null,
+      createdAt: new Date('2026-11-01T00:00:00Z'),
+      bannedAt: null,
+      banReason: null,
+      maxListeners: 1000,
+      maxShowMinutes: 180,
+      limitsUntil: new Date('2026-12-11T00:00:00Z'),
+    });
+    const res = await post({
+      did: 'did:plc:a',
+      action: 'set-limits',
+      maxListeners: 1000,
+      maxShowMinutes: 180,
+      limitsUntil: '2026-12-11T00:00:00.000Z',
+    });
+    expect(res.status).toBe(200);
+    expect(mockSetShowLimits).toHaveBeenCalledWith('did:plc:a', {
+      maxListeners: 1000,
+      maxShowMinutes: 180,
+      limitsUntil: new Date('2026-12-11T00:00:00.000Z'),
+    });
+    const body = await res.json();
+    expect(body.user.maxListeners).toBe(1000);
+    expect(body.user.limitsUntil).toBe('2026-12-11T00:00:00.000Z');
+  });
+
+  it('gifting with no expiry sends a null limitsUntil', async () => {
+    mockSetShowLimits.mockResolvedValueOnce({
+      did: 'did:plc:a',
+      handle: 'alice.test',
+      displayName: null,
+      createdAt: new Date('2026-11-01T00:00:00Z'),
+      bannedAt: null,
+      banReason: null,
+      maxListeners: 1000,
+      maxShowMinutes: null,
+      limitsUntil: null,
+    });
+    await post({ did: 'did:plc:a', action: 'set-limits', maxListeners: 1000 });
+    expect(mockSetShowLimits).toHaveBeenCalledWith('did:plc:a', {
+      maxListeners: 1000,
+      maxShowMinutes: undefined,
+      limitsUntil: null,
+    });
+  });
+
+  it('clears a host gift', async () => {
+    mockClearShowLimits.mockResolvedValueOnce({
+      did: 'did:plc:a',
+      handle: 'alice.test',
+      displayName: null,
+      createdAt: new Date('2026-11-01T00:00:00Z'),
+      bannedAt: null,
+      banReason: null,
+      maxListeners: null,
+      maxShowMinutes: null,
+      limitsUntil: null,
+    });
+    const res = await post({ did: 'did:plc:a', action: 'clear-limits' });
+    expect(res.status).toBe(200);
+    expect(mockClearShowLimits).toHaveBeenCalledWith('did:plc:a');
+    expect(mockSetShowLimits).not.toHaveBeenCalled();
+  });
+
+  it('turns a validation error from setShowLimits into a 400', async () => {
+    const { AdminActionError } = await import('@/lib/admin');
+    mockSetShowLimits.mockRejectedValueOnce(new AdminActionError('maxListeners must be an integer between 1 and 1000.'));
+    const res = await post({ did: 'did:plc:a', action: 'set-limits', maxListeners: 5000 });
     expect(res.status).toBe(400);
   });
 });

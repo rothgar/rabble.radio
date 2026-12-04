@@ -16,6 +16,9 @@ vi.mock('@/lib/metrics', () => ({
 }));
 
 vi.mock('@/lib/db', () => ({ prisma: {} }));
+vi.mock('@/lib/show-limits', () => ({
+  showLimitsFor: vi.fn(async () => ({ maxListeners: 100, maxShowMinutes: 75 })),
+}));
 import { NextRequest } from 'next/server';
 
 const {

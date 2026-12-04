@@ -275,6 +275,13 @@ export interface RoomParticipantSummary {
   listeners: number;
 }
 
+export interface RoomListenerCheck {
+  /** Current listen-only (non-publishing) participant count. */
+  listenerCount: number;
+  /** True when `identity` already holds a presence in the room. */
+  alreadyPresent: boolean;
+}
+
 /**
  * Return a breakdown of a room's participants by role, or `null` if the
  * LiveKit server could not be reached. A speaker is a participant with
@@ -354,6 +361,39 @@ export async function getRoomAudienceSummary(roomName: string): Promise<RoomAudi
   }
 }
 
+/**
+ * Listener count plus whether `identity` already holds a presence in the
+ * room, in one LiveKit call — used by the join route's listener cap
+ * (issue #476): a reconnecting listener is always readmitted regardless of
+ * the count, so the cap check needs both numbers together. Returns `null`
+ * if LiveKit could not be reached; callers fail open on that.
+ */
+export async function getRoomListenerCheck(
+  roomName: string,
+  identity: string
+): Promise<RoomListenerCheck | null> {
+  try {
+    const client = getLiveKitClient();
+    const rooms = await client.listRooms([roomName]);
+    if (!rooms.some((r) => r.name === roomName)) {
+      return { listenerCount: 0, alreadyPresent: false };
+    }
+    const participants = await client.listParticipants(roomName);
+    let listenerCount = 0;
+    let alreadyPresent = false;
+    for (const p of participants) {
+      const perms = (p.permission ?? {}) as { canPublish?: boolean };
+      if (perms.canPublish !== true) listenerCount++;
+      if (p.identity === identity) alreadyPresent = true;
+    }
+    return { listenerCount, alreadyPresent };
+  } catch (err) {
+    if (isRoomNotFound(err)) return { listenerCount: 0, alreadyPresent: false };
+    logger.warn('livekit.listener_check.failed', { roomName, err: serializeError(err) });
+    return null;
+  }
+}
+
 /** True for LiveKit's twirp `not_found` ("requested room does not exist"). */
 function isRoomNotFound(err: unknown): boolean {
   const e = err as { code?: unknown; status?: unknown; message?: unknown } | null;
@@ -361,6 +401,15 @@ function isRoomNotFound(err: unknown): boolean {
   if (e.code === 'not_found' || e.status === 404) return true;
   return typeof e.message === 'string' && /room does not exist/i.test(e.message);
 }
+
+/**
+ * LiveKit's own room cap, set well above the default listener limit (issue
+ * #476, src/lib/show-limits.ts) so it never cuts a join off before the
+ * join route's own `show_full` check does. An admin's gifted
+ * `maxListeners` override is validated against this same ceiling
+ * (src/lib/admin.ts#setShowLimits).
+ */
+export const ROOM_MAX_PARTICIPANTS = 1000;
 
 /**
  * Idempotently create a LiveKit room. If the room already exists this is a
@@ -376,7 +425,7 @@ export async function createRoom(spaceId: string): Promise<void> {
       name,
       emptyTimeout: 60 * 30, // 30 min after last participant leaves
       departureTimeout: 60 * 5, // 5 min grace for re-joins
-      maxParticipants: 500,
+      maxParticipants: ROOM_MAX_PARTICIPANTS,
     });
   } catch (err) {
     // ALREADY_EXISTS is fine — the room is already there. Anything else

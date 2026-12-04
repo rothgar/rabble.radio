@@ -162,6 +162,7 @@ class ShowScreenTest {
         showId: String,
         role: String = "host",
         onAir: Boolean = false,
+        scheduled: Boolean = false,
         members: List<RoomMember> = emptyList(),
         anonymousListeners: Int = 0,
     ) = RoomState.Connected(
@@ -175,6 +176,7 @@ class ShowScreenTest {
             handle = "host",
         ),
         onAir = onAir,
+        scheduled = scheduled,
         members = members,
         anonymousListeners = anonymousListeners,
     )
@@ -210,10 +212,11 @@ class ShowScreenTest {
     }
 
     @Test
-    fun `isLastOnStage is true only on air with no one else sharing the stage`() {
+    fun `isLastOnStage is true whether on air or off, as long as the show is not scheduled and no one else shares the stage`() {
         val host = member("host", isHost = true, onStage = true)
         assertTrue(isLastOnStage(connected(showId = "A", onAir = true, members = listOf(host))))
-        assertFalse(isLastOnStage(connected(showId = "A", onAir = false, members = listOf(host))))
+        assertTrue(isLastOnStage(connected(showId = "A", onAir = false, members = listOf(host))))
+        assertFalse(isLastOnStage(connected(showId = "A", onAir = false, scheduled = true, members = listOf(host))))
         assertFalse(
             isLastOnStage(
                 connected(showId = "A", onAir = true, members = listOf(host, member("guest", isHost = false, onStage = true)))

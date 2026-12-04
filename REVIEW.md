@@ -1702,3 +1702,18 @@ to edge.
   prompt) to join their next show muted again despite having just chosen
   to unmute. Any future deliberate-mic-state-change path on either platform
   needs the same write, not just the one that looks like "the toggle".
+
+## android/.../ui/ShowScreen.kt + RoomHolder.kt, ios/.../ShowModel.swift ("last one on stage" mirrors the web's `!scheduled`, not an aired-before check)
+
+- Issue #464 matched the web's `lastOnStage` (`SpaceRoom.tsx`:
+  `!scheduled && localOnStage && speakers.length <= 1`) by excluding only a
+  still-`scheduled` show, not by checking whether the show has aired
+  before — review round 1 (`reviewer`) caught a first draft that instead
+  latched an `everAired` flag (on air, or had a session before), which
+  under-warns for a show that is off air, non-scheduled, and has never
+  aired: the LiveKit webhook deletes that show once its last speaker
+  leaves (`webhook/route.ts`), the same as the web does, but the aired-before
+  proxy said it "stays open". `(!scheduled)` is correct here only because a
+  `scheduled` show can never have aired — `scheduledAt` is set once at
+  creation with no reschedule path. A future reschedule feature breaking
+  that invariant needs this condition revisited on all three clients.

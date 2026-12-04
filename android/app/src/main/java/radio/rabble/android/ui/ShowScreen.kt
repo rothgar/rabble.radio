@@ -160,16 +160,22 @@ internal fun offAirPromptFor(status: String): OffAirPrompt = when (status) {
 internal fun shouldConfirmShowSwitch(holderRoom: RoomState, targetShowId: String): Boolean =
     holderRoom is RoomState.Connected && holderRoom.join.role == "host" && holderRoom.showId != targetShowId
 
-/** Whether the connected show is on air with no one else on stage — leaving it would take it off air. */
+/**
+ * Whether no one but us is left on stage in a show the LiveKit webhook would
+ * act on if we left — live, or off air (whether or not it ever aired): only
+ * a still-`scheduled` show is excluded, since the webhook never ends or
+ * deletes one before its start time (issue #429, #462). Mirrors the web's
+ * own `lastOnStage` (`SpaceRoom.tsx`), which likewise drops the on-air gate
+ * and keeps only the `scheduled` one.
+ */
 internal fun isLastOnStage(holderRoom: RoomState): Boolean =
-    holderRoom is RoomState.Connected && holderRoom.onAir && holderRoom.members.count { it.onStage } <= 1
+    holderRoom is RoomState.Connected && !holderRoom.scheduled && holderRoom.members.count { it.onStage } <= 1
 
 /**
  * Whether leaving now deletes [show] instead of leaving it open to come back
  * to: it has never gone on air (no session yet, and not `scheduled`, mirroring
  * the LiveKit webhook's own delete condition from issue #429) and the host is
- * the only one in the room. Takes precedence over [isLastOnStage], which only
- * applies to a show that is currently live.
+ * the only one in the room. Takes precedence over [isLastOnStage].
  */
 internal fun deletesShowOnLeave(holderRoom: RoomState, show: Show?): Boolean =
     holderRoom is RoomState.Connected &&
@@ -209,6 +215,8 @@ sealed interface RoomState {
         val anonymousListeners: Int = 0,
         val micOn: Boolean = false,
         val onAir: Boolean = false,
+        /** Before its scheduled start time; flips false for good once the show goes live, since nothing reschedules one back (issue #464). */
+        val scheduled: Boolean = false,
         val stageBusy: Boolean = false,
         val notice: String? = null,
         /** Someone other than us is publishing audio (so pre-show music should yield). */
@@ -425,6 +433,7 @@ fun ShowScreen(app: RabbleApp, showId: String, sessionVersion: Int, onLogin: () 
             hostName = hostDisplayName(show?.host, context.getString(R.string.show_host_fallback)),
             hostDid = show?.host?.did,
             showIsLive = show?.isLive ?: false,
+            showScheduled = show?.status == "scheduled",
             requestMicPermission = ::requestMicPermission,
         )
     }
@@ -542,7 +551,7 @@ fun ShowScreen(app: RabbleApp, showId: String, sessionVersion: Int, onLogin: () 
     // Audience leaves quietly; the stage is warned when they are the last one and leaving ends the show.
     val connectedRoom = room as? RoomState.Connected
     val selfOnStage = connectedRoom != null && connectedRoom.join.role != "audience"
-    val lastOnStage = connectedRoom != null && connectedRoom.onAir && selfOnStage && connectedRoom.members.count { it.onStage } <= 1
+    val lastOnStage = connectedRoom != null && !connectedRoom.scheduled && selfOnStage && connectedRoom.members.count { it.onStage } <= 1
     val leaveDeletesShow = deletesShowOnLeave(room, (state as? ShowState.Ready)?.show)
 
     if (editing) {

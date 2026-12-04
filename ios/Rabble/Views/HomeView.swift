@@ -80,7 +80,7 @@ struct HomeView: View {
         } message: {
             if let pending = nav.pendingShowSwitch {
                 Text(pending.lastOnStage
-                     ? "You're the last one on stage. Joining \(pending.targetTitle) will take this show off air."
+                     ? "You're the last one on stage. Joining \(pending.targetTitle) will end this show."
                      : "Joining \(pending.targetTitle) means leaving this show. It stays open, and you can come back from your shows list.")
             }
         }

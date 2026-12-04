@@ -265,6 +265,7 @@ class RoomHolder(private val app: RabbleApp) {
         hostName: String,
         hostDid: String?,
         showIsLive: Boolean,
+        showScheduled: Boolean,
         requestMicPermission: () -> Unit,
     ) {
         // One application-wide session (issue #398): joining a different
@@ -290,7 +291,7 @@ class RoomHolder(private val app: RabbleApp) {
                 // #449) stays muted here too: no permission prompt either,
                 // since nothing is about to auto-enable.
                 if (onStage && MicPreference.isEnabled(app) && !hasMicPermission()) requestMicPermission()
-                connectWith(showId, join, enableMic = onStage, showIsLive = showIsLive)
+                connectWith(showId, join, enableMic = onStage, showIsLive = showIsLive, showScheduled = showScheduled)
                 startStagePoll(showId)
             } catch (e: ApiException) {
                 _state.value = RoomState.Failed(showId, e.message ?: e.code)
@@ -384,7 +385,7 @@ class RoomHolder(private val app: RabbleApp) {
                     val autoEnableMic = goingOnStage && action != "accept"
                     if (autoEnableMic && !hasMicPermission()) requestMicPermission()
                     lkRoom?.disconnect()
-                    connectWith(showId, current.join.copy(token = token, wsUrl = wsUrl, role = role), enableMic = autoEnableMic, showIsLive = current.onAir)
+                    connectWith(showId, current.join.copy(token = token, wsUrl = wsUrl, role = role), enableMic = autoEnableMic, showIsLive = current.onAir, showScheduled = current.scheduled)
                     updateConnected {
                         it.copy(stageBusy = false, notice = if (goingOnStage) app.getString(R.string.show_notice_on_stage) else null)
                     }
@@ -416,6 +417,7 @@ class RoomHolder(private val app: RabbleApp) {
                 updateConnected {
                     it.copy(
                         onAir = updated.isLive,
+                        scheduled = it.scheduled && !updated.isLive,
                         stageBusy = false,
                         notice = if (updated.isLive) app.getString(R.string.show_notice_on_air) else app.getString(R.string.show_notice_off_air_stopped),
                     )
@@ -444,7 +446,7 @@ class RoomHolder(private val app: RabbleApp) {
         }
     }
 
-    private suspend fun connectWith(showId: String, join: JoinResponse, enableMic: Boolean, showIsLive: Boolean) {
+    private suspend fun connectWith(showId: String, join: JoinResponse, enableMic: Boolean, showIsLive: Boolean, showScheduled: Boolean) {
         val callMode = join.role != "audience"
         if (lkRoom == null || callMode != roomCallMode) {
             lkRoom?.let { old ->
@@ -468,6 +470,7 @@ class RoomHolder(private val app: RabbleApp) {
             title = sessionTitle,
             micOn = micOn,
             onAir = previous?.onAir ?: showIsLive,
+            scheduled = previous?.scheduled ?: showScheduled,
         )
         if (previous == null) outputMuted = false
         applyMuteToAllRemoteAudio()
@@ -482,7 +485,7 @@ class RoomHolder(private val app: RabbleApp) {
                 val current = _state.value as? RoomState.Connected ?: break
                 if (!current.join.anonymous) {
                     runCatching { app.api.stageStatus(showId) }.getOrNull()?.let { status ->
-                        updateConnected { it.copy(onAir = status.onAir, invitePending = status.pendingInviteFrom != null) }
+                        updateConnected { it.copy(onAir = status.onAir, scheduled = it.scheduled && !status.onAir, invitePending = status.pendingInviteFrom != null) }
                     }
                 }
                 delay(STAGE_POLL_MS)
@@ -535,7 +538,10 @@ class RoomHolder(private val app: RabbleApp) {
     private fun handleData(event: RoomEvent.DataReceived) {
         val current = _state.value as? RoomState.Connected ?: return
         when (val msg = parseRoomDataMessage(String(event.data))) {
-            is RoomDataMessage.OnAirChanged -> updateConnected { it.copy(onAir = msg.onAir ?: it.onAir) }
+            is RoomDataMessage.OnAirChanged -> updateConnected {
+                val nextOnAir = msg.onAir ?: it.onAir
+                it.copy(onAir = nextOnAir, scheduled = it.scheduled && !nextOnAir)
+            }
             is RoomDataMessage.SpaceUpdated -> {
                 msg.patch.title?.let { sessionTitle = it; updateForegroundService() }
                 notifyShowPatch(msg.patch)

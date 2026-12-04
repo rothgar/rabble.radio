@@ -44,6 +44,8 @@ struct ConnectedRoom {
     var anonymousListeners: Int = 0
     var micOn: Bool = false
     var onAir: Bool = false
+    /// Before its scheduled start time; flips false for good once the show goes live, since nothing reschedules one back (issue #464).
+    var scheduled: Bool = false
     var stageBusy: Bool = false
     var notice: String?
     /// Someone other than us is publishing audio (so pre-show music should yield).
@@ -61,15 +63,19 @@ struct ConnectedRoom {
     var onStage: Bool { join.onStage }
     var listening: Int { members.filter { !$0.onStage }.count + anonymousListeners }
     var raisedHands: [RoomMember] { members.filter { !$0.onStage && $0.handRaised } }
-    /// We are on stage, on air, and the only one left — leaving would end the show.
-    var lastOnStage: Bool { onAir && onStage && members.filter { $0.onStage }.count <= 1 }
+    /// No one else is left on stage in a show the LiveKit webhook would act
+    /// on if we left — live, or off air (whether or not it ever aired): only
+    /// a still-`scheduled` show is excluded, since the webhook never ends or
+    /// deletes one before its start time (issue #429, #462). Mirrors the
+    /// web's own `lastOnStage` (`SpaceRoom.tsx`), which likewise drops the
+    /// on-air gate and keeps only the `scheduled` one.
+    var lastOnStage: Bool { !scheduled && onStage && members.filter { $0.onStage }.count <= 1 }
 
     /// Whether leaving now deletes `show` instead of leaving it open to come
     /// back to: it has never gone on air (no session yet, and not
     /// `scheduled`, mirroring the LiveKit webhook's own delete condition from
     /// issue #429) and the host is the only one in the room. Takes
-    /// precedence over `lastOnStage`, which only applies to a show that is
-    /// currently live.
+    /// precedence over `lastOnStage`.
     func deletesShowOnLeave(for show: Show?) -> Bool {
         guard isHost, !onAir, let show else { return false }
         return show.sessionCount == 0
@@ -210,7 +216,12 @@ final class ShowModel: ObservableObject {
             }
         }
         let previous = room.connected
-        room = .connected(ConnectedRoom(join: join, micOn: micOn, onAir: previous?.onAir ?? (show?.isLive ?? false)))
+        room = .connected(ConnectedRoom(
+            join: join,
+            micOn: micOn,
+            onAir: previous?.onAir ?? (show?.isLive ?? false),
+            scheduled: previous?.scheduled ?? (show?.status == "scheduled")
+        ))
         syncHostingShow()
         refreshMembers()
         startPolling()
@@ -384,6 +395,7 @@ final class ShowModel: ObservableObject {
                 show = updated
                 update {
                     $0.onAir = updated.isLive
+                    $0.scheduled = $0.scheduled && !updated.isLive
                     $0.stageBusy = false
                     $0.notice = updated.isLive
                         ? String(localized: "You're on air. Listeners can hear the stage now.")
@@ -694,7 +706,7 @@ final class ShowModel: ObservableObject {
             while !Task.isCancelled {
                 guard let self, let current = self.room.connected else { return }
                 if !current.join.anonymous, let status = try? await self.env.api.stageStatus(showId: self.showId) {
-                    self.update { $0.onAir = status.onAir; $0.invitePending = status.pendingInviteFrom != nil }
+                    self.update { $0.onAir = status.onAir; $0.scheduled = $0.scheduled && !status.onAir; $0.invitePending = status.pendingInviteFrom != nil }
                 }
                 try? await Task.sleep(for: .seconds(stagePollSeconds))
             }
@@ -707,7 +719,8 @@ final class ShowModel: ObservableObject {
               let type = msg["type"] as? String else { return }
         switch type {
         case "on_air_changed":
-            update { $0.onAir = msg["onAir"] as? Bool ?? current.onAir }
+            let nextOnAir = msg["onAir"] as? Bool ?? current.onAir
+            update { $0.onAir = nextOnAir; $0.scheduled = $0.scheduled && !nextOnAir }
         case "space_updated":
             guard var s = show else { return }
             if let title = msg["title"] as? String { s.title = title }

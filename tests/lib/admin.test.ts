@@ -49,6 +49,7 @@ import {
   AdminActionError,
   adminDids,
   banUser,
+  clearGiftPlan,
   getHostingLeaderboard,
   getListeningLeaderboard,
   clearShowLimits,
@@ -59,6 +60,7 @@ import {
   isAdmin,
   kickFromPlatform,
   listUsersForAdmin,
+  setGiftPlan,
   setShowLimits,
   unbanUser,
 } from '@/lib/admin';
@@ -74,6 +76,8 @@ function userRow(overrides: Record<string, unknown> = {}) {
     maxListeners: null,
     maxShowMinutes: null,
     limitsUntil: null,
+    giftPlan: null,
+    giftPlanUntil: null,
     ...overrides,
   };
 }
@@ -232,6 +236,61 @@ describe('clearShowLimits', () => {
     expect(mockUpdate).toHaveBeenCalledWith(
       expect.objectContaining({ data: { maxListeners: null, maxShowMinutes: null, limitsUntil: null } })
     );
+  });
+});
+
+describe('setGiftPlan (issue #478)', () => {
+  it('gifts Plus or Pro, with an expiry', async () => {
+    mockFindUnique.mockResolvedValueOnce({ did: 'did:plc:a' });
+    const until = new Date('2026-12-11T00:00:00Z');
+    mockUpdate.mockResolvedValueOnce(userRow({ giftPlan: 'pro', giftPlanUntil: until }));
+    const out = await setGiftPlan('did:plc:a', { plan: 'pro', giftPlanUntil: until });
+    expect(mockUpdate).toHaveBeenCalledWith({
+      where: { did: 'did:plc:a' },
+      data: { giftPlan: 'pro', giftPlanUntil: until },
+      select: expect.any(Object),
+    });
+    expect(out.giftPlan).toBe('pro');
+  });
+
+  it('treats an omitted expiry as never-expiring', async () => {
+    mockFindUnique.mockResolvedValueOnce({ did: 'did:plc:a' });
+    mockUpdate.mockResolvedValueOnce(userRow({ giftPlan: 'plus' }));
+    await setGiftPlan('did:plc:a', { plan: 'plus' });
+    expect(mockUpdate).toHaveBeenCalledWith(
+      expect.objectContaining({ data: { giftPlan: 'plus', giftPlanUntil: null } })
+    );
+  });
+
+  it('rejects a plan outside Plus/Pro', async () => {
+    await expect(setGiftPlan('did:plc:a', { plan: 'free' as never })).rejects.toBeInstanceOf(AdminActionError);
+    expect(mockUpdate).not.toHaveBeenCalled();
+  });
+
+  it('rejects an empty did', async () => {
+    await expect(setGiftPlan('', { plan: 'plus' })).rejects.toBeInstanceOf(AdminActionError);
+    expect(mockFindUnique).not.toHaveBeenCalled();
+  });
+
+  it('throws user_not_found for an unknown did', async () => {
+    mockFindUnique.mockResolvedValueOnce(null);
+    await expect(setGiftPlan('did:plc:ghost', { plan: 'plus' })).rejects.toThrow('user_not_found');
+  });
+});
+
+describe('clearGiftPlan', () => {
+  it('clears the gifted plan', async () => {
+    mockFindUnique.mockResolvedValueOnce({ did: 'did:plc:a' });
+    mockUpdate.mockResolvedValueOnce(userRow());
+    await clearGiftPlan('did:plc:a');
+    expect(mockUpdate).toHaveBeenCalledWith(
+      expect.objectContaining({ data: { giftPlan: null, giftPlanUntil: null } })
+    );
+  });
+
+  it('throws user_not_found for an unknown did', async () => {
+    mockFindUnique.mockResolvedValueOnce(null);
+    await expect(clearGiftPlan('did:plc:ghost')).rejects.toThrow('user_not_found');
   });
 });
 

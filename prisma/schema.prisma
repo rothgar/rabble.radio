@@ -53,6 +53,15 @@ model User {
   /// Expiry for the override above; null means it never expires. An
   /// expired override is treated the same as having none.
   limitsUntil DateTime?
+  /// Admin-gifted plan tier (issue #478), one of src/lib/plans.ts's `Plan`
+  /// ("plus" or "pro"). Null means no gift; a later paid tier will add a
+  /// `Subscription` table that `src/lib/plans.ts#planFor` resolves ahead of
+  /// this. A platform admin's plan is always "admin" regardless of this
+  /// field.
+  giftPlan      String?
+  /// Expiry for the gift above; null means it never expires. An expired
+  /// gift is treated the same as having none.
+  giftPlanUntil DateTime?
   createdAt   DateTime @default(now())
   updatedAt   DateTime @updatedAt
 

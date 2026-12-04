@@ -11,6 +11,8 @@ import { defaultPublicOrigin, getHostedSpaces, toPublicSpace } from '@/lib/space
 import { getJoinedShows } from '@/lib/metrics';
 import { getRecordingsForHost, toPublicRecording } from '@/lib/recording';
 import { getOrCreateFollowingFeedToken } from '@/lib/feed-token';
+import { showLimitsFor } from '@/lib/show-limits';
+import { PLAN_DISPLAY_NAMES } from '@/lib/plans';
 import { SiteHeader } from '@/components/SiteHeaderServer';
 import { StartShowButton } from '@/components/StartShowButton';
 import { HostedShowCard, type HostedRecording } from '@/components/HostedShowCard';
@@ -25,12 +27,13 @@ export default async function MePage(): Promise<ReactElement> {
     redirect(`/login?next=${encodeURIComponent('/me')}`);
   }
 
-  const [profile, hostedRows, joinedRows, recordingRows, followingFeedToken] = await Promise.all([
+  const [profile, hostedRows, joinedRows, recordingRows, followingFeedToken, limits] = await Promise.all([
     getUserByDid(user.did),
     getHostedSpaces(user.did),
     getJoinedShows(user.did),
     getRecordingsForHost(user.did),
     getOrCreateFollowingFeedToken(user.did),
+    showLimitsFor(user.did),
   ]);
 
   const origin = defaultPublicOrigin();
@@ -91,6 +94,21 @@ export default async function MePage(): Promise<ReactElement> {
           </div>
           <StartShowButton size="lg" />
         </header>
+
+        <Card className="flex flex-col gap-1" data-testid="me-plan">
+          <p className="text-label font-semibold text-[var(--color-text)]">
+            Your plan: {PLAN_DISPLAY_NAMES[limits.plan]}
+          </p>
+          <p className="text-caption text-[var(--color-text-secondary)]">
+            {limits.maxListeners === null ? 'No app listener cap' : `${limits.maxListeners} listeners`}
+            {' · '}
+            {limits.maxStageSize === null ? 'no stage-size cap' : `${limits.maxStageSize} on stage`}
+            {' · '}
+            {limits.maxShowMinutes === null ? 'unlimited show length' : `${limits.maxShowMinutes} min shows`}
+            {limits.canRecord ? ' · recording' : ''}
+            {limits.hasPodcastFeed ? ' · podcast feed' : ''}
+          </p>
+        </Card>
 
         <section className="flex flex-col gap-3" data-testid="me-hosted">
           <div className="flex items-end justify-between gap-3">

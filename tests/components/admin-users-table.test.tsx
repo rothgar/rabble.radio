@@ -25,6 +25,12 @@ function user(overrides: Partial<AdminUserStatsView> = {}): AdminUserStatsView {
     maxListeners: null,
     maxShowMinutes: null,
     limitsUntil: null,
+    effectiveMaxListeners: null,
+    effectiveMaxShowMinutes: null,
+    giftPlan: null,
+    giftPlanUntil: null,
+    plan: 'free',
+    planSource: 'free',
     ...overrides,
   };
 }
@@ -74,5 +80,15 @@ describe('AdminUsersTable', () => {
     expect(within(screen.getByTestId('admin-users-table')).getByTestId('admin-user-row-did:plc:a').textContent).toContain(
       'never'
     );
+  });
+
+  it('shows the resolved plan and its source (issue #478)', () => {
+    render(<AdminUsersTable users={[user({ plan: 'pro', planSource: 'gift' })]} />);
+    expect(screen.getAllByTestId('admin-user-plan-did:plc:a')[0]).toHaveTextContent('Pro (gift)');
+  });
+
+  it('shows a bare label for Free and Admin, with no source', () => {
+    render(<AdminUsersTable users={[user({ plan: 'admin', planSource: 'free' })]} />);
+    expect(screen.getAllByTestId('admin-user-plan-did:plc:a')[0]).toHaveTextContent('Admin');
   });
 });

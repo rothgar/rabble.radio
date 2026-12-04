@@ -14,7 +14,7 @@
 //      "Claude usage limit reached", so the owner learns why the factory went
 //      quiet, and remembers the box in ~/.local/state/rabble-boxwatch/;
 //   4. with BOXWATCH_FALLBACK_MODEL set (the timer sets qwen3.8-flash-next),
-//      types `/effort medium`, `/model <fallback>` and `continue` into the
+//      types `/model <fallback>`, `/effort medium` and `continue` into the
 //      box, so the worker carries on with a local model that has no limit
 //      (the gateway rejects effort "high" for it, hence the effort step);
 //      when the reset time has passed, types `/model <primary>` and
@@ -36,6 +36,7 @@ import { mkdir, readFile, writeFile } from 'node:fs/promises';
 import { homedir } from 'node:os';
 import path from 'node:path';
 import { findBlockers, planBlocked } from './box-watch-blocked.mjs';
+import { dialogAnswer } from './box-watch-dialogs.mjs';
 
 const run = promisify(execFile);
 const has = (f) => process.argv.includes(`--${f}`);
@@ -137,6 +138,23 @@ async function type(id, text) {
   if (dryRun) { log(`  would type into ${id}: ${text}`); return; }
   await sh(DISCOBOX, ['send', id, text]);
   await sh(DISCOBOX, ['send-key', id, 'Enter']);
+}
+
+// Type a slash command, then answer the confirmation it may open
+// (box-watch-dialogs.mjs), so the box isn't left stuck in a dialog.
+async function command(id, text) {
+  await type(id, text);
+  if (dryRun) return;
+  for (let i = 0; i < 2; i++) {
+    await new Promise((r) => setTimeout(r, 2500));
+    const answer = dialogAnswer(await screen(id));
+    if (!answer) return;
+    log(`  ${id}: answering the ${answer.name} dialog after ${text}`);
+    // The option's number first; Enter takes the highlighted (first) option if the number didn't.
+    await sh(DISCOBOX, i === 0 ? ['send', id, answer.key] : ['send-key', id, 'Enter']);
+  }
+  const still = dialogAnswer(await screen(id));
+  if (still) log(`  ${id}: the ${still.name} dialog is still open after ${text}; needs a person`);
 }
 
 // The last lines of the screen, where Claude Code prints its limit banner.
@@ -404,7 +422,7 @@ for (const box of boxes) {
       const info = { ...limited, resetsAt };
       const issue = await report(box, info);
       const primary = await modelOf(box.harnessId);
-      if (FALLBACK) { await type(box.id, `/effort ${FALLBACK_EFFORT}`); await type(box.id, `/model ${FALLBACK}`); await type(box.id, 'continue'); }
+      if (FALLBACK) { await command(box.id, `/model ${FALLBACK}`); await command(box.id, `/effort ${FALLBACK_EFFORT}`); await type(box.id, 'continue'); }
       state.boxes[box.id] = { name: box.name, seenAt: now, kind: limited.kind, resetsText: limited.resetsText, resetsAt, issue, primary, switched: Boolean(FALLBACK), nudgedAt: 0 };
     } else {
       dbg(`${box.id}: still limited`);
@@ -429,8 +447,8 @@ for (const [id, entry] of Object.entries(state.boxes)) {
   if (!due || now - entry.nudgedAt < 3600000) continue;
   if (entry.switched) {
     log(`${id} (${entry.name}): reset passed, back to ${entry.primary}`);
-    await type(id, `/model ${entry.primary}`);
-    await type(id, '/effort auto');
+    await command(id, `/model ${entry.primary}`);
+    await command(id, '/effort auto');
     await comment(entry.issue, `**${entry.name}** (\`${id}\`) is back on \`${entry.primary}\`.`);
     delete state.boxes[id];
     continue;

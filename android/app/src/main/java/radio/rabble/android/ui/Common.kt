@@ -53,6 +53,7 @@ import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.unit.Dp
@@ -136,7 +137,12 @@ fun Wordmark(monogramSize: Dp = 36.dp) {
         modifier = Modifier.clearAndSetSemantics { contentDescription = wordmarkDescription },
     ) {
         Monogram(size = monogramSize)
-        Text(stringResource(R.string.wordmark_text), style = MaterialTheme.typography.headlineSmall)
+        Text(
+            stringResource(R.string.wordmark_text),
+            style = MaterialTheme.typography.headlineSmall,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis,
+        )
     }
 }
 

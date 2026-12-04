@@ -338,7 +338,8 @@
     "statusLive": "live",
     "statusScheduled": "scheduled",
     "statusOffAir": "off air",
-    "statusEnded": "ended"
+    "statusEnded": "ended",
+    "noReplayUpgradeHint": "This show has no replay available. Upgrade to {plusPlan} or {proPlan} to record future shows."
   },
   "ReactionBar": {
     "sendReaction": "Send a reaction",
@@ -442,6 +443,8 @@
     "turnOn": "Turn on",
     "feedUpdateFailed": "Could not update the show feed.",
     "noRecordings": "No recordings yet.",
+    "noRecordingUpgradeMessage": "Shows on the {freePlan} plan aren't recorded. Upgrade to {plusPlan} or {proPlan} to get replays.",
+    "publishLockedMessage": "Publishing episodes to your podcast feed is part of the {plan} plan.",
     "backToRoom": "Back to the room",
     "showPage": "Show page",
     "show": "show",

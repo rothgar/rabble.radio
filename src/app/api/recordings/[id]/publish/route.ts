@@ -15,6 +15,8 @@ import {
   setRecordingPublished,
   toPublicRecording,
 } from '@/lib/recording';
+import { limitsFor } from '@/lib/plans';
+import { PAID_FEATURE_MESSAGES, PLAN_REQUIRED } from '@/lib/paid-features';
 import { logger } from '@/lib/logger';
 
 export const dynamic = 'force-dynamic';
@@ -43,6 +45,16 @@ export async function POST(
   }
   if (recording.hostDid !== user.did) {
     return jsonError(403, 'forbidden', 'Only the host can publish this recording.');
+  }
+
+  // Publishing (not unpublishing) needs Pro: a lapsed Pro host keeps their
+  // already-published episodes in the feed, but can't add new ones until
+  // they're back on Pro (issue #481).
+  if (body.published) {
+    const limits = await limitsFor(user.did);
+    if (!limits.hasPodcastFeed) {
+      return jsonError(403, PLAN_REQUIRED, PAID_FEATURE_MESSAGES.podcastPublish);
+    }
   }
 
   try {

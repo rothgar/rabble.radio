@@ -231,33 +231,37 @@ export async function POST(
       // Recording is best-effort: if the Egress service is unreachable or
       // misconfigured we still want the host to be live. We only return an
       // error in the JSON envelope when startRecording fails; the space
-      // itself is already marked live.
+      // itself is already marked live. A Free host (issue #481) has no
+      // recording at all in their plan: skip silently, with no
+      // recordingError — there's nothing to hint at failing.
       let recordingError: string | undefined;
-      try {
-        const existing = await findActiveRecordingForSpace(space.id);
-        if (!existing) {
-          const startedAt = new Date();
-          const s3Key = buildRecordingKey(roomName, startedAt);
-          const started = await startRecording(roomName, { filepath: s3Key });
-          if (started) {
-            await createRecording({
-              spaceId: space.id,
-              hostDid: user.did,
-              egressId: started.egressId,
-              s3Key,
-              contentType: 'audio/mp4',
-              now: startedAt,
-            });
-          } else {
-            recordingError = 'recording_unavailable';
-            logger.warn('recording.start.unavailable', {
-              spaceId: space.id,
-            });
+      if (limits.canRecord) {
+        try {
+          const existing = await findActiveRecordingForSpace(space.id);
+          if (!existing) {
+            const startedAt = new Date();
+            const s3Key = buildRecordingKey(roomName, startedAt);
+            const started = await startRecording(roomName, { filepath: s3Key });
+            if (started) {
+              await createRecording({
+                spaceId: space.id,
+                hostDid: user.did,
+                egressId: started.egressId,
+                s3Key,
+                contentType: 'audio/mp4',
+                now: startedAt,
+              });
+            } else {
+              recordingError = 'recording_unavailable';
+              logger.warn('recording.start.unavailable', {
+                spaceId: space.id,
+              });
+            }
           }
+        } catch (err) {
+          recordingError = 'recording_failed';
+          logger.error('recording.start.failed', { err, spaceId: space.id });
         }
-      } catch (err) {
-        recordingError = 'recording_failed';
-        logger.error('recording.start.failed', { err, spaceId: space.id });
       }
 
       return NextResponse.json(

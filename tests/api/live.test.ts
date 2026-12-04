@@ -17,10 +17,12 @@ vi.mock('@/lib/metrics', () => ({
 
 vi.mock('@/lib/db', () => ({ prisma: {} }));
 vi.mock('@/lib/show-limits', () => ({
-  showLimitsFor: vi.fn(async () => ({ maxListeners: 100, maxShowMinutes: 75 })),
+  // canRecord true by default; the plan gate has its own tests below.
+  showLimitsFor: vi.fn(async () => ({ maxListeners: 100, maxShowMinutes: 75, canRecord: true })),
 }));
 import { NextRequest } from 'next/server';
 import { startShowSession } from '@/lib/metrics';
+import { showLimitsFor as mockShowLimitsFor } from '@/lib/show-limits';
 
 const {
   mockGetCurrentUser,
@@ -423,6 +425,34 @@ describe('POST /api/spaces/[id]/live', () => {
     expect(body.ok).toBe(true);
     expect(body.recordingError).toBe('recording_failed');
     expect(JSON.stringify(body)).not.toContain('10.0.0.1');
+  });
+
+  it('start: never starts an egress for a Free host, and leaves no recordingError (issue #481)', async () => {
+    (mockShowLimitsFor as ReturnType<typeof vi.fn>).mockResolvedValueOnce({
+      maxListeners: 100,
+      maxShowMinutes: 75,
+      canRecord: false,
+    });
+    mockGetCurrentUser.mockResolvedValueOnce({
+      did: 'did:plc:host123',
+      handle: 'alice.bsky.social',
+    });
+    mockResolveSpaceForUser.mockResolvedValueOnce({
+      space: makeSpace({ isLive: false }),
+      isHost: true,
+    });
+    mockSetSpaceLive.mockResolvedValueOnce(makeSpace({ isLive: true }));
+    mockPublishLiveStatus.mockResolvedValueOnce({ ok: true, uri: 'at://x', record: {} });
+
+    const { POST } = await import('@/app/api/spaces/[id]/live/route');
+    const res = await POST(makeRequest({ action: 'start' }), {
+      params: Promise.resolve({ id: 'sp1' }),
+    });
+    expect(res.status).toBe(200);
+    const body = await res.json();
+    expect(body.ok).toBe(true);
+    expect(body.recordingError).toBeUndefined();
+    expect(mockStartRecording).not.toHaveBeenCalled();
   });
 
   it('end: closes the audience subscriptions again', async () => {

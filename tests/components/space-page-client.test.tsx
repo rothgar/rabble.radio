@@ -420,6 +420,52 @@ describe('SpacePageClient scheduled and replay branches', () => {
     expect(screen.queryByTestId('join-button')).toBeNull();
   });
 
+  it('hints an upgrade where the replay would be for a Free host whose ended show has no recording (issue #481)', () => {
+    const { unmount } = renderPage(
+      <SpacePageClient
+        {...baseProps()}
+        isHost
+        isLive={false}
+        status="ended"
+        reminded={false}
+        hostCanRecord={false}
+        hostUpgradePlanNames={{ plus: 'Plus', pro: 'Pro' }}
+      />
+    );
+    expect(screen.getByTestId('space-join-card')).toBeTruthy();
+    expect(screen.getByTestId('no-replay-upgrade-hint')).toHaveTextContent(
+      'This show has no replay available. Upgrade to Plus or Pro to record future shows.'
+    );
+    unmount();
+
+    renderPage(
+      <SpacePageClient
+        {...baseProps()}
+        isHost
+        isLive={false}
+        status="ended"
+        reminded={false}
+        hostCanRecord
+        hostUpgradePlanNames={{ plus: 'Plus', pro: 'Pro' }}
+      />
+    );
+    expect(screen.queryByTestId('no-replay-upgrade-hint')).toBeNull();
+  });
+
+  it('suppresses the no-replay upgrade hint when hostUpgradePlanNames is not provided (issue #481)', () => {
+    renderPage(
+      <SpacePageClient
+        {...baseProps()}
+        isHost
+        isLive={false}
+        status="ended"
+        reminded={false}
+        hostCanRecord={false}
+      />
+    );
+    expect(screen.queryByTestId('no-replay-upgrade-hint')).toBeNull();
+  });
+
   it('lets an anonymous listener join an off-air show early and wait for it to go live (issue #380)', async () => {
     global.fetch = vi.fn(
       async (input: RequestInfo | URL, init?: RequestInit) => {

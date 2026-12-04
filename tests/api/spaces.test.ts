@@ -41,6 +41,7 @@ const {
   mockCheckHostEligibility,
   mockCanUsePaidFeatures,
   mockUpdateSpace,
+  mockLimitsFor,
 } = vi.hoisted(() => ({
   mockCreateSpace: vi.fn(),
   mockGetSpaces: vi.fn(),
@@ -84,6 +85,8 @@ const {
   // about those features, not the plan gate (tested on its own further down).
   mockCanUsePaidFeatures: vi.fn(async () => true),
   mockUpdateSpace: vi.fn(),
+  // Recording allowed by default: hostCanRecord (issue #481) has its own tests further down.
+  mockLimitsFor: vi.fn(async () => ({ canRecord: true })),
 }));
 
 vi.mock('@/lib/paid-features', () => ({
@@ -91,8 +94,14 @@ vi.mock('@/lib/paid-features', () => ({
   PAID_FEATURE_MESSAGES: {
     schedule: 'Scheduling a show is part of a paid plan.',
     audience: 'Choosing who can join is part of a paid plan.',
+    podcastPublish: 'Publishing episodes to your podcast feed is part of the Pro plan.',
   },
   PLAN_REQUIRED: 'plan_required',
+}));
+
+vi.mock('@/lib/plans', () => ({
+  limitsFor: mockLimitsFor,
+  PLAN_DISPLAY_NAMES: { free: 'Free', plus: 'Plus', pro: 'Pro', admin: 'Admin' },
 }));
 
 vi.mock('@/lib/audience', () => ({
@@ -265,6 +274,7 @@ beforeEach(() => {
   mockSpaceCount.mockResolvedValue(0);
   // Default: an established account that clears the host eligibility bar (issue #475).
   mockCheckHostEligibility.mockResolvedValue({ eligible: true, followers: 500, follows: 500 });
+  mockLimitsFor.mockResolvedValue({ canRecord: true });
 });
 
 describe('GET /api/spaces', () => {
@@ -1458,6 +1468,47 @@ describe('GET /api/spaces/[id]', () => {
         params: Promise.resolve({ id: 'sp1' }),
       });
       expect(mockListShowInvites).not.toHaveBeenCalled();
+    });
+  });
+
+  describe('hostCanRecord (issue #481)', () => {
+    it('tells the host their plan records shows', async () => {
+      mockGetCurrentUser.mockResolvedValueOnce({ did: 'did:plc:host123', handle: 'alice.bsky.social' });
+      mockGetSpaceById.mockResolvedValueOnce(makeSpaceRow());
+      mockLimitsFor.mockResolvedValueOnce({ canRecord: true });
+
+      const { GET } = await import('@/app/api/spaces/[id]/route');
+      const res = await GET(new NextRequest('http://localhost/api/spaces/sp1'), {
+        params: Promise.resolve({ id: 'sp1' }),
+      });
+      const body = await res.json();
+      expect(body.space.hostCanRecord).toBe(true);
+    });
+
+    it('tells the host their Free plan does not record shows', async () => {
+      mockGetCurrentUser.mockResolvedValueOnce({ did: 'did:plc:host123', handle: 'alice.bsky.social' });
+      mockGetSpaceById.mockResolvedValueOnce(makeSpaceRow());
+      mockLimitsFor.mockResolvedValueOnce({ canRecord: false });
+
+      const { GET } = await import('@/app/api/spaces/[id]/route');
+      const res = await GET(new NextRequest('http://localhost/api/spaces/sp1'), {
+        params: Promise.resolve({ id: 'sp1' }),
+      });
+      const body = await res.json();
+      expect(body.space.hostCanRecord).toBe(false);
+    });
+
+    it('is absent for a non-host viewer', async () => {
+      mockGetCurrentUser.mockResolvedValueOnce({ did: 'did:plc:someone-else', handle: 'bob.bsky.social' });
+      mockGetSpaceById.mockResolvedValueOnce(makeSpaceRow({ audience: 'public' }));
+
+      const { GET } = await import('@/app/api/spaces/[id]/route');
+      const res = await GET(new NextRequest('http://localhost/api/spaces/sp1'), {
+        params: Promise.resolve({ id: 'sp1' }),
+      });
+      const body = await res.json();
+      expect(body.space.hostCanRecord).toBeUndefined();
+      expect(mockLimitsFor).not.toHaveBeenCalled();
     });
   });
 });

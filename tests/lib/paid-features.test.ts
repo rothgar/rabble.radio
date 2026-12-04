@@ -6,6 +6,7 @@ const { mockPlanFor } = vi.hoisted(() => ({ mockPlanFor: vi.fn() }));
 
 vi.mock('@/lib/plans', () => ({
   planFor: mockPlanFor,
+  PLAN_DISPLAY_NAMES: { free: 'Free', plus: 'Plus', pro: 'Pro', admin: 'Admin' },
 }));
 
 import { canUsePaidFeatures } from '@/lib/paid-features';

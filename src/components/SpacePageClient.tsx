@@ -66,6 +66,13 @@ export interface SpacePageClientProps {
   inviteDids?: ShowInviteEntry[];
   /** Host-only: restricting who can join is unlocked (a paid plan). */
   hostPaidFeatures?: boolean;
+  /** Host-only: whether this host's plan records shows into replays. */
+  hostCanRecord?: boolean;
+  /** Host-only: the Plus/Pro plans' current display names (src/lib/plans.ts#PLAN_DISPLAY_NAMES),
+   *  for the "wasn't recorded" upgrade hint. This page stays free of any module that
+   *  touches Prisma (see the file header), so the names are resolved server-side and
+   *  passed down rather than imported here; omitted, the hint is not shown. */
+  hostUpgradePlanNames?: { plus: string; pro: string };
   host: {
     did?: string;
     handle: string;
@@ -133,6 +140,8 @@ export function SpacePageClient({
   audience,
   inviteDids,
   hostPaidFeatures = false,
+  hostCanRecord = true,
+  hostUpgradePlanNames,
   host: hostProp,
   shareableUrl,
   recording,
@@ -760,6 +769,14 @@ export function SpacePageClient({
           <p className="text-xs text-[var(--color-text-secondary)]">
             {t('statusLabel')} {statusText(status, t)}
             {scheduledAt ? ` · ${formatLocalDateTime(scheduledAt, locale)}` : ''}
+          </p>
+        ) : null}
+        {(status === 'ended' || status === 'expired') && !hostCanRecord && hostUpgradePlanNames ? (
+          <p className="text-xs text-[var(--color-text-secondary)]" data-testid="no-replay-upgrade-hint">
+            {t('noReplayUpgradeHint', {
+              plusPlan: hostUpgradePlanNames.plus,
+              proPlan: hostUpgradePlanNames.pro,
+            })}
           </p>
         ) : null}
       </div>

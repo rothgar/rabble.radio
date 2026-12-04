@@ -53,6 +53,7 @@ import {
   SPACE_AUDIENCE,
 } from '@/lib/audience';
 import { canUsePaidFeatures, PAID_FEATURE_MESSAGES, PLAN_REQUIRED } from '@/lib/paid-features';
+import { limitsFor, PLAN_DISPLAY_NAMES } from '@/lib/plans';
 
 export const dynamic = 'force-dynamic';
 export const runtime = 'nodejs';
@@ -99,9 +100,22 @@ export async function GET(
   );
   // The studio's "Who can join" card locks its restricted options without
   // a paid plan; only the host ever sees that card, so only they get this.
+  // hostCanRecord (issue #481) drives the "this show wasn't recorded,
+  // upgrade to record future shows" hint where the replay would be —
+  // host-only for the same reason.
   if (isHost && viewer) {
-    const hostPaidFeatures = await canUsePaidFeatures(viewer).catch(() => false);
-    return NextResponse.json({ space: { ...decorated, hostPaidFeatures } }, { status: 200 });
+    const [hostPaidFeatures, hostCanRecord] = await Promise.all([
+      canUsePaidFeatures(viewer).catch(() => false),
+      limitsFor(viewer.did).then((l) => l.canRecord).catch(() => true),
+    ]);
+    // Display names, not plan ids: the names are the owner's to rename
+    // (src/lib/plans.ts#PLAN_DISPLAY_NAMES), so the hint they drive never
+    // hard-codes "Plus"/"Pro" itself.
+    const hostUpgradePlanNames = { plus: PLAN_DISPLAY_NAMES.plus, pro: PLAN_DISPLAY_NAMES.pro };
+    return NextResponse.json(
+      { space: { ...decorated, hostPaidFeatures, hostCanRecord, hostUpgradePlanNames } },
+      { status: 200 }
+    );
   }
   return NextResponse.json({ space: decorated }, { status: 200 });
 }

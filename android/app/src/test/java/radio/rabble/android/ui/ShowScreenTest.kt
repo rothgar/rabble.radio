@@ -271,8 +271,8 @@ class ShowScreenTest {
     }
 
     @Test
-    fun `deletesShowOnLeave is false once anyone else is in the room, on or off stage`() {
-        assertFalse(
+    fun `deletesShowOnLeave is true with listeners present, as long as the stage is empty`() {
+        assertTrue(
             deletesShowOnLeave(
                 connected(
                     showId = "A",
@@ -282,9 +282,23 @@ class ShowScreenTest {
                 show(sessionCount = 0, status = "active"),
             )
         )
-        assertFalse(
+        assertTrue(
             deletesShowOnLeave(
                 connected(showId = "A", onAir = false, members = listOf(aloneHost), anonymousListeners = 1),
+                show(sessionCount = 0, status = "active"),
+            )
+        )
+    }
+
+    @Test
+    fun `deletesShowOnLeave is false once a co-host is on stage`() {
+        assertFalse(
+            deletesShowOnLeave(
+                connected(
+                    showId = "A",
+                    onAir = false,
+                    members = listOf(aloneHost, member("cohost", isHost = false, onStage = true)),
+                ),
                 show(sessionCount = 0, status = "active"),
             )
         )

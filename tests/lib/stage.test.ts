@@ -409,6 +409,20 @@ describe('inviteToStage stage size cap (issue #485)', () => {
     }
     expect(await stage.listPendingInvites('sp1')).toHaveLength(2);
   });
+
+  it('two concurrent invites to the same target never report a spurious stage_full (review finding, issue #485)', async () => {
+    const stage = await import('@/lib/stage');
+    fakeDb.reset();
+    mockLimitsFor.mockResolvedValue({ maxStageSize: 2 });
+
+    const results = await Promise.allSettled([
+      stage.inviteToStage({ spaceId: 'sp1', hostDid: 'did:plc:host123', targetIdentity: 'did:plc:listener' }),
+      stage.inviteToStage({ spaceId: 'sp1', hostDid: 'did:plc:host123', targetIdentity: 'did:plc:listener' }),
+    ]);
+
+    expect(results.every((r) => r.status === 'fulfilled')).toBe(true);
+    expect(await stage.listPendingInvites('sp1')).toHaveLength(1);
+  });
 });
 
 // Most acceptStageInvite/declineStageInvite tests seed a pending invite
@@ -584,6 +598,21 @@ describe('acceptStageInvite stage size cap (issue #485)', () => {
       expect((r as PromiseRejectedResult).reason).toMatchObject({ code: 'stage_full', status: 409 });
     }
     expect(await stage.listActiveSpeakers('sp1')).toHaveLength(2);
+  });
+
+  it('two concurrent accepts of the same invite never report a spurious stage_full (review finding, issue #485)', async () => {
+    const stage = await import('@/lib/stage');
+    fakeDb.reset();
+    mockLimitsFor.mockResolvedValue({ maxStageSize: 2 });
+    await seedPendingInvite();
+
+    const results = await Promise.allSettled([
+      stage.acceptStageInvite({ spaceId: 'sp1', userDid: 'did:plc:listener' }),
+      stage.acceptStageInvite({ spaceId: 'sp1', userDid: 'did:plc:listener' }),
+    ]);
+
+    expect(results.every((r) => r.status === 'fulfilled')).toBe(true);
+    expect(await stage.listActiveSpeakers('sp1')).toEqual(['did:plc:listener']);
   });
 });
 
@@ -763,6 +792,20 @@ describe('muteSpeaker (security audit, issue #485)', () => {
     });
     expect(result).toEqual({ ok: true, muted: false });
     expect(mockMuteParticipant).toHaveBeenCalledWith('space-sp1', 'did:plc:speaker1', false);
+  });
+
+  it('lets the host unmute themselves, even though the host is never a StageSpeaker row', async () => {
+    const stage = await import('@/lib/stage');
+    fakeDb.reset();
+
+    const result = await stage.muteSpeaker({
+      spaceId: 'sp1',
+      hostDid: 'did:plc:host123',
+      targetIdentity: 'did:plc:host123',
+      muted: false,
+    });
+    expect(result).toEqual({ ok: true, muted: false });
+    expect(mockMuteParticipant).toHaveBeenCalledWith('space-sp1', 'did:plc:host123', false);
   });
 
   it('allows muting anyone, speaker or not', async () => {

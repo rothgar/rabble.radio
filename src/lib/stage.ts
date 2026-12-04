@@ -345,7 +345,10 @@ export async function inviteToStage(
       // the same under-cap count and both write. D1 has no multi-statement
       // transactions (src/lib/db.ts), but one statement is still atomic, so
       // the count and the insert happen together here. 0 rows changed means
-      // the WHERE didn't hold — the earlier check above raced and lost.
+      // either the WHERE didn't hold (the earlier check above raced and
+      // lost) or OR IGNORE skipped a row that already exists — a second,
+      // concurrent invite to this same target got there first, which is
+      // the no-op this invite wanted anyway, so only the former is refused.
       const inserted = await prisma.$executeRaw`
         INSERT OR IGNORE INTO "StageInvite" ("spaceId", "targetIdentity", "hostDid", "roomName")
         SELECT ${space.id}, ${input.targetIdentity}, ${input.hostDid}, ${space.roomName}
@@ -354,7 +357,7 @@ export async function inviteToStage(
           (SELECT COUNT(*) FROM "StageInvite" WHERE "spaceId" = ${space.id})
         ) < ${limits.maxStageSize - 1}
       `;
-      if (inserted === 0) {
+      if (inserted === 0 && !(await getPendingInvite(space.id, input.targetIdentity))) {
         throw stageFullError(limits.maxStageSize);
       }
     } else {
@@ -418,12 +421,16 @@ export async function acceptStageInvite(
 
   const limits = await limitsFor(space.hostId);
   if (limits.maxStageSize !== null) {
+    // 0 rows changed means either the WHERE didn't hold (stage full) or OR
+    // IGNORE skipped a row that already exists — a concurrent accept of
+    // this same invite seated them first, which is the no-op this accept
+    // wanted anyway, so only the former is refused.
     const inserted = await prisma.$executeRaw`
       INSERT OR IGNORE INTO "StageSpeaker" ("spaceId", "identity")
       SELECT ${space.id}, ${input.userDid}
       WHERE (SELECT COUNT(*) FROM "StageSpeaker" WHERE "spaceId" = ${space.id}) < ${limits.maxStageSize - 1}
     `;
-    if (inserted === 0) {
+    if (inserted === 0 && !(await isSpeaker(space.id, input.userDid))) {
       await deleteInvite(space.id, input.userDid);
       throw stageFullError(limits.maxStageSize);
     }
@@ -703,12 +710,14 @@ export interface MuteSpeakerInput {
 }
 
 /**
- * Host mutes or unmutes a speaker. Delegates to the LiveKit
+ * Host mutes or unmutes a speaker (including themselves — the host's own
+ * mic toggle goes through this same action). Delegates to the LiveKit
  * RoomServiceClient.updateParticipant permission update, which grants
  * publish rights on an unmute — so unmuting is restricted to identities
- * already holding a stage seat (`StageSpeaker`), the same roster the stage
- * cap counts. Without this check a host could grant any listener publish
- * rights through `unmute` with no invite, no accept and no cap.
+ * that already have them: the host, or a current stage seat
+ * (`StageSpeaker`, the same roster the stage cap counts). Without this
+ * check a host could grant any listener publish rights through `unmute`
+ * with no invite, no accept and no cap.
  */
 export async function muteSpeaker(
   input: MuteSpeakerInput
@@ -721,11 +730,15 @@ export async function muteSpeaker(
     );
   }
   const space = await requireHost(input.spaceId, input.hostDid, 'mute speakers');
-  if (!input.muted && !(await isSpeaker(space.id, input.targetIdentity))) {
+  if (
+    !input.muted &&
+    input.targetIdentity !== space.hostId &&
+    !(await isSpeaker(space.id, input.targetIdentity))
+  ) {
     throw new StageError(
       'not_speaker',
       403,
-      'Only a current stage speaker can be unmuted.'
+      'Only the host or a current stage speaker can be unmuted.'
     );
   }
   await muteParticipant(space.roomName, input.targetIdentity, input.muted);

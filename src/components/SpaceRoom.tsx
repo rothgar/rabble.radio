@@ -348,6 +348,7 @@ function RoomSync({
   onInviteResolved,
   onHostChanged,
   onDurationLimitReached,
+  onEndsAtChange,
 }: {
   spaceId: string;
   isHost: boolean;
@@ -369,6 +370,13 @@ function RoomSync({
   onDurationLimitReached?: () => void;
   /** Someone else just claimed a hostless show; carries the full new host. */
   onHostChanged?: (host: PublicHost) => void;
+  /**
+   * The fresh duration-cap deadline for the segment `on_air_changed` just
+   * announced (issue #503), null off air or unlimited — keeps a listener who
+   * stayed in the room across an off-air -> on-air cycle from showing the
+   * previous segment's stale "time limit reached" message.
+   */
+  onEndsAtChange?: (endsAt: string | null, maxShowMinutes: number | null) => void;
 }): null {
   const room = useRoomContext();
 
@@ -380,6 +388,8 @@ function RoomSync({
         spaceId?: string;
         onAir?: boolean;
         reason?: string;
+        endsAt?: string | null;
+        maxShowMinutes?: number | null;
         musicOnStage?: boolean;
         identity?: string;
         host?: Partial<PublicHost>;
@@ -393,6 +403,19 @@ function RoomSync({
       if (!parsed || parsed.spaceId !== spaceId) return;
       if (parsed.type === 'on_air_changed' && typeof parsed.onAir === 'boolean') {
         onLiveChange(parsed.onAir);
+        // Unlike `onAir` itself (cosmetic), a forged `endsAt` drives the
+        // host's own end-show action through ShowDurationBanner's
+        // onLimitReached — so, like host_changed below, only a
+        // server-originated broadcast (no `sender`) may set it. A stage
+        // speaker also holds canPublishData (src/lib/livekit.ts's
+        // videoGrantForRole) and must not be able to force-end the show by
+        // publishing a fake deadline.
+        if (!sender) {
+          onEndsAtChange?.(
+            typeof parsed.endsAt === 'string' ? parsed.endsAt : null,
+            typeof parsed.maxShowMinutes === 'number' ? parsed.maxShowMinutes : null
+          );
+        }
         if (parsed.onAir === false && parsed.reason === 'duration_limit') {
           onDurationLimitReached?.();
         }
@@ -473,6 +496,7 @@ function RoomSync({
     localIdentity,
     onAttributesChanged,
     onDurationLimitReached,
+    onEndsAtChange,
     onHostChanged,
     onInviteResolved,
     onLiveChange,
@@ -507,6 +531,12 @@ interface InnerProps {
   onLiveChange: (next: boolean) => void;
   /** The duration cap's deadline (issue #476), or null off air/unlimited. */
   endsAt: string | null;
+  /**
+   * Refreshes `endsAt`/`maxShowMinutes` from the `on_air_changed` broadcast
+   * (issue #503), so a listener who stayed in the room across an off-air ->
+   * on-air cycle doesn't keep the previous segment's stale deadline.
+   */
+  onEndsAtChange?: (endsAt: string | null, maxShowMinutes: number | null) => void;
   /** Host only: the local user ends the show itself once `endsAt` passes. */
   onDurationLimitReached?: () => void;
   /** Set once this show just ended for hitting `endsAt`, cleared when back on air. */
@@ -554,6 +584,7 @@ function Inner({
   isLive,
   onLiveChange,
   endsAt,
+  onEndsAtChange,
   onDurationLimitReached,
   durationLimitReachedMinutes,
   onShowEndedForDurationLimit,
@@ -1123,6 +1154,7 @@ function Inner({
         onInviteResolved={clearInvited}
         onHostChanged={onHostChanged}
         onDurationLimitReached={onShowEndedForDurationLimit}
+        onEndsAtChange={onEndsAtChange}
       />
       {stageSlot}
       <NocturneShell
@@ -1541,6 +1573,7 @@ export function SpaceRoom({
         isLive={isLive}
         onLiveChange={onLiveChange}
         endsAt={endsAt}
+        onEndsAtChange={onEndsAtChange}
         onDurationLimitReached={isHost && isLive ? handleDurationLimitTrigger : undefined}
         durationLimitReachedMinutes={limitReachedMinutes}
         onShowEndedForDurationLimit={handleShowEndedForDurationLimit}

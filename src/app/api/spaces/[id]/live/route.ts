@@ -17,7 +17,11 @@
 //                      why the show ended; omitted for a normal manual end.
 //
 // Every participant in the room gets an `on_air_changed` data message so
-// their UI follows without a reload.
+// their UI follows without a reload. It carries the same `endsAt`/
+// `maxShowMinutes` as the HTTP response (null off air or unlimited, issue
+// #503) so a listener who stayed in the room across an off-air -> on-air
+// cycle refreshes its countdown instead of keeping the previous segment's
+// deadline.
 //
 // Response:
 //   { ok: true, space: PublicSpace, record?: unknown, endsAt?: string | null, maxShowMinutes?: number | null }
@@ -188,6 +192,8 @@ export async function POST(
         type: 'on_air_changed',
         spaceId: space.id,
         onAir: true,
+        endsAt,
+        maxShowMinutes: limits.maxShowMinutes,
       });
 
       // Web Push to everyone who asked to be notified. Best-effort and

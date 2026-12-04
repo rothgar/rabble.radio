@@ -53,6 +53,10 @@ function post(body: unknown): Promise<Response> {
   );
 }
 
+// A fixed future date would turn into a past one once it elapses, and
+// parseExpiry now rejects past dates: compute "a year from now" instead.
+const aYearFromNow = (): string => new Date(Date.now() + 365 * 24 * 60 * 60 * 1000).toISOString();
+
 beforeEach(() => {
   vi.clearAllMocks();
   mockGetCurrentUser.mockResolvedValue({ did: 'did:plc:admin', handle: 'admin.test' });
@@ -131,6 +135,7 @@ describe('POST /api/admin/users', () => {
   });
 
   it('gifts a host show limits', async () => {
+    const limitsUntil = aYearFromNow();
     mockSetShowLimits.mockResolvedValueOnce({
       did: 'did:plc:a',
       handle: 'alice.test',
@@ -140,24 +145,24 @@ describe('POST /api/admin/users', () => {
       banReason: null,
       maxListeners: 1000,
       maxShowMinutes: 180,
-      limitsUntil: new Date('2026-12-11T00:00:00Z'),
+      limitsUntil: new Date(limitsUntil),
     });
     const res = await post({
       did: 'did:plc:a',
       action: 'set-limits',
       maxListeners: 1000,
       maxShowMinutes: 180,
-      limitsUntil: '2026-12-11T00:00:00.000Z',
+      limitsUntil,
     });
     expect(res.status).toBe(200);
     expect(mockSetShowLimits).toHaveBeenCalledWith('did:plc:a', {
       maxListeners: 1000,
       maxShowMinutes: 180,
-      limitsUntil: new Date('2026-12-11T00:00:00.000Z'),
+      limitsUntil: new Date(limitsUntil),
     });
     const body = await res.json();
     expect(body.user.maxListeners).toBe(1000);
-    expect(body.user.limitsUntil).toBe('2026-12-11T00:00:00.000Z');
+    expect(body.user.limitsUntil).toBe(limitsUntil);
   });
 
   it('gifting with no expiry sends a null limitsUntil', async () => {
@@ -205,8 +210,27 @@ describe('POST /api/admin/users', () => {
     expect(res.status).toBe(400);
   });
 
+  it('rejects an unparseable limitsUntil instead of gifting forever', async () => {
+    const res = await post({ did: 'did:plc:a', action: 'set-limits', maxListeners: 1000, limitsUntil: '2027-13-45' });
+    expect(res.status).toBe(400);
+    expect(mockSetShowLimits).not.toHaveBeenCalled();
+  });
+
+  it('rejects a numeric limitsUntil instead of gifting forever', async () => {
+    const res = await post({ did: 'did:plc:a', action: 'set-limits', maxListeners: 1000, limitsUntil: 1893456000000 });
+    expect(res.status).toBe(400);
+    expect(mockSetShowLimits).not.toHaveBeenCalled();
+  });
+
+  it('rejects a past limitsUntil', async () => {
+    const res = await post({ did: 'did:plc:a', action: 'set-limits', maxListeners: 1000, limitsUntil: '2020-01-01T00:00:00.000Z' });
+    expect(res.status).toBe(400);
+    expect(mockSetShowLimits).not.toHaveBeenCalled();
+  });
+
   describe('plan gift (issue #478)', () => {
     it('gifts a plan with an expiry', async () => {
+      const giftPlanUntil = aYearFromNow();
       mockSetGiftPlan.mockResolvedValueOnce({
         did: 'did:plc:a',
         handle: 'alice.test',
@@ -218,22 +242,22 @@ describe('POST /api/admin/users', () => {
         maxShowMinutes: null,
         limitsUntil: null,
         giftPlan: 'pro',
-        giftPlanUntil: new Date('2026-12-11T00:00:00Z'),
+        giftPlanUntil: new Date(giftPlanUntil),
       });
       const res = await post({
         did: 'did:plc:a',
         action: 'gift-plan',
         plan: 'pro',
-        giftPlanUntil: '2026-12-11T00:00:00.000Z',
+        giftPlanUntil,
       });
       expect(res.status).toBe(200);
       expect(mockSetGiftPlan).toHaveBeenCalledWith('did:plc:a', {
         plan: 'pro',
-        giftPlanUntil: new Date('2026-12-11T00:00:00.000Z'),
+        giftPlanUntil: new Date(giftPlanUntil),
       });
       const body = await res.json();
       expect(body.user.giftPlan).toBe('pro');
-      expect(body.user.giftPlanUntil).toBe('2026-12-11T00:00:00.000Z');
+      expect(body.user.giftPlanUntil).toBe(giftPlanUntil);
     });
 
     it('gifting with no expiry sends a null giftPlanUntil', async () => {
@@ -285,6 +309,29 @@ describe('POST /api/admin/users', () => {
       mockSetGiftPlan.mockRejectedValueOnce(new AdminActionError('plan must be one of: plus, pro.'));
       const res = await post({ did: 'did:plc:a', action: 'gift-plan', plan: 'pro' });
       expect(res.status).toBe(400);
+    });
+
+    it('rejects an unparseable giftPlanUntil instead of gifting forever', async () => {
+      const res = await post({ did: 'did:plc:a', action: 'gift-plan', plan: 'pro', giftPlanUntil: '2027-13-45' });
+      expect(res.status).toBe(400);
+      expect(mockSetGiftPlan).not.toHaveBeenCalled();
+    });
+
+    it('rejects a numeric giftPlanUntil instead of gifting forever', async () => {
+      const res = await post({ did: 'did:plc:a', action: 'gift-plan', plan: 'pro', giftPlanUntil: 1893456000000 });
+      expect(res.status).toBe(400);
+      expect(mockSetGiftPlan).not.toHaveBeenCalled();
+    });
+
+    it('rejects a past giftPlanUntil', async () => {
+      const res = await post({
+        did: 'did:plc:a',
+        action: 'gift-plan',
+        plan: 'pro',
+        giftPlanUntil: '2020-01-01T00:00:00.000Z',
+      });
+      expect(res.status).toBe(400);
+      expect(mockSetGiftPlan).not.toHaveBeenCalled();
     });
   });
 });

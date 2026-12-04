@@ -167,7 +167,16 @@
     "followingFeedTitle": "あなたのフォローフィード",
     "followingFeedDescription": "フォロー中のホストの公開されたエピソードがすべて1つのフィードに集まります。このリンクは秘匿してください — 持っている人は誰でも読めます。",
     "joinedTitle": "参加した番組",
-    "joinedEmpty": "あなたが聴いたり発言したりした番組がここに表示されます。"
+    "joinedEmpty": "あなたが聴いたり発言したりした番組がここに表示されます。",
+    "yourPlan": "あなたのプラン: {plan}",
+    "noListenerCap": "アプリのリスナー数上限なし",
+    "listenersCount": "リスナー{count}人",
+    "noStageSizeCap": "ステージ人数上限なし",
+    "onStageCount": "ステージ{count}人",
+    "unlimitedShowLength": "番組時間の上限なし",
+    "minShows": "{minutes}分の番組",
+    "recording": "録音",
+    "podcastFeed": "ポッドキャストフィード"
   },
   "Logo": {
     "wordmark": "rabble radio"
@@ -382,6 +391,14 @@
     "saveFailed": "保存に失敗しました。",
     "saveFailedHttp": "保存に失敗しました(HTTP {status})。"
   },
+  "ShowAudienceForm": {
+    "title": "参加できる人",
+    "scheduledNote": "予約した番組は誰でも参加できます。参加者を制限するには、今すぐ番組を開始してください。",
+    "saving": "保存中…",
+    "saved": "保存しました",
+    "saveFailed": "保存に失敗しました。",
+    "saveFailedHttp": "保存に失敗しました(HTTP {status})。"
+  },
   "HostedShowCard": {
     "onAir": "配信中",
     "scheduled": "予約済み",
@@ -513,6 +530,37 @@
     "onStage": "ステージ",
     "listened": "視聴",
     "plan": "プラン"
+  },
+  "AdminUserActions": {
+    "kick": "退出させる",
+    "kicking": "退出させています…",
+    "unban": "BAN解除",
+    "unbanning": "BAN解除中…",
+    "ban": "BAN",
+    "banning": "BAN中…",
+    "banConfirm": "このアカウントをプラットフォームからBANしますか?",
+    "banReasonPrompt": "理由(任意):",
+    "editLimits": "上限を編集",
+    "giftLimitsCta": "上限を贈る",
+    "clearGift": "贈り物を解除",
+    "clearing": "解除中…",
+    "editPlanGift": "プランの贈り物を編集",
+    "giftPlanCta": "プランを贈る",
+    "clearPlan": "プランを解除",
+    "giftedLimits": "贈与: リスナー{listeners}人、{minutes}分",
+    "untilDate": "{date}まで",
+    "noExpiry": "(期限なし)",
+    "enforcedLimits": "適用中: リスナー{listeners}人、{minutes}分",
+    "enforcedNote": "(このプラン自体の上限がこの贈り物より高いため)",
+    "giftedPlan": "贈与プラン: {plan}",
+    "listenersLabel": "リスナー",
+    "minutesLabel": "分数",
+    "untilLabel": "期限",
+    "optional": "(任意)",
+    "planLabel": "プラン",
+    "save": "保存",
+    "saving": "保存中…",
+    "actionFailed": "操作に失敗しました。"
   },
   "AudienceRows": {
     "handUp": "挙手",

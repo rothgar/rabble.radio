@@ -99,16 +99,16 @@ export default async function MePage(): Promise<ReactElement> {
 
         <Card className="flex flex-col gap-1" data-testid="me-plan">
           <p className="text-label font-semibold text-[var(--color-text)]">
-            Your plan: {PLAN_DISPLAY_NAMES[limits.plan]}
+            {t('yourPlan', { plan: PLAN_DISPLAY_NAMES[limits.plan] })}
           </p>
           <p className="text-caption text-[var(--color-text-secondary)]">
-            {limits.maxListeners === null ? 'No app listener cap' : `${limits.maxListeners} listeners`}
+            {limits.maxListeners === null ? t('noListenerCap') : t('listenersCount', { count: limits.maxListeners })}
             {' · '}
-            {limits.maxStageSize === null ? 'no stage-size cap' : `${limits.maxStageSize} on stage`}
+            {limits.maxStageSize === null ? t('noStageSizeCap') : t('onStageCount', { count: limits.maxStageSize })}
             {' · '}
-            {limits.maxShowMinutes === null ? 'unlimited show length' : `${limits.maxShowMinutes} min shows`}
-            {limits.canRecord ? ' · recording' : ''}
-            {limits.hasPodcastFeed ? ' · podcast feed' : ''}
+            {limits.maxShowMinutes === null ? t('unlimitedShowLength') : t('minShows', { minutes: limits.maxShowMinutes })}
+            {limits.canRecord ? ` · ${t('recording')}` : ''}
+            {limits.hasPodcastFeed ? ` · ${t('podcastFeed')}` : ''}
           </p>
         </Card>
 

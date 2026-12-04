@@ -444,12 +444,12 @@ export function SpacePageClient({
       }
       await onJoin();
     } catch (err) {
-      setError(err instanceof Error ? err.message : 'Could not become the host.');
+      setError(err instanceof Error ? err.message : t('couldNotBecomeHost'));
       setErrorCode(null);
     } finally {
       setClaiming(false);
     }
-  }, [claiming, mergeHost, onJoin, spaceId]);
+  }, [claiming, mergeHost, onJoin, spaceId, t]);
 
   useEffect(() => {
     if (!autoListen || joinedHere || joining) return;

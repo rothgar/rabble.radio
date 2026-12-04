@@ -167,7 +167,16 @@
     "followingFeedTitle": "Your following feed",
     "followingFeedDescription": "Every published episode from a host you follow, in one feed. Keep this link to yourself — anyone who has it can read it.",
     "joinedTitle": "Shows you joined",
-    "joinedEmpty": "Shows you listen to or speak on will show up here."
+    "joinedEmpty": "Shows you listen to or speak on will show up here.",
+    "yourPlan": "Your plan: {plan}",
+    "noListenerCap": "No app listener cap",
+    "listenersCount": "{count} listeners",
+    "noStageSizeCap": "no stage-size cap",
+    "onStageCount": "{count} on stage",
+    "unlimitedShowLength": "unlimited show length",
+    "minShows": "{minutes} min shows",
+    "recording": "recording",
+    "podcastFeed": "podcast feed"
   },
   "Logo": {
     "wordmark": "rabble radio"
@@ -382,6 +391,14 @@
     "saveFailed": "Save failed.",
     "saveFailedHttp": "Save failed (HTTP {status})."
   },
+  "ShowAudienceForm": {
+    "title": "Who can join",
+    "scheduledNote": "A scheduled show is open to everyone. Start a show now to restrict who can join.",
+    "saving": "Saving…",
+    "saved": "Saved",
+    "saveFailed": "Save failed.",
+    "saveFailedHttp": "Save failed (HTTP {status})."
+  },
   "HostedShowCard": {
     "onAir": "On air",
     "scheduled": "Scheduled",
@@ -513,6 +530,37 @@
     "onStage": "On stage",
     "listened": "Listened",
     "plan": "Plan"
+  },
+  "AdminUserActions": {
+    "kick": "Kick",
+    "kicking": "Kicking…",
+    "unban": "Unban",
+    "unbanning": "Unbanning…",
+    "ban": "Ban",
+    "banning": "Banning…",
+    "banConfirm": "Ban this account from the platform?",
+    "banReasonPrompt": "Reason (optional):",
+    "editLimits": "Edit limits",
+    "giftLimitsCta": "Gift limits",
+    "clearGift": "Clear gift",
+    "clearing": "Clearing…",
+    "editPlanGift": "Edit plan gift",
+    "giftPlanCta": "Gift plan",
+    "clearPlan": "Clear plan",
+    "giftedLimits": "Gifted: {listeners} listeners, {minutes} min",
+    "untilDate": "until {date}",
+    "noExpiry": "(no expiry)",
+    "enforcedLimits": "enforced: {listeners} listeners, {minutes} min",
+    "enforcedNote": "(the plan's own limit is higher than this gift)",
+    "giftedPlan": "Gifted plan: {plan}",
+    "listenersLabel": "Listeners",
+    "minutesLabel": "Minutes",
+    "untilLabel": "Until",
+    "optional": "(optional)",
+    "planLabel": "Plan",
+    "save": "Save",
+    "saving": "Saving…",
+    "actionFailed": "Action failed."
   },
   "AudienceRows": {
     "handUp": "Hand up",

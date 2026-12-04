@@ -220,6 +220,37 @@ data class MyShows(val hosted: List<Show>, val joined: List<JoinedShow>) {
     }
 }
 
+/**
+ * Mirror of HostEligibility in src/types/index.ts: whether the viewer may
+ * host a show (issue #475), carried on GET /api/me. A missing object (an
+ * older/mocked response) defaults to eligible, same as the server treating
+ * a lookup failure as eligible when checking on display (`failOpen: true`).
+ */
+data class HostEligibility(
+    val eligible: Boolean = true,
+    val followers: Int = 0,
+    val follows: Int = 0,
+    val minFollowers: Int = 100,
+    val minFollows: Int = 20,
+) {
+    /** Mirrors hostIneligibleMessage in src/lib/host-eligibility.ts. */
+    fun ineligibleMessage(): String =
+        "Hosting needs $minFollowers followers and $minFollows follows on Bluesky; you have $followers and $follows."
+
+    companion object {
+        fun fromJson(o: JSONObject?): HostEligibility {
+            if (o == null) return HostEligibility()
+            return HostEligibility(
+                eligible = o.optBoolean("eligible", true),
+                followers = o.optInt("followers", 0),
+                follows = o.optInt("follows", 0),
+                minFollowers = o.optInt("minFollowers", 100),
+                minFollows = o.optInt("minFollows", 20),
+            )
+        }
+    }
+}
+
 data class Me(
     val id: String = "",
     val did: String,
@@ -232,6 +263,8 @@ data class Me(
     val followingFeedUrl: String = "",
     /** Published episodes from hosts this listener follows, newest first. */
     val episodes: List<FollowingFeedEpisode> = emptyList(),
+    /** Whether the viewer may host a show right now (issue #475). */
+    val hostEligibility: HostEligibility = HostEligibility(),
 ) {
     companion object {
         fun fromJson(o: JSONObject) = Me(
@@ -243,6 +276,7 @@ data class Me(
             isAdmin = o.optBoolean("isAdmin", false),
             followingFeedUrl = o.optString("followingFeedUrl", ""),
             episodes = o.optJSONArray("episodes")?.let { FollowingFeedEpisode.listFromJson(it) } ?: emptyList(),
+            hostEligibility = HostEligibility.fromJson(o.optJSONObject("hostEligibility")),
         )
     }
 }

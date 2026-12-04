@@ -26,6 +26,7 @@ import {
   createRoom,
   generateToken,
   getLiveKitClient,
+  getRoomAudienceSummary,
   LiveKitConfigError,
   roomNameForSpace,
   type SpaceRole,
@@ -37,7 +38,7 @@ import { isBlocked, isSpeaker } from '@/lib/stage';
 import { canJoinRestrictedSpace, isRestrictedAudience } from '@/lib/audience';
 import { prisma } from '@/lib/db';
 import { createLogger, correlationIdFromRequest } from '@/lib/logger';
-import { newAnonymousIdentity } from '@/lib/anonymous';
+import { anonymousListenerLimit, newAnonymousIdentity } from '@/lib/anonymous';
 import { getIceServers, type IceServer } from '@/lib/turn';
 import { recordJoin } from '@/lib/metrics';
 
@@ -123,6 +124,25 @@ export async function POST(
         ? 'speaker'
         : 'audience';
   const roomName = roomNameForSpace(space.id);
+
+  // Anonymous guests cost the same LiveKit connection-minutes as signed-in
+  // listeners but never interact, so cap how many a show admits relative to
+  // its signed-in audience (issue #474). A guest already in the room (a
+  // reconnect or token refresh) is always let back in. If the room can't be
+  // read, fail open: a cost limit must not break listening.
+  if (anonymous) {
+    const audience = await getRoomAudienceSummary(roomName);
+    if (audience && !audience.anonymousIdentities.includes(user.did)) {
+      const limit = anonymousListenerLimit(audience.signedInListeners);
+      if (audience.anonymousIdentities.length >= limit) {
+        return jsonError(
+          403,
+          'anonymous_limit',
+          'This show is full for guests. Sign in to listen.'
+        );
+      }
+    }
+  }
 
   try {
     // createRoom is idempotent and skipped if the room already exists.

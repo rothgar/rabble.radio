@@ -20,3 +20,21 @@ export function newAnonymousIdentity(): string {
       : `${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 12)}`;
   return `${ANONYMOUS_IDENTITY_PREFIX}${uuid}`;
 }
+
+/** One anonymous (guest) listener admitted per this many signed-in listeners. */
+export const ANONYMOUS_LISTENERS_PER_SIGNED_IN = 10;
+
+/** A show always admits at least this many anonymous listeners. */
+export const MIN_ANONYMOUS_LISTENERS = 1;
+
+/**
+ * How many anonymous (guest) listeners a show admits for a given number of
+ * signed-in listeners: `floor(signedInListeners / 10)`, never fewer than 1
+ * (issue #474).
+ */
+export function anonymousListenerLimit(signedInListeners: number): number {
+  return Math.max(
+    MIN_ANONYMOUS_LISTENERS,
+    Math.floor(signedInListeners / ANONYMOUS_LISTENERS_PER_SIGNED_IN)
+  );
+}

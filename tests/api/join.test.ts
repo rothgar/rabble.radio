@@ -26,6 +26,7 @@ const {
   mockIsSpeaker,
   mockListActiveSpeakers,
   mockCanJoinRestrictedSpace,
+  mockGetRoomAudienceSummary,
 } = vi.hoisted(() => ({
   mockGetSpaceById: vi.fn(),
   mockGetSpaceBySlug: vi.fn(),
@@ -37,6 +38,7 @@ const {
   mockIsSpeaker: vi.fn(async () => false),
   mockListActiveSpeakers: vi.fn(async (): Promise<string[]> => []),
   mockCanJoinRestrictedSpace: vi.fn(async () => true),
+  mockGetRoomAudienceSummary: vi.fn(),
 }));
 
 vi.mock('@/lib/stage', () => ({
@@ -78,6 +80,7 @@ vi.mock('@/lib/livekit', () => ({
   createRoom: mockCreateRoom,
   generateToken: mockGenerateToken,
   getLiveKitClient: mockGetLiveKitClient,
+  getRoomAudienceSummary: mockGetRoomAudienceSummary,
   roomNameForSpace: (id: string) => `space-${id}`,
   LiveKitConfigError: class LiveKitConfigError extends Error {
     constructor(message: string) {
@@ -100,6 +103,7 @@ beforeEach(() => {
     avatarUrl: 'https://cdn.example/avatar.png',
   });
   mockGetIceServers.mockResolvedValue(null);
+  mockGetRoomAudienceSummary.mockResolvedValue({ signedInListeners: 0, anonymousIdentities: [] });
 });
 
 describe('POST /api/spaces/[id]/join', () => {
@@ -238,6 +242,93 @@ describe('POST /api/spaces/[id]/join', () => {
     const body = await res.json();
     expect(body.role).toBe('audience');
     expect(body.anonymous).toBe(true);
+  });
+
+  describe('anonymous listener limit (issue #474)', () => {
+    it('admits the first guest when the show has no signed-in listeners', async () => {
+      mockGetCurrentUser.mockResolvedValueOnce(null);
+      mockGetSpaceById.mockResolvedValueOnce(makeSpace());
+      mockGetRoomAudienceSummary.mockResolvedValueOnce({
+        signedInListeners: 0,
+        anonymousIdentities: [],
+      });
+      const { POST } = await import('@/app/api/spaces/[id]/join/route');
+      const res = await POST(jsonRequest('POST', 'http://localhost/api/spaces/sp1/join'), {
+        params: Promise.resolve({ id: 'sp1' }),
+      });
+      expect(res.status).toBe(200);
+      expect(mockGenerateToken).toHaveBeenCalled();
+    });
+
+    it('refuses a second guest while under 20 signed-in listeners', async () => {
+      mockGetCurrentUser.mockResolvedValueOnce(null);
+      mockGetSpaceById.mockResolvedValueOnce(makeSpace());
+      mockGetRoomAudienceSummary.mockResolvedValueOnce({
+        signedInListeners: 5,
+        anonymousIdentities: ['anon:already-in'],
+      });
+      const { POST } = await import('@/app/api/spaces/[id]/join/route');
+      const req = new NextRequest('http://localhost/api/spaces/sp1/join', { method: 'POST' });
+      req.cookies.set('rabble_anon_id', 'anon:new-guest');
+      const res = await POST(req, { params: Promise.resolve({ id: 'sp1' }) });
+      expect(res.status).toBe(403);
+      expect((await res.json()).error).toBe('anonymous_limit');
+      expect(mockGenerateToken).not.toHaveBeenCalled();
+    });
+
+    it('readmits a guest already counted in the room, even at the limit', async () => {
+      mockGetCurrentUser.mockResolvedValueOnce(null);
+      mockGetSpaceById.mockResolvedValueOnce(makeSpace());
+      mockGetRoomAudienceSummary.mockResolvedValueOnce({
+        signedInListeners: 5,
+        anonymousIdentities: ['anon:reconnecting'],
+      });
+      const { POST } = await import('@/app/api/spaces/[id]/join/route');
+      const req = new NextRequest('http://localhost/api/spaces/sp1/join', { method: 'POST' });
+      req.cookies.set('rabble_anon_id', 'anon:reconnecting');
+      const res = await POST(req, { params: Promise.resolve({ id: 'sp1' }) });
+      expect(res.status).toBe(200);
+      expect(mockGenerateToken).toHaveBeenCalled();
+    });
+
+    it('admits a tenth guest once the show has 100 signed-in listeners', async () => {
+      mockGetCurrentUser.mockResolvedValueOnce(null);
+      mockGetSpaceById.mockResolvedValueOnce(makeSpace());
+      mockGetRoomAudienceSummary.mockResolvedValueOnce({
+        signedInListeners: 100,
+        anonymousIdentities: Array.from({ length: 9 }, (_, i) => `anon:guest-${i}`),
+      });
+      const { POST } = await import('@/app/api/spaces/[id]/join/route');
+      const res = await POST(jsonRequest('POST', 'http://localhost/api/spaces/sp1/join'), {
+        params: Promise.resolve({ id: 'sp1' }),
+      });
+      expect(res.status).toBe(200);
+    });
+
+    it('never limits a signed-in listener', async () => {
+      mockGetCurrentUser.mockResolvedValueOnce({
+        did: 'did:plc:listener',
+        handle: 'listener.bsky.social',
+      });
+      mockGetSpaceById.mockResolvedValueOnce(makeSpace());
+      const { POST } = await import('@/app/api/spaces/[id]/join/route');
+      const res = await POST(jsonRequest('POST', 'http://localhost/api/spaces/sp1/join'), {
+        params: Promise.resolve({ id: 'sp1' }),
+      });
+      expect(res.status).toBe(200);
+      expect(mockGetRoomAudienceSummary).not.toHaveBeenCalled();
+    });
+
+    it('fails open and admits the guest when LiveKit cannot be read', async () => {
+      mockGetCurrentUser.mockResolvedValueOnce(null);
+      mockGetSpaceById.mockResolvedValueOnce(makeSpace());
+      mockGetRoomAudienceSummary.mockResolvedValueOnce(null);
+      const { POST } = await import('@/app/api/spaces/[id]/join/route');
+      const res = await POST(jsonRequest('POST', 'http://localhost/api/spaces/sp1/join'), {
+        params: Promise.resolve({ id: 'sp1' }),
+      });
+      expect(res.status).toBe(200);
+    });
   });
 
   it('returns 404 when the space does not exist', async () => {

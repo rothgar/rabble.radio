@@ -49,6 +49,7 @@ import { FeedbackButton } from '@/components/FeedbackButton';
 import { setRoomSnapshot } from '@/lib/diagnostics';
 import { readMicPreference, writeMicPreference } from '@/lib/mic-preference';
 import { ShowDurationBanner } from '@/components/ShowDurationBanner';
+import { ListenLimitBanner } from '@/components/ListenLimitBanner';
 import { ShowEndedFollowPopup } from '@/components/ShowEndedFollowPopup';
 import { StageInvitePrompt } from '@/components/StageInvitePrompt';
 import type { ShowDetails } from '@/components/ShowDetailsForm';
@@ -162,6 +163,15 @@ export interface SpaceRoomProps {
   musicOnStage?: boolean;
   /** Host only: move music on/off the stage without changing the mood. */
   onMusicOnStageChange?: (onStage: boolean) => Promise<void> | void;
+  /**
+   * Seconds left before the weekly listen limit (issue #480), from the join
+   * response — null when the listener's plan is unlimited or they are not
+   * audience. The room counts this down and disconnects at zero.
+   */
+  listenSecondsLeft?: number | null;
+  /** Called after disconnecting for hitting the weekly listen limit, so the
+   * parent can show the "used your listening time" message in its place. */
+  onListenLimitReached?: () => void;
 }
 
 /**
@@ -597,6 +607,10 @@ interface InnerProps {
   onMusicMoodChange?: (mood: string | null) => Promise<void> | void;
   musicOnStage: boolean;
   onMusicOnStageChange?: (onStage: boolean) => Promise<void> | void;
+  /** Seconds left before the weekly listen limit (issue #480), or null. */
+  listenSecondsLeft: number | null;
+  /** Called once the room disconnects the listener for hitting that limit. */
+  onListenLimitReached?: () => void;
 }
 
 function Inner({
@@ -645,6 +659,8 @@ function Inner({
   onMusicMoodChange,
   musicOnStage,
   onMusicOnStageChange,
+  listenSecondsLeft,
+  onListenLimitReached,
 }: InnerProps): ReactElement {
   const t = useTranslations('SpaceRoom');
   const participants = useParticipants();
@@ -1207,6 +1223,7 @@ function Inner({
         main={
           <div className="flex flex-col gap-6">
             <ShowDurationBanner endsAt={isLive ? endsAt : null} onLimitReached={onDurationLimitReached} />
+            <ListenLimitBanner secondsLeft={listenSecondsLeft} onLimitReached={onListenLimitReached} />
             {onAirError ? (
               <p
                 role="alert"
@@ -1321,6 +1338,8 @@ export function SpaceRoom({
   onMusicMoodChange,
   musicOnStage = true,
   onMusicOnStageChange,
+  listenSecondsLeft = null,
+  onListenLimitReached,
 }: SpaceRoomProps): ReactElement {
   // The connection itself is owned by ActiveRoomProvider (mounted in the
   // root layout) so it survives navigating away from this page; this
@@ -1400,6 +1419,11 @@ export function SpaceRoom({
     leaveActiveRoom();
     onLeave?.();
   }, [onLeave, leaveActiveRoom]);
+
+  const handleListenLimitReached = useCallback(() => {
+    leaveActiveRoom();
+    onListenLimitReached?.();
+  }, [leaveActiveRoom, onListenLimitReached]);
 
   useEffect(() => {
     const logState = (state: string): void => {
@@ -1645,6 +1669,8 @@ export function SpaceRoom({
         removeFloatingReaction={removeFloatingReaction}
         stageSlot={stageSlot}
         onMicError={handleError}
+        listenSecondsLeft={role === 'audience' ? listenSecondsLeft : null}
+        onListenLimitReached={handleListenLimitReached}
       />
       {hostChangeToast ? (
         <div

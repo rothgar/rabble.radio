@@ -148,6 +148,7 @@ describe('PLAN_LIMITS', () => {
       maxStageSize: 3,
       maxShowMinutes: 75,
       maxShowsPerWeek: 3,
+      maxListenSecondsPerWeek: 4 * 60 * 60,
       canRecord: false,
       hasPodcastFeed: false,
     });
@@ -156,6 +157,7 @@ describe('PLAN_LIMITS', () => {
       maxStageSize: 6,
       maxShowMinutes: 120,
       maxShowsPerWeek: 10,
+      maxListenSecondsPerWeek: null,
       canRecord: true,
       hasPodcastFeed: false,
     });
@@ -164,6 +166,7 @@ describe('PLAN_LIMITS', () => {
       maxStageSize: 6,
       maxShowMinutes: null,
       maxShowsPerWeek: null,
+      maxListenSecondsPerWeek: null,
       canRecord: true,
       hasPodcastFeed: true,
     });
@@ -172,6 +175,7 @@ describe('PLAN_LIMITS', () => {
       maxStageSize: null,
       maxShowMinutes: null,
       maxShowsPerWeek: null,
+      maxListenSecondsPerWeek: null,
       canRecord: true,
       hasPodcastFeed: true,
     });

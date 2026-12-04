@@ -37,6 +37,11 @@
 // `{ ok: false, error: 'weekly_show_limit', message, limit, used, resetsAt }`.
 // Re-going live in a session that's still open never counts as a new show,
 // so it's never refused by this check.
+//
+// `action: 'start'` also backfills the weekly listen limit (issue #480) for
+// anyone already in the room from the pre-show hold: their original join
+// call hit recordJoin before a session existed to record against, so it
+// no-opped silently.
 
 import { NextResponse, type NextRequest } from 'next/server';
 import {
@@ -55,12 +60,13 @@ import {
 } from '@/lib/recording';
 import {
   broadcastRoomData,
+  getRoomListenerIdentities,
   roomNameForSpace,
   setAudienceSubscriptions,
   startRecording,
 } from '@/lib/livekit';
 import { logger } from '@/lib/logger';
-import { endShowSession, getOpenSession, startShowSession } from '@/lib/metrics';
+import { endShowSession, getOpenSession, recordJoin, startShowSession } from '@/lib/metrics';
 import { pushHostFollowersOnAir, pushRemindersOnAir, pushShowFollowersOnAir } from '@/lib/push';
 import { endLiveShow } from '@/lib/live';
 import { isRestrictedAudience, SPACE_AUDIENCE } from '@/lib/audience';
@@ -226,6 +232,20 @@ export async function POST(
       if (opened < 0) {
         logger.warn('live.start.audience_subscriptions_failed', { spaceId: space.id });
       }
+
+      // Backfill the weekly listen limit (issue #480) for anyone already in
+      // the room from the pre-show hold: recordJoin no-ops with no session
+      // open, so their original join call never started their listenSince.
+      // Counting from now (not their original join time) is correct — the
+      // hold keeps their subscribe grant off, so they hear nothing until
+      // this moment.
+      const preShowListeners = await getRoomListenerIdentities(roomName);
+      if (preShowListeners) {
+        await Promise.all(
+          preShowListeners.map((identity) => recordJoin({ spaceId: space.id, identity, role: 'listener' }))
+        );
+      }
+
       await broadcastRoomData(roomName, {
         type: 'on_air_changed',
         spaceId: space.id,

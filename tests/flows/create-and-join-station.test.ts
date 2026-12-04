@@ -34,6 +34,7 @@ vi.mock('@/lib/metrics', () => ({
   recordJoin: vi.fn(async () => undefined),
   recordLeave: vi.fn(async () => undefined),
   recordStageChange: vi.fn(async () => undefined),
+  getListenWindowUsage: vi.fn(async () => ({ secondsUsed: 0, oldestJoinedAt: null })),
 }));
 
 // Not under test here: the host is nowhere near their weekly show cap in
@@ -163,6 +164,7 @@ vi.mock('@/lib/livekit', () => ({
   createRoom: vi.fn(async () => undefined),
   getLiveKitClient: vi.fn(() => ({})),
   getRoomAudienceSummary: vi.fn(async () => ({ signedInListeners: 0, anonymousIdentities: [] })),
+  getRoomListenerIdentities: vi.fn(async () => [] as string[]),
   generateToken: vi.fn(
     async (input: { room: string; identity: string; role: string }) => ({
       token: `tok-${input.role}-${input.identity}`,

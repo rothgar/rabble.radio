@@ -96,13 +96,7 @@ beforeEach(() => {
     roomName: 'space-sp1',
     identity: 'did:plc:listener',
   });
-  mockRemoveFromStage.mockResolvedValue({
-    token: 'audience.jwt',
-    wsUrl: 'ws://livekit:7880',
-    role: 'audience',
-    roomName: 'space-sp1',
-    identity: 'did:plc:listener',
-  });
+  mockRemoveFromStage.mockResolvedValue({ ok: true });
   mockClaimHost.mockResolvedValue({ ok: true });
 });
 
@@ -250,7 +244,7 @@ describe('POST /api/spaces/[id]/stage', () => {
     expect(body.error).toBe('already_claimed');
   });
 
-  it('remove action returns an audience token for the target', async () => {
+  it('remove action succeeds and mints no token in the response (security review)', async () => {
     mockGetCurrentUser.mockResolvedValueOnce(HOST);
     const { POST } = await import('@/app/api/spaces/[id]/stage/route');
     const res = await POST(
@@ -259,7 +253,11 @@ describe('POST /api/spaces/[id]/stage', () => {
     );
     expect(res.status).toBe(200);
     const body = await res.json();
-    expect(body.role).toBe('audience');
+    // A token here would be minted in the TARGET's identity and handed to
+    // the HOST: a host could mint one for any victim DID, connect on it
+    // themselves, and burn the victim's weekly listen quota. No client
+    // reads this field, so the response must never carry one.
+    expect(body).toEqual({ ok: true });
     expect(mockRemoveFromStage).toHaveBeenCalledWith({
       spaceId: 'sp1',
       hostDid: HOST.did,

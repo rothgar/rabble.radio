@@ -414,20 +414,34 @@ describe('leaveStage', () => {
     expect(mockMuteParticipant).toHaveBeenCalledWith('space-sp1', 'did:plc:listener', true, true);
   });
 
-  it('mints an audience token even if the caller was never on stage', async () => {
+  it('refuses with 409 not_on_stage and mints no token for a caller never on stage (security review)', async () => {
     const stage = await import('@/lib/stage');
     fakeDb.reset();
-    const result = await stage.leaveStage({
-      spaceId: 'sp1',
-      userDid: 'did:plc:listener',
-    });
-    expect(result.role).toBe('audience');
-    expect(mockGenerateToken).toHaveBeenCalled();
+    mockGenerateToken.mockClear();
+
+    await expect(
+      stage.leaveStage({ spaceId: 'sp1', userDid: 'did:plc:listener' })
+    ).rejects.toMatchObject({ code: 'not_on_stage', status: 409 });
+    expect(mockGenerateToken).not.toHaveBeenCalled();
+  });
+
+  it('refuses an over-limit listener trying to use leave as a side door around the join route (security review)', async () => {
+    const stage = await import('@/lib/stage');
+    fakeDb.reset();
+    mockGenerateToken.mockClear();
+
+    // Never accepted a stage invite, so has no StageSpeaker row — exactly
+    // the shape of a listener the join route 403'd on weekly_listen_limit
+    // trying `action: 'leave'` instead to get a fresh audience token.
+    await expect(
+      stage.leaveStage({ spaceId: 'sp1', userDid: 'did:plc:over-limit-listener' })
+    ).rejects.toMatchObject({ code: 'not_on_stage', status: 409 });
+    expect(mockGenerateToken).not.toHaveBeenCalled();
   });
 });
 
 describe('removeFromStage', () => {
-  it('mints an audience token when the host removes a speaker and revokes publish rights', async () => {
+  it('removes the speaker and revokes publish rights, minting no token (security review)', async () => {
     const stage = await import('@/lib/stage');
     fakeDb.reset();
     await seedPendingInvite();
@@ -440,11 +454,12 @@ describe('removeFromStage', () => {
       hostDid: 'did:plc:host123',
       targetIdentity: 'did:plc:listener',
     });
-    expect(result.role).toBe('audience');
-    expect(result.identity).toBe('did:plc:listener');
-    expect(mockGenerateToken).toHaveBeenCalledWith(
-      expect.objectContaining({ role: 'audience', identity: 'did:plc:listener' })
-    );
+    // No token in the identity, or anywhere else: a host must never be
+    // able to mint an audience token for an arbitrary victim DID through
+    // this path (it would let them connect as the victim and burn their
+    // weekly listen quota — the security finding this test guards).
+    expect(result).toEqual({ ok: true });
+    expect(mockGenerateToken).not.toHaveBeenCalled();
     expect(await stage.listActiveSpeakers('sp1')).not.toContain('did:plc:listener');
     // Revokes the removed speaker's publish rights so the room sees it. The
     // fixture space is off air, so canSubscribe follows the audience rule.

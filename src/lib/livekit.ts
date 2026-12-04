@@ -362,6 +362,36 @@ export async function getRoomAudienceSummary(roomName: string): Promise<RoomAudi
 }
 
 /**
+ * Identities currently in the room's audience (no publish rights) — hosts
+ * and stage speakers excluded, since this issue's weekly listen limit
+ * (#480) never applies to them. Returns `null` if LiveKit could not be
+ * reached; the cron backstop that calls this simply skips the room on
+ * `null` rather than guess who to remove.
+ *
+ * Unlike the other readers of `permission.canPublish` in this file, this one
+ * feeds a destructive action (`removeParticipant`), so it keeps the
+ * conservative default `setAudienceSubscriptions` uses rather than
+ * `getRoomParticipantSummary`/`getRoomListenerCheck`'s: a participant whose
+ * permission is missing or not yet synced is left out, not treated as a
+ * listener (see REVIEW.md).
+ */
+export async function getRoomListenerIdentities(roomName: string): Promise<string[] | null> {
+  try {
+    const client = getLiveKitClient();
+    const rooms = await client.listRooms([roomName]);
+    if (!rooms.some((r) => r.name === roomName)) return [];
+    const participants = await client.listParticipants(roomName);
+    return participants
+      .filter((p) => (p.permission as { canPublish?: boolean } | undefined)?.canPublish === false)
+      .map((p) => p.identity);
+  } catch (err) {
+    if (isRoomNotFound(err)) return [];
+    logger.warn('livekit.listener_identities.failed', { roomName, err: serializeError(err) });
+    return null;
+  }
+}
+
+/**
  * Listener count plus whether `identity` already holds a presence in the
  * room, in one LiveKit call — used by the join route's listener cap
  * (issue #476): a reconnecting listener is always readmitted regardless of

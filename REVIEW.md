@@ -151,6 +151,20 @@ code, and mistakes already made there.
   the stage stayed empty. Any new caller of this function must decide for
   itself whether a brief undercount is tolerable, not assume the sweep's
   tolerance carries over.
+- `getRoomListenerIdentities` (issue #480's weekly listen limit) feeds a
+  third failure mode neither of the above covers: its one caller
+  (`removeListenLimitedListeners`) calls LiveKit's `removeParticipant` on
+  every identity it returns, so defaulting unclear permission to listener
+  (like `getRoomParticipantSummary`) would risk forcibly disconnecting a
+  host or co-host from their own room over unsynced permission, not just
+  under- or over-counting one. A destructive action needs
+  `setAudienceSubscriptions`'s conservative default, not the display
+  helpers': it only includes a participant whose `permission.canPublish` is
+  explicitly `false`, leaving an unclear one out of the sweep rather than
+  risk removing it (self-correcting on the next 5-minute pass, same as a
+  mute mid-connect would). Any future reader that acts destructively on
+  what it reads needs this same direction of caution, not the display
+  helpers' tolerance for an undercount.
 
 ## src/app/api/livekit/webhook/route.ts (participant_left ordering)
 
@@ -845,6 +859,25 @@ to edge.
   security review. Any future pass removing a leaked-message pattern from
   this codebase should also check success-response fields set inside a
   catch block, not just the client-facing error envelopes.
+
+## src/app/api/spaces/[id]/live/route.ts (pre-show listeners never backfilled into recordJoin)
+
+- Issue #480's weekly listen limit went live with a gap a security audit
+  caught: `recordJoin()` (`src/lib/metrics.ts`) no-ops when `getOpenSession`
+  finds no open `ShowSession` (see also the deploy.yml note above, same
+  mechanic), and a listener who joins during the pre-show hold — the join
+  page itself offers this, before the audience's subscribe grant opens —
+  hits exactly that no-op: no `ShowParticipation` row, no metering, and the
+  `*/5` cron backstop sees zero usage for them. `action: 'start'` now calls
+  `getRoomListenerIdentities(roomName)` right after `startShowSession` opens
+  the session and backfills `recordJoin` for everyone it returns. Counting
+  their listened time from `now` (go-live), not their original join time, is
+  correct and not a shortcut: the pre-show hold keeps their subscribe grant
+  off, so they hear nothing until this moment. Any future path that can add
+  a participant to a room before a `ShowSession` is open (another kind of
+  hold, a waiting room) needs the same backfill when the session opens, or
+  it reopens this gap.
+
 ## src/components/SiteHeader.tsx and src/components/NocturneShell.tsx (brand link touch target)
 
 - A fix that adds `min-h-touch` to a tappable element without `min-w-touch`
@@ -984,6 +1017,19 @@ to edge.
   other's DB work (or a new cron path built the same way) needs its own
   `ctx`, or it reopens #214's cross-request DataLoader hang through the
   scheduled handler instead of a user request.
+- The invariant is about the wrapping, not the count: it holds for any
+  number of routes in that `for` loop as long as every one of them is
+  fired through `ctx.waitUntil(handler.fetch(request, env, ctx))` on the
+  same shared `ctx`, since none of their `fetch` calls then returns (and
+  tears `ctx` down) before the others' DB work settles. The loop has since
+  grown to five routes and then six (`/api/spaces/announce-popular`,
+  `/api/spaces/end-overlong`, `/api/spaces/remove-listen-limited` — issue
+  #480 — and `/api/users/resync-follows`), each added the same way as the
+  original two; the invariant still holds for all of them for that reason.
+  It would stop holding the moment a route in this loop is called any other
+  way — a bare `handler.fetch(...)` not wrapped in this `ctx`'s
+  `waitUntil`, or a path given its own `ctx` — since then one route's work
+  could outlive the shared client's cache entry.
 
 ## src/app/api/me/reminders/route.ts (late-rejection logging)
 
@@ -1046,6 +1092,49 @@ to edge.
   platforms, not just a broadcast to everyone else; a claim-only test that
   never asserts what the claimer's own client displays afterward (as the
   first versions of this issue's tests didn't) will not catch its absence.
+
+## src/lib/stage.ts (leaveStage minted a token with no stage-seat check)
+
+- A security audit (issue #480) caught `leaveStage` minting a fresh audience
+  token for any signed-in caller regardless of whether they ever held a
+  stage seat — `unmarkSpeaker`'s `deleteMany` count was discarded, so a
+  listener the join route refused (weekly listen limit, a block, an
+  invite-only audience, a full room) could call `action: 'leave'` instead
+  and connect anyway, indefinitely, since this path runs none of the join
+  route's gates. Fixed: `unmarkSpeaker` now returns the delete count, and
+  `leaveStage` throws `StageError('not_on_stage', 409, …)` when it's zero
+  before minting anything. `removeFromStage`/`kickFromSpace`/
+  `blockFromSpace` still ignore the count — correctly, since all three are
+  already host-gated (`requireHost`) and act on a `targetIdentity` the host
+  chose, not a self-service path a caller can point at themselves. Any
+  future stage action that mints a token or grants a capability for the
+  *caller themselves* (not host-gated) needs this same "did this caller
+  actually hold the thing they're claiming to give up" check, not just an
+  auth check — being signed in is not the same as being entitled to what
+  the action returns.
+
+## src/lib/stage.ts (removeFromStage minted a token in the target's identity)
+
+- A second finding from the same audit (issue #480): `removeFromStage`
+  minted a LiveKit audience token *in the removed target's identity* and
+  returned it to the *host* who called it — a shape unique to this
+  function among the module's token-minters (`acceptStageInvite` and
+  `leaveStage` both mint only for the caller themselves, about themselves).
+  A host could mint one for any victim DID with no check the victim was
+  ever on stage or even in the room, connect on it themselves, and the
+  LiveKit webhook's `recordJoin` (`src/app/api/livekit/webhook/route.ts`)
+  would then burn the victim's weekly listen quota — repeatable for any
+  number of victims, any number of times a week, with the victim seeing
+  403 `weekly_listen_limit` on every real show for up to 7 days and no clue
+  why. Fixed by minting no token at all: no client ever read the field
+  (`SpacePageClient.tsx` discards the whole response), and the target's own
+  client derives being off stage from LiveKit's permission-changed push
+  (`muteParticipant`, still called), not a token or the `stage_removed`
+  data message, which is purely informational for the room. Any future
+  action that mints a token naming someone other than the caller needs the
+  same scrutiny this module's other three token-minters already get: who
+  receives the response, and could they be someone other than the identity
+  the token names.
 
 ## .github/workflows/ci.yml (dorny/paths-filter on pull_request needs pull-requests: read)
 

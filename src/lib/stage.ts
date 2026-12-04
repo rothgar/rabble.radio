@@ -243,8 +243,13 @@ async function markSpeaker(spaceId: string, identity: string): Promise<void> {
   });
 }
 
-async function unmarkSpeaker(spaceId: string, identity: string): Promise<void> {
-  await prisma.stageSpeaker.deleteMany({ where: { spaceId, identity } });
+/** Returns the number of rows deleted, so a caller that must not act on
+ * someone with no stage seat (leaveStage) can tell apart from one that
+ * doesn't care because it's already host-gated (removeFromStage,
+ * kickFromSpace, blockFromSpace). */
+async function unmarkSpeaker(spaceId: string, identity: string): Promise<number> {
+  const { count } = await prisma.stageSpeaker.deleteMany({ where: { spaceId, identity } });
+  return count;
 }
 
 /**
@@ -405,14 +410,21 @@ export async function declineStageInvite(
 }
 
 /**
- * Leave stage and re-join as audience. Anyone currently on stage can call
- * this. Revokes LiveKit publish rights live and returns an audience token.
+ * Leave stage and re-join as audience. Only someone who actually held a
+ * stage seat can call this (security review: this route is reachable by
+ * any signed-in caller and mints a fresh token, so it must never become a
+ * side door around the join route's own gates — the weekly listen limit,
+ * blocks, invite-only audiences, a full room). Revokes LiveKit publish
+ * rights live and returns an audience token.
  */
 export async function leaveStage(
   input: LeaveStageInput
 ): Promise<StageTokenResult> {
   const space = await resolveSpace(input.spaceId);
-  await unmarkSpeaker(space.id, input.userDid);
+  const removed = await unmarkSpeaker(space.id, input.userDid);
+  if (removed === 0) {
+    throw new StageError('not_on_stage', 409, 'You are not on stage.');
+  }
   await recordStageChange({ spaceId: space.id, identity: input.userDid, onStage: false });
   // canSubscribe follows the audience rule (space.isLive), not
   // muteParticipant's speaker-mute default of true: otherwise a speaker who
@@ -446,11 +458,18 @@ export async function leaveStage(
 /**
  * Host removes a speaker from stage. The host must own the space. Revokes
  * LiveKit publish rights live (the room sees it immediately, with no
- * reconnect) and returns an audience token for the removed user.
+ * reconnect: the target's own client derives its role from the permission
+ * push, not a token — see the module doc above). Mints no token: unlike
+ * `leaveStage`/`acceptStageInvite`, this one would be minted in the
+ * *target's* identity and handed back to the *host* — a security audit
+ * caught a host using exactly that to mint repeatable audience tokens for
+ * any victim DID and burn their weekly listen quota by connecting on them.
+ * No client reads a token from this response (`SpacePageClient.tsx`
+ * discards it), so there is nothing to keep for back-compat here.
  */
 export async function removeFromStage(
   input: RemoveFromStageInput
-): Promise<StageTokenResult> {
+): Promise<{ ok: true }> {
   if (!input.targetIdentity) {
     throw new StageError(
       'validation_error',
@@ -468,13 +487,6 @@ export async function removeFromStage(
   // canSubscribe follows the audience rule (space.isLive); see leaveStage.
   await muteParticipant(space.roomName, input.targetIdentity, true, space.isLive);
 
-  const { token, wsUrl } = await generateToken({
-    room: space.roomName,
-    identity: input.targetIdentity,
-    role: 'audience',
-    canSubscribe: space.isLive,
-  });
-
   await broadcastRoomData(
     space.roomName,
     {
@@ -486,13 +498,7 @@ export async function removeFromStage(
     [input.targetIdentity]
   );
 
-  return {
-    token,
-    wsUrl,
-    role: 'audience',
-    roomName: space.roomName,
-    identity: input.targetIdentity,
-  };
+  return { ok: true };
 }
 
 /**

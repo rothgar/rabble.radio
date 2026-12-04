@@ -703,3 +703,57 @@ describe('getJoinedShows', () => {
     );
   });
 });
+
+describe('getListenWindowUsage (issue #480)', () => {
+  it('sums listenSeconds across rows in the window, including an open stretch', async () => {
+    const { getListenWindowUsage } = await import('@/lib/metrics');
+    m.partFindMany.mockResolvedValueOnce([
+      { listenSeconds: 1800, listenSince: null, joinedAt: at(0) },
+      { listenSeconds: 600, listenSince: at(1000), joinedAt: at(1000) },
+    ]);
+    const now = at(1300);
+    const out = await getListenWindowUsage('did:plc:listener', T0, now);
+    // 1800 + (600 + 300 open seconds)
+    expect(out.secondsUsed).toBe(1800 + 600 + 300);
+    expect(out.oldestJoinedAt).toEqual(at(0));
+  });
+
+  it('never counts stage time: rows carry listenSeconds only, stageSeconds is a different column', async () => {
+    const { getListenWindowUsage } = await import('@/lib/metrics');
+    m.partFindMany.mockResolvedValueOnce([{ listenSeconds: 120, listenSince: null, joinedAt: at(0) }]);
+    const out = await getListenWindowUsage('did:plc:listener', T0, at(500));
+    expect(out.secondsUsed).toBe(120);
+  });
+
+  it('excludes a session this identity hosts, at the query level', async () => {
+    const { getListenWindowUsage } = await import('@/lib/metrics');
+    m.partFindMany.mockResolvedValueOnce([]);
+    await getListenWindowUsage('did:plc:host', T0, at(0));
+    expect(m.partFindMany).toHaveBeenCalledWith(
+      expect.objectContaining({
+        where: {
+          identity: 'did:plc:host',
+          joinedAt: { gte: T0 },
+          session: { hostDid: { not: 'did:plc:host' } },
+        },
+      })
+    );
+  });
+
+  it('is zero with no rows in the window', async () => {
+    const { getListenWindowUsage } = await import('@/lib/metrics');
+    m.partFindMany.mockResolvedValueOnce([]);
+    const out = await getListenWindowUsage('did:plc:listener', T0, at(0));
+    expect(out).toEqual({ secondsUsed: 0, oldestJoinedAt: null });
+  });
+
+  it('passes the window edge straight through as the query bound (joinedAt >= since)', async () => {
+    const { getListenWindowUsage } = await import('@/lib/metrics');
+    m.partFindMany.mockResolvedValueOnce([]);
+    const since = at(-60);
+    await getListenWindowUsage('did:plc:listener', since, at(0));
+    expect(m.partFindMany).toHaveBeenCalledWith(
+      expect.objectContaining({ where: expect.objectContaining({ joinedAt: { gte: since } }) })
+    );
+  });
+});

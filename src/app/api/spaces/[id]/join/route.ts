@@ -26,7 +26,7 @@
 // cap (issue #474, below): an anonymous guest must clear both.
 //
 // Returns:
-//   { token, wsUrl, role, roomName, identity, handle, displayName, avatarUrl, anonymous, onAir, endsAt, maxShowMinutes }
+//   { token, wsUrl, role, roomName, identity, handle, displayName, avatarUrl, anonymous, onAir, endsAt, maxShowMinutes, listenSecondsLeft, listenLimitResetsAt }
 
 import { NextResponse, type NextRequest } from 'next/server';
 import {
@@ -50,6 +50,7 @@ import { anonymousListenerLimit, newAnonymousIdentity } from '@/lib/anonymous';
 import { getIceServers, type IceServer } from '@/lib/turn';
 import { getOpenSession, recordJoin } from '@/lib/metrics';
 import { showLimitsFor } from '@/lib/show-limits';
+import { listenLimitStatusFor } from '@/lib/listen-limit';
 
 export const dynamic = 'force-dynamic';
 export const runtime = 'nodejs';
@@ -88,6 +89,16 @@ interface JoinResponseBody {
   endsAt: string | null;
   /** The cap behind `endsAt`, for the "reached its N-minute limit" message. */
   maxShowMinutes: number | null;
+  /**
+   * Seconds left before the caller's weekly listen limit (issue #480), or
+   * null when their plan is unlimited or they are not audience (host or
+   * stage speaker, who are never checked). The room counts this down and
+   * disconnects at zero.
+   */
+  listenSecondsLeft: number | null;
+  /** When some of this window's usage ages out, for the limit message; null
+   * along with `listenSecondsLeft`. */
+  listenLimitResetsAt: string | null;
   /**
    * STUN/TURN servers minted for this participant (Cloudflare TURN). Absent
    * when no relay is configured or the credential request failed; clients
@@ -153,6 +164,20 @@ export async function POST(
     const check = await getRoomListenerCheck(roomName, user.did);
     if (check && !check.alreadyPresent && check.listenerCount >= limits.maxListeners) {
       return jsonError(403, 'show_full', 'This show is full right now.');
+    }
+  }
+
+  // Weekly listen limit (issue #480): a Free listener — signed in or
+  // anonymous — gets 4 hours in the audience per rolling 7 days. A listener
+  // invited to stage is never checked or refused for this. Anyone else's
+  // plan has no cap, so this resolves to null below and never refuses.
+  let listenLimit = null as Awaited<ReturnType<typeof listenLimitStatusFor>> | null;
+  if (role === 'audience') {
+    listenLimit = await listenLimitStatusFor(user.did);
+    if (listenLimit.overLimit) {
+      return jsonError(403, 'weekly_listen_limit', "You've used your listening time this week.", {
+        resetsAt: listenLimit.resetsAt?.toISOString() ?? null,
+      });
     }
   }
 
@@ -266,6 +291,8 @@ export async function POST(
         onAir: space.isLive,
         endsAt,
         maxShowMinutes: limits.maxShowMinutes,
+        listenSecondsLeft: listenLimit?.secondsLeft ?? null,
+        listenLimitResetsAt: listenLimit?.resetsAt?.toISOString() ?? null,
         ...(iceServers ? { iceServers } : {}),
       } satisfies JoinResponseBody,
       { status: 200 }

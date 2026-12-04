@@ -419,6 +419,46 @@ export async function recordStageChange(input: StageChangeInput): Promise<void> 
   })().catch(swallow('metrics.stage_failed', { spaceId: input.spaceId, identity: input.identity }));
 }
 
+export interface ListenWindowUsage {
+  /** Listening time in the audience (off stage, never a session this
+   * identity hosted) within the window, in seconds, including a
+   * still-open `listenSince` stretch counted up to `now`. */
+  secondsUsed: number;
+  /** `joinedAt` of the oldest participation row counted above, or null when
+   * none fall in the window. Used to tell a caller when some of that usage
+   * ages back out of a rolling window. */
+  oldestJoinedAt: Date | null;
+}
+
+/**
+ * An identity's listening time since `since` (inclusive), summed the same
+ * way `listenSeconds`/`listenSince` already accumulate it (issue #477):
+ * stage time is never counted, and neither is a session this identity
+ * itself hosted. Shared by the weekly listen limit (issue #480,
+ * src/lib/listen-limit.ts) and nothing else — reuse this rather than
+ * summing `ShowParticipation` again.
+ */
+export async function getListenWindowUsage(
+  identity: string,
+  since: Date,
+  now: Date = new Date()
+): Promise<ListenWindowUsage> {
+  const rows = await prisma.showParticipation.findMany({
+    where: {
+      identity,
+      joinedAt: { gte: since },
+      session: { hostDid: { not: identity } },
+    },
+    select: { listenSeconds: true, listenSince: true, joinedAt: true },
+    orderBy: { joinedAt: 'asc' },
+  });
+  const secondsUsed = rows.reduce(
+    (sum, r) => sum + r.listenSeconds + secondsBetween(r.listenSince, now),
+    0
+  );
+  return { secondsUsed, oldestJoinedAt: rows[0]?.joinedAt ?? null };
+}
+
 /**
  * Cumulative unique listeners (excluding the host) who have joined each
  * space's currently open session, including ones who already left. Unlike

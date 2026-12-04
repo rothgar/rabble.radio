@@ -388,23 +388,33 @@ nothing is left. It never archives a box.
 
 ## Routing experiment: Switchyard in front of Aperture
 
-`scripts/switchyard/` runs [NVIDIA-NeMo/Switchyard](https://github.com/NVIDIA-NeMo/Switchyard)
-as a Docker container on the factory host, in front of Aperture, for the
-triage boxes only. A box asks for the model `switchyard`; the route in
-`scripts/switchyard/switchyard.toml` has a judge (qwen3.8-flash-next on Aperture,
+[NVIDIA-NeMo/Switchyard](https://github.com/NVIDIA-NeMo/Switchyard) sits in
+front of Aperture. It runs in the wrtk8s cluster (homelab-flux
+`clusters/wrtk8s/switchyard`, a two-replica StatefulSet) at
+`https://switchyard.gerbil-dragon.ts.net`; its live config is
+`clusters/wrtk8s/switchyard/switchyard.toml` there. `scripts/switchyard/` is
+the original Docker setup for the factory host, kept as a fallback, and its
+`switchyard.toml` is not what the boxes hit. A box asks for the model
+`switchyard`; that route has a judge (qwen3.8-flash-next on Aperture,
 limit-free) pick a tier per user turn, capable (claude-opus-5-5) or efficient
-(the same qwen3.8-flash-next), and Switchyard's stage router moves between the tiers on
-tool-activity signals. No Claude quota is spent on deciding.
+(qwen3.8-27b-qb2 on qb2 since 2026-12-03, qwen3.8-flash-next before), and
+Switchyard's stage router moves between the tiers on tool-activity signals. No
+Claude quota is spent on deciding.
+
+Every capable call answered HTTP 400 and failed over to efficient until
+2026-12-03. Claude Code doesn't know the model name `switchyard`, so it sends
+settings Opus 5.5 rejects (thinking disabled or with a budget, forced
+`tool_choice`). The capable target now drops `thinking` and `tool_choice` and
+sends adaptive thinking at effort high (`omit_body_fields`, `extra_body`,
+`reasoning_effort`).
 
 ```bash
-docker compose -f scripts/switchyard/compose.yml up -d --build   # build from the pinned commit, run on :4000
-docker compose -f scripts/switchyard/compose.yml logs -f
-curl -s http://localhost:4000/v1/stats | jq .                      # per-tier counts
-tail -f scripts/switchyard/data/routing.jsonl                      # one decision per request
+curl -s https://switchyard.gerbil-dragon.ts.net/v1/stats | jq '.models'   # per-model calls, errors, cache_hit_rate (one replica per request)
+kubectl -n switchyard logs statefulset/switchyard -f
 ```
 
 The harness `switchyard-triage` is the `aperture-triage` config with the base
-URL changed (`GATEWAY_URL=http://s.gerbil-dragon.ts.net:4000
+URL changed (`GATEWAY_URL=https://switchyard.gerbil-dragon.ts.net
 scripts/discobox-gateway-harness.sh switchyard-triage switchyard switchyard-small`);
 the manager's `workers.harnessByJob.triage` names it. Everything else stays on
 Aperture directly. Requests leave the container with this host's tailnet
@@ -431,7 +441,13 @@ Since then delivery subagents run on a model of their own:
 `CLAUDE_CODE_SUBAGENT_MODEL=qwen3.8-27b-qb2` on `aperture-deliver`, Switchyard
 route `qwen3.8-27b-qb2` → Aperture (provider `qwen38-27b-qb2`, metered) → the
 Qwen3.8-27B DFlash build on qb2, the Tenstorrent box (homelab-flux
-`vllm-system/qwen38-27b-qb2*.yaml`). A KEDA HTTP scaler holds the first request,
+`vllm-system/qwen38-27b-qb2*.yaml`). It seats 8 sequences at once: the DFlash
+build compiles verify buckets for at most 8 users (`QWEN36_DFLASH_BUCKETS` in
+the bundle's `run.sh`), and vLLM refuses to start with `--max-num-seqs 16`
+(tried 2026-12-03). Its prefix cache serves about 90% of prompt tokens
+(`vllm:prefix_cache_hits_total` / `vllm:prefix_cache_queries_total`), and
+`--enable-prompt-tokens-details` reports those hits as cached tokens in
+Switchyard's stats. A KEDA HTTP scaler holds the first request,
 wakes qb2 through nodenap and scales the model to zero after 30 idle minutes,
 so a subagent after a quiet spell waits about 5 minutes; the harness sets
 `API_TIMEOUT_MS=1200000` (and Switchyard's qb2 client 20 min) to cover it. Two
@@ -466,10 +482,10 @@ the config with `scripts/discobox-gateway-harness.sh`, which doesn't write it.
 
 What to compare before moving another job: triage comments and labels on the
 issues the experiment handled against the Sonnet-only ones before it, and the
-`routing.jsonl` share that stayed on the efficient tier. Upstream marks
-`switchyard-server` "Demo" and the library "Beta"; the image is pinned to one
-commit on purpose. To stop the experiment, point `harnessByJob.triage` back at
-`aperture-triage` and `docker compose -f scripts/switchyard/compose.yml down`.
+share of calls per model in `/v1/stats` that stayed on the efficient tier.
+Upstream marks `switchyard-server` "Demo" and the library "Beta"; the image is
+pinned to one release on purpose. To stop the experiment, point
+`harnessByJob.triage` (and `rebase`, `fix-ci`) back at `aperture-triage`.
 
 ## Branch protection
 

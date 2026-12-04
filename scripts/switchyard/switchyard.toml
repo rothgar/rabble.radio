@@ -1,3 +1,7 @@
+# NOT THE LIVE CONFIG. The boxes hit the in-cluster router since 2026-12-03:
+# homelab-flux clusters/wrtk8s/switchyard/switchyard.toml (qb2 efficient tier,
+# Opus capable-tier fixes). This copy is the Docker fallback for the factory host.
+#
 # Switchyard routes for the factory's triage boxes (docs/discobox.md, "Routing
 # experiment"). A box's Claude Code points at this server instead of Aperture
 # and asks for the model "switchyard"; the route below decides, per user turn,

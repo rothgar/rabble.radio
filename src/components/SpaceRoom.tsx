@@ -124,6 +124,13 @@ export interface SpaceRoomProps {
    * mirrors the condition the LiveKit webhook deletes on.
    */
   neverWentLive?: boolean;
+  /**
+   * True before the show's scheduled start time. A host can preview a
+   * scheduled show's (off-air) room, but the webhook never auto-ends or
+   * deletes one (issue #429, #462), so `lastOnStage` below must not warn
+   * about something that won't happen.
+   */
+  scheduled?: boolean;
   spaceId: string;
   recording?: PublicRecording | null;
   /** Pre-show music mood id (null for silence). */
@@ -472,6 +479,7 @@ interface InnerProps {
   isLive: boolean;
   onLiveChange: (next: boolean) => void;
   neverWentLive: boolean;
+  scheduled: boolean;
   description: string | null;
   tags: string[];
   onSpaceUpdated?: (details: ShowDetails) => void;
@@ -511,6 +519,7 @@ function Inner({
   isLive,
   onLiveChange,
   neverWentLive,
+  scheduled,
   description,
   tags,
   onSpaceUpdated,
@@ -705,10 +714,14 @@ function Inner({
   // Mirrors the condition BottomControlBar's own `lastOnStage` prop below
   // uses, up to ActiveRoomProvider: its "leave your show?" join gate
   // (issue #418) needs the same answer for a show it isn't rendering
-  // anymore, once the user has navigated away to join another one.
+  // anymore, once the user has navigated away to join another one. Not
+  // gated on `isLive`: off air after airing before, the last host leaving
+  // ends the show just as surely (issue #462). Scheduled is excluded: the
+  // webhook never acts on one (issue #429), so a host previewing it alone
+  // should not be warned that leaving ends it.
   useEffect(() => {
-    setLastOnStage(isLive && localOnStage && speakers.length <= 1);
-  }, [setLastOnStage, isLive, localOnStage, speakers.length]);
+    setLastOnStage(!scheduled && localOnStage && speakers.length <= 1);
+  }, [setLastOnStage, scheduled, localOnStage, speakers.length]);
 
   // Fallback for a `stage_invite` data message missed on the wire (a reload
   // right after the host invites, a dropped data channel): poll the status
@@ -1116,8 +1129,8 @@ function Inner({
             onAir={isLive}
             onToggleOnAir={isHost ? onToggleOnAir : undefined}
             onAirBusy={onAirBusy}
-            lastOnStage={isLive && localOnStage && speakers.length <= 1}
-            deletesShowOnLeave={isHost && !isLive && neverWentLive && remoteParticipants.length === 0}
+            lastOnStage={!scheduled && localOnStage && speakers.length <= 1}
+            deletesShowOnLeave={isHost && !isLive && neverWentLive && speakers.length <= 1}
           />
         }
       />
@@ -1170,6 +1183,7 @@ export function SpaceRoom({
   isLive,
   onLiveChange,
   neverWentLive = false,
+  scheduled = false,
   description = null,
   tags = [],
   onSpaceUpdated,
@@ -1445,6 +1459,7 @@ export function SpaceRoom({
         isLive={isLive}
         onLiveChange={onLiveChange}
         neverWentLive={neverWentLive}
+        scheduled={scheduled}
         description={description}
         tags={tags}
         onSpaceUpdated={onSpaceUpdated}

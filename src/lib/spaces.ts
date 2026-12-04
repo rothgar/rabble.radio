@@ -554,6 +554,22 @@ export async function setSpaceLive(
   return withTags(row);
 }
 
+/**
+ * Mark a space expired outright: off the home page and out of its host's own
+ * list immediately, rather than waiting for the occupancy sweep's TTL. Used
+ * by the LiveKit webhook (issue #462) once the last host has left and the
+ * stage has stayed empty through the confirmation window — whether the show
+ * was ending live, or was already off air after airing before.
+ */
+export async function expireSpace(id: string): Promise<SpaceWithHost> {
+  const row = await prisma.space.update({
+    where: { id },
+    data: { isLive: false, status: SPACE_STATUS.EXPIRED },
+    include: spaceInclude,
+  });
+  return withTags(row);
+}
+
 /** D1's own transient "internal error", as opposed to a real query failure. */
 function isTransientD1Error(err: unknown): boolean {
   return (

@@ -279,14 +279,14 @@ describe('<ActiveRoomProvider />', () => {
       );
     });
 
-    it('warns it will take the show off air when the host is alone on stage', () => {
+    it('warns it will end the show when the host is alone on stage', () => {
       renderHarness();
       fireEvent.click(screen.getByTestId('join'));
       fireEvent.click(screen.getByTestId('set-last-on-stage'));
       fireEvent.click(screen.getByTestId('join-other'));
 
       expect(screen.getByRole('dialog')).toHaveTextContent(
-        "You're the last one on stage. Joining Other show will take this show off air."
+        "You're the last one on stage. Joining Other show will end this show."
       );
     });
 

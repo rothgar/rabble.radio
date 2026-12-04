@@ -448,6 +448,7 @@ export function SpacePageClient({
         isLive={live}
         onLiveChange={setLive}
         neverWentLive={neverWentLive}
+        scheduled={status === 'scheduled'}
         spaceId={spaceId}
         recording={recording}
       />

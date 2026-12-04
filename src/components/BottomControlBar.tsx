@@ -31,16 +31,16 @@ export interface BottomControlBarProps {
   onAirBusy?: boolean;
   /**
    * Host or speaker only: true when this is the only participant left on
-   * stage, so leaving will take the show off air. Changes the "Leave the
-   * show?" dialog copy to warn about it instead of saying the show stays
-   * open.
+   * stage, so leaving ends the show — live or off air after airing before,
+   * it leaves the home page right away rather than waiting out the cron
+   * sweep (issue #462). Changes the "Leave the show?" dialog copy to warn
+   * about it instead of saying the show stays open.
    */
   lastOnStage?: boolean;
   /**
    * Host only: true when this show has never been on air and the host is
    * the last one in the room, so leaving deletes it instead of leaving it
-   * open to come back to (issue #429). Takes precedence over `lastOnStage`,
-   * which only applies to a show that is currently live.
+   * open to come back to (issue #429). Takes precedence over `lastOnStage`.
    */
   deletesShowOnLeave?: boolean;
 }
@@ -154,7 +154,7 @@ export function BottomControlBar({
                 : deletesShowOnLeave
                   ? "This show never went on air and you're the last one here. Leaving will delete it."
                   : lastOnStage
-                    ? "You're the last one on stage. Leaving will take the show off air."
+                    ? "You're the last one on stage. Leaving will end the show."
                     : 'You will leave the studio. The show stays open and you can come back from your shows list.'}
             </p>
             <div className="flex justify-end gap-2">

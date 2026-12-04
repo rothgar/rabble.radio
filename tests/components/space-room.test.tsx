@@ -570,7 +570,7 @@ describe('<SpaceRoom /> stage invite accept/decline (issue #238)', () => {
 });
 
 describe('<SpaceRoom /> leave dialog warns the last one on stage', () => {
-  it('warns a solo live host that leaving will take the show off air', async () => {
+  it('warns a solo live host that leaving will end the show', async () => {
     activeParticipants = [];
 
     const { getByTestId } = render(
@@ -579,7 +579,7 @@ describe('<SpaceRoom /> leave dialog warns the last one on stage', () => {
 
     fireEvent.click(getByTestId('bottom-bar-leave'));
     expect(getByTestId('leave-dialog')).toHaveTextContent(
-      "You're the last one on stage. Leaving will take the show off air."
+      "You're the last one on stage. Leaving will end the show."
     );
   });
 
@@ -602,11 +602,27 @@ describe('<SpaceRoom /> leave dialog warns the last one on stage', () => {
     );
   });
 
-  it('does not warn when the show is already off air', async () => {
+  it('warns a solo off-air host, aired before, that leaving will end the show (issue #462)', async () => {
     activeParticipants = [];
 
     const { getByTestId } = render(
       <SpaceRoom {...baseProps({ role: 'host', isHost: true, isLive: false })} />
+    );
+
+    fireEvent.click(getByTestId('bottom-bar-leave'));
+    expect(getByTestId('leave-dialog')).toHaveTextContent(
+      "You're the last one on stage. Leaving will end the show."
+    );
+  });
+
+  it('does not warn a solo host previewing a scheduled show that leaving ends it (issue #462)', async () => {
+    // The webhook never auto-ends or deletes a scheduled show (issue #429),
+    // so a host previewing one before its start time should not be told
+    // leaving will end it, even though they're alone on stage.
+    activeParticipants = [];
+
+    const { getByTestId } = render(
+      <SpaceRoom {...baseProps({ role: 'host', isHost: true, isLive: false, scheduled: true })} />
     );
 
     fireEvent.click(getByTestId('bottom-bar-leave'));
@@ -630,12 +646,33 @@ describe('<SpaceRoom /> leave dialog warns the last one on stage', () => {
     );
   });
 
-  it('does not warn about deletion while someone else is still in the never-aired room', async () => {
+  it('warns about deletion even with a listener still in the never-aired room, once the stage is empty (issue #462)', async () => {
     activeParticipants = [
       {
         identity: 'did:plc:other-listener',
         isLocal: false,
         permissions: { canPublish: false },
+      },
+    ];
+
+    const { getByTestId } = render(
+      <SpaceRoom
+        {...baseProps({ role: 'host', isHost: true, isLive: false, neverWentLive: true })}
+      />
+    );
+
+    fireEvent.click(getByTestId('bottom-bar-leave'));
+    expect(getByTestId('leave-dialog')).toHaveTextContent(
+      "This show never went on air and you're the last one here. Leaving will delete it."
+    );
+  });
+
+  it('does not warn about deletion while a co-host is still on stage in the never-aired room', async () => {
+    activeParticipants = [
+      {
+        identity: 'did:plc:cohost',
+        isLocal: false,
+        permissions: { canPublish: true },
       },
     ];
 

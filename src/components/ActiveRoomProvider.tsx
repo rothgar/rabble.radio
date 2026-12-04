@@ -50,10 +50,11 @@ export interface ActiveRoomSession {
   isLive: boolean;
   /**
    * True once this session is the only one left on stage (a solo host, or a
-   * solo speaker) while live — the same condition BottomControlBar's own
-   * "Leave the show?" dialog uses to warn that leaving ends the broadcast.
-   * Kept here too so `join()`'s own "leave your show?" gate (issue #418) can
-   * warn the same way about a show it isn't even rendering anymore.
+   * solo speaker), live or off air after airing before — the same condition
+   * BottomControlBar's own "Leave the show?" dialog uses to warn that
+   * leaving ends the show (issue #462). Kept here too so `join()`'s own
+   * "leave your show?" gate (issue #418) can warn the same way about a show
+   * it isn't even rendering anymore.
    */
   lastOnStage: boolean;
 }
@@ -477,7 +478,7 @@ export function ActiveRoomProvider({
                 </h2>
                 <p className="text-body text-[var(--color-text-secondary)]">
                   {session.lastOnStage
-                    ? `You're the last one on stage. Joining ${pendingJoin.title} will take this show off air.`
+                    ? `You're the last one on stage. Joining ${pendingJoin.title} will end this show.`
                     : `Joining ${pendingJoin.title} means leaving this show. It stays open, and you can come back from your shows list.`}
                 </p>
                 <div className="flex justify-end gap-2">

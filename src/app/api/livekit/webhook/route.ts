@@ -9,13 +9,18 @@
 // that fails verification gets a 401.
 //
 // A show otherwise starts and ends through POST /api/spaces/[id]/live, not
-// when the LiveKit room is created or torn down. Two exceptions, both
-// reached only from participant_left: a live show with nobody left on
-// stage (no publish-rights participants) is ended, same as the host
-// calling that route; and a show that never went on air (issue #429) is
-// deleted once its host is the last one out of the room, same as the host
-// pressing "Close station" — nobody is coming back to a show that was
-// never live and leaves no replay.
+// when the LiveKit room is created or torn down. The exception, reached only
+// from participant_left: once the stage is empty — no host or co-host left
+// with publish rights — a show expires right away instead of waiting for the
+// cron sweep's TTL (issue #462), same as the host pressing "Close station" or
+// "End show":
+//   - on air: the live session ends the same way POST .../live does
+//     (recording and replay handled as today), then the show expires;
+//   - off air, aired before: the show expires, replay intact;
+//   - never aired (issue #429): the show is deleted outright — nobody is
+//     coming back to a show that was never live and leaves no replay.
+// A scheduled show before its start time is excluded from all three, same as
+// #429: a host previewing one should not end or delete it.
 //
 // Other event types are acknowledged and ignored.
 
@@ -30,7 +35,7 @@ import {
   type RoomParticipantSummary,
 } from '@/lib/livekit';
 import { getOpenSession, recordJoin, recordLeave, type ParticipantRole } from '@/lib/metrics';
-import { getSpaceById, SPACE_STATUS } from '@/lib/spaces';
+import { expireSpace, getSpaceById, SPACE_STATUS } from '@/lib/spaces';
 import { endLiveShow } from '@/lib/live';
 import { createLogger, correlationIdFromRequest } from '@/lib/logger';
 import { runInBackground } from '@/lib/background';
@@ -71,10 +76,10 @@ async function roomStaysEmpty(
   return true;
 }
 
-// No speaker left (the live-show path only cares about the stage).
+// No host or co-host left with publish rights. Listeners don't keep a show
+// alive (issue #462): this is the one test for the live, off-air-aired-before
+// and never-aired paths alike.
 const stageIsEmpty = (summary: RoomParticipantSummary) => summary.speakers === 0;
-// Nobody at all left (the never-aired path: there's no stage to empty yet).
-const roomIsEmpty = (summary: RoomParticipantSummary) => summary.speakers === 0 && summary.listeners === 0;
 
 let receiver: WebhookReceiver | null = null;
 
@@ -137,61 +142,54 @@ export async function POST(request: NextRequest): Promise<NextResponse> {
   } else {
     await recordLeave({ spaceId: space.id, identity });
 
-    if (space.isLive) {
+    // Scheduled shows before their start time are excluded, same as #429: a
+    // host previewing one before its time should not end or destroy it.
+    if (space.status !== SPACE_STATUS.SCHEDULED) {
       const roomName = roomNameForSpace(space.id);
       const summary = await getRoomParticipantSummary(roomName);
       if (summary && stageIsEmpty(summary)) {
         // The confirmation below can take ~10s, long enough for the host to
         // end this show and start a new one on the same space (the room name
         // is derived from the stable space id, not the show). Capture which
-        // ShowSession is open now, and only act if it's still the same one
-        // once the window elapses — otherwise this stale confirmation would
-        // end a show it never actually observed.
-        const openSession = await getOpenSession(space.id);
+        // ShowSession is open now, while it's still live, and only act on the
+        // live-show path if it's still the same one once the window elapses
+        // — otherwise this stale confirmation would end a show it never
+        // actually observed.
+        const openSession = space.isLive ? await getOpenSession(space.id) : null;
         const sessionId = openSession?.id ?? null;
         runInBackground(
           (async () => {
             if (!(await roomStaysEmpty(roomName, stageIsEmpty))) return;
-            const stillOpen = await getOpenSession(space.id);
-            if (!stillOpen || stillOpen.id !== sessionId) {
-              log.debug('livekit.webhook.auto_end_skipped_stale', { spaceId: space.id, identity });
-              return;
-            }
-            await endLiveShow(space.id, { did: space.hostId });
-            log.debug('livekit.webhook.auto_ended', { spaceId: space.id, identity });
-          })(),
-          'livekit.webhook.auto_end'
-        );
-      }
-    } else if (
-      identity === space.hostId &&
-      space.lastLiveAt === null &&
-      space.sessionCount === 0 &&
-      space.status !== SPACE_STATUS.SCHEDULED
-    ) {
-      // The host left a show that never took the stage: nobody else was
-      // ever going to hear it, so it leaves with them, same as pressing
-      // "Close station" instead of "Leave". Scheduled shows are excluded —
-      // a host previewing one before its time should not destroy it; a
-      // scheduled show that passes its window unaired is the cron sweep's
-      // job, not this one (issue #429).
-      const roomName = roomNameForSpace(space.id);
-      const summary = await getRoomParticipantSummary(roomName);
-      if (summary && roomIsEmpty(summary)) {
-        runInBackground(
-          (async () => {
-            if (!(await roomStaysEmpty(roomName, roomIsEmpty))) return;
-            // The host could have rejoined and gone live during the
-            // confirmation window: re-check before destroying the row.
+            // Re-read fresh state: the host (or a co-host) could have
+            // rejoined and changed it during the confirmation window.
             const current = await getSpaceById(space.id);
-            if (!current || current.isLive || current.lastLiveAt !== null || current.sessionCount !== 0) {
-              log.debug('livekit.webhook.auto_delete_skipped_stale', { spaceId: space.id, identity });
+            if (!current || current.status === SPACE_STATUS.SCHEDULED) {
+              log.debug('livekit.webhook.auto_expire_skipped_stale', { spaceId: space.id, identity });
               return;
             }
-            await prisma.space.delete({ where: { id: space.id } });
-            log.debug('livekit.webhook.auto_deleted', { spaceId: space.id, identity });
+            if (current.isLive) {
+              const stillOpen = await getOpenSession(space.id);
+              if (!stillOpen || stillOpen.id !== sessionId) {
+                log.debug('livekit.webhook.auto_end_skipped_stale', { spaceId: space.id, identity });
+                return;
+              }
+              await endLiveShow(space.id, { did: space.hostId });
+              await expireSpace(space.id);
+              log.debug('livekit.webhook.auto_ended', { spaceId: space.id, identity });
+            } else if (current.lastLiveAt !== null || current.sessionCount > 0) {
+              // Off air, but aired before: the replay stays, only the show
+              // itself leaves the home page (issue #462).
+              await expireSpace(space.id);
+              log.debug('livekit.webhook.auto_expired', { spaceId: space.id, identity });
+            } else {
+              // Never aired: nobody else was ever going to hear it, so it
+              // leaves with its last host, same as pressing "Close station"
+              // instead of "Leave" (issue #429).
+              await prisma.space.delete({ where: { id: space.id } });
+              log.debug('livekit.webhook.auto_deleted', { spaceId: space.id, identity });
+            }
           })(),
-          'livekit.webhook.auto_delete'
+          'livekit.webhook.auto_expire'
         );
       }
     }

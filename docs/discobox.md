@@ -441,10 +441,13 @@ Since then delivery subagents run on a model of their own:
 `CLAUDE_CODE_SUBAGENT_MODEL=qwen3.8-27b-qb2` on `aperture-deliver`, Switchyard
 route `qwen3.8-27b-qb2` → Aperture (provider `qwen38-27b-qb2`, metered) → the
 Qwen3.8-27B DFlash build on qb2, the Tenstorrent box (homelab-flux
-`vllm-system/qwen38-27b-qb2*.yaml`). It seats 8 sequences at once: the DFlash
-build compiles verify buckets for at most 8 users (`QWEN36_DFLASH_BUCKETS` in
-the bundle's `run.sh`), and vLLM refuses to start with `--max-num-seqs 16`
-(tried 2026-12-03). Its prefix cache serves about 90% of prompt tokens
+`vllm-system/qwen38-27b-qb2*.yaml`). It seats 8 sequences at once, the most
+this bundle can with DFlash on (both tried and reverted 2026-12-03): DFlash
+verifies every live request in one 32-row tile (users x (drafts + 1) rows),
+the model accepts only power-of-two batch sizes (10 fails with "Batch size 10
+not supported"), and 16 users would leave one draft each in a 2-row bucket
+the fused GDN kernel can't build. More seats means plain decode
+(`QWEN36_DRAFTER=mtp`), at about half the speed per request. Its prefix cache serves about 90% of prompt tokens
 (`vllm:prefix_cache_hits_total` / `vllm:prefix_cache_queries_total`), and
 `--enable-prompt-tokens-details` reports those hits as cached tokens in
 Switchyard's stats. A KEDA HTTP scaler holds the first request,

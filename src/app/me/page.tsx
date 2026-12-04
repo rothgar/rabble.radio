@@ -110,6 +110,13 @@ export default async function MePage(): Promise<ReactElement> {
             {limits.canRecord ? ` · ${t('recording')}` : ''}
             {limits.hasPodcastFeed ? ` · ${t('podcastFeed')}` : ''}
           </p>
+          <a
+            href="/plans"
+            className="text-caption text-[var(--color-accent-2-700)] hover:underline"
+            data-testid="me-plan-see-plans"
+          >
+            {t('seePlans')}
+          </a>
         </Card>
 
         <section className="flex flex-col gap-3" data-testid="me-hosted">

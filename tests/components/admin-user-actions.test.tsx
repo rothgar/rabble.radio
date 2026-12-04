@@ -196,13 +196,13 @@ describe('AdminUserActions', () => {
     it('shows the current gifted plan and an "Edit plan gift" label when one is set', () => {
       render(<AdminUserActions {...baseProps({ giftPlan: 'pro', giftPlanUntil: '2026-12-11T00:00:00.000Z' })} />);
       expect(screen.getByTestId('admin-gift-plan-toggle-did:plc:a').textContent).toBe('Edit plan gift');
-      expect(screen.getByTestId('admin-plan-current-did:plc:a').textContent).toBe('Gifted plan: Pro until 2026-12-11');
+      expect(screen.getByTestId('admin-plan-current-did:plc:a').textContent).toBe('Gifted plan: Producer until 2026-12-11');
       expect(screen.getByTestId('admin-clear-plan-did:plc:a')).toBeTruthy();
     });
 
     it('shows no expiry when the gift never expires', () => {
       render(<AdminUserActions {...baseProps({ giftPlan: 'plus', giftPlanUntil: null })} />);
-      expect(screen.getByTestId('admin-plan-current-did:plc:a').textContent).toBe('Gifted plan: Plus (no expiry)');
+      expect(screen.getByTestId('admin-plan-current-did:plc:a').textContent).toBe('Gifted plan: DJ (no expiry)');
     });
 
     it('opens the form and submits a plan gift with an expiry', async () => {

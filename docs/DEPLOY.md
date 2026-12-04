@@ -243,6 +243,24 @@ dry run. Before the first real deploy:
    | `ATPROTO_APP_PROFILE_PASSWORD` | An app password (**Settings → App passwords** on Bluesky, not the account password) for the `rabble.radio` account (`docs/APP_PROFILE.md`). The popular-show watcher (issue #175, every five minutes) is a no-op until this is set — set it only on `rabble-prod`; leaving `rabble-dev`'s unset keeps a test show on rabble.rodeo from ever posting to the real account. |
    | `STRIPE_SECRET_KEY` | The Stripe account's secret key (**Developers → API keys**). Until it is set, `POST /api/hosts/[did]/tip` 503s and everything else works (issue #260). |
    | `STRIPE_WEBHOOK_SECRET` | The signing secret for the webhook endpoint added in step 4 below (**Developers → Webhooks**, the endpoint's own page). |
+   | `STRIPE_SUBSCRIPTIONS_WEBHOOK_SECRET` | The signing secret for the subscriptions webhook endpoint added in step 4 below — its own endpoint, its own secret, separate from the tips one above (issue #482). |
+
+   Issue #482's two monthly products and prices are created in the Stripe
+   dashboard (test mode for `rabble-dev`, live mode for `rabble-prod`), named
+   for their on-site display name (`src/lib/plans.ts#PLAN_DISPLAY_NAMES`; the
+   internal plan ids — free, plus, pro — are unchanged everywhere else):
+
+   - **DJ** ($3/mo) — 250 listeners, 2-hour shows, 10 shows/week, recordings.
+     ("DJ" is only this tier's name — its description is the limits above,
+     not a music-mixing feature.)
+   - **Producer** ($7/mo) — unlimited listeners and show length, plus a podcast feed.
+
+   Their price ids are committed, not secret, like `VAPID_PUBLIC_KEY`: the
+   top-level `vars` in `wrangler.jsonc` carry the test-mode prices, and
+   `env.production.vars` the live-mode ones, both as
+   `STRIPE_PRICE_PLUS`/`STRIPE_PRICE_PRO`. Still owner-only setup: enable the
+   Customer Portal (**Settings → Billing → Customer portal**) — without it
+   "Manage subscription" 500s for a subscriber trying to open it.
 
    `wrangler secret list --env production` shows what is set.
 
@@ -268,6 +286,12 @@ dry run. Before the first real deploy:
    the same with `https://rabble.rodeo/api/tips/webhook` and its own
    `STRIPE_SECRET_KEY`/`STRIPE_WEBHOOK_SECRET` (a Stripe test-mode key, so a
    dev tip can never move real money).
+   Add a third endpoint for `https://rabble.radio/api/subscriptions/webhook`
+   (issue #482), listening for `checkout.session.completed`,
+   `customer.subscription.created`, `customer.subscription.updated`,
+   `customer.subscription.deleted` and `invoice.payment_failed`; its signing
+   secret is `STRIPE_SUBSCRIPTIONS_WEBHOOK_SECRET` above. The dev project
+   needs the same with `https://rabble.rodeo/api/subscriptions/webhook`.
 5. **Music.** The production bucket starts empty. Upload the pre-show tracks
    with `RECORDING_BUCKET=rabble-prod-recordings node scripts/upload-music.mjs
    <dir>`; the R2 token in `.env` must cover the production bucket.

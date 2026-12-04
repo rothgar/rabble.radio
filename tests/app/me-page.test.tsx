@@ -137,7 +137,7 @@ describe('/me', () => {
     const { default: MePage } = await import('@/app/me/page');
     render(await MePage());
     const plan = screen.getByTestId('me-plan');
-    expect(plan).toHaveTextContent('Your plan: Plus');
+    expect(plan).toHaveTextContent('Your plan: DJ');
     expect(plan).toHaveTextContent('250 listeners');
     expect(plan).toHaveTextContent('6 on stage');
     expect(plan).toHaveTextContent('120 min shows');

@@ -62,6 +62,11 @@ model User {
   /// Expiry for the gift above; null means it never expires. An expired
   /// gift is treated the same as having none.
   giftPlanUntil DateTime?
+  /// This user's Stripe customer id (issue #482), set once their first
+  /// subscription Checkout session completes. Reused for every later
+  /// Checkout session and the Customer Portal, so upgrading or managing
+  /// billing never creates a second Stripe customer for the same person.
+  stripeCustomerId String? @unique
   createdAt   DateTime @default(now())
   updatedAt   DateTime @updatedAt
 
@@ -472,6 +477,42 @@ model Tip {
   paidAt                  DateTime?
 
   @@index([hostDid])
+  @@index([status])
+}
+
+/// A paid subscription feeding a user's plan (issue #482), one row per
+/// provider a user has ever subscribed through: Stripe today, the App Store
+/// and Google Play in their own issues. `src/lib/plans.ts#subscriptionPlanFor`
+/// reads every row for a `did` and resolves the highest plan among the
+/// active ones, so someone who bought in two places isn't downgraded by one
+/// lapsing. `(provider, externalId)` is unique per provider: Stripe's
+/// subscription id, the App Store's original transaction id, or Play's
+/// purchase token.
+model Subscription {
+  id                String    @id @default(cuid())
+  did               String
+  /// One of "stripe", "app_store", "play".
+  provider          String
+  externalId        String
+  /// One of src/lib/plans.ts's `Plan` ("plus" or "pro").
+  plan              String
+  /// Stripe's subscription status ("active", "trialing", "past_due",
+  /// "canceled", "unpaid", "incomplete", "incomplete_expired", "paused");
+  /// the other providers will define their own set when they land.
+  status            String
+  currentPeriodEnd  DateTime?
+  cancelAtPeriodEnd Boolean   @default(false)
+  /// The timestamp of whichever event (or direct API mutation) last
+  /// actually wrote this row — src/lib/subscriptions.ts#syncSubscription
+  /// never lets an older one overwrite a newer one, so a late/retried
+  /// webhook can't resurrect a plan a newer event already moved on from
+  /// (security review, issue #482).
+  lastEventAt       DateTime?
+  createdAt         DateTime  @default(now())
+  updatedAt         DateTime  @updatedAt
+
+  @@unique([provider, externalId])
+  @@index([did])
   @@index([status])
 }
 

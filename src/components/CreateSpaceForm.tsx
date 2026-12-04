@@ -432,7 +432,10 @@ export function CreateSpaceForm({
         </div>
         {scheduleLockedNote ? (
           <p role="status" className="text-xs text-[var(--color-text-secondary)]" data-testid="schedule-locked-note">
-            {t('scheduleLockedMessage')}
+            {t('scheduleLockedMessage')}{' '}
+            <Link href="/plans" className="underline" data-testid="schedule-locked-note-plans">
+              {t('seePlans')}
+            </Link>
           </p>
         ) : null}
       </div>

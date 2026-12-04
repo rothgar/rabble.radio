@@ -84,7 +84,7 @@ describe('AdminUsersTable', () => {
 
   it('shows the resolved plan and its source (issue #478)', () => {
     render(<AdminUsersTable users={[user({ plan: 'pro', planSource: 'gift' })]} />);
-    expect(screen.getAllByTestId('admin-user-plan-did:plc:a')[0]).toHaveTextContent('Pro (gift)');
+    expect(screen.getAllByTestId('admin-user-plan-did:plc:a')[0]).toHaveTextContent('Producer (gift)');
   });
 
   it('shows a bare label for Free and Admin, with no source', () => {

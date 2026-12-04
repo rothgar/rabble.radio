@@ -2,18 +2,19 @@
 //
 // Plans (issue #478): every host or listener is Free, Plus ($3/mo) or Pro
 // ($7/mo), plus the Admin tier a platform admin always gets whatever their
-// plan. The plan is the highest of: an active paid subscription (a later
-// issue adds a `Subscription` table fed by Stripe, the App Store and Google
-// Play — subscriptionPlanFor stubs null until then), an admin-gifted plan
-// (`giftPlan` + optional `giftPlanUntil` on User, src/lib/admin.ts), or
-// Free. #476's per-host numeric overrides stay separate and layer on top
-// of whichever plan this resolves (src/lib/show-limits.ts#showLimitsFor).
+// plan. The plan is the highest of: an active paid subscription (the
+// `Subscription` table, issue #482, fed by Stripe today and the App Store
+// and Google Play in their own issues), an admin-gifted plan (`giftPlan` +
+// optional `giftPlanUntil` on User, src/lib/admin.ts), or Free. #476's
+// per-host numeric overrides stay separate and layer on top of whichever
+// plan this resolves (src/lib/show-limits.ts#showLimitsFor).
 //
 // PLAN_LIMITS is the one place every limit number lives; nothing elsewhere
 // should hard-code one.
 
 import { prisma } from '@/lib/db';
 import { didAllowlist, isAllowlisted } from '@/lib/did-allowlist';
+import { activePlanWhere } from '@/lib/subscriptions';
 
 /** A plan a host or listener can be gifted or subscribe to. */
 export type Plan = 'free' | 'plus' | 'pro';
@@ -23,12 +24,24 @@ export type EffectivePlan = Plan | 'admin';
 /** Plans an admin can gift from /admin; Free is the baseline, never gifted. */
 export const GIFTABLE_PLANS: readonly Plan[] = ['plus', 'pro'];
 
-/** Display labels — placeholders per the issue; kept in this one constant. */
+/** Display names (owner's decision, issue #478/#482): Free is "Pirate", Plus
+ * is "DJ", Pro is "Producer". Internal plan ids (free/plus/pro) are
+ * unchanged everywhere else — types, the database, webhooks, Stripe product
+ * metadata — only this display label changes. */
 export const PLAN_DISPLAY_NAMES: Record<EffectivePlan, string> = {
-  free: 'Free',
-  plus: 'Plus',
-  pro: 'Pro',
+  free: 'Pirate',
+  plus: 'DJ',
+  pro: 'Producer',
   admin: 'Admin',
+};
+
+/** Monthly price in whole cents (issue #482), for the Plans page; Stripe's
+ * own price objects (STRIPE_PRICE_PLUS/STRIPE_PRICE_PRO) are the actual
+ * source of truth charged, this is display-only. */
+export const PLAN_PRICE_CENTS: Record<Plan, number> = {
+  free: 0,
+  plus: 300,
+  pro: 700,
 };
 
 export interface PlanLimits {
@@ -117,11 +130,22 @@ function isPlan(value: string | null): value is Plan {
 }
 
 /**
- * Stub until a later issue adds a `Subscription` table fed by Stripe, the
- * App Store and Google Play: no one has an active subscription yet.
+ * The highest plan among this did's active subscription rows, across every
+ * provider (issue #482: Stripe today, App Store and Google Play in their
+ * own issues) — so a listener who bought in two places isn't downgraded by
+ * one lapsing. Null when none is active. `activePlanWhere` also drops a row
+ * past its own `currentPeriodEnd` (plus a grace window) even if its status
+ * still says active — a safety net for a webhook that never arrived
+ * (security review, issue #482).
  */
-export async function subscriptionPlanFor(_did: string): Promise<Plan | null> {
-  return null;
+export async function subscriptionPlanFor(did: string, now: Date = new Date()): Promise<Plan | null> {
+  const rows = await prisma.subscription.findMany({
+    where: { did, ...activePlanWhere(now) },
+    select: { plan: true },
+  });
+  const plans = rows.map((r) => r.plan).filter(isPlan);
+  if (plans.length === 0) return null;
+  return plans.sort((a, b) => PLAN_RANK[b] - PLAN_RANK[a])[0];
 }
 
 /**
@@ -162,7 +186,7 @@ export async function planFor(hostDid: string, now: Date = new Date()): Promise<
       where: { did: hostDid },
       select: { handle: true, giftPlan: true, giftPlanUntil: true },
     }),
-    subscriptionPlanFor(hostDid),
+    subscriptionPlanFor(hostDid, now),
   ]);
   return resolvePlan(hostDid, user, subscriptionPlan, now);
 }

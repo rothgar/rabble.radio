@@ -176,7 +176,38 @@
     "unlimitedShowLength": "unlimited show length",
     "minShows": "{minutes} min shows",
     "recording": "recording",
-    "podcastFeed": "podcast feed"
+    "podcastFeed": "podcast feed",
+    "seePlans": "See plans"
+  },
+  "PlansPage": {
+    "title": "Plans",
+    "description": "Pirate (free), DJ ($3/mo) and Producer ($7/mo) — pick what fits your show.",
+    "currentPlan": "Your plan",
+    "free": "Free",
+    "priceMonthly": "${amount}/mo",
+    "noListenerCap": "No app listener cap",
+    "listenersCount": "{count} listeners",
+    "noStageSizeCap": "no stage-size cap",
+    "onStageCount": "{count} on stage",
+    "unlimitedShowLength": "unlimited show length",
+    "minShows": "{minutes} min shows",
+    "recording": "recording",
+    "podcastFeed": "podcast feed",
+    "subscribeTo": "Subscribe to {plan}",
+    "switchTo": "Switch to {plan}",
+    "signInToSubscribe": "Sign in to subscribe",
+    "manageSubscriptionTitle": "Billing",
+    "manageSubscription": "Manage subscription"
+  },
+  "SubscribeButton": {
+    "starting": "Starting…",
+    "couldNotStart": "Could not start checkout",
+    "couldNotStartPeriod": "Could not start checkout."
+  },
+  "ManageSubscriptionButton": {
+    "opening": "Opening…",
+    "couldNotOpen": "Could not open billing",
+    "couldNotOpenPeriod": "Could not open billing."
   },
   "Logo": {
     "wordmark": "rabble radio"
@@ -378,6 +409,7 @@
     "modeNowHint": "Open the studio and go on air when you're ready",
     "modeScheduleHint": "Pick a time; followers can set a reminder",
     "scheduleLockedMessage": "Scheduling a show is part of a paid plan. You can start one now.",
+    "seePlans": "See plans",
     "scheduleLater": "Schedule for later",
     "scheduleHint": "15-minute increments, up to 30 days in the future.",
     "tagsLabel": "Tags",
@@ -667,7 +699,8 @@
     "searchHandle": "Search a handle",
     "removeInvitee": "Remove {name}",
     "nobodyInvitedYet": "Nobody invited yet — search for a handle above.",
-    "lockedMessage": "Choosing who can join is part of a paid plan. Your show is open to everyone."
+    "lockedMessage": "Choosing who can join is part of a paid plan. Your show is open to everyone.",
+    "seePlans": "See plans"
   },
   "AddToCalendar": {
     "addToCalendar": "Add to calendar",

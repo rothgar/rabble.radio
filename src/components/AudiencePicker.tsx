@@ -15,6 +15,7 @@
 
 import { useCallback, useState, type ReactElement } from 'react';
 import { useTranslations } from 'next-intl';
+import Link from 'next/link';
 import { HandleInput } from '@/components/HandleInput';
 import { PaidTag } from '@/components/PaidTag';
 import type { ActorSuggestion } from '@/lib/bluesky-typeahead';
@@ -116,7 +117,10 @@ export function AudiencePicker({
       </div>
       {lockedNote ? (
         <p role="status" className="text-xs text-[var(--color-text-secondary)]" data-testid="audience-locked-note">
-          {t('lockedMessage')}
+          {t('lockedMessage')}{' '}
+          <Link href="/plans" className="underline" data-testid="audience-locked-note-plans">
+            {t('seePlans')}
+          </Link>
         </p>
       ) : null}
       {audience === 'invited' ? (

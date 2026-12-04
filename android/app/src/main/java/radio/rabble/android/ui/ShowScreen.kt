@@ -82,6 +82,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -229,6 +230,12 @@ sealed interface RoomState {
         val invited: Set<String> = emptySet(),
         /** A pending invite from the host awaiting our accept/decline (issue #247). */
         val invitePending: Boolean = false,
+        /** Epoch millis the duration cap (issue #476) will end this show, or null off air or unlimited. Drives the room's countdown. */
+        val endsAt: Long? = null,
+        /** The cap behind [endsAt], for the "reached its N-minute limit" message. */
+        val maxShowMinutes: Int? = null,
+        /** Set once this show just ended for hitting its duration cap (issue #488), cleared the moment it's back on air. */
+        val limitReachedMinutes: Int? = null,
     ) : RoomState
     /** [showId]: as [Joining]. */
     data class Failed(val showId: String, val message: String) : RoomState
@@ -520,6 +527,12 @@ fun ShowScreen(app: RabbleApp, showId: String, sessionVersion: Int, onLogin: () 
         app.roomHolder.setOnAir(showId, onAir)
     }
 
+    /** Host only, while on air: the room's own countdown (issue #476/#488) just reached zero — end the show the same way the end-show control does, but tagged so everyone sees why. */
+    fun endShowForDurationLimit() {
+        if (room !is RoomState.Connected) return
+        app.roomHolder.setOnAir(showId, false, reason = "duration_limit")
+    }
+
     /** Host only. Rename the show or set a description from inside the room. */
     fun saveDetails(title: String, description: String) {
         scope.launch {
@@ -739,6 +752,7 @@ fun ShowScreen(app: RabbleApp, showId: String, sessionVersion: Int, onLogin: () 
                             onToggleMic = ::toggleMic,
                             onStepDown = { stage("leave") },
                             onToggleOnAir = { setOnAir(!(connected?.onAir ?: false)) },
+                            onDurationLimitReached = ::endShowForDurationLimit,
                             onLogin = onLogin,
                         )
                     }
@@ -931,6 +945,7 @@ private fun RoomPanel(
     onToggleMic: () -> Unit,
     onStepDown: () -> Unit,
     onToggleOnAir: () -> Unit,
+    onDurationLimitReached: () -> Unit,
     onLogin: () -> Unit,
 ) {
     val onDescription = stringResource(R.string.state_on)
@@ -1077,7 +1092,20 @@ private fun RoomPanel(
                         else -> stringResource(R.string.show_status_audience)
                     }
                     Text(status, color = RabbleColors.SuccessText, fontWeight = FontWeight.SemiBold)
+                    if (room.onAir) {
+                        ShowDurationBanner(
+                            endsAtMillis = room.endsAt,
+                            onLimitReached = if (room.join.role == "host") onDurationLimitReached else null,
+                        )
+                    }
                     if (!room.onAir) {
+                        if (room.join.role == "host" && room.limitReachedMinutes != null) {
+                            Text(
+                                stringResource(R.string.show_limit_reached, room.limitReachedMinutes),
+                                color = RabbleColors.LiveText,
+                                fontWeight = FontWeight.SemiBold,
+                            )
+                        }
                         Text(
                             when {
                                 room.join.role == "host" -> stringResource(R.string.show_offair_host_body)
@@ -1495,6 +1523,56 @@ internal fun formatWhen(iso: String, locale: java.util.Locale = java.util.Locale
             ).withLocale(locale),
         )
 }.getOrDefault(iso)
+
+private const val DURATION_COUNTDOWN_MS = 10 * 60 * 1000L
+private const val DURATION_WARNING_MS = 5 * 60 * 1000L
+
+/**
+ * Duration cap countdown (issue #476/#488): renders nothing more than 10
+ * minutes before [endsAtMillis], a plain status inside that window, a
+ * warning inside the last 5 minutes — mirroring ShowDurationBanner.tsx.
+ * [onLimitReached] fires once, the moment it reaches zero; only the host's
+ * call site passes one, so only the host's own client ends the show.
+ */
+@Composable
+private fun ShowDurationBanner(endsAtMillis: Long?, onLimitReached: (() -> Unit)? = null) {
+    if (endsAtMillis == null) return
+    var now by remember(endsAtMillis) { mutableStateOf(System.currentTimeMillis()) }
+    // Keyed on endsAtMillis alone (issue #488 review, t1): onLimitReached is
+    // a fresh `::method` reference on every recomposition of the host
+    // screen (a member joining, the stage poll), which would otherwise
+    // restart this effect — resetting `fired` — and fire the host's own
+    // end-of-show call a second time right as its own setOnAir() busy-state
+    // triggers that very recomposition. rememberUpdatedState always calls
+    // the latest callback without restarting the loop.
+    val latestOnLimitReached by rememberUpdatedState(onLimitReached)
+    LaunchedEffect(endsAtMillis) {
+        var fired = false
+        while (true) {
+            now = System.currentTimeMillis()
+            if (!fired && now >= endsAtMillis) {
+                fired = true
+                latestOnLimitReached?.invoke()
+            }
+            delay(1000)
+        }
+    }
+    val remaining = endsAtMillis - now
+    if (remaining > DURATION_COUNTDOWN_MS) return
+    val warning = remaining <= DURATION_WARNING_MS
+    Text(
+        if (remaining > 0) stringResource(R.string.show_duration_ends_in, formatRemaining(remaining)) else stringResource(R.string.show_duration_reached_limit),
+        color = if (warning) RabbleColors.LiveText else RabbleColors.TextSecondary,
+        fontWeight = if (warning) FontWeight.SemiBold else FontWeight.Normal,
+    )
+}
+
+private fun formatRemaining(ms: Long): String {
+    val totalSeconds = ((ms + 999) / 1000).coerceAtLeast(0)
+    val minutes = totalSeconds / 60
+    val seconds = totalSeconds % 60
+    return "%d:%02d".format(minutes, seconds)
+}
 
 private fun formatClock(ms: Int): String {
     val total = ms / 1000

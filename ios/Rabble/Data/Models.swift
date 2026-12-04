@@ -208,6 +208,15 @@ struct Show: Codable, Identifiable, Hashable {
 struct SpacesResponse: Decodable { var spaces: [Show] = [] }
 struct ShowEnvelope: Decodable { let space: Show }
 
+/// Mirror of the POST /api/spaces/[id]/live response. `endsAt`/`maxShowMinutes`
+/// (issue #476/#488) describe the duration cap when `action: "start"`; both
+/// nil for `action: "end"` or an unlimited host.
+struct OnAirResponse: Decodable {
+    let space: Show
+    var endsAt: String?
+    var maxShowMinutes: Int?
+}
+
 /// A show the user took part in, from GET /api/me/shows.
 struct JoinedShow: Decodable, Identifiable, Hashable {
     let sessionId: String
@@ -421,8 +430,13 @@ struct JoinResponse: Decodable {
     /// Per-join STUN/TURN servers. Empty when the server offers no relay, in
     /// which case the LiveKit SDK uses the SFU's own list (LAN only).
     var iceServers: [IceServerInfo] = []
+    /// ISO string of when the duration cap (issue #476) will end this show,
+    /// or nil off air or unlimited. Drives the room's countdown.
+    var endsAt: String?
+    /// The cap behind `endsAt`, for the "reached its N-minute limit" message.
+    var maxShowMinutes: Int?
 
-    enum CodingKeys: String, CodingKey { case token, wsUrl, role, roomName, identity, handle, displayName, avatarUrl, anonymous, iceServers }
+    enum CodingKeys: String, CodingKey { case token, wsUrl, role, roomName, identity, handle, displayName, avatarUrl, anonymous, iceServers, endsAt, maxShowMinutes }
 
     init(from decoder: Decoder) throws {
         let c = try decoder.container(keyedBy: CodingKeys.self)
@@ -436,6 +450,8 @@ struct JoinResponse: Decodable {
         avatarUrl = c.optional(.avatarUrl)
         anonymous = c.opt(.anonymous, false)
         iceServers = c.opt(.iceServers, [])
+        endsAt = c.optional(.endsAt)
+        maxShowMinutes = c.optional(.maxShowMinutes)
     }
 
     /// Whether the person this token was minted for can publish audio.

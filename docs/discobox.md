@@ -28,6 +28,7 @@ rabble.radio on its own.
 | Outside skills | Harness files in `~/.claude/skills/` on the five worker harnesses (deliver, design, both triage, qa), each pinned to a reviewed version. Google's [android/skills](https://github.com/android/skills) at `v1.0.24`: `ios-to-android` (parity work), `android-cli`, `testing-setup`, `adaptive` (Fold), `edge-to-edge`, `jetpack-compose-performance`, `anr-audit-and-fix`, `r8-analyzer`, `android-profiler`, `android-permissions-security`, `android-intent-security`, `agp-9-upgrade`, `navigation-3`. [anthropics/skills](https://github.com/anthropics/skills) @6e83444: `webapp-testing`, `skill-creator`. [mattpocock/skills](https://github.com/mattpocock/skills) @`v1.3.2`: `tdd`, `diagnosing-bugs`, `codebase-design`, `prototype`, `writing-for-agents`. Not `discobox admin skills add`: its `//PATH` must be a folder of skills (a single skill's folder is cloned but never linked), its ref must be a branch or tag (a commit SHA fails every new box), and two sources from repositories with the same name collide and also fail every box. To update one, re-upload its folder with `discobox admin harness update <harness> --file .claude/skills/<name>/<path>=@<file>` on each harness, then start a test box. Left out on purpose: the rest of Google's set (Wear, TV, Auto, XR, camera, on-device AI, billing), Anthropic's document and art skills and its `frontend-design` (vendored above), and Matt Pocock's `triage`, `to-spec`, `to-tickets`, `pr` and `code-review`, which would compete with the factory's own triage, PR format and `discobox-review`. Every skill's description sits in every box's context, so add one only when workers need it. The manager's harness does not carry them. |
 | `aperture-design` harness files | Design-only skills in the design box's `~/.claude/skills/` (harness `--file`s, so other boxes don't carry them): `apple-hig` and `material-design` from [matinzd/native-ui-skills](https://github.com/matinzd/native-ui-skills) @7ffa523, `impeccable` from [pbakaus/impeccable](https://github.com/pbakaus/impeccable) @85d0df9 (downloads its checksum-pinned engine on first use), `web-design-guidelines` from [vercel-labs/agent-skills](https://github.com/vercel-labs/agent-skills) @5a37a63. They advise; `DESIGN.md` and `rabble-design-system` win (CLAUDE.md). To update one, re-upload its folder with `discobox admin harness update aperture-design --file .claude/skills/<name>/<path>=@<file>`. |
 | `.discobox/review/*.md` | Two extra reviewers for `discobox-review`: `design-system` and `security`. |
+| `.discobox/skills/security-audit/` | The `security-audit` job's worker skill: a Fable audit of one PR that touches sign-in, authority, LiveKit tokens, admin, payments or plans, ending in one verdict comment. Linked into `.claude/skills/`. See "Security audit" below. |
 | `CLAUDE.md`, "Working in a discobox" | The rules a worker keeps (PR from `discobox/issue-<N>`, no deploys). |
 
 Boxes hold no secrets beyond sentinels. Bluesky login, deploys, R2 and push
@@ -197,6 +198,47 @@ one idea without the manager:
 discobox run -H aperture-deliver --skills <manager-checkout>/worker-skills \
   --bind 'github:GH_TOKEN,policy=roles/github-triage.json,owner=rothgar,repo=rabble.radio' \
   rothgar/rabble.radio -p 'Research issue #N in rothgar/rabble.radio.'
+```
+
+## Security audit: Fable on sign-in, authority and money
+
+Every PR already gets the `security` reviewer (`.discobox/review/security.md`)
+inside `discobox-review`, but reviewers are subagents, and the deliver
+harness sends every subagent to qb2 (`CLAUDE_CODE_SUBAGENT_MODEL=qwen3.8-27b-qb2`).
+On 2026-12-03 all ~190 security-review calls of the previous 12 hours ran on
+the local 27B model. That is fine as a routine pass and too weak as the only
+check on sign-in, plans and payments, so those PRs also get the
+`security-audit` job: one worker on the harness `aperture-security`
+(`claude-fable-5-2`, small tasks on `claude-haiku-4-5`, the same `anthropic`
+token, straight to Aperture with no Switchyard fallback to a weaker tier),
+running `.discobox/skills/security-audit`.
+
+- **When:** a PR whose files match `src/lib/{session,auth,oauth-session-store,atproto,atproto-runtime,admin,hosts,stage,audience,blocks,live,livekit,payments,tips}.ts`,
+  anything under `src/app/api/{auth,admin,tips,livekit}/**`, `src/app/api/spaces/[id]/{join,live,stage}/**`,
+  the OAuth metadata or JWKS routes, `prisma/schema.prisma` or `prisma/d1/**`,
+  `custom-worker.ts`, `src/lib/security-headers.ts`, `wrangler.jsonc`, or
+  any subscription, plan or limit code; or a PR labelled `security-review`
+  (the manager adds the label when the paths match, and anyone can add it by
+  hand). A new commit after the verdict re-runs it.
+- **What it posts:** one PR comment, first line
+  `**Security audit:** pass|findings|incomplete · <head sha>`. Blocking
+  findings are fixed on the PR (the delivery worker picks them up like review
+  comments); `fix-soon` findings become issues.
+- **Merge gate:** the manager merges a labelled PR only with a `pass` for its
+  current head SHA, on top of green CI and the process check. `findings` and
+  `incomplete` wait. If Fable is unavailable (usage limits), the job fails
+  and the PR waits for the owner; it never falls back to an unaudited merge.
+- **Cost:** Fable is the most expensive model on the account, which is why
+  it runs only on these PRs. Opus 5.5 calls through the same token were
+  failing as "unavailable" on 2026-12-03 while Sonnet, Haiku and Fable
+  answered, so watch for the same on Fable.
+
+Run one audit by hand:
+
+```sh
+discobox run -H aperture-security \
+  --bind 'github:GH_TOKEN,policy=roles/github-triage.json,owner=rothgar,repo=rabble.radio' \
+  rothgar/rabble.radio -p 'Load /security-audit and audit PR #N in rothgar/rabble.radio.'
 ```
 
 ## QA agent

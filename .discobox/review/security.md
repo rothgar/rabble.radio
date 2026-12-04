@@ -34,3 +34,17 @@ Look for:
   `href`.
 - **OAuth.** Changes to `src/lib/auth.ts`, the client metadata route or the
   JWKS path: state and PKCE kept, redirect URIs not widened.
+- **Admin routes.** Anything under `src/app/api/admin/**` checks `isAdmin`
+  on the server for every method, not only by hiding the UI.
+- **Payments.** A webhook (Stripe, App Store, Google Play) that changes
+  state before verifying its signature, or verifies a re-serialised body
+  instead of the raw one; a plan or price taken from the client instead of a
+  verified receipt or the server's configuration; a duplicate or
+  out-of-order event that grants or extends a plan.
+- **Plans and limits.** A route that lets a user set their own plan, gift or
+  limit fields; a limit (listeners, show length, shows or listening per
+  week, stage size, anonymous ratio) enforced only in the client.
+
+PRs that touch sign-in, sessions, LiveKit tokens, admin, payments or plans
+also get a deeper Fable audit (`.discobox/skills/security-audit`); say in
+your review if this one should have had it and didn't.

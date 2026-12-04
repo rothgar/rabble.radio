@@ -80,7 +80,13 @@ commands yourself regardless.
   not delivered: a `research-issue` worker posts a go / no-go /
   needs-decision comment and, on go, files the follow-up issues that are
   then triaged and delivered as usual (`docs/discobox.md`, Ideas).
-- Extra reviewers for `discobox-review` live in `.discobox/review/`.
+- Extra reviewers for `discobox-review` live in `.discobox/review/`. PRs
+  touching sign-in, sessions, LiveKit tokens, admin, payments or plans (or
+  labelled `security-review`) also get the `security-audit` job, a Fable
+  audit (`.discobox/skills/security-audit`, harness `aperture-security`),
+  and merge only on its `pass` for the head SHA (`docs/discobox.md`,
+  Security audit). A delivery worker fixes its blocking findings like review
+  comments.
 - Harness configs `aperture-triage`, `aperture-deliver` (the default),
   `aperture-qa` and `aperture-design` (Opus, for UI work) run Claude Code
   through the metered tailnet gateway;

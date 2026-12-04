@@ -181,6 +181,7 @@
     <string name="show_leave_title">Leave the show?</string>
     <string name="show_leave_body_listener">You\'ll stop listening and leave the room.</string>
     <string name="show_leave_body_last_on_stage">You\'re the last one on stage. Leaving will take the show off air.</string>
+    <string name="show_leave_body_deletes">This show never went on air and you\'re the last one here. Leaving will delete it.</string>
     <string name="show_leave_body_stage">You\'ll leave the studio. The show stays open and you can come back from your shows list.</string>
     <string name="show_switch_title">Leave %1$s?</string>
     <string name="show_switch_body_last_on_stage">You\'re the last one on stage. Joining %1$s will take this show off air.</string>

@@ -10,6 +10,8 @@ import org.junit.Assert.assertTrue
 import org.junit.Before
 import org.junit.Test
 import radio.rabble.android.data.JoinResponse
+import radio.rabble.android.data.PublicHost
+import radio.rabble.android.data.Show
 
 class ShowScreenTest {
 
@@ -109,7 +111,7 @@ class ShowScreenTest {
 
     // stageMembers
 
-    private fun member(identity: String, isHost: Boolean, onStage: Boolean) = RoomMember(
+    private fun member(identity: String, isHost: Boolean, onStage: Boolean, isLocal: Boolean = false) = RoomMember(
         identity = identity,
         name = identity,
         avatarUrl = null,
@@ -117,7 +119,7 @@ class ShowScreenTest {
         onStage = onStage,
         speaking = false,
         micOn = false,
-        isLocal = false,
+        isLocal = isLocal,
     )
 
     @Test
@@ -161,6 +163,7 @@ class ShowScreenTest {
         role: String = "host",
         onAir: Boolean = false,
         members: List<RoomMember> = emptyList(),
+        anonymousListeners: Int = 0,
     ) = RoomState.Connected(
         showId = showId,
         join = JoinResponse(
@@ -173,6 +176,16 @@ class ShowScreenTest {
         ),
         onAir = onAir,
         members = members,
+        anonymousListeners = anonymousListeners,
+    )
+
+    private fun show(sessionCount: Int = 0, status: String = "active") = Show(
+        id = "show-1",
+        slug = "show-1",
+        title = "A show",
+        sessionCount = sessionCount,
+        status = status,
+        host = PublicHost(did = "did:example:1", handle = "host"),
     )
 
     @Test
@@ -206,5 +219,82 @@ class ShowScreenTest {
                 connected(showId = "A", onAir = true, members = listOf(host, member("guest", isHost = false, onStage = true)))
             )
         )
+    }
+
+    // deletesShowOnLeave (issue #441: mirrors the web dialog's copy for the
+    // never-aired show the LiveKit webhook deletes once its host is the
+    // last one out, issue #429).
+
+    private val aloneHost = member("host", isHost = true, onStage = true, isLocal = true)
+
+    @Test
+    fun `deletesShowOnLeave is true for a never-aired, unscheduled show with the host alone in the room`() {
+        assertTrue(
+            deletesShowOnLeave(
+                connected(showId = "A", onAir = false, members = listOf(aloneHost)),
+                show(sessionCount = 0, status = "active"),
+            )
+        )
+    }
+
+    @Test
+    fun `deletesShowOnLeave is false once the show has had a session`() {
+        assertFalse(
+            deletesShowOnLeave(
+                connected(showId = "A", onAir = false, members = listOf(aloneHost)),
+                show(sessionCount = 1, status = "active"),
+            )
+        )
+    }
+
+    @Test
+    fun `deletesShowOnLeave is false for a scheduled show`() {
+        assertFalse(
+            deletesShowOnLeave(
+                connected(showId = "A", onAir = false, members = listOf(aloneHost)),
+                show(sessionCount = 0, status = "scheduled"),
+            )
+        )
+    }
+
+    @Test
+    fun `deletesShowOnLeave is false while the show is on air`() {
+        assertFalse(
+            deletesShowOnLeave(
+                connected(showId = "A", onAir = true, members = listOf(aloneHost)),
+                show(sessionCount = 0, status = "active"),
+            )
+        )
+    }
+
+    @Test
+    fun `deletesShowOnLeave is false once anyone else is in the room, on or off stage`() {
+        assertFalse(
+            deletesShowOnLeave(
+                connected(
+                    showId = "A",
+                    onAir = false,
+                    members = listOf(aloneHost, member("listener", isHost = false, onStage = false)),
+                ),
+                show(sessionCount = 0, status = "active"),
+            )
+        )
+        assertFalse(
+            deletesShowOnLeave(
+                connected(showId = "A", onAir = false, members = listOf(aloneHost), anonymousListeners = 1),
+                show(sessionCount = 0, status = "active"),
+            )
+        )
+    }
+
+    @Test
+    fun `deletesShowOnLeave is false for a speaker or listener, even alone`() {
+        assertFalse(
+            deletesShowOnLeave(
+                connected(showId = "A", role = "speaker", onAir = false, members = listOf(aloneHost)),
+                show(sessionCount = 0, status = "active"),
+            )
+        )
+        assertFalse(deletesShowOnLeave(RoomState.Idle, show(sessionCount = 0, status = "active")))
     }
 }

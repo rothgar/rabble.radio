@@ -577,6 +577,9 @@
     "This show is off air.": {
       "extractionState": "manual"
     },
+    "This show never went on air and you're the last one here. Leaving will delete it.": {
+      "extractionState": "manual"
+    },
     "Title": {
       "extractionState": "manual"
     },

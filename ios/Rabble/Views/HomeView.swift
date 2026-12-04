@@ -219,30 +219,43 @@ struct HomeView: View {
     }
 
     private var startCard: some View {
+        // An ineligible signed-in user (issue #475: at least 100 followers and
+        // 20 follows on Bluesky) sees the requirement instead of the form —
+        // same copy as web's /stations/new — rather than a form that fails on
+        // submit. A missing hostEligibility (older server, stale cache) reads
+        // as eligible: the create call re-checks and fails closed on its own.
         VStack(alignment: .leading, spacing: 12) {
             Text("Go live from anywhere").font(RabbleFont.style(.headline))
-            Text(me != nil
-                 ? "Open a studio, invite people to the stage, then press On air when you're ready. You can name the show once you're in."
-                 : "Sign in to host a show. Listening never needs an account.")
-                .font(RabbleFont.style(.caption))
-                .foregroundStyle(RabbleColors.textSecondary)
-            if me != nil {
-                Button {
-                    startShow()
-                } label: {
-                    // The show exists and the studio is opening: signal-out, once.
-                    HStack(spacing: 8) {
-                        SignalMark(moment: starting ? .out : .quiet, size: 18, tint: RabbleColors.textOnAccent)
-                        Text(starting ? "Starting…" : "Start a show")
-                    }
-                }
-                .buttonStyle(.borderedProminent)
-                .disabled(starting)
-                .wideButton()
+            if let eligibility = me?.hostEligibility, !eligibility.eligible {
+                // A blocking state, not a descriptive caption: same red
+                // treatment as this card's own startError below.
+                Text(eligibility.ineligibleMessage)
+                    .font(RabbleFont.style(.caption))
+                    .foregroundStyle(RabbleColors.liveText)
             } else {
-                Button("Sign in to start a show") { showLogin = true }
-                    .buttonStyle(.bordered)
+                Text(me != nil
+                     ? "Open a studio, invite people to the stage, then press On air when you're ready. You can name the show once you're in."
+                     : "Sign in to host a show. Listening never needs an account.")
+                    .font(RabbleFont.style(.caption))
+                    .foregroundStyle(RabbleColors.textSecondary)
+                if me != nil {
+                    Button {
+                        startShow()
+                    } label: {
+                        // The show exists and the studio is opening: signal-out, once.
+                        HStack(spacing: 8) {
+                            SignalMark(moment: starting ? .out : .quiet, size: 18, tint: RabbleColors.textOnAccent)
+                            Text(starting ? "Starting…" : "Start a show")
+                        }
+                    }
+                    .buttonStyle(.borderedProminent)
+                    .disabled(starting)
                     .wideButton()
+                } else {
+                    Button("Sign in to start a show") { showLogin = true }
+                        .buttonStyle(.bordered)
+                        .wideButton()
+                }
             }
             if let startError {
                 Text(startError).font(RabbleFont.style(.caption)).foregroundStyle(RabbleColors.liveText)

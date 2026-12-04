@@ -323,6 +323,19 @@ export async function POST(request: NextRequest): Promise<NextResponse> {
       refreshDefaultTitle = true;
     }
     if (existing) {
+      // A reopen that doesn't name an audience keeps the show's stored one
+      // (below); when that's restricted, the plan gate above never saw it
+      // (`wantsRestricted` only looked at the request body), so a host whose
+      // plan lapsed since could keep reopening a restricted show forever
+      // (issue #515). Checked before anything is reopened, same as the gate
+      // above.
+      if (
+        body.audience === undefined &&
+        isRestrictedAudience(existing.audience) &&
+        !(await canUsePaidFeatures(user))
+      ) {
+        return jsonError(403, PLAN_REQUIRED, PAID_FEATURE_MESSAGES.audience);
+      }
       try {
         const refreshedTitle =
           refreshDefaultTitle && existing.title !== title ? title : undefined;

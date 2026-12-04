@@ -458,11 +458,18 @@ export async function leaveStage(
 /**
  * Host removes a speaker from stage. The host must own the space. Revokes
  * LiveKit publish rights live (the room sees it immediately, with no
- * reconnect) and returns an audience token for the removed user.
+ * reconnect: the target's own client derives its role from the permission
+ * push, not a token — see the module doc above). Mints no token: unlike
+ * `leaveStage`/`acceptStageInvite`, this one would be minted in the
+ * *target's* identity and handed back to the *host* — a security audit
+ * caught a host using exactly that to mint repeatable audience tokens for
+ * any victim DID and burn their weekly listen quota by connecting on them.
+ * No client reads a token from this response (`SpacePageClient.tsx`
+ * discards it), so there is nothing to keep for back-compat here.
  */
 export async function removeFromStage(
   input: RemoveFromStageInput
-): Promise<StageTokenResult> {
+): Promise<{ ok: true }> {
   if (!input.targetIdentity) {
     throw new StageError(
       'validation_error',
@@ -480,13 +487,6 @@ export async function removeFromStage(
   // canSubscribe follows the audience rule (space.isLive); see leaveStage.
   await muteParticipant(space.roomName, input.targetIdentity, true, space.isLive);
 
-  const { token, wsUrl } = await generateToken({
-    room: space.roomName,
-    identity: input.targetIdentity,
-    role: 'audience',
-    canSubscribe: space.isLive,
-  });
-
   await broadcastRoomData(
     space.roomName,
     {
@@ -498,13 +498,7 @@ export async function removeFromStage(
     [input.targetIdentity]
   );
 
-  return {
-    token,
-    wsUrl,
-    role: 'audience',
-    roomName: space.roomName,
-    identity: input.targetIdentity,
-  };
+  return { ok: true };
 }
 
 /**

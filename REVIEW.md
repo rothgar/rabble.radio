@@ -1113,6 +1113,29 @@ to edge.
   auth check — being signed in is not the same as being entitled to what
   the action returns.
 
+## src/lib/stage.ts (removeFromStage minted a token in the target's identity)
+
+- A second finding from the same audit (issue #480): `removeFromStage`
+  minted a LiveKit audience token *in the removed target's identity* and
+  returned it to the *host* who called it — a shape unique to this
+  function among the module's token-minters (`acceptStageInvite` and
+  `leaveStage` both mint only for the caller themselves, about themselves).
+  A host could mint one for any victim DID with no check the victim was
+  ever on stage or even in the room, connect on it themselves, and the
+  LiveKit webhook's `recordJoin` (`src/app/api/livekit/webhook/route.ts`)
+  would then burn the victim's weekly listen quota — repeatable for any
+  number of victims, any number of times a week, with the victim seeing
+  403 `weekly_listen_limit` on every real show for up to 7 days and no clue
+  why. Fixed by minting no token at all: no client ever read the field
+  (`SpacePageClient.tsx` discards the whole response), and the target's own
+  client derives being off stage from LiveKit's permission-changed push
+  (`muteParticipant`, still called), not a token or the `stage_removed`
+  data message, which is purely informational for the room. Any future
+  action that mints a token naming someone other than the caller needs the
+  same scrutiny this module's other three token-minters already get: who
+  receives the response, and could they be someone other than the identity
+  the token names.
+
 ## .github/workflows/ci.yml (dorny/paths-filter on pull_request needs pull-requests: read)
 
 - `dorny/paths-filter` on a `pull_request`-triggered workflow fetches the

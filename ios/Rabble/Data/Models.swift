@@ -263,6 +263,33 @@ struct MyShows: Decodable {
     }
 }
 
+/// Whether the signed-in user may host (issue #475: at least 100 followers
+/// and 20 follows on Bluesky, admins exempt). Optional on `Me`: an older
+/// server build, or a decode of a stale cached response, won't carry it.
+struct HostEligibility: Decodable, Hashable {
+    var eligible: Bool = true
+    var followers: Int = 0
+    var follows: Int = 0
+    var minFollowers: Int = 100
+    var minFollows: Int = 20
+
+    enum CodingKeys: String, CodingKey { case eligible, followers, follows, minFollowers, minFollows }
+
+    init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        eligible = c.opt(.eligible, true)
+        followers = c.opt(.followers, 0)
+        follows = c.opt(.follows, 0)
+        minFollowers = c.opt(.minFollowers, 100)
+        minFollows = c.opt(.minFollows, 20)
+    }
+
+    /// Same copy as web's `hostIneligibleMessage` (`src/lib/host-eligibility.ts`).
+    var ineligibleMessage: String {
+        "Hosting needs \(minFollowers) followers and \(minFollows) follows on Bluesky; you have \(followers) and \(follows)."
+    }
+}
+
 struct Me: Decodable, Hashable {
     var id: String = ""
     let did: String
@@ -275,13 +302,14 @@ struct Me: Decodable, Hashable {
     var followingFeedUrl: String = ""
     /// Published episodes from hosts this listener follows, newest first.
     var episodes: [FollowingFeedEpisode] = []
+    var hostEligibility: HostEligibility?
 
     var label: String {
         if let displayName, !displayName.trimmingCharacters(in: .whitespaces).isEmpty { return displayName }
         return "@\(handle)"
     }
 
-    enum CodingKeys: String, CodingKey { case id, did, handle, displayName, avatarUrl, isAdmin, followingFeedUrl, episodes }
+    enum CodingKeys: String, CodingKey { case id, did, handle, displayName, avatarUrl, isAdmin, followingFeedUrl, episodes, hostEligibility }
 
     init(from decoder: Decoder) throws {
         let c = try decoder.container(keyedBy: CodingKeys.self)
@@ -293,6 +321,7 @@ struct Me: Decodable, Hashable {
         isAdmin = c.opt(.isAdmin, false)
         followingFeedUrl = c.opt(.followingFeedUrl, "")
         episodes = c.opt(.episodes, [])
+        hostEligibility = c.optional(.hostEligibility)
     }
 }
 

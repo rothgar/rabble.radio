@@ -2,8 +2,10 @@
 //
 // A single show on a station detail page. The main area is clickable and
 // navigates to the show. Shows the host's profile picture, a stacked cluster
-// of listener avatars, and a reaction metric. Tag chips are rendered outside
-// the clickable link to avoid nested interactive elements.
+// of audience avatars, and the hosts/shares metrics — all three cumulative
+// for the life of the show, not just who's there right now (issue #458).
+// Tag chips are rendered outside the clickable link to avoid nested
+// interactive elements.
 
 import Link from 'next/link';
 import type { ReactElement } from 'react';
@@ -16,8 +18,8 @@ interface StationShowCardProps {
   activeTag: string;
 }
 
-/** Number of listener placeholder avatars to render before collapsing. */
-const LISTENER_AVATAR_CAP = 4;
+/** Number of audience placeholder avatars to render before collapsing. */
+const AUDIENCE_AVATAR_CAP = 4;
 
 function HostAvatar({ show }: { show: PublicSpace }): ReactElement {
   return (
@@ -40,11 +42,11 @@ function HostAvatar({ show }: { show: PublicSpace }): ReactElement {
   );
 }
 
-function ListenerStack({ count }: { count: number }): ReactElement {
-  const visible = Math.min(count, LISTENER_AVATAR_CAP);
+function AudienceStack({ count }: { count: number }): ReactElement {
+  const visible = Math.min(count, AUDIENCE_AVATAR_CAP);
   return (
     <span className="flex items-center gap-1.5">
-      <span className="flex -space-x-1.5" data-testid="station-show-listeners">
+      <span className="flex -space-x-1.5" data-testid="station-show-audience">
         {Array.from({ length: visible }).map((_, i) => (
           <span
             key={i}
@@ -55,8 +57,8 @@ function ListenerStack({ count }: { count: number }): ReactElement {
           </span>
         ))}
       </span>
-      <span className="text-xs text-[var(--color-text-secondary)]" data-testid="station-show-listener-count">
-        {count} listening
+      <span className="text-xs text-[var(--color-text-secondary)]" data-testid="station-show-audience-count">
+        {count} audience
       </span>
     </span>
   );
@@ -83,13 +85,17 @@ export function StationShowCard({
             </p>
           </div>
         </div>
-        <ListenerStack count={show.listenerCount} />
+        <AudienceStack count={show.audienceCount ?? 0} />
         <div
           className="flex flex-wrap items-center gap-3 text-xs text-[var(--color-text-secondary)]"
           data-testid="station-show-metrics"
         >
-          <span title="Reactions">💛 {show.reactionCount} reactions</span>
-          <span title="Speakers">🎙️ {show.speakerCount}</span>
+          <span title="Hosts">
+            🎙️ {show.hostsCount ?? 0} host{(show.hostsCount ?? 0) === 1 ? '' : 's'}
+          </span>
+          <span title="Shares">
+            🔗 {show.shareCount ?? 0} share{(show.shareCount ?? 0) === 1 ? '' : 's'}
+          </span>
         </div>
       </Link>
       {show.tags.length > 0 ? (

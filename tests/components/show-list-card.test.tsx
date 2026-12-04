@@ -33,23 +33,28 @@ describe('actionFor', () => {
 });
 
 describe('ShowListCard', () => {
-  it('renders the live row with counts and a Listen link', () => {
-    render(<ShowListCard space={show({ isLive: true, status: 'live' })} rank={1} />);
-    expect(screen.getByTestId('show-list-card-sp1').dataset.kind).toBe('listen');
-    expect(screen.getByTestId('show-list-action').textContent).toBe('Listen');
-    expect(screen.getByText(/3 tuned in · 1 on stage/)).toBeTruthy();
-  });
-
-  it('uses the live background and shows topics and reactions when on air', () => {
+  it('renders the live row with cumulative counts and a Listen link', () => {
     render(
       <ShowListCard
-        space={show({ isLive: true, status: 'live', tags: ['music', 'news'], reactionCount: 5 })}
+        space={show({ isLive: true, status: 'live', audienceCount: 9, hostsCount: 2 })}
+        rank={1}
+      />
+    );
+    expect(screen.getByTestId('show-list-card-sp1').dataset.kind).toBe('listen');
+    expect(screen.getByTestId('show-list-action').textContent).toBe('Listen');
+    expect(screen.getByText(/9 audience · 2 hosts/)).toBeTruthy();
+  });
+
+  it('uses the live background and shows topics and shares when on air', () => {
+    render(
+      <ShowListCard
+        space={show({ isLive: true, status: 'live', tags: ['music', 'news'], shareCount: 5 })}
       />
     );
     const card = screen.getByTestId('show-list-card-sp1');
     expect(card.className).toContain('--color-live-muted');
     const meta = screen.getByTestId('show-list-live-meta');
-    expect(meta.textContent).toContain('5 reactions');
+    expect(meta.textContent).toContain('5 shares');
     expect(screen.getByTestId('tag-chip-music')).toBeTruthy();
     expect(screen.getByTestId('tag-chip-news')).toBeTruthy();
   });
@@ -57,6 +62,13 @@ describe('ShowListCard', () => {
   it('omits the live meta row when off air', () => {
     render(<ShowListCard space={show({ tags: ['music'] })} />);
     expect(screen.queryByTestId('show-list-live-meta')).toBeNull();
+  });
+
+  it('shows cumulative counts off air too, and omits them entirely when the show has never run', () => {
+    const { rerender } = render(<ShowListCard space={show({ audienceCount: 12, hostsCount: 1 })} />);
+    expect(screen.getByText(/12 audience · 1 host\b/)).toBeTruthy();
+    rerender(<ShowListCard space={show({ audienceCount: 0, hostsCount: 0 })} />);
+    expect(screen.queryByText(/audience/)).toBeNull();
   });
 
   it('shows the supporter badge beside a tipped host, not an untipped one', () => {

@@ -12,7 +12,7 @@ const audience = [
   { identity: 'did:plc:c', name: 'Cy', handle: 'cy.test', avatarUrl: null, handRaised: true },
 ];
 
-const shareProps = { shareableUrl: 'https://rabble.example/space/sp1', title: 'My Space' };
+const shareProps = { spaceId: 'sp1', shareableUrl: 'https://rabble.example/space/sp1', title: 'My Space' };
 
 describe('AudienceRows', () => {
   it('groups raised hands first with their own heading and an invite button', () => {

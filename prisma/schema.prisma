@@ -73,6 +73,10 @@ model Space {
   listenerCount Int @default(0)
   speakerCount  Int @default(0)
   reactionCount Int @default(0)
+  /// Running count of share taps (Share on Bluesky or Copy link), cumulative
+  /// for the life of the show, never reset (issue #458). Batched the same
+  /// way as reactionCount, see src/lib/share-buffer.ts.
+  shareCount    Int @default(0)
   /// Lifetime totals rolled up from ShowSession rows plus the like count.
   likeCount      Int       @default(0)
   sessionCount   Int       @default(0)
@@ -125,6 +129,7 @@ model Space {
   recordings Recording[]
   sessions   ShowSession[]
   reactions  ShowReaction[]
+  shares     ShowShare[]
   likes      ShowLike[]
   invites    StageInvite[]
   speakers   StageSpeaker[]
@@ -261,6 +266,7 @@ model ShowSession {
   tags           ShowSessionTag[]
   participations ShowParticipation[]
   reactions      ShowReaction[]
+  shares         ShowShare[]
 
   @@index([spaceId, startedAt])
   @@index([hostDid, startedAt])
@@ -319,6 +325,23 @@ model ShowReaction {
   @@index([sessionId])
   @@index([did])
   @@index([createdAt])
+}
+
+/// One share tap (Share on Bluesky or Copy link). No identity column: the
+/// owner's decision on issue #458 is every tap counts, with no dedupe, so
+/// an anonymous listener's share counts the same as a signed-in one.
+model ShowShare {
+  id        String   @id @default(cuid())
+  spaceId   String
+  sessionId String?
+  kind      String   @default("share")
+  createdAt DateTime @default(now())
+
+  space   Space        @relation(fields: [spaceId], references: [id], onDelete: Cascade)
+  session ShowSession? @relation(fields: [sessionId], references: [id], onDelete: SetNull)
+
+  @@index([spaceId, createdAt])
+  @@index([sessionId])
 }
 
 /// A signed-in user liking a show. One per user per Space.

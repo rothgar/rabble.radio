@@ -423,6 +423,53 @@ export async function getTunedInCounts(spaceIds: string[]): Promise<Map<string, 
   return out;
 }
 
+export interface CumulativeCounts {
+  /** Distinct identities who ever reached speaker/host, including the host themself. */
+  hostsCount: number;
+  /** Distinct identities other than the host who were ever in the room. */
+  audienceCount: number;
+}
+
+/**
+ * Hosts and audience across every session a space has ever run, not just the
+ * currently open one: a `ShowParticipation` row is never deleted (leaves are
+ * recorded by `recordLeave`, not removed) and carries the space's id
+ * directly, so this reads straight off it rather than off the live-occupancy
+ * fields. Unlike `Space.totalListeners` (summed per session, so a repeat
+ * listener is counted again each time they tune back in) each identity is
+ * counted once across the space's whole history; unlike `tunedInCount`
+ * (open session only, falling back to live occupancy off air) this reads
+ * the same regardless of whether a session is currently open.
+ *
+ * `groupBy` rather than `findMany`: a long-running show's participation rows
+ * never get deleted, so pulling every one into app memory just to derive two
+ * integers would grow unbounded with a popular show's history. Grouping by
+ * identity has the database do the counting and return one row per distinct
+ * identity instead.
+ */
+export async function getCumulativeCounts(
+  spaces: { id: string; hostDid: string }[]
+): Promise<Map<string, CumulativeCounts>> {
+  const out = new Map<string, CumulativeCounts>();
+  if (spaces.length === 0) return out;
+  await Promise.all(
+    spaces.map(async ({ id, hostDid }) => {
+      const [audienceRows, hostRows] = await Promise.all([
+        prisma.showParticipation.groupBy({
+          by: ['identity'],
+          where: { spaceId: id, NOT: { identity: hostDid } },
+        }),
+        prisma.showParticipation.groupBy({
+          by: ['identity'],
+          where: { spaceId: id, role: { in: ['speaker', 'host'] } },
+        }),
+      ]);
+      out.set(id, { hostsCount: hostRows.length, audienceCount: audienceRows.length });
+    })
+  );
+  return out;
+}
+
 // ---------------------------------------------------------------------------
 // Likes
 // ---------------------------------------------------------------------------

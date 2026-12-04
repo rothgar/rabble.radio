@@ -494,7 +494,7 @@ export default function SpacePage(): ReactElement {
               >
                 {view.shareableUrl}
               </code>
-              <ShareButtons shareableUrl={view.shareableUrl} title={view.title} />
+              <ShareButtons spaceId={view.id} shareableUrl={view.shareableUrl} title={view.title} />
             </section>
           </>
         )}

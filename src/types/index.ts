@@ -123,6 +123,12 @@ export interface PublicSpace {
   audience?: string;
   /** Host-only: the named allowlist for an "invited" show. */
   inviteDids?: ShowInviteEntry[];
+  /** Distinct identities who ever reached speaker/host, cumulative for the life of the show, including the host. Attached by decoratePublicSpaces. */
+  hostsCount?: number;
+  /** Distinct identities other than the host who were ever in the room, cumulative for the life of the show. Attached by decoratePublicSpaces. */
+  audienceCount?: number;
+  /** Running count of share taps (Share on Bluesky or Copy link), cumulative for the life of the show, never reset. */
+  shareCount?: number;
 }
 
 /** One entry in an "invited"-audience show's allowlist (issue #331). */

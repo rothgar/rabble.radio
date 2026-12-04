@@ -42,6 +42,7 @@ export function makeSpace(
     listenerCount: 0,
     speakerCount: 0,
     reactionCount: 0,
+    shareCount: 0,
     likeCount: 0,
     sessionCount: 0,
     totalListeners: 0,

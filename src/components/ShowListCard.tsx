@@ -109,19 +109,17 @@ export function ShowListCard({ space, rank }: ShowListCardProps): ReactElement {
         </div>
         <p className="truncate text-caption text-[var(--color-text-secondary)]">
           {hostName}
-          {space.isLive
-            ? ` · ${space.tunedInCount} tuned in · ${space.speakerCount} on stage`
-            : space.status === 'scheduled' && space.scheduledAt
-              ? ` · starts ${new Date(space.scheduledAt).toLocaleString()}`
-              : space.totalListeners > 0
-                ? ` · ${space.totalListeners} listeners all time`
-                : ''}
+          {space.status === 'scheduled' && space.scheduledAt
+            ? ` · starts ${new Date(space.scheduledAt).toLocaleString()}`
+            : (space.audienceCount ?? 0) > 0 || (space.hostsCount ?? 0) > 0
+              ? ` · ${space.audienceCount ?? 0} audience · ${space.hostsCount ?? 0} host${(space.hostsCount ?? 0) === 1 ? '' : 's'}`
+              : ''}
         </p>
-        {space.isLive && (space.tags.length > 0 || space.reactionCount > 0) ? (
+        {space.isLive && (space.tags.length > 0 || (space.shareCount ?? 0) > 0) ? (
           <div className="mt-1 flex flex-wrap items-center gap-1.5" data-testid="show-list-live-meta">
-            {space.reactionCount > 0 ? (
-              <span className="text-caption text-[var(--color-text-secondary)]" title="Reactions">
-                💛 {space.reactionCount} reaction{space.reactionCount === 1 ? '' : 's'}
+            {(space.shareCount ?? 0) > 0 ? (
+              <span className="text-caption text-[var(--color-text-secondary)]" title="Shares">
+                🔗 {space.shareCount} share{space.shareCount === 1 ? '' : 's'}
               </span>
             ) : null}
             {space.tags.map((t) => (

@@ -21,6 +21,7 @@ export interface AudienceBubblesProps {
   localHandle?: string;
   localAvatarUrl?: string | null;
   localAvatarRef?: RefObject<HTMLDivElement | null>;
+  spaceId: string;
   shareableUrl: string;
   title: string;
   /** Music removed from the stage while live (issue #111). */
@@ -126,6 +127,7 @@ export function AudienceBubbles({
   localHandle,
   localAvatarUrl,
   localAvatarRef,
+  spaceId,
   shareableUrl,
   title,
   musicGuest = false,
@@ -136,7 +138,7 @@ export function AudienceBubbles({
       data-testid="audience-bubbles"
       data-count={audience.length + 1}
     >
-      <ShareEntry variant="bubble" shareableUrl={shareableUrl} title={title} />
+      <ShareEntry variant="bubble" spaceId={spaceId} shareableUrl={shareableUrl} title={title} />
       <Bubble
         identity={localIdentity}
         name={localName}

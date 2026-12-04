@@ -27,6 +27,23 @@ import { postJson } from '@/lib/post-json';
 import { useLocale, useTranslations } from 'next-intl';
 import { formatLocalDateTime } from '@/lib/format';
 
+/** Translates the space's raw status (src/lib/spaces.ts's SPACE_STATUS) for the status line below the join button. */
+function statusText(status: string, t: (key: string) => string): string {
+  switch (status) {
+    case 'live':
+      return t('statusLive');
+    case 'scheduled':
+      return t('statusScheduled');
+    case 'active':
+      return t('statusOffAir');
+    case 'ended':
+    case 'expired':
+      return t('statusEnded');
+    default:
+      return status;
+  }
+}
+
 export interface SpacePageClientProps {
   spaceId: string;
   isAuthenticated: boolean;
@@ -741,7 +758,7 @@ export function SpacePageClient({
         </div>
         {status ? (
           <p className="text-xs text-[var(--color-text-secondary)]">
-            {t('statusLabel')} {status}
+            {t('statusLabel')} {statusText(status, t)}
             {scheduledAt ? ` · ${formatLocalDateTime(scheduledAt, locale)}` : ''}
           </p>
         ) : null}

@@ -334,7 +334,11 @@
     "youAreHost": "You are the host. Joining puts you on stage, off air until you press On air.",
     "audienceJoin": "Joining puts you in the audience (listen-only).",
     "joinTheShow": "Join the show",
-    "statusLabel": "Status:"
+    "statusLabel": "Status:",
+    "statusLive": "live",
+    "statusScheduled": "scheduled",
+    "statusOffAir": "off air",
+    "statusEnded": "ended"
   },
   "ReactionBar": {
     "sendReaction": "Send a reaction",

@@ -334,7 +334,11 @@
     "youAreHost": "あなたはホストです。参加するとステージ上に移動し、「配信中」を押すまでオフエアのままです。",
     "audienceJoin": "参加すると視聴者席（聴取のみ）になります。",
     "joinTheShow": "番組に参加する",
-    "statusLabel": "ステータス:"
+    "statusLabel": "ステータス:",
+    "statusLive": "配信中",
+    "statusScheduled": "予約済み",
+    "statusOffAir": "オフエア",
+    "statusEnded": "終了"
   },
   "ReactionBar": {
     "sendReaction": "リアクションを送る",

@@ -119,6 +119,9 @@ export function SpacePageClient({
 }: SpacePageClientProps): ReactElement {
   const [joining, setJoining] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  // Set alongside `error` only for a join failure, so the UI can offer a
+  // sign-in link on `anonymous_limit` without reparsing the message text.
+  const [errorCode, setErrorCode] = useState<string | null>(null);
   // Claiming a hostless placeholder (issue #265) flips this locally the
   // moment the server confirms it, without waiting on a page reload: every
   // `isHost`-gated bit of this component reads `isHost` below, not the prop.
@@ -312,6 +315,7 @@ export function SpacePageClient({
         await postJson(`/api/spaces/${spaceId}/stage`, { action, targetIdentity }, `${label} failed`);
       } catch (err) {
         setError(err instanceof Error ? err.message : `${label} failed.`);
+        setErrorCode(null);
       }
     },
     [spaceId]
@@ -331,6 +335,7 @@ export function SpacePageClient({
           await postJson('/api/reports', { spaceId, targetIdentity, reason, targetHandle }, 'Report failed');
         } catch (err) {
           setError(err instanceof Error ? err.message : 'Report failed.');
+          setErrorCode(null);
         }
       },
     };
@@ -340,6 +345,7 @@ export function SpacePageClient({
     if (joining) return;
     setJoining(true);
     setError(null);
+    setErrorCode(null);
     try {
       const res = await fetch(`/api/spaces/${spaceId}/join`, {
         method: 'POST',
@@ -355,6 +361,7 @@ export function SpacePageClient({
             body.error ||
             `Failed to join the show (HTTP ${res.status}).`
         );
+        setErrorCode(body.error ?? null);
         return;
       }
       const role: SpaceRole = (body.role as SpaceRole) ?? (isHost ? 'host' : 'audience');
@@ -381,6 +388,7 @@ export function SpacePageClient({
       setError(
         err instanceof Error ? err.message : 'Unexpected error joining the show.'
       );
+      setErrorCode(null);
     } finally {
       setJoining(false);
     }
@@ -393,6 +401,7 @@ export function SpacePageClient({
     if (claiming) return;
     setClaiming(true);
     setError(null);
+    setErrorCode(null);
     try {
       await postJson(`/api/spaces/${spaceId}/stage`, { action: 'claim' }, 'Could not become the host');
       setClaimed(true);
@@ -409,6 +418,7 @@ export function SpacePageClient({
       await onJoin();
     } catch (err) {
       setError(err instanceof Error ? err.message : 'Could not become the host.');
+      setErrorCode(null);
     } finally {
       setClaiming(false);
     }
@@ -518,6 +528,15 @@ export function SpacePageClient({
           >
             {error}
           </p>
+        ) : null}
+        {errorCode === 'anonymous_limit' ? (
+          <a
+            href={`/login?next=${encodeURIComponent(`/show/${spaceId}`)}`}
+            className="inline-flex min-h-touch w-fit items-center justify-center rounded-[var(--radius-md)] border border-[var(--color-border-strong)] px-4 text-sm font-medium text-[var(--color-text)] pressable hover:bg-[var(--color-surface-raised)]"
+            data-testid="space-signin-link"
+          >
+            Sign in
+          </a>
         ) : null}
         {tipSucceeded ? (
           <p

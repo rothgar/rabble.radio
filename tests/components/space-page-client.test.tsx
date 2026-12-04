@@ -324,6 +324,43 @@ describe('<SpacePageClient /> anonymous listening', () => {
       expect(screen.getByTestId('space-room')).toBeInTheDocument();
     });
   });
+
+  it('shows the sign-in message when an anonymous guest hits the listener limit (issue #474)', async () => {
+    global.fetch = vi.fn(
+      async (input: RequestInfo | URL, init?: RequestInit) => {
+        const url = typeof input === 'string' ? input : input.toString();
+        if (url.endsWith('/join') && init?.method === 'POST') {
+          return {
+            ok: false,
+            status: 403,
+            json: async () => ({
+              error: 'anonymous_limit',
+              message: 'This show is full for guests. Sign in to listen.',
+            }),
+          } as unknown as Response;
+        }
+        return {
+          ok: true,
+          status: 200,
+          json: async () => ({ posts: [] }),
+        } as unknown as Response;
+      }
+    ) as unknown as typeof fetch;
+
+    renderPage(<SpacePageClient {...baseProps()} isAuthenticated={false} isHost={false} />);
+
+    fireEvent.click(await screen.findByTestId('listen-button'));
+
+    await waitFor(() => {
+      expect(screen.getByTestId('join-error')).toHaveTextContent(
+        'This show is full for guests. Sign in to listen.'
+      );
+    });
+    expect(screen.getByTestId('space-signin-link')).toHaveAttribute(
+      'href',
+      `/login?next=${encodeURIComponent(`/show/${SPACE_ID}`)}`
+    );
+  });
 });
 
 describe('SpacePageClient scheduled and replay branches', () => {
@@ -429,6 +466,52 @@ describe('SpacePageClient scheduled and replay branches', () => {
     await waitFor(() => {
       expect(screen.getByTestId('space-room')).toBeInTheDocument();
     });
+  });
+
+  it('shows the sign-in message when an anonymous guest hits the listener limit on an off-air show (issue #474)', async () => {
+    global.fetch = vi.fn(
+      async (input: RequestInfo | URL, init?: RequestInit) => {
+        const url = typeof input === 'string' ? input : input.toString();
+        if (url.endsWith('/join') && init?.method === 'POST') {
+          return {
+            ok: false,
+            status: 403,
+            json: async () => ({
+              error: 'anonymous_limit',
+              message: 'This show is full for guests. Sign in to listen.',
+            }),
+          } as unknown as Response;
+        }
+        return {
+          ok: true,
+          status: 200,
+          json: async () => ({ posts: [] }),
+        } as unknown as Response;
+      }
+    ) as unknown as typeof fetch;
+
+    renderPage(
+      <SpacePageClient
+        {...baseProps()}
+        isAuthenticated={false}
+        isHost={false}
+        isLive={false}
+        status="active"
+        reminded={false}
+      />
+    );
+
+    fireEvent.click(screen.getByTestId('join-button'));
+
+    await waitFor(() => {
+      expect(screen.getByTestId('join-error')).toHaveTextContent(
+        'This show is full for guests. Sign in to listen.'
+      );
+    });
+    expect(screen.getByTestId('space-signin-link')).toHaveAttribute(
+      'href',
+      `/login?next=${encodeURIComponent(`/show/${SPACE_ID}`)}`
+    );
   });
 
   it('offers a Tip button alongside Follow on an off-air show', () => {

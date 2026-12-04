@@ -140,6 +140,7 @@ vi.mock('@/lib/spaces', async (importOriginal) => {
 vi.mock('@/lib/livekit', () => ({
   createRoom: vi.fn(async () => undefined),
   getLiveKitClient: vi.fn(() => ({})),
+  getRoomAudienceSummary: vi.fn(async () => ({ signedInListeners: 0, anonymousIdentities: [] })),
   generateToken: vi.fn(
     async (input: { room: string; identity: string; role: string }) => ({
       token: `tok-${input.role}-${input.identity}`,

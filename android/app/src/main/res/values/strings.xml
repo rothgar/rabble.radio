@@ -125,16 +125,6 @@
     <string name="about">About</string>
     <string name="about_version">Version %1$s</string>
     <string name="about_support_kofi">Support Rabble on Ko-fi</string>
-    <string name="unit_session_singular">session</string>
-    <string name="unit_session_plural">sessions</string>
-    <string name="unit_listener_singular">listener</string>
-    <string name="unit_listener_plural">listeners</string>
-    <string name="unit_like_singular">like</string>
-    <string name="unit_like_plural">likes</string>
-    <string name="unit_host_singular">host</string>
-    <string name="unit_host_plural">hosts</string>
-    <string name="unit_share_singular">share</string>
-    <string name="unit_share_plural">shares</string>
     <string name="show_back_to_room">Back to the room</string>
     <string name="show_page">Show page</string>
     <string name="show_ended_pill">Ended</string>
@@ -308,4 +298,25 @@
     <string name="audience_invite_empty">Nobody invited yet — search for a handle above.</string>
     <string name="audience_invite_remove">Remove %1$s</string>
     <string name="show_audience_scheduled_note">A scheduled show is open to everyone. Start a show now to restrict who can join.</string>
+
+    <plurals name="session_count">
+        <item quantity="one">%1$d session</item>
+        <item quantity="other">%1$d sessions</item>
+    </plurals>
+    <plurals name="listener_count">
+        <item quantity="one">%1$d listener</item>
+        <item quantity="other">%1$d listeners</item>
+    </plurals>
+    <plurals name="like_count">
+        <item quantity="one">%1$d like</item>
+        <item quantity="other">%1$d likes</item>
+    </plurals>
+    <plurals name="host_count">
+        <item quantity="one">%1$d host</item>
+        <item quantity="other">%1$d hosts</item>
+    </plurals>
+    <plurals name="share_count">
+        <item quantity="one">%1$d share</item>
+        <item quantity="other">%1$d shares</item>
+    </plurals>
 </resources>

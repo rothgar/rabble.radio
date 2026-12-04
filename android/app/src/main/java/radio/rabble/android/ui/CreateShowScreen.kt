@@ -460,5 +460,10 @@ private fun clampTo30Days(ldt: LocalDateTime): LocalDateTime {
     return ldt
 }
 
-private fun formatDateTime(ldt: LocalDateTime): String =
-    ldt.format(DateTimeFormatter.ofPattern("yyyy-MM-dd HH:mm"))
+internal fun formatDateTime(ldt: LocalDateTime, locale: java.util.Locale = java.util.Locale.getDefault()): String =
+    ldt.format(
+        DateTimeFormatter.ofLocalizedDateTime(
+            java.time.format.FormatStyle.MEDIUM,
+            java.time.format.FormatStyle.SHORT,
+        ).withLocale(locale),
+    )

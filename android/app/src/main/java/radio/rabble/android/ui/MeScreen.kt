@@ -47,6 +47,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
@@ -420,9 +421,9 @@ private fun HostedShowCard(show: Show, starting: Boolean, onOpen: () -> Unit, on
                 Column(Modifier.weight(1f)) {
                     Text(show.title, style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold, maxLines = 2)
                     Text(
-                        "${show.sessionCount} ${if (show.sessionCount == 1) stringResource(R.string.unit_session_singular) else stringResource(R.string.unit_session_plural)} · " +
-                            "${show.totalListeners} ${if (show.totalListeners == 1) stringResource(R.string.unit_listener_singular) else stringResource(R.string.unit_listener_plural)} · " +
-                            "${show.likeCount} ${if (show.likeCount == 1) stringResource(R.string.unit_like_singular) else stringResource(R.string.unit_like_plural)}",
+                        "${pluralStringResource(R.plurals.session_count, show.sessionCount, show.sessionCount)} · " +
+                            "${pluralStringResource(R.plurals.listener_count, show.totalListeners, show.totalListeners)} · " +
+                            pluralStringResource(R.plurals.like_count, show.likeCount, show.likeCount),
                         color = RabbleColors.TextSecondary,
                         style = MaterialTheme.typography.labelSmall,
                     )

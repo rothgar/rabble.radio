@@ -230,18 +230,31 @@ owner signs in once in a browser and the session cookie becomes the
 `rabble-qa-session` project secret, delivered as `RABBLE_QA_SESSION`. Its
 routes are `rabble.rodeo` with `rabble.rodeo/api/auth/**` blocked, so a box
 can neither send it elsewhere nor sign it out, and boxes only ever hold a
-sentinel. The cookie lasts 30 days; `scripts/qa-live.mjs` fails its
-`qa session` check once it no longer signs in. To renew:
+sentinel.
+
+It renews itself. Sessions roll (`renewSessionIfStale` in
+`src/lib/session.ts`): a signed-in `/api/me` call reseals a session more than
+a day old for another 30 days. Once a day the `rabble-qa-session.timer` user
+unit runs `scripts/qa-session-refresh.mjs`, which makes that call with the
+cookie in `~/.config/rabble-qa/session-cookie` (mode 600), writes the
+renewed value back and into the secret (`discobox secret update
+--value-json @file`), and never prints it. Once the session stops signing
+in the unit fails (`journalctl --user -u rabble-qa-session`) and
+`scripts/qa-live.mjs` fails its `qa session` check. Set up, or sign in
+again after that:
 
 1. In a private window, sign in to https://rabble.rodeo as rabble-qa.
 2. DevTools, Application, Cookies, `https://rabble.rodeo`: copy the value of
    `bs_spaces_session` (it starts with `Fe26.2*`), and close the window
    without signing out.
-3. `discobox secret update rabble-qa-session --token "$(wl-paste)"` (or paste
-   it into a file and use `--token "$(cat FILE)"`), then delete the file.
+3. Save it: `(umask 077; mkdir -p ~/.config/rabble-qa; wl-paste -n > ~/.config/rabble-qa/session-cookie)`,
+   then `systemctl --user start rabble-qa-session` to push it to the secret.
+4. Once: `discobox secret bind rabble-qa-session --project-wide --as RABBLE_QA_SESSION --for forever`,
+   and install the timer like the QA one:
+   `cp scripts/systemd/rabble-qa-session.* ~/.config/systemd/user/ && systemctl --user daemon-reload && systemctl --user enable --now rabble-qa-session.timer`.
 
-Signing out of that session anywhere, or rotating the dev Worker's
-`SESSION_SECRET`, ends it early.
+It still ends if the machine stays off for 30 days, the session is signed
+out anywhere, or the dev Worker's `SESSION_SECRET` is rotated.
 
 The same daily box then runs `/feedback-intake`
 (`.discobox/skills/feedback-intake/`): it reads new reports from the site's

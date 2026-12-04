@@ -4,6 +4,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 const m = vi.hoisted(() => ({
   getSession: vi.fn(),
+  renewSessionIfStale: vi.fn(),
   findUnique: vi.fn(),
   getOrCreateFollowingFeedToken: vi.fn(),
   getAllFollowedHostDids: vi.fn(),
@@ -11,7 +12,7 @@ const m = vi.hoisted(() => ({
   toPublicReplay: vi.fn(),
 }));
 
-vi.mock('@/lib/session', () => ({ getSession: m.getSession }));
+vi.mock('@/lib/session', () => ({ getSession: m.getSession, renewSessionIfStale: m.renewSessionIfStale }));
 vi.mock('@/lib/db', () => ({ prisma: { user: { findUnique: m.findUnique } } }));
 vi.mock('@/lib/feed-token', () => ({ getOrCreateFollowingFeedToken: m.getOrCreateFollowingFeedToken }));
 vi.mock('@/lib/host-follows', () => ({ getAllFollowedHostDids: m.getAllFollowedHostDids }));
@@ -45,6 +46,22 @@ afterEach(() => {
 });
 
 describe('GET /api/me', () => {
+  it('renews the session of a signed-in, unbanned user', async () => {
+    const res = await GET();
+    expect(res.status).toBe(200);
+    expect(m.renewSessionIfStale).toHaveBeenCalledTimes(1);
+  });
+
+  it('never renews a signed-out, unknown or banned session', async () => {
+    m.getSession.mockResolvedValueOnce({});
+    expect((await GET()).status).toBe(401);
+    m.findUnique.mockResolvedValueOnce(null);
+    expect((await GET()).status).toBe(404);
+    m.findUnique.mockResolvedValueOnce({ ...row, bannedAt: new Date('2026-11-18T00:00:00Z') });
+    expect((await GET()).status).toBe(401);
+    expect(m.renewSessionIfStale).not.toHaveBeenCalled();
+  });
+
   it('tells an admin that they are one', async () => {
     const res = await GET();
     expect(res.status).toBe(200);

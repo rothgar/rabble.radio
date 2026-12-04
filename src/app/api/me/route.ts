@@ -14,7 +14,7 @@
 
 import { NextResponse } from 'next/server';
 import { prisma } from '@/lib/db';
-import { getSession } from '@/lib/session';
+import { getSession, renewSessionIfStale } from '@/lib/session';
 import { isAdmin } from '@/lib/admin';
 import { getOrCreateFollowingFeedToken } from '@/lib/feed-token';
 import { getAllFollowedHostDids } from '@/lib/host-follows';
@@ -40,6 +40,9 @@ export async function GET(): Promise<NextResponse<MeResponse | { error: string }
   if (user.bannedAt) {
     return NextResponse.json({ error: 'unauthorized' }, { status: 401 });
   }
+  // Rolling session: an active user is never signed out mid-use (and the QA
+  // account's stored cookie renews itself through this call).
+  await renewSessionIfStale();
 
   const [followingFeedToken, hostDids] = await Promise.all([
     getOrCreateFollowingFeedToken(did),

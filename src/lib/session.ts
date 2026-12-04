@@ -16,9 +16,21 @@ export interface BlueskySession {
 export interface AppSessionData {
   bluesky?: BlueskySession;
   loginRedirect?: string;
+  /** When this cookie was last sealed for a signed-in user (epoch ms); see renewSessionIfStale. */
+  issuedAt?: number;
 }
 
 const COOKIE_NAME = 'bs_spaces_session';
+
+/**
+ * How long a session lasts without use. Both the cookie's maxAge and the seal's
+ * own expiry: iron-session's seal defaults to 14 days, which used to sign
+ * people out halfway through the cookie's 30.
+ */
+export const SESSION_TTL_SECONDS = 60 * 60 * 24 * 30;
+
+/** A signed-in session older than this is resealed on its next /api/me call. */
+export const SESSION_RENEW_AFTER_MS = 24 * 60 * 60 * 1000;
 
 function sessionOptions(): SessionOptions {
   const secret = process.env.SESSION_SECRET;
@@ -35,12 +47,13 @@ function sessionOptions(): SessionOptions {
   return {
     password: secret,
     cookieName: COOKIE_NAME,
+    ttl: SESSION_TTL_SECONDS,
     cookieOptions: {
       secure: process.env.NODE_ENV === 'production',
       httpOnly: true,
       sameSite: 'lax',
       path: '/',
-      maxAge: 60 * 60 * 24 * 30, // 30 days
+      maxAge: SESSION_TTL_SECONDS,
     },
   };
 }
@@ -70,7 +83,25 @@ export async function setSession(data: BlueskySession): Promise<void> {
     sessionOptions()
   );
   session.bluesky = data;
+  session.issuedAt = Date.now();
   await session.save();
+}
+
+/**
+ * Rolling sessions: reseal a signed-in session that is more than a day old,
+ * so the 30-day limit counts from the last visit rather than the sign-in.
+ * Only from a route handler (cookies can't be set while rendering); /api/me
+ * calls it once it has checked the user exists and isn't banned. Sessions
+ * from before issuedAt existed count as stale. Returns whether it resealed.
+ */
+export async function renewSessionIfStale(now: number = Date.now()): Promise<boolean> {
+  const cookieStore = await cookies();
+  const session = await getIronSession<AppSessionData>(cookieStore, sessionOptions());
+  if (!session.bluesky?.did) return false;
+  if (typeof session.issuedAt === 'number' && now - session.issuedAt < SESSION_RENEW_AFTER_MS) return false;
+  session.issuedAt = now;
+  await session.save();
+  return true;
 }
 
 /**

@@ -11,6 +11,8 @@
 import { Suspense, type ReactElement } from 'react';
 import type { Metadata } from 'next';
 import Link from 'next/link';
+import { useTranslations } from 'next-intl';
+import { getTranslations } from 'next-intl/server';
 import { getSpacesForUser, toPublicSpace } from '@/lib/spaces';
 import { getCurrentUser } from '@/lib/session';
 import { decoratePublicSpaces } from '@/lib/space-extras';
@@ -42,6 +44,7 @@ export const metadata: Metadata = {
 };
 
 function SectionHeading({ title, hint, href, hrefLabel }: { title: string; hint?: string; href?: string; hrefLabel?: string }): ReactElement {
+  const t = useTranslations('HomePage');
   return (
     <div className="flex items-end justify-between gap-3">
       <div>
@@ -50,7 +53,7 @@ function SectionHeading({ title, hint, href, hrefLabel }: { title: string; hint?
       </div>
       {href ? (
         <Link href={href} className="text-label text-[var(--color-accent-2-700)] hover:underline">
-          {hrefLabel ?? 'See all'}
+          {hrefLabel ?? t('seeAll')}
         </Link>
       ) : null}
     </div>
@@ -94,27 +97,26 @@ function HostStrip({ hosts }: { hosts: TopHost[] }): ReactElement {
  * are grey bars. Replaced in place once `HomeBody` resolves.
  */
 export function HomeSkeleton(): ReactElement {
+  const t = useTranslations('HomePage');
   const bar = 'animate-pulse motion-reduce:animate-none rounded-lg bg-[var(--color-surface)]';
   return (
     <div className="flex flex-col gap-8" data-testid="home-skeleton" aria-busy="true" aria-live="polite">
       <header className="flex flex-col gap-3 rounded-lg border border-[var(--color-border)] bg-[var(--color-surface)] p-5 sm:p-6">
-        <h1 className="text-display font-bold tracking-tight">Live audio shows</h1>
-        <p className="max-w-prose text-body text-[var(--color-text-secondary)]">
-          Listen to anyone on air right now, no account needed. Finding what&apos;s on…
-        </p>
+        <h1 className="text-display font-bold tracking-tight">{t('liveAudioShows')}</h1>
+        <p className="max-w-prose text-body text-[var(--color-text-secondary)]">{t('skeletonPitch')}</p>
         <div className="flex gap-3">
           <span className={`${bar} h-11 w-36`} />
           <span className={`${bar} h-11 w-44`} />
         </div>
       </header>
       <section className="flex flex-col gap-3">
-        <h2 className="text-title font-semibold tracking-tight">On air now</h2>
+        <h2 className="text-title font-semibold tracking-tight">{t('onAirNow')}</h2>
         <span className={`${bar} h-20 w-full`} />
         <span className={`${bar} h-20 w-full`} />
         <span className={`${bar} h-20 w-full`} />
       </section>
       <section className="flex flex-col gap-3">
-        <h2 className="text-title font-semibold tracking-tight">Popular shows</h2>
+        <h2 className="text-title font-semibold tracking-tight">{t('popularShows')}</h2>
         <span className={`${bar} h-20 w-full`} />
         <span className={`${bar} h-20 w-full`} />
       </section>
@@ -148,6 +150,7 @@ const HOME_HOSTS_LIMIT = 8;
 const BLOCK_FILTER_BUFFER = 10;
 
 export async function HomeBody(): Promise<ReactElement> {
+  const t = await getTranslations('HomePage');
   const user = await getCurrentUser();
   const [rows, candidateHosts, blockedDids] = await Promise.all([
     getSpacesForUser(user?.did ?? null),
@@ -168,10 +171,8 @@ export async function HomeBody(): Promise<ReactElement> {
         {user ? (
           <header className="flex flex-col gap-4 sm:flex-row sm:items-end sm:justify-between" data-testid="home-signed-in">
             <div>
-              <h1 className="text-display font-bold tracking-tight">Shows</h1>
-              <p className="mt-1 text-label text-[var(--color-text-secondary)]">
-                On-air and upcoming shows. Tap Listen to join.
-              </p>
+              <h1 className="text-display font-bold tracking-tight">{t('showsTitle')}</h1>
+              <p className="mt-1 text-label text-[var(--color-text-secondary)]">{t('signedInSubtitle')}</p>
             </div>
             <StartShowButton size="lg" />
           </header>
@@ -181,31 +182,26 @@ export async function HomeBody(): Promise<ReactElement> {
             data-testid="home-signed-out"
           >
             <div>
-              <h1 className="text-display font-bold tracking-tight">Live audio shows</h1>
-              <p className="mt-2 max-w-prose text-body text-[var(--color-text-secondary)]">
-                Listen to anyone on air right now, no account needed. Sign in to react, take the stage,
-                get notified about shows, or host your own.
-              </p>
+              <h1 className="text-display font-bold tracking-tight">{t('liveAudioShows')}</h1>
+              <p className="mt-2 max-w-prose text-body text-[var(--color-text-secondary)]">{t('signedOutPitch')}</p>
             </div>
             <div className="flex flex-wrap items-center gap-3">
               {firstLive ? (
                 <Button href={`/show/${encodeURIComponent(firstLive.id)}?listen=1`} size="lg" data-testid="home-listen-now">
-                  Listen now · {firstLive.title}
+                  {t('listenNow', { title: firstLive.title })}
                 </Button>
               ) : null}
               <Button href="/login?next=%2F" size="lg" variant={firstLive ? 'secondary' : 'primary'} data-testid="home-signin">
-                Sign in
+                {t('signIn')}
               </Button>
               <Button href="/login?next=%2Fme" size="lg" variant="ghost" data-testid="home-start-show">
-                Start a show
+                {t('startShow')}
               </Button>
               <Button href="/downloads" size="lg" variant="ghost" data-testid="home-get-app">
-                Get the app
+                {t('getTheApp')}
               </Button>
             </div>
-            <p className="text-caption text-[var(--color-text-tertiary)]">
-              Starting a show needs an account. Listening never does.
-            </p>
+            <p className="text-caption text-[var(--color-text-tertiary)]">{t('accountNote')}</p>
           </header>
         )}
 
@@ -213,7 +209,7 @@ export async function HomeBody(): Promise<ReactElement> {
 
         {user && forYou.length > 0 ? (
           <section className="flex flex-col gap-3" data-testid="home-for-you">
-            <SectionHeading title="For you" hint="Hosts you follow, and shows your follows are in right now." />
+            <SectionHeading title={t('forYou')} hint={t('forYouHint')} />
             <div className="flex flex-col gap-2">
               {forYou.map((s) => (
                 <ShowListCard key={s.id} space={s} />
@@ -224,10 +220,10 @@ export async function HomeBody(): Promise<ReactElement> {
 
         {onAir.length > 0 || !anyLive ? (
           <section className="flex flex-col gap-3" data-testid="home-on-air">
-            <SectionHeading title="On air now" hint="Biggest rooms first. One tap to listen." />
+            <SectionHeading title={t('onAirNow')} hint={t('onAirHint')} />
             {onAir.length === 0 ? (
               <p className="rounded-lg border border-dashed border-[var(--color-border-strong)] p-5 text-body text-[var(--color-text-secondary)]" data-testid="home-on-air-empty">
-                Nobody is on air at the moment. {user ? 'Start a show and be the first.' : 'Sign in to start one.'}
+                {t('onAirEmpty', { suffix: user ? t('onAirEmptySignedIn') : t('onAirEmptySignedOut') })}
               </p>
             ) : (
               <div className="flex flex-col gap-2">
@@ -241,7 +237,7 @@ export async function HomeBody(): Promise<ReactElement> {
 
         {popular.length > 0 ? (
           <section className="flex flex-col gap-3" data-testid="home-popular">
-            <SectionHeading title="Popular shows" hint="Replays, upcoming shows, and studios, by all-time engagement." />
+            <SectionHeading title={t('popularShows')} hint={t('popularHint')} />
             <div className="flex flex-col gap-2">
               {popular.map((s) => (
                 <ShowListCard key={s.id} space={s} />
@@ -252,14 +248,14 @@ export async function HomeBody(): Promise<ReactElement> {
 
         {hosts.length > 0 ? (
           <section className="flex flex-col gap-3">
-            <SectionHeading title="Popular hosts" href="/hosts" hrefLabel="All hosts" />
+            <SectionHeading title={t('popularHosts')} href="/hosts" hrefLabel={t('allHosts')} />
             <HostStrip hosts={hosts} />
           </section>
         ) : null}
 
         {stations.length > 0 ? (
           <section className="flex flex-col gap-3" data-testid="home-stations">
-            <SectionHeading title="Stations" hint="Browse shows by topic." href="/stations" hrefLabel="All stations" />
+            <SectionHeading title={t('stations')} hint={t('stationsHint')} href="/stations" hrefLabel={t('allStations')} />
             <ul className="flex flex-wrap gap-2">
               {stations.map((tag) => (
                 <li key={tag}>

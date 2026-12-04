@@ -10,6 +10,7 @@
 // header updates in place.
 
 import { useCallback, useEffect, useRef, useState, type FormEvent, type ReactElement } from 'react';
+import { useTranslations } from 'next-intl';
 import { MAX_TAGS_PER_SHOW, YOUTUBE_CATEGORIES } from '@/lib/tags';
 import type { PublicSpace } from '@/types';
 
@@ -39,6 +40,7 @@ export function ShowDetailsForm({
   tags: initialTags,
   onSaved,
 }: ShowDetailsFormProps): ReactElement {
+  const t = useTranslations('ShowDetailsForm');
   const [title, setTitle] = useState(initialTitle);
   const [tags, setTags] = useState<string[]>(initialTags ?? []);
   const [saving, setSaving] = useState(false);
@@ -109,7 +111,7 @@ export function ShowDetailsForm({
       if (saving) return;
       const trimmedTitle = title.trim();
       if (!trimmedTitle) {
-        setError('Give your show a title.');
+        setError(t('titleRequired'));
         return;
       }
       setSaving(true);
@@ -126,7 +128,7 @@ export function ShowDetailsForm({
           message?: string;
         };
         if (!res.ok || !body.space) {
-          setError(body.message || body.error || `Save failed (HTTP ${res.status}).`);
+          setError(body.message || body.error || t('saveFailedHttp', { status: res.status }));
           return;
         }
         justSavedRef.current = true;
@@ -137,12 +139,12 @@ export function ShowDetailsForm({
           tags: body.space.tags,
         });
       } catch (err) {
-        setError(err instanceof Error ? err.message : 'Save failed.');
+        setError(err instanceof Error ? err.message : t('saveFailed'));
       } finally {
         setSaving(false);
       }
     },
-    [onSaved, saving, spaceId, tags, title]
+    [onSaved, saving, spaceId, t, tags, title]
   );
 
   return (
@@ -151,10 +153,10 @@ export function ShowDetailsForm({
       className="flex flex-col gap-3 rounded-md border border-[var(--color-border)] bg-[var(--color-surface)] p-4"
       data-testid="show-details-form"
     >
-      <h3 className="text-sm font-semibold text-[var(--color-text)]">Show details</h3>
+      <h3 className="text-sm font-semibold text-[var(--color-text)]">{t('title')}</h3>
       <div className="flex flex-col gap-1">
         <label htmlFor="show-title" className="text-label text-[var(--color-text-secondary)]">
-          Title
+          {t('titleLabel')}
         </label>
         <input
           id="show-title"
@@ -163,17 +165,17 @@ export function ShowDetailsForm({
           maxLength={200}
           value={title}
           onChange={(e) => setTitle(e.target.value)}
-          placeholder="What are you talking about today?"
+          placeholder={t('titlePlaceholder')}
           className={INPUT_CLASSES}
           data-testid="show-title-input"
         />
       </div>
       <div className="flex flex-col gap-2">
         <span className="text-label text-[var(--color-text-secondary)]">
-          Station topics{' '}
-          <span className="text-[var(--color-text-tertiary)]">(up to {MAX_TAGS_PER_SHOW})</span>
+          {t('topicsLabel')}{' '}
+          <span className="text-[var(--color-text-tertiary)]">{t('topicsLimit', { max: MAX_TAGS_PER_SHOW })}</span>
         </span>
-        <div className="flex flex-wrap gap-2" role="group" aria-label="Station topics" data-testid="show-tag-picker">
+        <div className="flex flex-wrap gap-2" role="group" aria-label={t('topicsAriaLabel')} data-testid="show-tag-picker">
           {YOUTUBE_CATEGORIES.map((tag) => {
             const selected = tags.includes(tag);
             const disabled = !selected && tags.length >= MAX_TAGS_PER_SHOW;
@@ -209,7 +211,7 @@ export function ShowDetailsForm({
       ) : null}
       <div className="flex items-center justify-between gap-3">
         <span className="text-label text-[var(--color-success-text)]" data-testid="show-details-saved" aria-live="polite">
-          {savedAt !== null ? 'Saved' : ''}
+          {savedAt !== null ? t('saved') : ''}
         </span>
         <button
           type="submit"
@@ -217,7 +219,7 @@ export function ShowDetailsForm({
           className="inline-flex min-h-touch items-center justify-center rounded-sm bg-[var(--color-accent)] px-4 text-label font-semibold text-white transition-colors hover:bg-[var(--color-accent-hover)] disabled:pointer-events-none disabled:opacity-40"
           data-testid="show-details-save"
         >
-          {saving ? 'Saving…' : 'Save'}
+          {saving ? t('saving') : t('save')}
         </button>
       </div>
     </form>

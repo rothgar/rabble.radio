@@ -11,6 +11,7 @@ import { useEffect, type ReactElement } from 'react';
 import { createPortal } from 'react-dom';
 import { X } from '@phosphor-icons/react';
 import { FollowHostButton } from '@/components/FollowHostButton';
+import { useTranslations } from 'next-intl';
 
 export interface ShowEndedFollowPopupProps {
   hostDid: string;
@@ -29,6 +30,7 @@ export function ShowEndedFollowPopup({
   loginNext,
   onClose,
 }: ShowEndedFollowPopupProps): ReactElement {
+  const t = useTranslations('ShowEndedFollowPopup');
   useEffect(() => {
     const onKey = (e: KeyboardEvent): void => {
       if (e.key === 'Escape') onClose();
@@ -59,16 +61,16 @@ export function ShowEndedFollowPopup({
               id="show-ended-follow-title"
               className="text-title font-semibold text-[var(--color-text)]"
             >
-              The show has ended
+              {t('title')}
             </h2>
             <p className="mt-1 text-caption text-[var(--color-text-secondary)]">
-              Follow {hostName} to hear about their next show.
+              {t('followPrompt', { host: hostName })}
             </p>
           </div>
           <button
             type="button"
             onClick={onClose}
-            aria-label="Close"
+            aria-label={t('close')}
             className="inline-flex min-h-touch min-w-touch shrink-0 items-center justify-center rounded-full text-[var(--color-text-secondary)] hover:text-[var(--color-text)]"
             data-testid="show-ended-follow-close"
           >

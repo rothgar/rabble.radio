@@ -1,5 +1,6 @@
 import type { Metadata } from 'next';
 import type { ReactElement } from 'react';
+import { getTranslations } from 'next-intl/server';
 import {
   getSpacesForUser,
   toPublicSpace,
@@ -36,6 +37,7 @@ export const metadata: Metadata = {
 };
 
 export default async function StationsPage(): Promise<ReactElement> {
+  const t = await getTranslations('StationsPage');
   const user = await getCurrentUser();
   const spaces = await getSpacesForUser(user?.did ?? null);
   const shows = await decoratePublicSpaces(
@@ -63,10 +65,8 @@ export default async function StationsPage(): Promise<ReactElement> {
       <PageLayout>
         <header className="flex flex-col gap-4 sm:flex-row sm:items-end sm:justify-between">
           <div>
-            <h1 className="text-display font-bold tracking-tight">Stations</h1>
-            <p className="mt-1 text-label text-[var(--color-text-secondary)]">
-              On-air and upcoming shows by station.
-            </p>
+            <h1 className="text-display font-bold tracking-tight">{t('title')}</h1>
+            <p className="mt-1 text-label text-[var(--color-text-secondary)]">{t('subtitle')}</p>
           </div>
           {user ? (
             <div data-testid="stations-start-show">
@@ -80,16 +80,13 @@ export default async function StationsPage(): Promise<ReactElement> {
             className="flex flex-col items-center justify-center gap-4 rounded-lg border border-dashed border-[var(--color-border-strong)] p-8 text-center"
             data-testid="home-empty"
           >
-            <p className="text-title text-[var(--color-text)]">No stations yet.</p>
-            <p className="max-w-sm text-body text-[var(--color-text-secondary)]">
-              Stations fill up as hosts tag their shows. Create a show and pick
-              up to 3 tags to get listed here.
-            </p>
+            <p className="text-title text-[var(--color-text)]">{t('emptyTitle')}</p>
+            <p className="max-w-sm text-body text-[var(--color-text-secondary)]">{t('emptyBody')}</p>
             {user ? (
               <StartShowButton size="lg" />
             ) : (
               <Button href="/login?next=%2Fstations" size="lg" data-testid="create-show-link">
-                Sign in to start a show
+                {t('signInToStart')}
               </Button>
             )}
           </div>
@@ -104,7 +101,7 @@ export default async function StationsPage(): Promise<ReactElement> {
             {suggestions.length > 0 && (
               <div className="flex flex-col gap-3" data-testid="station-suggestions">
                 <p className="text-label font-semibold uppercase tracking-wide text-[var(--color-text-tertiary)]">
-                  Start a new station
+                  {t('startNewStation')}
                 </p>
                 <div className="flex flex-col gap-3">
                   {suggestions.map((tag) => (

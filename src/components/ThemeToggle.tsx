@@ -10,18 +10,13 @@
 import { useCallback, useEffect, useState } from 'react';
 import type { ReactElement } from 'react';
 import { Desktop, Moon, Sun } from '@phosphor-icons/react';
+import { useTranslations } from 'next-intl';
 
 export type ThemePreference = 'system' | 'light' | 'dark';
 
 export const THEME_STORAGE_KEY = 'rabble-theme';
 
 const ORDER: ThemePreference[] = ['system', 'light', 'dark'];
-
-const LABEL: Record<ThemePreference, string> = {
-  system: 'System',
-  light: 'Light',
-  dark: 'Dark',
-};
 
 export function readThemePreference(): ThemePreference {
   try {
@@ -50,6 +45,9 @@ export function nextThemePreference(pref: ThemePreference): ThemePreference {
 
 export function ThemeToggle({ className = '' }: { className?: string }): ReactElement {
   const [pref, setPref] = useState<ThemePreference>('system');
+  const t = useTranslations('ThemeToggle');
+  const label = (p: ThemePreference): string =>
+    p === 'system' ? t('system') : p === 'light' ? t('light') : t('dark');
 
   useEffect(() => {
     // eslint-disable-next-line react-hooks/set-state-in-effect -- hydrate from storage after mount
@@ -71,8 +69,8 @@ export function ThemeToggle({ className = '' }: { className?: string }): ReactEl
       type="button"
       onClick={cycle}
       className={`inline-flex min-h-touch min-w-touch items-center justify-center rounded-sm text-[var(--color-text-secondary)] transition-colors hover:bg-[var(--color-ink-muted)] hover:text-[var(--color-text)] focus:outline-none focus-visible:ring-2 focus-visible:ring-[var(--color-accent-2)] ${className}`}
-      aria-label={`Appearance: ${LABEL[pref]}. Switch to ${LABEL[nextThemePreference(pref)]}`}
-      title={`Appearance: ${LABEL[pref]}`}
+      aria-label={t('switchTo', { mode: label(pref), next: label(nextThemePreference(pref)) })}
+      title={t('appearance', { mode: label(pref) })}
       data-testid="theme-toggle"
       data-theme-preference={pref}
     >

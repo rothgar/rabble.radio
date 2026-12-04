@@ -3,6 +3,7 @@
 import { useState } from 'react';
 import type { ReactElement } from 'react';
 import { Hand, MusicNotes, Plus } from '@phosphor-icons/react';
+import { useTranslations } from 'next-intl';
 import type { AudienceMember } from '@/components/AudienceBubbles';
 import { ShareEntry } from '@/components/ShareEntry';
 
@@ -32,6 +33,7 @@ function Row({
   invited: boolean;
   onInvite: () => void;
 }): ReactElement {
+  const t = useTranslations('AudienceRows');
   const [broken, setBroken] = useState(false);
   return (
     <div
@@ -64,7 +66,7 @@ function Row({
               data-testid={`audience-hand-${member.identity}`}
             >
               <Hand size={11} weight="bold" aria-hidden />
-              Hand up
+              {t('handUp')}
             </span>
           ) : null}
           <span className="truncate">{member.name}</span>
@@ -80,7 +82,7 @@ function Row({
           className="inline-flex items-center rounded-full bg-[var(--color-ink)] px-3 py-1 text-xs font-medium text-[var(--color-text-on-ink)]"
           data-testid={`audience-invited-${member.identity}`}
         >
-          Invited
+          {t('invited')}
         </span>
       ) : (
         <button
@@ -90,7 +92,7 @@ function Row({
           data-testid={`audience-invite-${member.identity}`}
         >
           <Plus size={12} weight="bold" />
-          Invite
+          {t('invite')}
         </button>
       )}
     </div>
@@ -99,6 +101,7 @@ function Row({
 
 /** Music removed from the stage while live, shown like a listener with an Invite button. */
 function MusicRow({ onInvite }: { onInvite: () => void }): ReactElement {
+  const t = useTranslations('AudienceRows');
   return (
     <div
       className="flex items-center gap-3 rounded-[var(--radius-md)] border border-[var(--color-divider)] bg-[var(--color-surface)] p-3"
@@ -108,7 +111,7 @@ function MusicRow({ onInvite }: { onInvite: () => void }): ReactElement {
         <MusicNotes size={16} weight="fill" className="text-[var(--color-text-on-ink)]" />
       </div>
       <div className="flex min-w-0 flex-1 flex-col">
-        <span className="truncate text-sm font-medium text-[var(--color-text)]">Music</span>
+        <span className="truncate text-sm font-medium text-[var(--color-text)]">{t('music')}</span>
       </div>
       <button
         type="button"
@@ -117,7 +120,7 @@ function MusicRow({ onInvite }: { onInvite: () => void }): ReactElement {
         data-testid="audience-invite-music"
       >
         <Plus size={12} weight="bold" />
-        Invite
+        {t('invite')}
       </button>
     </div>
   );
@@ -139,6 +142,7 @@ export function AudienceRows({
   title,
   musicGuest = null,
 }: AudienceRowsProps): ReactElement {
+  const t = useTranslations('AudienceRows');
   const shareEntry = <ShareEntry variant="row" spaceId={spaceId} shareableUrl={shareableUrl} title={title} />;
   const musicRow = musicGuest ? <MusicRow onInvite={musicGuest.onInvite} /> : null;
   if (audience.length === 0) {
@@ -151,7 +155,7 @@ export function AudienceRows({
             className="rounded-[var(--radius-md)] border border-dashed border-[var(--color-divider)] bg-[var(--color-surface-translucent)] p-4 text-sm text-[var(--color-text-secondary)]"
             data-testid="audience-rows-empty"
           >
-            No listeners yet.
+            {t('noListeners')}
           </div>
         )}
       </div>
@@ -179,7 +183,7 @@ export function AudienceRows({
         >
           <h3 className="flex items-center gap-1.5 text-sm font-semibold uppercase tracking-wide text-[var(--color-text)]">
             <Hand size={14} weight="bold" aria-hidden />
-            Raised hands · {raised.length}
+            {t('raisedHands', { count: raised.length })}
           </h3>
           <div className="grid grid-cols-1 gap-3 md:grid-cols-2">{renderRows(raised)}</div>
         </section>

@@ -8,12 +8,24 @@ export function formatUtcDateTime(d: Date): string {
   return Number.isNaN(d.getTime()) ? '' : d.toISOString().replace('T', ' ').slice(0, 16) + ' UTC';
 }
 
-/** Viewer-locale medium date with short time; empty for null or an invalid date. */
-export function formatLocalDateTime(iso: string | null): string {
+/**
+ * Medium date with short time in `locale` (e.g. `12月4日(木) 21:00` in `ja`);
+ * empty for null or an invalid date. `locale` defaults to the viewer's
+ * browser/OS locale — pass the app's resolved locale (`useLocale()`) so a
+ * show's time follows the language switcher, not just the OS setting.
+ */
+export function formatLocalDateTime(iso: string | null, locale?: string): string {
   if (!iso) return '';
   const d = new Date(iso);
   if (Number.isNaN(d.getTime())) return '';
-  return d.toLocaleString(undefined, { dateStyle: 'medium', timeStyle: 'short' });
+  return new Intl.DateTimeFormat(locale, {
+    year: 'numeric',
+    month: 'short',
+    day: 'numeric',
+    weekday: 'short',
+    hour: 'numeric',
+    minute: '2-digit',
+  }).format(d);
 }
 
 /** `512 KB` under a megabyte, `1.5 MB` above; empty for null, zero or non-finite. */

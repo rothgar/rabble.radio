@@ -3,6 +3,7 @@
 import { useEffect, useRef, useState } from 'react';
 import type { ReactElement } from 'react';
 import { ShareNetwork } from '@phosphor-icons/react';
+import { useTranslations } from 'next-intl';
 import { beaconShare, buildBlueskyShareHref } from '@/lib/share';
 
 export interface ShareEntryProps {
@@ -23,6 +24,7 @@ export function ShareEntry({
   title,
   variant,
 }: ShareEntryProps): ReactElement {
+  const t = useTranslations('ShareEntry');
   const [open, setOpen] = useState(false);
   const [copied, setCopied] = useState(false);
   const containerRef = useRef<HTMLDivElement | null>(null);
@@ -71,7 +73,7 @@ export function ShareEntry({
         className="block rounded-md px-2 py-1.5 text-[var(--color-text)] hover:bg-[var(--color-ink-muted)]"
         data-testid="share-entry-bluesky"
       >
-        Share on Bluesky
+        {t('shareOnBluesky')}
       </a>
       <button
         type="button"
@@ -83,7 +85,7 @@ export function ShareEntry({
         className="block w-full rounded-md px-2 py-1.5 text-left text-[var(--color-text)] hover:bg-[var(--color-ink-muted)]"
         data-testid="share-entry-copy"
       >
-        {copied ? 'Copied!' : 'Copy link'}
+        {copied ? t('copied') : t('copyLink')}
       </button>
     </div>
   ) : null;
@@ -104,10 +106,10 @@ export function ShareEntry({
           </span>
           <span className="flex min-w-0 flex-1 flex-col">
             <span className="truncate text-sm font-medium text-[var(--color-text)]">
-              Share this show
+              {t('shareThisShow')}
             </span>
             <span className="truncate text-xs text-[var(--color-text-secondary)]">
-              Copy link or share on Bluesky
+              {t('copyLinkOrShareOnBluesky')}
             </span>
           </span>
         </button>
@@ -127,14 +129,14 @@ export function ShareEntry({
         onClick={() => setOpen((v) => !v)}
         aria-haspopup="menu"
         aria-expanded={open}
-        aria-label="Share this show"
+        aria-label={t('shareThisShow')}
         className="flex h-[52px] w-[52px] items-center justify-center rounded-full bg-[var(--color-accent)] text-white ring-1 ring-[var(--color-border)] focus:outline-none focus-visible:ring-2 focus-visible:ring-[var(--color-accent)]"
         data-testid="share-entry-trigger"
       >
         <ShareNetwork size={20} weight="bold" />
       </button>
       <span className="max-w-[60px] truncate text-[10px] text-[var(--color-text-tertiary)]">
-        Share
+        {t('share')}
       </span>
       {menu}
     </div>

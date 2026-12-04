@@ -2,6 +2,7 @@
 
 import { useState } from 'react';
 import type { ReactElement, RefObject } from 'react';
+import { useTranslations } from 'next-intl';
 import { MusicNotes } from '@phosphor-icons/react';
 import { ShareEntry } from '@/components/ShareEntry';
 
@@ -57,6 +58,7 @@ function Bubble({
   icon?: ReactElement;
   handRaised?: boolean;
 }): ReactElement {
+  const t = useTranslations('AudienceBubbles');
   const [broken, setBroken] = useState(false);
   const inner = (
     <div className="relative">
@@ -88,7 +90,7 @@ function Bubble({
     {handRaised ? (
       <span
         className="absolute -right-1 -top-1 inline-flex h-5 w-5 items-center justify-center rounded-full border border-[var(--color-border)] bg-[var(--color-highlight)] text-[11px] leading-none"
-        aria-label="Hand raised"
+        aria-label={t('handRaised')}
         data-testid={`${testId}-hand-${identity}`}
       >
         ✋
@@ -106,7 +108,7 @@ function Bubble({
           href={`https://bsky.app/profile/${encodeURIComponent(handle)}`}
           target="_blank"
           rel="noopener noreferrer"
-          aria-label={`${name} on Bluesky`}
+          aria-label={t('onBluesky', { name })}
         >
           {inner}
         </a>
@@ -132,6 +134,7 @@ export function AudienceBubbles({
   title,
   musicGuest = false,
 }: AudienceBubblesProps): ReactElement {
+  const t = useTranslations('AudienceBubbles');
   return (
     <div
       className="flex flex-wrap items-end gap-3"
@@ -147,7 +150,7 @@ export function AudienceBubbles({
         testId="audience-bubble"
         avatarRef={localAvatarRef}
         highlight
-        label="YOU"
+        label={t('you')}
       />
       {audience.map((member) => (
         <Bubble

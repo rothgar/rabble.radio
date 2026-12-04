@@ -11,6 +11,7 @@ import Link from 'next/link';
 import type { ReactElement } from 'react';
 import type { PublicSpace } from '@/types';
 import { TagChip } from '@/components/TagChip';
+import { useTranslations } from 'next-intl';
 
 interface StationShowCardProps {
   show: PublicSpace;
@@ -43,6 +44,7 @@ function HostAvatar({ show }: { show: PublicSpace }): ReactElement {
 }
 
 function AudienceStack({ count }: { count: number }): ReactElement {
+  const t = useTranslations('StationShowCard');
   const visible = Math.min(count, AUDIENCE_AVATAR_CAP);
   return (
     <span className="flex items-center gap-1.5">
@@ -58,7 +60,7 @@ function AudienceStack({ count }: { count: number }): ReactElement {
         ))}
       </span>
       <span className="text-xs text-[var(--color-text-secondary)]" data-testid="station-show-audience-count">
-        {count} audience
+        {t('audienceCount', { count })}
       </span>
     </span>
   );
@@ -68,6 +70,7 @@ export function StationShowCard({
   show,
   activeTag,
 }: StationShowCardProps): ReactElement {
+  const t = useTranslations('StationShowCard');
   return (
     <li
       className="rounded-md border border-[var(--color-border)] bg-[var(--color-surface)] p-4 transition hover:border-[var(--color-accent)] hover:bg-[var(--color-surface-raised)]"
@@ -90,11 +93,11 @@ export function StationShowCard({
           className="flex flex-wrap items-center gap-3 text-xs text-[var(--color-text-secondary)]"
           data-testid="station-show-metrics"
         >
-          <span title="Hosts">
-            🎙️ {show.hostsCount ?? 0} host{(show.hostsCount ?? 0) === 1 ? '' : 's'}
+          <span title={t('hostsTitle')}>
+            🎙️ {t('hostsCount', { count: show.hostsCount ?? 0 })}
           </span>
-          <span title="Shares">
-            🔗 {show.shareCount ?? 0} share{(show.shareCount ?? 0) === 1 ? '' : 's'}
+          <span title={t('sharesTitle')}>
+            🔗 {t('sharesCount', { count: show.shareCount ?? 0 })}
           </span>
         </div>
       </Link>

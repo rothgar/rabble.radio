@@ -11,6 +11,7 @@
 
 import type { ReactElement } from 'react';
 import { BellSimple, BellSimpleRinging } from '@phosphor-icons/react';
+import { useTranslations } from 'next-intl';
 import { FollowToggleButton } from '@/components/FollowToggleButton';
 
 export interface ShowFollowButtonProps {
@@ -33,6 +34,7 @@ export function ShowFollowButton({
   loginNext,
   onChange,
 }: ShowFollowButtonProps): ReactElement {
+  const t = useTranslations('ShowFollowButton');
   return (
     <FollowToggleButton
       endpoint={`/api/spaces/${encodeURIComponent(spaceId)}/follow`}
@@ -45,12 +47,12 @@ export function ShowFollowButton({
       icons={{ off: BellSimple, on: BellSimpleRinging }}
       testIdPrefix="follow-show"
       labels={{
-        signIn: <>Sign in to follow {showTitle}</>,
-        on: `Following ${showTitle}`,
-        off: `Follow ${showTitle}`,
-        hintOn: `We'll tell you whenever ${showTitle} goes on air. Tap again to stop.`,
-        hintOff: `Get notified whenever ${showTitle} goes on air, even with this site closed.`,
-        errorFallback: 'Could not update the follow',
+        signIn: t('signIn', { title: showTitle }),
+        on: t('on', { title: showTitle }),
+        off: t('off', { title: showTitle }),
+        hintOn: t('hintOn', { title: showTitle }),
+        hintOff: t('hintOff', { title: showTitle }),
+        errorFallback: t('errorFallback'),
       }}
     />
   );

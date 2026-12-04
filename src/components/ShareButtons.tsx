@@ -3,6 +3,7 @@
 import { useState } from 'react';
 import type { ReactElement } from 'react';
 import { LinkSimple, ShareNetwork } from '@phosphor-icons/react';
+import { useTranslations } from 'next-intl';
 import { beaconShare, buildBlueskyShareHref } from '@/lib/share';
 
 export interface ShareButtonsProps {
@@ -16,6 +17,7 @@ export function ShareButtons({
   shareableUrl,
   title,
 }: ShareButtonsProps): ReactElement {
+  const t = useTranslations('ShareButtons');
   const [copied, setCopied] = useState(false);
 
   const bskyHref = buildBlueskyShareHref(shareableUrl, title);
@@ -46,7 +48,7 @@ export function ShareButtons({
         className="inline-flex items-center gap-1.5 rounded-full bg-[var(--color-accent)] px-3 py-1.5 text-xs font-semibold text-white transition-colors hover:bg-[var(--color-accent-hover)]"
       >
         <ShareNetwork size={14} weight="bold" />
-        Share
+        {t('share')}
       </a>
       <button
         type="button"
@@ -59,7 +61,7 @@ export function ShareButtons({
         data-share-url={shareableUrl}
       >
         <LinkSimple size={14} weight="bold" />
-        {copied ? 'Copied!' : 'Copy link'}
+        {copied ? t('copied') : t('copyLink')}
       </button>
     </div>
   );

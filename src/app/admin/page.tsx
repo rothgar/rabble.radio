@@ -6,6 +6,8 @@
 
 import { notFound } from 'next/navigation';
 import type { ReactElement } from 'react';
+import { useTranslations } from 'next-intl';
+import { getTranslations } from 'next-intl/server';
 import { getCurrentUser } from '@/lib/session';
 import {
   getHostingLeaderboard,
@@ -62,19 +64,21 @@ function ActivityStat({
   current: number;
   previous: number;
 }): ReactElement {
-  return <OverviewStat label={label} value={current} trend={`${previous} the week before`} />;
+  const t = useTranslations('AdminPage');
+  return <OverviewStat label={label} value={current} trend={t('weekBefore', { previous })} />;
 }
 
 function WeeklyActivityTable({ series }: { series: PlatformActivity['weeklySeries'] }): ReactElement {
+  const t = useTranslations('AdminPage');
   return (
     <Card className="overflow-x-auto" data-testid="admin-activity-weekly">
       <table className="w-full text-left text-body">
         <thead>
           <tr className="border-b border-[var(--color-divider)] text-caption text-[var(--color-text-secondary)]">
-            <th className="py-2 pr-2 font-semibold">Week of</th>
-            <th className="py-2 pr-2 font-semibold">Signups</th>
-            <th className="py-2 pr-2 font-semibold">Shows</th>
-            <th className="py-2 font-semibold">Joins</th>
+            <th className="py-2 pr-2 font-semibold">{t('weekOf')}</th>
+            <th className="py-2 pr-2 font-semibold">{t('signups')}</th>
+            <th className="py-2 pr-2 font-semibold">{t('showsColumn')}</th>
+            <th className="py-2 font-semibold">{t('joins')}</th>
           </tr>
         </thead>
         <tbody>
@@ -93,6 +97,7 @@ function WeeklyActivityTable({ series }: { series: PlatformActivity['weeklySerie
 }
 
 export default async function AdminPage(): Promise<ReactElement> {
+  const t = await getTranslations('AdminPage');
   const user = await getCurrentUser();
   if (!isAdmin(user)) notFound();
   const now = new Date();
@@ -173,20 +178,20 @@ export default async function AdminPage(): Promise<ReactElement> {
       <SiteHeader />
       <PageLayout>
         <header>
-          <h1 className="text-display font-bold tracking-tight">Admin dashboard</h1>
+          <h1 className="text-display font-bold tracking-tight">{t('dashboardTitle')}</h1>
           <p className="mt-1 text-label text-[var(--color-text-secondary)]">
-            Running build {overview.buildId ?? 'unknown'}.
+            {t('runningBuild', { buildId: overview.buildId ?? 'unknown' })}
           </p>
           {canSeeFeedback || canSeeReports ? (
             <nav className="mt-3 flex gap-3" data-testid="admin-nav">
               {canSeeFeedback ? (
                 <Button href="/admin/feedback" variant="secondary" size="sm" data-testid="admin-nav-feedback">
-                  Feedback
+                  {t('feedback')}
                 </Button>
               ) : null}
               {canSeeReports ? (
                 <Button href="/admin/reports" variant="secondary" size="sm" data-testid="admin-nav-reports">
-                  Reports
+                  {t('reports')}
                 </Button>
               ) : null}
             </nav>
@@ -200,9 +205,9 @@ export default async function AdminPage(): Promise<ReactElement> {
           <OverviewStat label="Live shows run" value={overview.totalSessions} />
         </div>
         <section className="flex flex-col gap-3">
-          <h2 className="text-title font-display font-bold">Activity</h2>
+          <h2 className="text-title font-display font-bold">{t('activity')}</h2>
           <p className="text-caption text-[var(--color-text-secondary)]">
-            Last 7 days, with the 7 days before that for trend.
+            {t('activitySubtitle')}
           </p>
           <div className="grid grid-cols-2 gap-3 sm:grid-cols-3 lg:grid-cols-4" data-testid="admin-activity-overview">
             <ActivityStat label="New sign-ups" current={activity.signUps.current} previous={activity.signUps.previous} />
@@ -238,10 +243,10 @@ export default async function AdminPage(): Promise<ReactElement> {
         </section>
         <AdminStatsPanel windows={statsByWindow} />
         <section className="flex flex-col gap-3">
-          <h2 className="text-title font-display font-bold">Users</h2>
+          <h2 className="text-title font-display font-bold">{t('usersHeading')}</h2>
           {users.length === 0 ? (
             <p className="text-body text-[var(--color-text-secondary)]" data-testid="admin-users-empty">
-              No users yet.
+              {t('noUsersYet')}
             </p>
           ) : (
             <AdminUsersTable users={userStatsRows} />

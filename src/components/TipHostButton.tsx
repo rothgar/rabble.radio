@@ -12,6 +12,7 @@
 
 import { useCallback, useState, type ReactElement } from 'react';
 import { createPortal } from 'react-dom';
+import { useTranslations } from 'next-intl';
 import { Button } from '@/components/ui';
 import { postJson } from '@/lib/post-json';
 
@@ -36,6 +37,7 @@ export function TipHostButton({
   size = 'md',
   className = '',
 }: TipHostButtonProps): ReactElement {
+  const t = useTranslations('TipHostButton');
   const [open, setOpen] = useState(false);
   const [dollars, setDollars] = useState<number>(PRESET_DOLLARS[1]);
   const [custom, setCustom] = useState('');
@@ -59,15 +61,15 @@ export function TipHostButton({
       const body = await postJson<{ url: string }>(
         `/api/hosts/${encodeURIComponent(hostDid)}/tip`,
         { amountCents, spaceId, returnPath },
-        'Could not start the tip'
+        t('couldNotStartTip')
       );
       window.location.href = body.url;
     } catch (err) {
-      setError(err instanceof Error ? err.message : 'Could not start the tip.');
+      setError(err instanceof Error ? err.message : t('couldNotStartTipPeriod'));
     } finally {
       setBusy(false);
     }
-  }, [amountCents, busy, hostDid, returnPath, spaceId, validAmount]);
+  }, [amountCents, busy, hostDid, returnPath, spaceId, t, validAmount]);
 
   return (
     <>
@@ -79,7 +81,7 @@ export function TipHostButton({
         onClick={() => setOpen(true)}
         data-testid="tip-host-button"
       >
-        Tip {hostName}
+        {t('tipHost', { name: hostName })}
       </Button>
 
       {open
@@ -100,7 +102,7 @@ export function TipHostButton({
                 data-testid="tip-dialog"
               >
                 <h2 id="tip-title" className="text-title font-semibold text-[var(--color-text)]">
-                  Tip {hostName}
+                  {t('tipHost', { name: hostName })}
                 </h2>
                 <div className="flex flex-wrap gap-2" data-testid="tip-amount-presets">
                   {PRESET_DOLLARS.map((d) => (
@@ -124,7 +126,7 @@ export function TipHostButton({
                   ))}
                 </div>
                 <label className="flex flex-col gap-1 text-caption text-[var(--color-text-secondary)]">
-                  Or a custom amount (USD)
+                  {t('customAmountLabel')}
                   <input
                     type="number"
                     min="1"
@@ -149,7 +151,7 @@ export function TipHostButton({
                 ) : null}
                 <div className="flex justify-end gap-2">
                   <Button type="button" variant="ghost" size="md" onClick={close}>
-                    Cancel
+                    {t('cancel')}
                   </Button>
                   <Button
                     type="button"
@@ -160,7 +162,7 @@ export function TipHostButton({
                     }}
                     data-testid="tip-send"
                   >
-                    {busy ? 'Starting…' : `Tip $${amountDollars || 0}`}
+                    {busy ? t('starting') : t('tipAmount', { amount: String(amountDollars || 0) })}
                   </Button>
                 </div>
               </div>

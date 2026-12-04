@@ -2,14 +2,17 @@
 
 import { useState } from 'react';
 import type { ReactElement, ReactNode } from 'react';
+import { useTranslations } from 'next-intl';
 import { Button, Card } from '@/components/ui';
 
 export type StatsWindow = '7d' | '30d' | 'all';
 
-const WINDOW_LABEL: Record<StatsWindow, string> = {
-  '7d': 'Last 7 days',
-  '30d': 'Last 30 days',
-  all: 'All time',
+const WINDOW_ORDER: StatsWindow[] = ['7d', '30d', 'all'];
+
+const WINDOW_KEY: Record<StatsWindow, string> = {
+  '7d': 'window7d',
+  '30d': 'window30d',
+  all: 'windowAll',
 };
 
 export interface StatsLeaderboardRowView {
@@ -51,11 +54,12 @@ function LeaderboardList({
   testId: string;
   rows: StatsLeaderboardRowView[];
 }): ReactElement {
+  const t = useTranslations('AdminStatsPanel');
   return (
     <Card className="flex flex-col gap-3" data-testid={testId}>
       <h3 className="text-title font-semibold text-[var(--color-text)]">{title}</h3>
       {rows.length === 0 ? (
-        <p className="text-body text-[var(--color-text-secondary)]">No one yet.</p>
+        <p className="text-body text-[var(--color-text-secondary)]">{t('noOneYet')}</p>
       ) : (
         <ol className="flex flex-col gap-2">
           {rows.map((row, i) => (
@@ -74,7 +78,7 @@ function LeaderboardList({
                 ) : null}
                 {row.bannedAt ? (
                   <span className="rounded-full bg-[var(--color-error-muted)] px-2 py-0.5 text-caption font-semibold text-[var(--color-error-text)]">
-                    banned
+                    {t('banned')}
                   </span>
                 ) : null}
               </div>
@@ -83,7 +87,7 @@ function LeaderboardList({
                   <Hours value={row.hours} />
                 </span>
                 <span className="text-caption text-[var(--color-text-secondary)]">
-                  {row.shows} {row.shows === 1 ? 'show' : 'shows'}
+                  {t('showsCount', { count: row.shows })}
                 </span>
               </div>
             </li>
@@ -104,14 +108,15 @@ function TotalTile({ label, value }: { label: string; value: ReactNode }): React
 }
 
 export function AdminStatsPanel({ windows }: AdminStatsPanelProps): ReactElement {
+  const t = useTranslations('AdminStatsPanel');
   const [window_, setWindow] = useState<StatsWindow>('7d');
   const current = windows[window_];
 
   return (
     <section className="flex flex-col gap-3" data-testid="admin-stats-panel">
-      <h2 className="text-title font-display font-bold">Hosting and listening</h2>
+      <h2 className="text-title font-display font-bold">{t('hostingAndListening')}</h2>
       <nav className="flex gap-2" data-testid="admin-stats-tabs">
-        {(Object.keys(WINDOW_LABEL) as StatsWindow[]).map((w) => (
+        {WINDOW_ORDER.map((w) => (
           <Button
             key={w}
             type="button"
@@ -121,32 +126,31 @@ export function AdminStatsPanel({ windows }: AdminStatsPanelProps): ReactElement
             onClick={() => setWindow(w)}
             data-testid={`admin-stats-window-${w}`}
           >
-            {WINDOW_LABEL[w]}
+            {t(WINDOW_KEY[w])}
           </Button>
         ))}
       </nav>
       {current.totals.hasParticipationData ? (
         <>
           <div className="grid grid-cols-1 gap-3 sm:grid-cols-3" data-testid="admin-stats-totals">
-            <TotalTile label="Hours hosted" value={<Hours value={current.totals.hoursHosted} />} />
+            <TotalTile label={t('hoursHosted')} value={<Hours value={current.totals.hoursHosted} />} />
             <TotalTile
-              label="Signed-in listening hours"
+              label={t('signedInListening')}
               value={<Hours value={current.totals.signedInListeningHours} />}
             />
             <TotalTile
-              label="Anonymous listening hours"
+              label={t('anonymousListening')}
               value={<Hours value={current.totals.anonymousListeningHours} />}
             />
           </div>
           <div className="grid grid-cols-1 gap-3 lg:grid-cols-2">
-            <LeaderboardList title="Top hosts" testId="admin-leaderboard-hosting" rows={current.hosting} />
-            <LeaderboardList title="Top listeners" testId="admin-leaderboard-listening" rows={current.listening} />
+            <LeaderboardList title={t('topHosts')} testId="admin-leaderboard-hosting" rows={current.hosting} />
+            <LeaderboardList title={t('topListeners')} testId="admin-leaderboard-listening" rows={current.listening} />
           </div>
         </>
       ) : (
         <p className="text-body text-[var(--color-text-secondary)]" data-testid="admin-stats-empty">
-          No listening data yet. This LiveKit project may not have its webhook configured
-          (src/app/api/livekit/webhook/route.ts), so this isn&apos;t necessarily zero activity.
+          {t('noData')}
         </p>
       )}
     </section>

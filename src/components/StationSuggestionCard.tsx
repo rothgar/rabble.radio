@@ -1,4 +1,5 @@
 import type { ReactElement } from 'react';
+import { useTranslations } from 'next-intl';
 import { Card, Button } from '@/components/ui';
 
 interface StationSuggestionCardProps {
@@ -10,6 +11,7 @@ export function StationSuggestionCard({
   tag,
   prompt,
 }: StationSuggestionCardProps): ReactElement {
+  const t = useTranslations('StationSuggestionCard');
   return (
     <Card
       className="border-dashed"
@@ -28,7 +30,7 @@ export function StationSuggestionCard({
             size="sm"
             data-testid="station-suggestion-cta"
           >
-            Start a show
+            {t('startShow')}
           </Button>
         </div>
       </div>

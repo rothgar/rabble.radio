@@ -10,8 +10,10 @@
 
 import { useCallback, useState, type FormEvent, type ReactElement } from 'react';
 import { Button } from '@/components/ui';
+import { useTranslations } from 'next-intl';
 
 export function AndroidBetaSignup(): ReactElement {
+  const t = useTranslations('AndroidBetaSignup');
   const [email, setEmail] = useState('');
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -23,7 +25,7 @@ export function AndroidBetaSignup(): ReactElement {
       if (busy) return;
       const trimmed = email.trim();
       if (!trimmed) {
-        setError('Enter an email address.');
+        setError(t('emailRequired'));
         return;
       }
       setBusy(true);
@@ -41,24 +43,24 @@ export function AndroidBetaSignup(): ReactElement {
         });
         if (!res.ok) {
           const body = (await res.json().catch(() => ({}))) as { message?: string; error?: string };
-          setError(body.message || body.error || `Could not send (HTTP ${res.status}).`);
+          setError(body.message || body.error || t('sendFailedHttp', { status: res.status }));
           return;
         }
         setSent(true);
         setEmail('');
       } catch (err) {
-        setError(err instanceof Error ? err.message : 'Could not send your request.');
+        setError(err instanceof Error ? err.message : t('couldNotSend'));
       } finally {
         setBusy(false);
       }
     },
-    [busy, email]
+    [busy, email, t]
   );
 
   if (sent) {
     return (
       <p className="text-body text-[var(--color-text-secondary)]" data-testid="beta-signup-sent">
-        Thanks — we&apos;ll add your email once your request is reviewed.
+        {t('sent')}
       </p>
     );
   }
@@ -74,13 +76,13 @@ export function AndroidBetaSignup(): ReactElement {
           htmlFor="beta-signup-email"
           className="flex flex-1 flex-col gap-1 text-caption text-[var(--color-text-secondary)]"
         >
-          Email address
+          {t('emailLabel')}
           <input
             id="beta-signup-email"
             type="email"
             value={email}
             onChange={(e) => setEmail(e.target.value)}
-            placeholder="you@example.com"
+            placeholder={t('emailPlaceholder')}
             required
             autoComplete="email"
             className="min-h-touch w-full rounded-sm border border-[var(--color-border-strong)] bg-[var(--color-bg)] px-3 text-body text-[var(--color-text)] placeholder:text-[var(--color-text-tertiary)] focus:border-[var(--color-accent)] focus:outline-none"
@@ -88,7 +90,7 @@ export function AndroidBetaSignup(): ReactElement {
           />
         </label>
         <Button type="submit" size="md" variant="secondary" disabled={busy} data-testid="beta-signup-send">
-          {busy ? 'Sending…' : 'Request access'}
+          {busy ? t('sending') : t('requestAccess')}
         </Button>
       </form>
       {error ? (

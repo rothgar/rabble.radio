@@ -33,6 +33,7 @@ import {
 } from '@livekit/components-react';
 import type { Participant } from 'livekit-client';
 import { RoomEvent, Track } from 'livekit-client';
+import { useTranslations } from 'next-intl';
 import { MusicCard } from '@/components/MusicCard';
 import { useRoomContext } from '@livekit/components-react';
 import { useActiveRoom, type SpaceRole } from '@/components/ActiveRoomProvider';
@@ -299,9 +300,11 @@ const autoUnmutedRooms = new WeakSet<object>();
 function HostAutoUnmute({
   role,
   onError,
+  deniedMessage,
 }: {
   role: SpaceRole;
   onError?: (err: Error) => void;
+  deniedMessage: string;
 }): null {
   const room = useRoomContext();
   const { localParticipant } = useLocalParticipant();
@@ -317,9 +320,9 @@ function HostAutoUnmute({
     if (!readMicPreference().enabled) return;
     void localParticipant.setMicrophoneEnabled(true).catch((err: unknown) => {
       autoUnmutedRooms.delete(room);
-      onError?.(err instanceof Error ? err : new Error('Microphone access denied.'));
+      onError?.(err instanceof Error ? err : new Error(deniedMessage));
     });
-  }, [localParticipant, onError, role, room]);
+  }, [deniedMessage, localParticipant, onError, role, room]);
 
   return null;
 }
@@ -591,6 +594,7 @@ function Inner({
   musicOnStage,
   onMusicOnStageChange,
 }: InnerProps): ReactElement {
+  const t = useTranslations('SpaceRoom');
   const participants = useParticipants();
   const { localParticipant } = useLocalParticipant();
   const { setLastOnStage } = useActiveRoom();
@@ -835,7 +839,7 @@ function Inner({
   const localName =
     localResolved?.displayName ??
     displayName ??
-    (localHandle ? `@${localHandle}` : 'You');
+    (localHandle ? `@${localHandle}` : t('you'));
 
   const displayFor = useCallback(
     (p: Participant): string => {
@@ -851,9 +855,9 @@ function Inner({
         return `@${profile.handle}`;
       }
       if (isLocal && localHandle) return `@${localHandle}`;
-      return id.startsWith('did:') ? 'Listener' : id;
+      return id.startsWith('did:') ? t('listener') : id;
     },
-    [displayName, identity, localHandle, localIdentityKey, mergedProfiles, resolveIdentity]
+    [displayName, identity, localHandle, localIdentityKey, mergedProfiles, resolveIdentity, t]
   );
 
   const handleFor = useCallback(
@@ -887,7 +891,7 @@ function Inner({
         className="text-label text-[var(--color-text-tertiary)]"
         data-testid="anonymous-listeners"
       >
-        +{anonymousListeners} listening without an account
+        {t('anonymousListeners', { count: anonymousListeners })}
       </p>
     ) : null;
 
@@ -907,7 +911,7 @@ function Inner({
           />
         ) : (
           <span className="text-[10px] font-semibold text-[var(--color-text-on-ink)]">
-            YOU
+            {t('youAvatar')}
           </span>
         )}
       </div>
@@ -923,14 +927,14 @@ function Inner({
       data-testid="on-stage-section"
     >
       <h2 className="text-sm font-semibold uppercase tracking-wide text-[var(--color-text-tertiary)]">
-        On stage
+        {t('onStage.heading')}
       </h2>
       {speakers.length === 0 && !showMusicCard ? (
         <p
           className="rounded-[var(--radius-md)] border border-dashed border-[var(--color-divider)] bg-[var(--color-surface-translucent)] p-4 text-sm text-[var(--color-text-secondary)]"
           data-testid="on-stage-empty"
         >
-          No speakers yet.
+          {t('onStage.empty')}
         </p>
       ) : (
         <div
@@ -1008,7 +1012,7 @@ function Inner({
       data-view="rows"
     >
       <h2 className="text-sm font-semibold uppercase tracking-wide text-[var(--color-text-tertiary)]">
-        Listening · {audience.length + anonymousListeners}
+        {t('listening', { count: audience.length + anonymousListeners })}
       </h2>
       {anonymousNote}
       <AudienceRows
@@ -1050,7 +1054,7 @@ function Inner({
       data-view="bubbles"
     >
       <h2 className="text-sm font-semibold uppercase tracking-wide text-[var(--color-text-tertiary)]">
-        Listening · {audience.length + anonymousListeners + 1}
+        {t('listening', { count: audience.length + anonymousListeners + 1 })}
       </h2>
       {anonymousNote}
       <AudienceBubbles
@@ -1082,36 +1086,33 @@ function Inner({
     >
       {bottomRole === 'host' ? (
         <>
-          <p className="text-title font-semibold text-[var(--color-text)]">You&apos;re off air</p>
+          <p className="text-title font-semibold text-[var(--color-text)]">{t('preShow.host.title')}</p>
           {durationLimitReachedMinutes !== null ? (
             <p
               className="text-body font-semibold text-[var(--color-live-text)]"
               data-testid="show-limit-reached"
             >
-              Your show reached its {durationLimitReachedMinutes}-minute limit.
+              {t('preShow.host.limitReached', { minutes: durationLimitReachedMinutes })}
             </p>
           ) : null}
           <p className="text-body text-[var(--color-text-secondary)]">
-            Right now only you and your co-hosts can hear each other. Share the
-            link to invite people, bring co-hosts on stage from the Listening
-            list, then press <span className="font-semibold text-[var(--color-text)]">On air</span> when
-            you&apos;re ready to go on air.
+            {t('preShow.host.bodyLead')}
+            <span className="font-semibold text-[var(--color-text)]">{t('preShow.host.onAir')}</span>
+            {t('preShow.host.bodyTail')}
           </p>
         </>
       ) : bottomRole === 'speaker' ? (
         <>
-          <p className="text-title font-semibold text-[var(--color-text)]">You&apos;re on stage, off air</p>
+          <p className="text-title font-semibold text-[var(--color-text)]">{t('preShow.speaker.title')}</p>
           <p className="text-body text-[var(--color-text-secondary)]">
-            You and the host can hear each other. Listeners will hear you once
-            the show goes on air.
+            {t('preShow.speaker.body')}
           </p>
         </>
       ) : (
         <>
-          <p className="text-title font-semibold text-[var(--color-text)]">The show hasn&apos;t started yet</p>
+          <p className="text-title font-semibold text-[var(--color-text)]">{t('preShow.audience.title')}</p>
           <p className="text-body text-[var(--color-text-secondary)]">
-            The host is getting ready. You&apos;ll hear audio as soon as they go
-            on air, so stick around.
+            {t('preShow.audience.body')}
           </p>
         </>
       )}
@@ -1120,7 +1121,11 @@ function Inner({
 
   return (
     <>
-      <HostAutoUnmute role={role} onError={onMicError} />
+      <HostAutoUnmute
+        role={role}
+        onError={onMicError}
+        deniedMessage={t('errors.micAccessDenied')}
+      />
       <RoomSync
         spaceId={spaceId}
         isHost={isHost}
@@ -1267,6 +1272,7 @@ export function SpaceRoom({
   // The connection itself is owned by ActiveRoomProvider (mounted in the
   // root layout) so it survives navigating away from this page; this
   // component only consumes the ambient room it already connected.
+  const t = useTranslations('SpaceRoom');
   const room = useRoomContext();
   const { connectionError: joinError, leave: leaveActiveRoom } =
     useActiveRoom();
@@ -1313,6 +1319,8 @@ export function SpaceRoom({
   );
   const toggleHand = useCallback(() => setHand(!handRaised), [handRaised, setHand]);
 
+  const micErrorMsg = t('errors.micError');
+  const micBlockedMsg = t('errors.micAccessBlocked');
   const handleError = useCallback((err: Error) => {
     // eslint-disable-next-line no-console
     console.error('[SpaceRoom] LiveKit error:', err);
@@ -1322,18 +1330,18 @@ export function SpaceRoom({
       // blocked, say so in terms the host can act on instead (issue #443).
       // Firefox and Safari don't support querying 'microphone' at all, so
       // this is best-effort and falls back to the original message.
-      let message = err?.message ?? 'Microphone error.';
+      let message = err?.message ?? micErrorMsg;
       try {
         const status = await navigator.permissions?.query?.({ name: 'microphone' });
         if (status?.state === 'denied') {
-          message = 'Microphone access is blocked. Allow it in your browser settings, then try again.';
+          message = micBlockedMsg;
         }
       } catch {
         /* Permissions API unavailable, or 'microphone' isn't a queryable name */
       }
       setMicError(message);
     })();
-  }, []);
+  }, [micBlockedMsg, micErrorMsg]);
 
   const handleLeave = useCallback(() => {
     leaveActiveRoom();
@@ -1406,6 +1414,7 @@ export function SpaceRoom({
   // also update locally so the host's UI responds immediately.
   const [onAirBusy, setOnAirBusy] = useState(false);
   const [onAirError, setOnAirError] = useState<string | null>(null);
+  const onAirToggleFailedMsg = t('errors.onAirToggleFailed');
   // Duration cap (issue #476): set once this show ends for hitting its
   // limit — by this client's own countdown, another of the host's devices,
   // or the cron backstop — all reported through the `on_air_changed`
@@ -1451,11 +1460,11 @@ export function SpaceRoom({
         onEndsAtChange?.(body.endsAt ?? null, body.maxShowMinutes ?? null);
       }
     } catch (err) {
-      setOnAirError(err instanceof Error ? err.message : 'Could not change on-air state.');
+      setOnAirError(err instanceof Error ? err.message : onAirToggleFailedMsg);
     } finally {
       setOnAirBusy(false);
     }
-  }, [isLive, onAirBusy, onEndsAtChange, onLiveChange, spaceId]);
+  }, [isLive, onAirBusy, onAirToggleFailedMsg, onEndsAtChange, onLiveChange, spaceId]);
 
   const handleDurationLimitTrigger = useCallback(() => {
     void handleToggleOnAir({ reason: 'duration_limit' });
@@ -1597,7 +1606,7 @@ export function SpaceRoom({
           <div className="pointer-events-auto flex w-full max-w-md items-center gap-3 rounded-lg border border-[var(--color-border-strong)] bg-[var(--color-surface)] p-3 shadow-xl">
             <span className="h-2 w-2 shrink-0 rounded-full bg-[var(--color-live)]" aria-hidden />
             <p className="min-w-0 flex-1 text-body font-semibold text-[var(--color-text)]">
-              {hostChangeToast.name} is now hosting this show.
+              {t('hostChanged', { name: hostChangeToast.name })}
             </p>
           </div>
         </div>

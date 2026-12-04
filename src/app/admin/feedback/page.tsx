@@ -6,6 +6,8 @@
 
 import { notFound } from 'next/navigation';
 import type { ReactElement } from 'react';
+import { useTranslations } from 'next-intl';
+import { getTranslations } from 'next-intl/server';
 import { getCurrentUser } from '@/lib/session';
 import { isFeedbackAdmin, listFeedback, type FeedbackRow } from '@/lib/feedback';
 import { formatUtcDateTime } from '@/lib/format';
@@ -15,6 +17,7 @@ import { Card, PageLayout } from '@/components/ui';
 export const dynamic = 'force-dynamic';
 
 function FeedbackEntry({ row }: { row: FeedbackRow }): ReactElement {
+  const t = useTranslations('AdminFeedbackPage');
   const context = JSON.stringify(row.context, null, 2);
   return (
     <Card className="flex flex-col gap-3" data-testid={`feedback-${row.id}`}>
@@ -25,7 +28,7 @@ function FeedbackEntry({ row }: { row: FeedbackRow }): ReactElement {
         <span className="rounded-full bg-[var(--color-surface-raised)] px-2 py-0.5">{row.platform}</span>
         {row.appVersion ? <span>v{row.appVersion}</span> : null}
         <span>{formatUtcDateTime(row.createdAt)}</span>
-        <span>{row.handle ? `@${row.handle}` : 'signed out'}</span>
+        <span>{row.handle ? `@${row.handle}` : t('signedOut')}</span>
         {row.email ? <span>{row.email}</span> : null}
         {row.page ? <span className="truncate">{row.page}</span> : null}
       </div>
@@ -36,7 +39,7 @@ function FeedbackEntry({ row }: { row: FeedbackRow }): ReactElement {
         <p className="break-all text-caption text-[var(--color-text-tertiary)]">{row.userAgent}</p>
       ) : null}
       <details className="text-caption">
-        <summary className="cursor-pointer text-[var(--color-text-secondary)]">Captured state</summary>
+        <summary className="cursor-pointer text-[var(--color-text-secondary)]">{t('capturedState')}</summary>
         <pre className="mt-2 max-h-96 overflow-auto rounded-sm bg-[var(--color-surface-raised)] p-3 text-[var(--color-text)]">
           {context}
         </pre>
@@ -46,6 +49,7 @@ function FeedbackEntry({ row }: { row: FeedbackRow }): ReactElement {
 }
 
 export default async function AdminFeedbackPage(): Promise<ReactElement> {
+  const t = await getTranslations('AdminFeedbackPage');
   const user = await getCurrentUser();
   if (!isFeedbackAdmin(user)) notFound();
   const rows = await listFeedback(200);
@@ -54,14 +58,12 @@ export default async function AdminFeedbackPage(): Promise<ReactElement> {
       <SiteHeader />
       <PageLayout>
         <header>
-          <h1 className="text-display font-bold tracking-tight">Feedback</h1>
-          <p className="mt-1 text-label text-[var(--color-text-secondary)]">
-            Problem reports from the web and mobile apps, newest first.
-          </p>
+          <h1 className="text-display font-bold tracking-tight">{t('title')}</h1>
+          <p className="mt-1 text-label text-[var(--color-text-secondary)]">{t('subtitle')}</p>
         </header>
         {rows.length === 0 ? (
           <p className="text-body text-[var(--color-text-secondary)]" data-testid="feedback-empty">
-            No reports yet.
+            {t('empty')}
           </p>
         ) : (
           <ul className="flex flex-col gap-4" data-testid="feedback-list">

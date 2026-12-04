@@ -5,15 +5,17 @@
 // issue #260).
 
 import type { ReactElement } from 'react';
+import { useTranslations } from 'next-intl';
 
 export function SupporterBadge(): ReactElement {
+  const t = useTranslations('SupporterBadge');
   return (
     <span
       className="inline-flex shrink-0 items-center gap-1 rounded-full bg-[var(--color-success-muted)] px-2 py-0.5 text-caption font-medium text-[var(--color-success-text)]"
-      title="Has received listener tips"
+      title={t('title')}
       data-testid="supporter-badge"
     >
-      💛 Supporter
+      {t('label')}
     </span>
   );
 }

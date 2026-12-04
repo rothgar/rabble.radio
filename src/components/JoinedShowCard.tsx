@@ -4,6 +4,7 @@
 // page. Server-renderable: no state, just a link back to the station.
 
 import type { ReactElement } from 'react';
+import { useTranslations } from 'next-intl';
 import { Card } from '@/components/ui';
 import { formatLocalDateTime } from '@/lib/format';
 
@@ -22,8 +23,9 @@ export interface JoinedShowView {
 }
 
 export function JoinedShowCard({ show }: { show: JoinedShowView }): ReactElement {
+  const t = useTranslations('JoinedShowCard');
   const hostName = show.space.host.displayName?.trim() || `@${show.space.host.handle}`;
-  const roleLabel = show.role === 'listener' ? 'Listened' : 'Spoke on stage';
+  const roleLabel = show.role === 'listener' ? t('listened') : t('spokeOnStage');
   return (
     <Card
       href={`/show/${encodeURIComponent(show.space.id)}`}
@@ -48,7 +50,7 @@ export function JoinedShowCard({ show }: { show: JoinedShowView }): ReactElement
       <span className="flex shrink-0 flex-col items-end gap-1">
         {show.space.isLive ? (
           <span className="rounded-full bg-[var(--color-live-muted)] px-2 py-0.5 text-caption font-medium text-[var(--color-live-text)]">
-            On air
+            {t('onAir')}
           </span>
         ) : null}
         <span className="text-caption text-[var(--color-text-tertiary)]" data-testid="joined-show-role">

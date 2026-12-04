@@ -154,8 +154,8 @@
   },
   "NewStationPage": {
     "backToStations": "← ステーション",
-    "title": "番組を作成",
-    "description": "番組にタイトルを付け、（任意で）説明と最大3つのタグを付けると、人々がステーションで見つけやすくなります。番組が作成されたら、オーディオルームを開始できます。"
+    "title": "番組を始める",
+    "description": "ステーションで見つけてもらえるよう、最大3つのトピックを選んでください。今すぐ始めると、まずオフエアでスタジオが開き、準備ができたら配信を開始できます。"
   },
   "MePage": {
     "hostedTitle": "あなたがホストする番組",
@@ -219,7 +219,6 @@
     "loadErrorHttp": "番組を読み込めませんでした (HTTP {status}).",
     "loadError": "番組を読み込めませんでした。",
     "scheduledFor": "配信予定:",
-    "noDescription": "説明なし。",
     "shareThisShow": "この番組を共有"
   },
   "ReplayPlayer": {
@@ -259,6 +258,7 @@
     "preShow": {
       "host": {
         "title": "配信中ではありません",
+        "limitReached": "番組は{minutes}分の上限に達しました。",
         "bodyLead": "今はあなたと共同ホスト同士だけが互いの声が聞こえます。リンクを共有して人を招待し、視聴リストから共同ホストをステージに招いて、配信の準備ができたら、",
         "onAir": "配信中",
         "bodyTail": "を押してください。"
@@ -345,9 +345,12 @@
   "CreateSpaceForm": {
     "titleLabel": "タイトル",
     "titlePlaceholder": "例: 毎週ビルダーズ・ラウンドアップ",
-    "descriptionLabel": "説明",
+    "titlePlaceholderNow": "空欄にするとホスト名で作成されます",
     "optional": "(任意)",
-    "descriptionPlaceholder": "この番組の内容は?",
+    "whenLabel": "開始時刻",
+    "modeNowHint": "スタジオを開き、準備ができたら配信を開始します",
+    "modeScheduleHint": "日時を選択すると、フォロワーはリマインダーを設定できます",
+    "scheduleLockedMessage": "番組の予約は有料プランの機能です。今すぐ開始することはできます。",
     "scheduleLater": "後で予約する",
     "scheduleHint": "15分単位、最大30日後まで指定できます。",
     "tagsLabel": "タグ",
@@ -356,11 +359,10 @@
     "tagsSelected": "{count}/{max} 選択中",
     "scheduledAudienceNote": "予約した番組は誰でも参加できます。参加者を制限できるのは、今すぐ開始した場合のみです。",
     "cancel": "キャンセル",
-    "moreOptionsAriaLabel": "その他の作成オプション",
     "creating": "作成中…",
     "startNow": "今すぐ開始",
     "schedule": "予約する",
-    "titleRequired": "タイトルは必須です。",
+    "titleRequiredScheduled": "予約する番組にはタイトルが必要です。",
     "scheduleDateRequired": "予約日は必須です。",
     "scheduleDateInvalid": "予約日は無効です。",
     "createFailed": "スペースを作成できませんでした(HTTP {status})。",
@@ -370,8 +372,6 @@
     "title": "番組の詳細",
     "titleLabel": "タイトル",
     "titlePlaceholder": "今日は何を話しますか?",
-    "descriptionLabel": "説明",
-    "optional": "(任意)",
     "topicsLabel": "ステーションのトピック",
     "topicsLimit": "({max} 個まで)",
     "topicsAriaLabel": "ステーションのトピック",
@@ -511,7 +511,8 @@
     "banReasonLabel": "理由: {reason}",
     "hosted": "ホスト",
     "onStage": "ステージ",
-    "listened": "視聴"
+    "listened": "視聴",
+    "plan": "プラン"
   },
   "AudienceRows": {
     "handUp": "挙手",
@@ -594,7 +595,8 @@
     "inviteSomeone": "誰かを招待",
     "searchHandle": "ハンドルを検索",
     "removeInvitee": "{name}を削除",
-    "nobodyInvitedYet": "まだ招待された人はいません。上でハンドルを検索してください。"
+    "nobodyInvitedYet": "まだ招待された人はいません。上でハンドルを検索してください。",
+    "lockedMessage": "参加できる人を選ぶには有料プランが必要です。あなたの番組は誰でも参加できます。"
   },
   "AddToCalendar": {
     "addToCalendar": "カレンダーに追加",
@@ -690,5 +692,8 @@
   "SupporterBadge": {
     "title": "リスナーから投げ銭をもらっています",
     "label": "💛 サポーター"
+  },
+  "PaidTag": {
+    "label": "有料"
   }
 }

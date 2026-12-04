@@ -3,6 +3,8 @@
 import { useEffect, useRef, useState } from 'react';
 import type { ReactElement } from 'react';
 import Link from 'next/link';
+import { useTranslations } from 'next-intl';
+import { LanguageSwitcher } from '@/components/LanguageSwitcher';
 
 export interface UserMenuProps {
   handle: string;
@@ -19,6 +21,7 @@ export function UserMenu({
 }: UserMenuProps): ReactElement {
   const [open, setOpen] = useState(false);
   const menuRef = useRef<HTMLDivElement | null>(null);
+  const t = useTranslations('UserMenu');
 
   useEffect(() => {
     if (!open) return;
@@ -40,7 +43,7 @@ export function UserMenu({
         onClick={() => setOpen((v) => !v)}
         aria-haspopup="menu"
         aria-expanded={open}
-        aria-label="Account menu"
+        aria-label={t('accountMenu')}
         className="flex h-9 w-9 items-center justify-center overflow-hidden rounded-full bg-[var(--color-accent)] text-sm font-semibold text-white ring-1 ring-[var(--color-border)] transition hover:ring-[var(--color-accent)] focus:outline-none focus-visible:ring-2 focus-visible:ring-[var(--color-accent)]"
         data-testid="user-menu-trigger"
       >
@@ -69,7 +72,7 @@ export function UserMenu({
             className="flex min-h-touch w-full items-center rounded-md px-2 text-left text-[var(--color-text)] hover:bg-[var(--color-ink-muted)]"
             data-testid="user-menu-shows"
           >
-            My shows
+            {t('myShows')}
           </Link>
           <Link
             href="/downloads"
@@ -77,7 +80,7 @@ export function UserMenu({
             className="flex min-h-touch w-full items-center rounded-md px-2 text-left text-[var(--color-text)] hover:bg-[var(--color-ink-muted)]"
             data-testid="user-menu-apps"
           >
-            Get the app
+            {t('getTheApp')}
           </Link>
           {isAdmin ? (
             <Link
@@ -86,7 +89,7 @@ export function UserMenu({
               className="flex min-h-touch w-full items-center rounded-md px-2 text-left text-[var(--color-text)] hover:bg-[var(--color-ink-muted)]"
               data-testid="user-menu-admin"
             >
-              Admin
+              {t('admin')}
             </Link>
           ) : null}
           <Link
@@ -96,8 +99,11 @@ export function UserMenu({
             className="flex min-h-touch w-full items-center rounded-md px-2 text-left text-[var(--color-error-text)] hover:bg-[var(--color-ink-muted)]"
             data-testid="user-menu-logout"
           >
-            Log out
+            {t('logOut')}
           </Link>
+          <div className="mt-1 border-t border-[var(--color-divider)] px-2 pt-1.5">
+            <LanguageSwitcher />
+          </div>
         </div>
       ) : null}
     </div>

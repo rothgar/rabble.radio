@@ -154,8 +154,8 @@
   },
   "NewStationPage": {
     "backToStations": "← Stations",
-    "title": "Create a show",
-    "description": "Give your show a title, (optionally) a description, and up to 3 tags so people can find it in Stations. You can start the audio room once the show is created."
+    "title": "Start a show",
+    "description": "Pick up to 3 topics so people can find it in Stations. Starting now opens your studio off air; you go on air when you're ready."
   },
   "MePage": {
     "hostedTitle": "Shows you host",
@@ -219,7 +219,6 @@
     "loadErrorHttp": "Failed to load the show (HTTP {status}).",
     "loadError": "Failed to load the show.",
     "scheduledFor": "Scheduled for",
-    "noDescription": "No description.",
     "shareThisShow": "Share this show"
   },
   "ReplayPlayer": {
@@ -259,6 +258,7 @@
     "preShow": {
       "host": {
         "title": "You're off air",
+        "limitReached": "Your show reached its {minutes}-minute limit.",
         "bodyLead": "Right now only you and your co-hosts can hear each other. Share the link to invite people, bring co-hosts on stage from the Listening list, then press ",
         "onAir": "On air",
         "bodyTail": " when you're ready to go on air."
@@ -345,9 +345,12 @@
   "CreateSpaceForm": {
     "titleLabel": "Title",
     "titlePlaceholder": "e.g. Weekly Builders Roundup",
-    "descriptionLabel": "Description",
+    "titlePlaceholderNow": "Leave blank to name it after you",
     "optional": "(optional)",
-    "descriptionPlaceholder": "What is this show about?",
+    "whenLabel": "When",
+    "modeNowHint": "Open the studio and go on air when you're ready",
+    "modeScheduleHint": "Pick a time; followers can set a reminder",
+    "scheduleLockedMessage": "Scheduling a show is part of a paid plan. You can start one now.",
     "scheduleLater": "Schedule for later",
     "scheduleHint": "15-minute increments, up to 30 days in the future.",
     "tagsLabel": "Tags",
@@ -356,11 +359,10 @@
     "tagsSelected": "{count}/{max} selected",
     "scheduledAudienceNote": "A scheduled show is open to everyone; restricting who can join is only available when you start now.",
     "cancel": "Cancel",
-    "moreOptionsAriaLabel": "More create options",
     "creating": "Creating…",
     "startNow": "Start now",
     "schedule": "Schedule",
-    "titleRequired": "Title is required.",
+    "titleRequiredScheduled": "Give a scheduled show a title.",
     "scheduleDateRequired": "Schedule date is required.",
     "scheduleDateInvalid": "Schedule date is not valid.",
     "createFailed": "Failed to create space (HTTP {status}).",
@@ -370,8 +372,6 @@
     "title": "Show details",
     "titleLabel": "Title",
     "titlePlaceholder": "What are you talking about today?",
-    "descriptionLabel": "Description",
-    "optional": "(optional)",
     "topicsLabel": "Station topics",
     "topicsLimit": "(up to {max})",
     "topicsAriaLabel": "Station topics",
@@ -511,7 +511,8 @@
     "banReasonLabel": "reason: {reason}",
     "hosted": "Hosted",
     "onStage": "On stage",
-    "listened": "Listened"
+    "listened": "Listened",
+    "plan": "Plan"
   },
   "AudienceRows": {
     "handUp": "Hand up",
@@ -594,7 +595,8 @@
     "inviteSomeone": "Invite someone",
     "searchHandle": "Search a handle",
     "removeInvitee": "Remove {name}",
-    "nobodyInvitedYet": "Nobody invited yet — search for a handle above."
+    "nobodyInvitedYet": "Nobody invited yet — search for a handle above.",
+    "lockedMessage": "Choosing who can join is part of a paid plan. Your show is open to everyone."
   },
   "AddToCalendar": {
     "addToCalendar": "Add to calendar",
@@ -690,5 +692,8 @@
   "SupporterBadge": {
     "title": "Has received listener tips",
     "label": "💛 Supporter"
+  },
+  "PaidTag": {
+    "label": "Paid"
   }
 }

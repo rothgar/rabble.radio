@@ -5,6 +5,7 @@
 
 import { redirect } from 'next/navigation';
 import type { ReactElement } from 'react';
+import { getTranslations } from 'next-intl/server';
 import { getCurrentUser } from '@/lib/session';
 import { getUserByDid } from '@/lib/users';
 import { defaultPublicOrigin, getHostedSpaces, toPublicSpace } from '@/lib/spaces';
@@ -22,6 +23,7 @@ import { Card, PageLayout } from '@/components/ui';
 export const dynamic = 'force-dynamic';
 
 export default async function MePage(): Promise<ReactElement> {
+  const t = await getTranslations('MePage');
   const user = await getCurrentUser();
   if (!user) {
     redirect(`/login?next=${encodeURIComponent('/me')}`);
@@ -112,17 +114,18 @@ export default async function MePage(): Promise<ReactElement> {
 
         <section className="flex flex-col gap-3" data-testid="me-hosted">
           <div className="flex items-end justify-between gap-3">
-            <h2 className="text-title font-semibold">Shows you host</h2>
+            <h2 className="text-title font-semibold">{t('hostedTitle')}</h2>
             <span className="text-caption text-[var(--color-text-tertiary)]">{hosted.length}</span>
           </div>
           <div
             className="flex flex-col gap-1 rounded-md border border-[var(--color-border)] bg-[var(--color-surface)] p-4"
             data-testid="me-podcast-feed"
           >
-            <p className="text-label font-semibold text-[var(--color-text)]">Your podcast feed</p>
+            <p className="text-label font-semibold text-[var(--color-text)]">{t('podcastFeedTitle')}</p>
             <p className="text-caption text-[var(--color-text-secondary)]">
-              Published recordings appear here as episodes. Add this URL to any podcast app.
-              {publishedCount > 0 ? ` ${publishedCount} published.` : ' Nothing published yet.'}
+              {publishedCount > 0
+                ? t('podcastFeedPublished', { count: publishedCount })
+                : t('podcastFeedEmpty')}
             </p>
             <a
               href={feedUrl}
@@ -137,9 +140,7 @@ export default async function MePage(): Promise<ReactElement> {
               className="flex flex-col items-center gap-3 rounded-md border border-dashed border-[var(--color-border-strong)] p-8 text-center"
               data-testid="me-hosted-empty"
             >
-              <p className="text-body text-[var(--color-text-secondary)]">
-                You haven&apos;t hosted a show yet. Start one and invite people in.
-              </p>
+              <p className="text-body text-[var(--color-text-secondary)]">{t('hostedEmpty')}</p>
               <StartShowButton size="md" />
             </div>
           ) : (
@@ -156,13 +157,10 @@ export default async function MePage(): Promise<ReactElement> {
         </section>
 
         <section className="flex flex-col gap-3" data-testid="me-following-feed-section">
-          <h2 className="text-title font-semibold">Shows you follow</h2>
+          <h2 className="text-title font-semibold">{t('followingTitle')}</h2>
           <Card className="flex flex-col gap-1" data-testid="me-following-feed">
-            <p className="text-label font-semibold text-[var(--color-text)]">Your following feed</p>
-            <p className="text-caption text-[var(--color-text-secondary)]">
-              Every published episode from a host you follow, in one feed. Keep this link to
-              yourself — anyone who has it can read it.
-            </p>
+            <p className="text-label font-semibold text-[var(--color-text)]">{t('followingFeedTitle')}</p>
+            <p className="text-caption text-[var(--color-text-secondary)]">{t('followingFeedDescription')}</p>
             <a
               href={followingFeedUrl}
               className="break-all text-caption text-[var(--color-accent-2-700)] hover:underline"
@@ -175,7 +173,7 @@ export default async function MePage(): Promise<ReactElement> {
 
         <section className="flex flex-col gap-3" data-testid="me-joined">
           <div className="flex items-end justify-between gap-3">
-            <h2 className="text-title font-semibold">Shows you joined</h2>
+            <h2 className="text-title font-semibold">{t('joinedTitle')}</h2>
             <span className="text-caption text-[var(--color-text-tertiary)]">{joined.length}</span>
           </div>
           {joined.length === 0 ? (
@@ -183,7 +181,7 @@ export default async function MePage(): Promise<ReactElement> {
               className="rounded-md border border-dashed border-[var(--color-border-strong)] p-6 text-center text-body text-[var(--color-text-secondary)]"
               data-testid="me-joined-empty"
             >
-              Shows you listen to or speak on will show up here.
+              {t('joinedEmpty')}
             </p>
           ) : (
             <div className="flex flex-col gap-2">

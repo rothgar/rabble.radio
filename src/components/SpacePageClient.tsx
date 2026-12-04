@@ -24,6 +24,8 @@ import { TipHostButton } from '@/components/TipHostButton';
 import { ReplayPlayer } from '@/components/ReplayPlayer';
 import { AddToCalendar } from '@/components/AddToCalendar';
 import { postJson } from '@/lib/post-json';
+import { useLocale, useTranslations } from 'next-intl';
+import { formatLocalDateTime } from '@/lib/format';
 
 export interface SpacePageClientProps {
   spaceId: string;
@@ -127,6 +129,8 @@ export function SpacePageClient({
   tipsEnabled = false,
   onJoinedChange,
 }: SpacePageClientProps): ReactElement {
+  const t = useTranslations('SpacePageClient');
+  const locale = useLocale();
   const [joining, setJoining] = useState(false);
   const [error, setError] = useState<string | null>(null);
   // Set alongside `error` only for a join failure, so the UI can offer a
@@ -220,12 +224,14 @@ export function SpacePageClient({
       });
       if (!res.ok) {
         const body = (await res.json().catch(() => ({}))) as { message?: string };
-        throw new Error(body.message ?? `Could not save the music mood (HTTP ${res.status}).`);
+        throw new Error(
+          body.message ?? t('musicMoodSaveFailed', { status: res.status })
+        );
       }
       // Picking (or clearing) a mood always puts it on stage server-side.
       setDetails((prev) => ({ ...prev, musicMood: mood, musicOnStage: true }));
     },
-    [spaceId]
+    [spaceId, t]
   );
   const changeMusicOnStage = useCallback(
     async (onStage: boolean) => {
@@ -236,11 +242,11 @@ export function SpacePageClient({
       });
       if (!res.ok) {
         const body = (await res.json().catch(() => ({}))) as { message?: string };
-        throw new Error(body.message ?? `Could not move the music (HTTP ${res.status}).`);
+        throw new Error(body.message ?? t('musicMoveFailed', { status: res.status }));
       }
       setDetails((prev) => ({ ...prev, musicOnStage: onStage }));
     },
-    [spaceId]
+    [spaceId, t]
   );
   // Notify the surrounding page whenever the user enters or leaves the
   // room so it can hide the page chrome while the full-screen shell is up.
@@ -331,11 +337,11 @@ export function SpacePageClient({
   }, []);
 
   const postStage = useCallback(
-    async (action: string, targetIdentity: string, label: string) => {
+    async (action: string, targetIdentity: string, failedLabel: string) => {
       try {
-        await postJson(`/api/spaces/${spaceId}/stage`, { action, targetIdentity }, `${label} failed`);
+        await postJson(`/api/spaces/${spaceId}/stage`, { action, targetIdentity }, failedLabel);
       } catch (err) {
-        setError(err instanceof Error ? err.message : `${label} failed.`);
+        setError(err instanceof Error ? err.message : `${failedLabel}.`);
         setErrorCode(null);
       }
     },
@@ -345,22 +351,27 @@ export function SpacePageClient({
   const hostActions = useMemo(() => {
     if (!isHost) return undefined;
     return {
-      onInvite: (targetIdentity: string) => postStage('invite', targetIdentity, 'Invite'),
-      onRemoveFromStage: (targetIdentity: string) => postStage('remove', targetIdentity, 'Remove'),
+      onInvite: (targetIdentity: string) => postStage('invite', targetIdentity, t('inviteFailed')),
+      onRemoveFromStage: (targetIdentity: string) =>
+        postStage('remove', targetIdentity, t('removeFailed')),
       onMuteToggle: (targetIdentity: string, nextMuted: boolean) =>
-        postStage(nextMuted ? 'mute' : 'unmute', targetIdentity, 'Mute'),
-      onRemoveFromSpace: (targetIdentity: string) => postStage('kick', targetIdentity, 'Kick'),
-      onBlock: (targetIdentity: string) => postStage('block', targetIdentity, 'Block'),
+        postStage(nextMuted ? 'mute' : 'unmute', targetIdentity, t('muteFailed')),
+      onRemoveFromSpace: (targetIdentity: string) => postStage('kick', targetIdentity, t('kickFailed')),
+      onBlock: (targetIdentity: string) => postStage('block', targetIdentity, t('blockFailed')),
       onReport: async (targetIdentity: string, reason: string, targetHandle?: string) => {
         try {
-          await postJson('/api/reports', { spaceId, targetIdentity, reason, targetHandle }, 'Report failed');
+          await postJson(
+            '/api/reports',
+            { spaceId, targetIdentity, reason, targetHandle },
+            t('reportFailed')
+          );
         } catch (err) {
-          setError(err instanceof Error ? err.message : 'Report failed.');
+          setError(err instanceof Error ? err.message : `${t('reportFailed')}.`);
           setErrorCode(null);
         }
       },
     };
-  }, [isHost, postStage, spaceId]);
+  }, [isHost, postStage, spaceId, t]);
 
   const onJoin = useCallback(async () => {
     if (joining) return;
@@ -377,11 +388,7 @@ export function SpacePageClient({
         message?: string;
       };
       if (!res.ok || !body.token || !body.wsUrl) {
-        setError(
-          body.message ||
-            body.error ||
-            `Failed to join the show (HTTP ${res.status}).`
-        );
+        setError(body.message || body.error || t('joinFailedHttp', { status: res.status }));
         setErrorCode(body.error ?? null);
         return;
       }
@@ -407,14 +414,12 @@ export function SpacePageClient({
       if (typeof body.onAir === 'boolean') setLive(body.onAir);
       setEndsAtAndMinutes(body.endsAt ?? null, body.maxShowMinutes ?? null);
     } catch (err) {
-      setError(
-        err instanceof Error ? err.message : 'Unexpected error joining the show.'
-      );
+      setError(err instanceof Error ? err.message : t('joinUnexpectedError'));
       setErrorCode(null);
     } finally {
       setJoining(false);
     }
-  }, [activeRoom, details.title, isHost, joining, live, setEndsAtAndMinutes, setLive, shareableUrl, spaceId]);
+  }, [activeRoom, details.title, isHost, joining, live, setEndsAtAndMinutes, setLive, shareableUrl, spaceId, t]);
 
   // Claim a hostless placeholder (issue #265), then join as its new host:
   // re-running the normal join flow is what picks up the host role, since
@@ -425,7 +430,7 @@ export function SpacePageClient({
     setError(null);
     setErrorCode(null);
     try {
-      await postJson(`/api/spaces/${spaceId}/stage`, { action: 'claim' }, 'Could not become the host');
+      await postJson(`/api/spaces/${spaceId}/stage`, { action: 'claim' }, t('couldNotBecomeHost'));
       setClaimed(true);
       // We are the new host: merge it in (synchronously, via hostRef) before
       // joining, so our own room doesn't open still showing the stale
@@ -518,7 +523,7 @@ export function SpacePageClient({
             data-testid="join-button"
           >
             <SignalMark size={16} motion={joining ? 'in-repeat' : undefined} />
-            {joining ? 'Opening…' : 'Open the studio'}
+            {joining ? t('openingStudio') : t('openStudio')}
           </button>
         ) : null}
       </div>
@@ -542,10 +547,12 @@ export function SpacePageClient({
       >
         <p>
           {scheduled
-            ? `This show hasn't started yet${scheduledAt ? ` — it is planned for ${new Date(scheduledAt).toLocaleString()}` : ''}.`
+            ? scheduledAt
+              ? t('notStartedWithDate', { date: formatLocalDateTime(scheduledAt, locale) })
+              : t('notStarted')
             : offAir
-              ? 'The host is off air right now. Join to be in the audience the moment they go live.'
-              : 'The host is off air right now. Get notified the moment they go live.'}
+              ? t('offAirJoin')
+              : t('offAirNotify')}
         </p>
         {error ? (
           <p
@@ -562,7 +569,7 @@ export function SpacePageClient({
             className="inline-flex min-h-touch w-fit items-center justify-center rounded-[var(--radius-md)] border border-[var(--color-border-strong)] px-4 text-sm font-medium text-[var(--color-text)] pressable hover:bg-[var(--color-surface-raised)]"
             data-testid="space-signin-link"
           >
-            Sign in
+            {t('signIn')}
           </a>
         ) : null}
         {tipSucceeded ? (
@@ -570,14 +577,12 @@ export function SpacePageClient({
             className="rounded-md border border-[var(--color-success)] bg-[var(--color-success-muted)] px-3 py-2 text-sm text-[var(--color-success-text)]"
             data-testid="tip-success"
           >
-            Thanks for the tip! It can take a moment to show up as verified.
+            {t('tipThanks')}
           </p>
         ) : null}
         {isHostless && isAuthenticated ? (
           <div className="flex flex-col items-start gap-2 rounded-md border border-[var(--color-accent)] bg-[var(--color-accent-muted)] px-3 py-2">
-            <p className="text-sm text-[var(--color-text)]">
-              Nobody is hosting this show yet.
-            </p>
+            <p className="text-sm text-[var(--color-text)]">{t('nobodyHosting')}</p>
             <Button
               type="button"
               onClick={() => {
@@ -587,7 +592,7 @@ export function SpacePageClient({
               size="sm"
               data-testid="claim-host-button"
             >
-              {claiming ? 'Becoming the host…' : 'Become the host'}
+              {claiming ? t('becomingHost') : t('becomeHost')}
             </Button>
           </div>
         ) : null}
@@ -654,12 +659,9 @@ export function SpacePageClient({
               data-testid="join-button"
             >
               <SignalMark size={16} motion={joining ? 'in-repeat' : undefined} />
-              {joining ? 'Joining…' : 'Join'}
+              {joining ? t('joining') : t('join')}
             </Button>
-            <p className="text-xs text-[var(--color-text-tertiary)]">
-              You&apos;ll be in the audience, ready the moment the host goes
-              on air.
-            </p>
+            <p className="text-xs text-[var(--color-text-tertiary)]">{t('audienceReady')}</p>
           </div>
         ) : null}
       </section>
@@ -672,11 +674,7 @@ export function SpacePageClient({
         className="flex flex-col gap-3 rounded-[var(--radius-md)] border border-[var(--color-divider)] bg-[var(--color-surface)] p-4 text-sm text-[var(--color-text)] sm:p-6"
         data-testid="space-unauthenticated"
       >
-        <p>
-          Listen without an account. You will count toward the listener total
-          but will not appear in the show; sign in to raise your hand, react,
-          or take the stage.
-        </p>
+        <p>{t('listenNoAccount')}</p>
         {error ? (
           <p
             role="alert"
@@ -697,14 +695,14 @@ export function SpacePageClient({
             data-testid="listen-button"
           >
             <SignalMark size={16} motion={joining ? 'in-repeat' : undefined} />
-            {joining ? 'Connecting…' : 'Listen'}
+            {joining ? t('connecting') : t('listen')}
           </button>
           <a
             href={`/login?next=${encodeURIComponent(`/show/${spaceId}`)}`}
             className="inline-flex min-h-touch items-center justify-center rounded-[var(--radius-md)] border border-[var(--color-border-strong)] px-4 text-sm font-medium text-[var(--color-text)] pressable hover:bg-[var(--color-surface-raised)]"
             data-testid="space-signin-link"
           >
-            Sign in
+            {t('signIn')}
           </a>
         </div>
       </section>
@@ -717,11 +715,7 @@ export function SpacePageClient({
       data-testid="space-join-card"
     >
       <div className="flex flex-col gap-3">
-        <p>
-          {isHost
-            ? 'You are the host. Joining puts you on stage, off air until you press On air.'
-            : 'Joining puts you in the audience (listen-only).'}
-        </p>
+        <p>{isHost ? t('youAreHost') : t('audienceJoin')}</p>
         {error ? (
           <p
             role="alert"
@@ -742,13 +736,13 @@ export function SpacePageClient({
             data-testid="join-button"
           >
             <SignalMark size={16} motion={joining ? 'in-repeat' : undefined} />
-            {joining ? 'Joining…' : 'Join the show'}
+            {joining ? t('joining') : t('joinTheShow')}
           </button>
         </div>
         {status ? (
           <p className="text-xs text-[var(--color-text-secondary)]">
-            Status: {status}
-            {scheduledAt ? ` · ${new Date(scheduledAt).toLocaleString()}` : ''}
+            {t('statusLabel')} {status}
+            {scheduledAt ? ` · ${formatLocalDateTime(scheduledAt, locale)}` : ''}
           </p>
         ) : null}
       </div>

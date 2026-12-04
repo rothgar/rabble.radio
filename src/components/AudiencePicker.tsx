@@ -14,6 +14,7 @@
 // explains that instead of selecting it.
 
 import { useCallback, useState, type ReactElement } from 'react';
+import { useTranslations } from 'next-intl';
 import { HandleInput } from '@/components/HandleInput';
 import { PaidTag } from '@/components/PaidTag';
 import type { ActorSuggestion } from '@/lib/bluesky-typeahead';
@@ -33,16 +34,6 @@ export interface AudiencePickerProps {
   locked?: boolean;
 }
 
-export const AUDIENCE_LOCKED_MESSAGE =
-  'Choosing who can join is part of a paid plan. Your show is open to everyone.';
-
-const OPTIONS: Array<{ value: string; label: string; hint: string }> = [
-  { value: 'public', label: 'Everyone', hint: 'Anyone can join' },
-  { value: 'followers', label: 'Your followers', hint: 'People who follow you' },
-  { value: 'following', label: 'People you follow', hint: 'People you follow' },
-  { value: 'invited', label: 'People you invite', hint: 'Only the people you name below' },
-];
-
 export function AudiencePicker({
   audience,
   onAudienceChange,
@@ -51,8 +42,16 @@ export function AudiencePicker({
   disabled = false,
   locked = false,
 }: AudiencePickerProps): ReactElement {
+  const t = useTranslations('AudiencePicker');
   const [inviteInput, setInviteInput] = useState('');
   const [lockedNote, setLockedNote] = useState(false);
+
+  const OPTIONS: Array<{ value: string; label: string; hint: string }> = [
+    { value: 'public', label: t('everyone'), hint: t('everyoneHint') },
+    { value: 'followers', label: t('followers'), hint: t('followersHint') },
+    { value: 'following', label: t('following'), hint: t('followingHint') },
+    { value: 'invited', label: t('invited'), hint: t('invitedHint') },
+  ];
 
   const addInvitee = useCallback(
     (suggestion: ActorSuggestion) => {
@@ -72,11 +71,11 @@ export function AudiencePicker({
 
   return (
     <div className="flex flex-col gap-2">
-      <span className="text-sm font-medium text-[var(--color-text)]">Who can join</span>
+      <span className="text-sm font-medium text-[var(--color-text)]">{t('whoCanJoin')}</span>
       <div
         className="flex flex-col gap-2"
         role="radiogroup"
-        aria-label="Who can join"
+        aria-label={t('whoCanJoin')}
         data-testid="audience-picker"
       >
         {OPTIONS.map((opt) => {
@@ -117,13 +116,13 @@ export function AudiencePicker({
       </div>
       {lockedNote ? (
         <p role="status" className="text-xs text-[var(--color-text-secondary)]" data-testid="audience-locked-note">
-          {AUDIENCE_LOCKED_MESSAGE}
+          {t('lockedMessage')}
         </p>
       ) : null}
       {audience === 'invited' ? (
         <div className="flex flex-col gap-2 pt-1" data-testid="audience-invite-editor">
           <label htmlFor="audience-invite-input" className="text-xs text-[var(--color-text-secondary)]">
-            Invite someone
+            {t('inviteSomeone')}
           </label>
           <HandleInput
             id="audience-invite-input"
@@ -132,7 +131,7 @@ export function AudiencePicker({
             onPick={addInvitee}
             disabled={disabled}
             required={false}
-            placeholder="Search a handle"
+            placeholder={t('searchHandle')}
           />
           {invitees.length > 0 ? (
             <ul className="flex flex-wrap gap-2" data-testid="audience-invitee-list">
@@ -146,7 +145,7 @@ export function AudiencePicker({
                   <button
                     type="button"
                     onClick={() => removeInvitee(invitee.did)}
-                    aria-label={`Remove ${invitee.handle ?? invitee.did}`}
+                    aria-label={t('removeInvitee', { name: invitee.handle ?? invitee.did })}
                     className="flex min-h-touch min-w-touch items-center justify-center rounded-full text-[var(--color-text-tertiary)] hover:text-[var(--color-text)]"
                   >
                     ×
@@ -156,7 +155,7 @@ export function AudiencePicker({
             </ul>
           ) : (
             <p className="text-xs text-[var(--color-text-tertiary)]">
-              Nobody invited yet — search for a handle above.
+              {t('nobodyInvitedYet')}
             </p>
           )}
         </div>

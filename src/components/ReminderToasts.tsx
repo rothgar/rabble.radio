@@ -9,6 +9,7 @@
 
 import { useCallback, useEffect, useRef, useState, type ReactElement } from 'react';
 import Link from 'next/link';
+import { useTranslations } from 'next-intl';
 import { X } from '@phosphor-icons/react';
 import { ensurePushSubscription } from '@/lib/push-client';
 import { useActiveRoom } from '@/components/ActiveRoomProvider';
@@ -22,6 +23,7 @@ export interface DueReminderView {
 export const REMINDER_POLL_MS = 60_000;
 
 export function ReminderToasts({ pollMs = REMINDER_POLL_MS }: { pollMs?: number }): ReactElement | null {
+  const t = useTranslations('ReminderToasts');
   const [due, setDue] = useState<DueReminderView[]>([]);
   const stopped = useRef(false);
 
@@ -41,8 +43,8 @@ export function ReminderToasts({ pollMs = REMINDER_POLL_MS }: { pollMs?: number 
       if (typeof Notification !== 'undefined' && Notification.permission === 'granted') {
         for (const item of items) {
           try {
-            const n = new Notification(`${item.title} is on air`, {
-              body: `${item.host.displayName ?? '@' + item.host.handle} just went live on Rabble Radio.`,
+            const n = new Notification(t('onAir', { title: item.title }), {
+              body: t('wentLiveNotification', { host: item.host.displayName ?? `@${item.host.handle}` }),
               tag: `rabble-reminder-${item.spaceId}`,
             });
             n.onclick = () => {
@@ -57,7 +59,7 @@ export function ReminderToasts({ pollMs = REMINDER_POLL_MS }: { pollMs?: number 
     } catch {
       // network hiccup: try again next tick
     }
-  }, []);
+  }, [t]);
 
   useEffect(() => {
     // If this browser already granted notifications, make sure the server
@@ -99,9 +101,9 @@ export function ReminderToasts({ pollMs = REMINDER_POLL_MS }: { pollMs?: number 
         >
           <span className="h-2 w-2 shrink-0 rounded-full bg-[var(--color-live)]" aria-hidden />
           <div className="min-w-0 flex-1">
-            <p className="truncate text-body font-semibold text-[var(--color-text)]">{item.title} is on air</p>
+            <p className="truncate text-body font-semibold text-[var(--color-text)]">{t('onAir', { title: item.title })}</p>
             <p className="truncate text-caption text-[var(--color-text-secondary)]">
-              {item.host.displayName ?? `@${item.host.handle}`} just went live.
+              {t('wentLive', { host: item.host.displayName ?? `@${item.host.handle}` })}
             </p>
           </div>
           <Link
@@ -110,11 +112,11 @@ export function ReminderToasts({ pollMs = REMINDER_POLL_MS }: { pollMs?: number 
             onClick={() => setDue((prev) => prev.filter((p) => p.spaceId !== item.spaceId))}
             data-testid="reminder-toast-listen"
           >
-            Listen
+            {t('listen')}
           </Link>
           <button
             type="button"
-            aria-label="Dismiss"
+            aria-label={t('dismiss')}
             onClick={() => setDue((prev) => prev.filter((p) => p.spaceId !== item.spaceId))}
             className="inline-flex h-10 w-10 items-center justify-center rounded-full text-[var(--color-text-secondary)]"
             data-testid="reminder-toast-dismiss"

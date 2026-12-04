@@ -9,6 +9,7 @@
 // connection in between.
 
 import { useState, type ReactElement } from 'react';
+import { useTranslations } from 'next-intl';
 import { useActiveRoom } from '@/components/ActiveRoomProvider';
 import { Button } from '@/components/ui';
 import { SIGNAL_OFF_MS, SignalMark } from '@/components/ui/SignalMark';
@@ -19,6 +20,7 @@ function wait(ms: number): Promise<void> {
 }
 
 export function PersistentShowBar(): ReactElement | null {
+  const t = useTranslations('PersistentShowBar');
   const { session, barVisible, leave } = useActiveRoom();
   const reducedMotion = usePrefersReducedMotion();
   const [leaving, setLeaving] = useState(false);
@@ -51,7 +53,7 @@ export function PersistentShowBar(): ReactElement | null {
       className="fixed inset-x-0 bottom-0 z-40 border-t border-[var(--color-border)] bg-[var(--color-bg-translucent)] px-4 pb-[max(12px,env(safe-area-inset-bottom))] pt-3 backdrop-blur sm:px-6"
       data-testid="persistent-show-bar"
       role="region"
-      aria-label="Active show"
+      aria-label={t('ariaLabel')}
     >
       <div className="mx-auto flex max-w-content items-center gap-3">
         <span
@@ -68,7 +70,7 @@ export function PersistentShowBar(): ReactElement | null {
             {session.title}
           </p>
           <p className="truncate text-caption text-[var(--color-text-secondary)]">
-            {session.isLive ? 'On air' : 'Off air'} &middot; {hostLabel}
+            {session.isLive ? t('onAir') : t('offAir')} · {hostLabel}
           </p>
         </div>
         <Button
@@ -77,7 +79,7 @@ export function PersistentShowBar(): ReactElement | null {
           size="sm"
           data-testid="persistent-show-bar-return"
         >
-          {session.isHost ? 'Back to studio' : 'Return to show'}
+          {session.isHost ? t('backToStudio') : t('returnToShow')}
         </Button>
         <Button
           variant="secondary"
@@ -88,7 +90,7 @@ export function PersistentShowBar(): ReactElement | null {
           data-testid="persistent-show-bar-leave"
         >
           {leaving && !reducedMotion ? <SignalMark size={16} motion="off" /> : null}
-          Leave
+          {t('leave')}
         </Button>
       </div>
     </div>

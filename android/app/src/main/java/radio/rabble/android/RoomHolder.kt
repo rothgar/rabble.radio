@@ -87,8 +87,15 @@ private fun parseShowPatch(msg: JSONObject): ShowPatch {
 
 /** One message off the room's data channel, already typed from its raw JSON (issue #398). */
 internal sealed interface RoomDataMessage {
-    /** [onAir] is null when the field was absent, so the caller can keep the current value rather than default to false (a malformed message must not flip every listener off-air). */
-    data class OnAirChanged(val onAir: Boolean?) : RoomDataMessage
+    /**
+     * [onAir] is null when the field was absent, so the caller can keep the
+     * current value rather than default to false (a malformed message must
+     * not flip every listener off-air). [reason] is `"duration_limit"`
+     * (issue #476/#488) when this end was the duration cap, whichever
+     * client's countdown (or the cron backstop) actually ended it; null for
+     * a normal manual end or a go-on-air.
+     */
+    data class OnAirChanged(val onAir: Boolean?, val reason: String? = null) : RoomDataMessage
     data class SpaceUpdated(val patch: ShowPatch) : RoomDataMessage
     data class StageRemoved(val identity: String) : RoomDataMessage
     data class StageInvite(val identity: String) : RoomDataMessage
@@ -103,7 +110,10 @@ internal sealed interface RoomDataMessage {
 internal fun parseRoomDataMessage(raw: String): RoomDataMessage {
     val msg = runCatching { JSONObject(raw) }.getOrNull() ?: return RoomDataMessage.Unknown
     return when (msg.optString("type")) {
-        "on_air_changed" -> RoomDataMessage.OnAirChanged(if (msg.has("onAir")) msg.optBoolean("onAir") else null)
+        "on_air_changed" -> RoomDataMessage.OnAirChanged(
+            onAir = if (msg.has("onAir")) msg.optBoolean("onAir") else null,
+            reason = msg.optString("reason").ifEmpty { null },
+        )
         "space_updated" -> RoomDataMessage.SpaceUpdated(parseShowPatch(msg))
         "stage_removed" -> RoomDataMessage.StageRemoved(msg.optString("identity"))
         "stage_invite" -> RoomDataMessage.StageInvite(msg.optString("identity"))
@@ -168,6 +178,32 @@ internal fun buildRoomMembers(
     }.sortedWith(compareByDescending<RoomMember> { it.isHost }.thenByDescending { it.onStage }.thenBy { it.name })
     val remoteAudio = participants.any { !it.isLocal && it.hasAudioPublication }
     return RoomMembersResult(members = members, anonymousListeners = anonymous, remoteAudio = remoteAudio)
+}
+
+/**
+ * Mirrors SpaceRoom.tsx's FALLBACK_MAX_SHOW_MINUTES: the duration cap
+ * (issue #476) a client that never learned the host's actual limit assumes
+ * for the "reached its N-minute limit" message, duplicated rather than
+ * fetched from the server since this fires from a locally-reasoned state
+ * change.
+ */
+private const val FALLBACK_MAX_SHOW_MINUTES = 75
+
+/** Parses an ISO-8601 instant (`endsAt`, issue #476/#488) to epoch millis, or null for an absent, off-air or unlimited value. */
+internal fun parseIsoMillis(iso: String?): Long? =
+    iso?.let { runCatching { java.time.Instant.parse(it).toEpochMilli() }.getOrNull() }
+
+/**
+ * What `limitReachedMinutes` becomes after an on-air transition (issue
+ * #476/#488, extracted for testing without a live Room, issue #398's
+ * pattern): going back on air clears it; ending with `reason ==
+ * "duration_limit"` sets it, falling back to the default cap if this
+ * client never learned the host's own; anything else leaves it alone.
+ */
+internal fun nextLimitReachedMinutes(current: Int?, maxShowMinutes: Int?, nextOnAir: Boolean, reason: String?): Int? = when {
+    nextOnAir -> null
+    reason == "duration_limit" -> maxShowMinutes ?: FALLBACK_MAX_SHOW_MINUTES
+    else -> current
 }
 
 /** Picks the foreground service type a connected session needs: speakers and the host capture the mic, everyone else only plays audio. */
@@ -409,20 +445,24 @@ class RoomHolder(private val app: RabbleApp) {
      * Show is carried back to the screen through [notifyShowUpdated], only
      * while it is the one mounted for this [showId].
      */
-    fun setOnAir(showId: String, onAir: Boolean) {
+    fun setOnAir(showId: String, onAir: Boolean, reason: String? = null) {
         updateConnected { it.copy(stageBusy = true, notice = null) }
         scope.launch {
             try {
-                val updated = app.api.setOnAir(showId, onAir)
+                val result = app.api.setOnAir(showId, onAir, reason)
+                val nowLive = result.show.isLive
                 updateConnected {
                     it.copy(
-                        onAir = updated.isLive,
-                        scheduled = it.scheduled && !updated.isLive,
+                        onAir = nowLive,
+                        scheduled = it.scheduled && !nowLive,
                         stageBusy = false,
-                        notice = if (updated.isLive) app.getString(R.string.show_notice_on_air) else app.getString(R.string.show_notice_off_air_stopped),
+                        notice = if (nowLive) app.getString(R.string.show_notice_on_air) else app.getString(R.string.show_notice_off_air_stopped),
+                        endsAt = if (nowLive) parseIsoMillis(result.endsAt) else it.endsAt,
+                        maxShowMinutes = if (nowLive) result.maxShowMinutes else it.maxShowMinutes,
+                        limitReachedMinutes = nextLimitReachedMinutes(it.limitReachedMinutes, it.maxShowMinutes, nowLive, reason),
                     )
                 }
-                notifyShowUpdated(updated)
+                notifyShowUpdated(result.show)
             } catch (e: CancellationException) {
                 throw e
             } catch (e: Exception) {
@@ -471,6 +511,9 @@ class RoomHolder(private val app: RabbleApp) {
             micOn = micOn,
             onAir = previous?.onAir ?: showIsLive,
             scheduled = previous?.scheduled ?: showScheduled,
+            endsAt = parseIsoMillis(join.endsAt) ?: previous?.endsAt,
+            maxShowMinutes = join.maxShowMinutes ?: previous?.maxShowMinutes,
+            limitReachedMinutes = previous?.limitReachedMinutes,
         )
         if (previous == null) outputMuted = false
         applyMuteToAllRemoteAudio()
@@ -540,7 +583,11 @@ class RoomHolder(private val app: RabbleApp) {
         when (val msg = parseRoomDataMessage(String(event.data))) {
             is RoomDataMessage.OnAirChanged -> updateConnected {
                 val nextOnAir = msg.onAir ?: it.onAir
-                it.copy(onAir = nextOnAir, scheduled = it.scheduled && !nextOnAir)
+                it.copy(
+                    onAir = nextOnAir,
+                    scheduled = it.scheduled && !nextOnAir,
+                    limitReachedMinutes = nextLimitReachedMinutes(it.limitReachedMinutes, it.maxShowMinutes, nextOnAir, msg.reason),
+                )
             }
             is RoomDataMessage.SpaceUpdated -> {
                 msg.patch.title?.let { sessionTitle = it; updateForegroundService() }

@@ -230,6 +230,9 @@
     <string name="show_offair_audience_body">Off air: you\'ll hear audio as soon as the host goes on air.</string>
     <string name="show_go_off_air">Go off air</string>
     <string name="show_go_on_air">Go on air</string>
+    <string name="show_duration_ends_in">This show ends in %1$s</string>
+    <string name="show_duration_reached_limit">This show has reached its time limit.</string>
+    <string name="show_limit_reached">Your show reached its %1$d-minute limit.</string>
     <string name="show_mute_mic">Mute mic</string>
     <string name="show_unmute_mic">Unmute mic</string>
     <string name="show_step_down">Step down</string>

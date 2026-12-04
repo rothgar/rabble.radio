@@ -70,12 +70,17 @@ class RabbleApi(
     /** The signed-in user's hosted and joined shows. */
     suspend fun myShows(): MyShows = MyShows.fromJson(request(get("/api/me/shows")))
 
-    /** Host only: go on air (start broadcasting + recording) or off air. */
-    suspend fun setOnAir(showId: String, onAir: Boolean): Show =
-        Show.fromJson(
-            request(post("/api/spaces/$showId/live", JSONObject().put("action", if (onAir) "start" else "end")))
-                .getJSONObject("space")
-        )
+    /**
+     * Host only: go on air (start broadcasting + recording) or off air.
+     * [reason] is sent only when ending the show (`"duration_limit"` when
+     * the host's own client ends it for reaching its duration cap, issue
+     * #476/#488) and is omitted for a normal manual end.
+     */
+    suspend fun setOnAir(showId: String, onAir: Boolean, reason: String? = null): OnAirResult {
+        val body = JSONObject().put("action", if (onAir) "start" else "end")
+        if (reason != null) body.put("reason", reason)
+        return OnAirResult.fromJson(request(post("/api/spaces/$showId/live", body)))
+    }
 
     /** Host only: rename the show or set its description/tags from inside the room. */
     suspend fun updateShow(showId: String, title: String? = null, description: String? = null, tags: List<String>? = null): Show {

@@ -28,6 +28,54 @@ class RoomHolderTest {
     }
 
     @Test
+    fun `on_air_changed carries the duration_limit reason`() {
+        val msg = parseRoomDataMessage("""{"type":"on_air_changed","onAir":false,"reason":"duration_limit"}""")
+        assertEquals(RoomDataMessage.OnAirChanged(false, "duration_limit"), msg)
+    }
+
+    @Test
+    fun `on_air_changed with no reason parses it as null, not the server's manual end`() {
+        val msg = parseRoomDataMessage("""{"type":"on_air_changed","onAir":false}""")
+        assertEquals(RoomDataMessage.OnAirChanged(false, null), msg)
+    }
+
+    // parseIsoMillis
+
+    @Test
+    fun `parseIsoMillis parses an ISO instant to epoch millis`() {
+        assertEquals(1796130900000L, parseIsoMillis("2026-12-01T13:15:00Z"))
+    }
+
+    @Test
+    fun `parseIsoMillis is null for a null or unparseable string`() {
+        assertNull(parseIsoMillis(null))
+        assertNull(parseIsoMillis("not a date"))
+    }
+
+    // nextLimitReachedMinutes
+
+    @Test
+    fun `nextLimitReachedMinutes clears once the show is back on air`() {
+        assertNull(nextLimitReachedMinutes(current = 75, maxShowMinutes = 75, nextOnAir = true, reason = null))
+    }
+
+    @Test
+    fun `nextLimitReachedMinutes sets the cap when ending for duration_limit`() {
+        assertEquals(75, nextLimitReachedMinutes(current = null, maxShowMinutes = 75, nextOnAir = false, reason = "duration_limit"))
+    }
+
+    @Test
+    fun `nextLimitReachedMinutes falls back to the default cap when this client never learned the host's own`() {
+        assertEquals(75, nextLimitReachedMinutes(current = null, maxShowMinutes = null, nextOnAir = false, reason = "duration_limit"))
+    }
+
+    @Test
+    fun `nextLimitReachedMinutes leaves it alone for a manual end`() {
+        assertEquals(42, nextLimitReachedMinutes(current = 42, maxShowMinutes = 75, nextOnAir = false, reason = null))
+        assertNull(nextLimitReachedMinutes(current = null, maxShowMinutes = 75, nextOnAir = false, reason = null))
+    }
+
+    @Test
     fun `parses stage_removed, stage_invite, stage_role_changed and stage_invite_declined by identity`() {
         assertEquals(RoomDataMessage.StageRemoved("did:plc:a"), parseRoomDataMessage("""{"type":"stage_removed","identity":"did:plc:a"}"""))
         assertEquals(RoomDataMessage.StageInvite("did:plc:a"), parseRoomDataMessage("""{"type":"stage_invite","identity":"did:plc:a"}"""))

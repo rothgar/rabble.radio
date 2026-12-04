@@ -498,6 +498,15 @@ func formatWhen(_ iso: String) -> String {
     return f.string(from: date)
 }
 
+/// Parses an ISO-8601 instant (`endsAt`, issue #476/#488) to a `Date`, or nil for an absent, off-air or unlimited value.
+func parseISODate(_ iso: String?) -> Date? {
+    guard let iso else { return nil }
+    let parser = ISO8601DateFormatter()
+    parser.formatOptions = [.withInternetDateTime, .withFractionalSeconds]
+    let plain = ISO8601DateFormatter()
+    return parser.date(from: iso) ?? plain.date(from: iso)
+}
+
 func formatClock(_ seconds: Double) -> String {
     let total = max(0, Int(seconds.rounded(.down)))
     let h = total / 3600

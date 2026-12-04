@@ -57,8 +57,13 @@ final class RabbleAPI {
     }
 
     /// Host only: go on air (start broadcasting + recording) or off air.
-    func setOnAir(showId: String, onAir: Bool) async throws -> Show {
-        try await request(ShowEnvelope.self, path: "/api/spaces/\(showId)/live", method: "POST", json: ["action": onAir ? "start" : "end"]).space
+    /// `reason` is sent only when ending the show (`"duration_limit"` when
+    /// the host's own client ends it for reaching its duration cap, issue
+    /// #476/#488) and is omitted for a normal manual end.
+    func setOnAir(showId: String, onAir: Bool, reason: String? = nil) async throws -> OnAirResponse {
+        var body: [String: Any] = ["action": onAir ? "start" : "end"]
+        if let reason { body["reason"] = reason }
+        return try await request(OnAirResponse.self, path: "/api/spaces/\(showId)/live", method: "POST", json: body)
     }
 
     /// Host only: rename the show or set its description from inside the room.

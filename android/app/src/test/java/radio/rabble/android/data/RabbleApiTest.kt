@@ -126,6 +126,51 @@ class RabbleApiTest {
         assertNull(response.role)
     }
 
+    // setOnAir
+
+    @Test
+    fun `setOnAir posts the start action and parses endsAt and maxShowMinutes`() = runBlocking {
+        server.enqueue(
+            MockResponse().setBody(
+                """{"ok":true,"space":$minimalShowJson,"endsAt":"2026-12-04T13:15:00.000Z","maxShowMinutes":75}"""
+            )
+        )
+
+        val result = api.setOnAir("show-1", true)
+
+        val request = server.takeRequest()
+        assertEquals("POST", request.method)
+        assertEquals("/api/spaces/show-1/live", request.path)
+        val body = JSONObject(request.body.readUtf8())
+        assertEquals("start", body.getString("action"))
+        assertFalse(body.has("reason"))
+        assertEquals("2026-12-04T13:15:00.000Z", result.endsAt)
+        assertEquals(75, result.maxShowMinutes)
+    }
+
+    @Test
+    fun `setOnAir posts the end action with the duration_limit reason when given`() = runBlocking {
+        server.enqueue(MockResponse().setBody("""{"ok":true,"space":$minimalShowJson}"""))
+
+        val result = api.setOnAir("show-1", false, reason = "duration_limit")
+
+        val body = JSONObject(server.takeRequest().body.readUtf8())
+        assertEquals("end", body.getString("action"))
+        assertEquals("duration_limit", body.getString("reason"))
+        assertNull(result.endsAt)
+        assertNull(result.maxShowMinutes)
+    }
+
+    @Test
+    fun `setOnAir omits reason for a normal manual end`() = runBlocking {
+        server.enqueue(MockResponse().setBody("""{"ok":true,"space":$minimalShowJson}"""))
+
+        api.setOnAir("show-1", false)
+
+        val body = JSONObject(server.takeRequest().body.readUtf8())
+        assertFalse(body.has("reason"))
+    }
+
     // adminOverview / adminAction
 
     @Test

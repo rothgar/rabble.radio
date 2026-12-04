@@ -372,6 +372,13 @@ data class JoinResponse(
      * which case the LiveKit SDK uses the SFU's own list (LAN only).
      */
     val iceServers: List<IceServer> = emptyList(),
+    /**
+     * ISO string of when the duration cap (issue #476) will end this show,
+     * or null off air or unlimited. Drives the room's countdown.
+     */
+    val endsAt: String? = null,
+    /** The cap behind [endsAt], for the "reached its N-minute limit" message. */
+    val maxShowMinutes: Int? = null,
 ) {
     companion object {
         fun fromJson(o: JSONObject) = JoinResponse(
@@ -387,6 +394,23 @@ data class JoinResponse(
             iceServers = o.optJSONArray("iceServers")?.let { arr ->
                 (0 until arr.length()).mapNotNull { i -> arr.optJSONObject(i)?.let(IceServer::fromJson) }
             } ?: emptyList(),
+            endsAt = o.optNullableString("endsAt"),
+            maxShowMinutes = if (o.has("maxShowMinutes") && !o.isNull("maxShowMinutes")) o.optInt("maxShowMinutes") else null,
+        )
+    }
+}
+
+/**
+ * Mirror of the POST /api/spaces/[id]/live response. `endsAt`/`maxShowMinutes`
+ * (issue #476/#488) describe the duration cap when `action: "start"`; both
+ * null for `action: "end"` or an unlimited host.
+ */
+data class OnAirResult(val show: Show, val endsAt: String? = null, val maxShowMinutes: Int? = null) {
+    companion object {
+        fun fromJson(o: JSONObject) = OnAirResult(
+            show = Show.fromJson(o.getJSONObject("space")),
+            endsAt = o.optNullableString("endsAt"),
+            maxShowMinutes = if (o.has("maxShowMinutes") && !o.isNull("maxShowMinutes")) o.optInt("maxShowMinutes") else null,
         )
     }
 }

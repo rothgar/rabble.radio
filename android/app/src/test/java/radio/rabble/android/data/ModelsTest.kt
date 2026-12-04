@@ -590,7 +590,8 @@ class ModelsTest {
         "token":"tok","wsUrl":"wss://live.rabble.radio","role":"speaker","roomName":"room-1",
         "identity":"did:plc:abc","handle":"alice.bsky.social","displayName":"Alice",
         "avatarUrl":"https://example.com/a.png","anonymous":true,
-        "iceServers":[{"urls":["turn:turn.rabble.radio:443"],"username":"u","credential":"c"}]
+        "iceServers":[{"urls":["turn:turn.rabble.radio:443"],"username":"u","credential":"c"}],
+        "endsAt":"2026-12-04T13:15:00.000Z","maxShowMinutes":75
     }"""
 
     private fun joinResponseJsonWithout(key: String): JSONObject =
@@ -609,6 +610,8 @@ class ModelsTest {
         assertEquals("https://example.com/a.png", join.avatarUrl)
         assertTrue(join.anonymous)
         assertEquals(1, join.iceServers.size)
+        assertEquals("2026-12-04T13:15:00.000Z", join.endsAt)
+        assertEquals(75, join.maxShowMinutes)
     }
 
     @Test
@@ -649,6 +652,42 @@ class ModelsTest {
     @Test
     fun `JoinResponse defaults missing iceServers to an empty list`() {
         assertEquals(emptyList<IceServer>(), JoinResponse.fromJson(joinResponseJsonWithout("iceServers")).iceServers)
+    }
+
+    @Test
+    fun `JoinResponse defaults a missing endsAt to null`() {
+        assertNull(JoinResponse.fromJson(joinResponseJsonWithout("endsAt")).endsAt)
+    }
+
+    @Test
+    fun `JoinResponse defaults a null endsAt to null`() {
+        val json = JSONObject(fullJoinResponseJson).put("endsAt", JSONObject.NULL)
+        assertNull(JoinResponse.fromJson(json).endsAt)
+    }
+
+    @Test
+    fun `JoinResponse defaults a missing maxShowMinutes to null`() {
+        assertNull(JoinResponse.fromJson(joinResponseJsonWithout("maxShowMinutes")).maxShowMinutes)
+    }
+
+    // OnAirResult
+
+    @Test
+    fun `OnAirResult parses the space, endsAt and maxShowMinutes`() {
+        val result = OnAirResult.fromJson(
+            JSONObject(
+                """{"ok":true,"space":$fullShowJson,"endsAt":"2026-12-04T13:15:00.000Z","maxShowMinutes":75}"""
+            )
+        )
+        assertEquals("2026-12-04T13:15:00.000Z", result.endsAt)
+        assertEquals(75, result.maxShowMinutes)
+    }
+
+    @Test
+    fun `OnAirResult defaults missing endsAt and maxShowMinutes to null, for action end`() {
+        val result = OnAirResult.fromJson(JSONObject("""{"ok":true,"space":$fullShowJson}"""))
+        assertNull(result.endsAt)
+        assertNull(result.maxShowMinutes)
     }
 
     // ApiError

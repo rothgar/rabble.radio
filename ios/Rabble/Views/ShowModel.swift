@@ -38,6 +38,23 @@ let reactionFloatSeconds: Double = 3.2
 let reactions = ["👍", "❤️", "😂", "🎉", "👏"]
 private let stagePollSeconds: Double = 4
 
+/// Mirrors SpaceRoom.tsx's FALLBACK_MAX_SHOW_MINUTES: the duration cap
+/// (issue #476) a client that never learned the host's actual limit assumes
+/// for the "reached its N-minute limit" message, duplicated rather than
+/// fetched from the server since this fires from a locally-reasoned state
+/// change.
+private let fallbackMaxShowMinutes = 75
+
+/// What `limitReachedMinutes` becomes after an on-air transition (issue
+/// #476/#488): going back on air clears it; ending with `reason ==
+/// "duration_limit"` sets it, falling back to the default cap if this
+/// client never learned the host's own; anything else leaves it alone.
+func nextLimitReachedMinutes(current: Int?, maxShowMinutes: Int?, nextOnAir: Bool, reason: String?) -> Int? {
+    if nextOnAir { return nil }
+    if reason == "duration_limit" { return maxShowMinutes ?? fallbackMaxShowMinutes }
+    return current
+}
+
 struct ConnectedRoom {
     var join: JoinResponse
     var members: [RoomMember] = []
@@ -58,6 +75,12 @@ struct ConnectedRoom {
     var invitePending: Bool = false
     /// Listener only: local playback muted via the lock screen (issue #399).
     var listenerMuted: Bool = false
+    /// When the duration cap (issue #476) will end this show, or nil off air or unlimited. Drives the room's countdown.
+    var endsAt: Date?
+    /// The cap behind `endsAt`, for the "reached its N-minute limit" message.
+    var maxShowMinutes: Int?
+    /// Set once this show just ended for hitting its duration cap (issue #488), cleared the moment it's back on air.
+    var limitReachedMinutes: Int?
 
     var isHost: Bool { join.role == "host" }
     var onStage: Bool { join.onStage }
@@ -222,7 +245,10 @@ final class ShowModel: ObservableObject {
             join: join,
             micOn: micOn,
             onAir: previous?.onAir ?? (show?.isLive ?? false),
-            scheduled: previous?.scheduled ?? (show?.status == "scheduled")
+            scheduled: previous?.scheduled ?? (show?.status == "scheduled"),
+            endsAt: parseISODate(join.endsAt) ?? previous?.endsAt,
+            maxShowMinutes: join.maxShowMinutes ?? previous?.maxShowMinutes,
+            limitReachedMinutes: previous?.limitReachedMinutes
         ))
         syncHostingShow()
         refreshMembers()
@@ -387,26 +413,40 @@ final class ShowModel: ObservableObject {
         }
     }
 
-    /// Host only. Flips the show on or off air; the server opens or closes the audience's audio.
-    func setOnAir(_ onAir: Bool) {
+    /// Host only. Flips the show on or off air; the server opens or closes
+    /// the audience's audio. `reason` is `"duration_limit"` when this end is
+    /// the room's own countdown (issue #476/#488, `endShowForDurationLimit`)
+    /// reaching zero, never a normal manual end.
+    func setOnAir(_ onAir: Bool, reason: String? = nil) {
         guard room.connected != nil else { return }
         update { $0.stageBusy = true; $0.notice = nil }
         Task {
             do {
-                let updated = try await env.api.setOnAir(showId: showId, onAir: onAir)
-                show = updated
+                let result = try await env.api.setOnAir(showId: showId, onAir: onAir, reason: reason)
+                show = result.space
+                let nowLive = result.space.isLive
                 update {
-                    $0.onAir = updated.isLive
-                    $0.scheduled = $0.scheduled && !updated.isLive
+                    $0.onAir = nowLive
+                    $0.scheduled = $0.scheduled && !nowLive
                     $0.stageBusy = false
-                    $0.notice = updated.isLive
+                    $0.notice = nowLive
                         ? String(localized: "You're on air. Listeners can hear the stage now.")
                         : String(localized: "Off air. The recording has stopped.")
+                    $0.endsAt = nowLive ? parseISODate(result.endsAt) : $0.endsAt
+                    $0.maxShowMinutes = nowLive ? result.maxShowMinutes : $0.maxShowMinutes
+                    $0.limitReachedMinutes = nextLimitReachedMinutes(current: $0.limitReachedMinutes, maxShowMinutes: $0.maxShowMinutes, nextOnAir: nowLive, reason: reason)
                 }
             } catch {
                 update { $0.stageBusy = false; $0.notice = error.localizedDescription }
             }
         }
+    }
+
+    /// Host only, while on air: the room's own countdown (issue #476/#488)
+    /// just reached zero — end the show the same way the end-show control
+    /// does, but tagged so everyone sees why.
+    func endShowForDurationLimit() {
+        setOnAir(false, reason: "duration_limit")
     }
 
     /// Host only. Rename the show or set a description from inside the room.
@@ -722,7 +762,12 @@ final class ShowModel: ObservableObject {
         switch type {
         case "on_air_changed":
             let nextOnAir = msg["onAir"] as? Bool ?? current.onAir
-            update { $0.onAir = nextOnAir; $0.scheduled = $0.scheduled && !nextOnAir }
+            let reason = msg["reason"] as? String
+            update {
+                $0.onAir = nextOnAir
+                $0.scheduled = $0.scheduled && !nextOnAir
+                $0.limitReachedMinutes = nextLimitReachedMinutes(current: $0.limitReachedMinutes, maxShowMinutes: $0.maxShowMinutes, nextOnAir: nextOnAir, reason: reason)
+            }
         case "space_updated":
             guard var s = show else { return }
             if let title = msg["title"] as? String { s.title = title }

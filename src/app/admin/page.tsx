@@ -22,6 +22,8 @@ import {
 } from '@/lib/admin';
 import { isFeedbackAdmin } from '@/lib/feedback';
 import { isReportAdmin } from '@/lib/reports';
+import { resolvePlan, subscriptionPlanFor } from '@/lib/plans';
+import { effectiveShowLimits } from '@/lib/show-limits';
 import { SiteHeader } from '@/components/SiteHeaderServer';
 import { AdminStatsPanel, type WindowedStats } from '@/components/AdminStatsPanel';
 import { AdminUsersTable, type AdminUserStatsView } from '@/components/AdminUsersTable';
@@ -120,25 +122,45 @@ export default async function AdminPage(): Promise<ReactElement> {
       },
     ])
   ) as unknown as Record<StatsWindow, WindowedStats>;
-  const userStatsRows: AdminUserStatsView[] = users.map((row) => {
-    const stats = userStatsByDid.get(row.did);
-    return {
-      did: row.did,
-      handle: row.handle,
-      displayName: row.displayName,
-      createdAt: row.createdAt.toISOString(),
-      bannedAt: row.bannedAt ? row.bannedAt.toISOString() : null,
-      banReason: row.banReason,
-      hoursHosted: stats?.hoursHosted ?? 0,
-      hoursGuested: stats?.hoursGuested ?? 0,
-      hoursListened: stats?.hoursListened ?? 0,
-      showsHosted: stats?.showsHosted ?? 0,
-      lastActiveAt: stats?.lastActiveAt ? stats.lastActiveAt.toISOString() : null,
-      maxListeners: row.maxListeners,
-      maxShowMinutes: row.maxShowMinutes,
-      limitsUntil: row.limitsUntil ? row.limitsUntil.toISOString() : null,
-    };
-  });
+  const userStatsRows: AdminUserStatsView[] = await Promise.all(
+    users.map(async (row) => {
+      const stats = userStatsByDid.get(row.did);
+      const subscriptionPlan = await subscriptionPlanFor(row.did);
+      const resolved = resolvePlan(
+        row.did,
+        { handle: row.handle, giftPlan: row.giftPlan, giftPlanUntil: row.giftPlanUntil },
+        subscriptionPlan,
+        now
+      );
+      const effective = effectiveShowLimits(
+        resolved.plan,
+        { maxListeners: row.maxListeners, maxShowMinutes: row.maxShowMinutes, limitsUntil: row.limitsUntil },
+        now
+      );
+      return {
+        did: row.did,
+        handle: row.handle,
+        displayName: row.displayName,
+        createdAt: row.createdAt.toISOString(),
+        bannedAt: row.bannedAt ? row.bannedAt.toISOString() : null,
+        banReason: row.banReason,
+        hoursHosted: stats?.hoursHosted ?? 0,
+        hoursGuested: stats?.hoursGuested ?? 0,
+        hoursListened: stats?.hoursListened ?? 0,
+        showsHosted: stats?.showsHosted ?? 0,
+        lastActiveAt: stats?.lastActiveAt ? stats.lastActiveAt.toISOString() : null,
+        maxListeners: row.maxListeners,
+        maxShowMinutes: row.maxShowMinutes,
+        limitsUntil: row.limitsUntil ? row.limitsUntil.toISOString() : null,
+        giftPlan: row.giftPlan,
+        giftPlanUntil: row.giftPlanUntil ? row.giftPlanUntil.toISOString() : null,
+        plan: resolved.plan,
+        planSource: resolved.source,
+        effectiveMaxListeners: effective.maxListeners,
+        effectiveMaxShowMinutes: effective.maxShowMinutes,
+      };
+    })
+  );
   // ADMIN_DIDS, FEEDBACK_ADMIN_DIDS and REPORT_ADMIN_DIDS are separate
   // allowlists (docs/DEPLOY.md says they're kept in sync, but nothing
   // enforces it) — link only to what this admin can actually open, so a

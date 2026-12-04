@@ -1,0 +1,151 @@
+// tests/lib/plans.test.ts
+
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+
+const { mockFindUnique } = vi.hoisted(() => ({
+  mockFindUnique: vi.fn(),
+}));
+
+vi.mock('@/lib/db', () => ({
+  prisma: { user: { findUnique: mockFindUnique } },
+}));
+
+import { PLAN_LIMITS, planFor, resolvePlan, subscriptionPlanFor } from '@/lib/plans';
+
+const NOW = new Date('2026-12-04T12:00:00Z');
+const originalAdminDids = process.env.ADMIN_DIDS;
+
+beforeEach(() => {
+  vi.clearAllMocks();
+  delete process.env.ADMIN_DIDS;
+});
+
+afterEach(() => {
+  if (originalAdminDids === undefined) delete process.env.ADMIN_DIDS;
+  else process.env.ADMIN_DIDS = originalAdminDids;
+});
+
+describe('subscriptionPlanFor', () => {
+  it('stubs null until a later issue adds a Subscription table', async () => {
+    await expect(subscriptionPlanFor('did:plc:a')).resolves.toBeNull();
+  });
+});
+
+describe('resolvePlan', () => {
+  it('is Free with no gift and no subscription', () => {
+    const out = resolvePlan('did:plc:a', { handle: 'alice.test', giftPlan: null, giftPlanUntil: null }, null, NOW);
+    expect(out).toEqual({ plan: 'free', source: 'free' });
+  });
+
+  it('is Free for a user with no row at all', () => {
+    const out = resolvePlan('did:plc:ghost', null, null, NOW);
+    expect(out).toEqual({ plan: 'free', source: 'free' });
+  });
+
+  it('uses an active gift', () => {
+    const out = resolvePlan(
+      'did:plc:a',
+      { handle: 'alice.test', giftPlan: 'plus', giftPlanUntil: null },
+      null,
+      NOW
+    );
+    expect(out).toEqual({ plan: 'plus', source: 'gift' });
+  });
+
+  it('uses a gift that has not expired yet', () => {
+    const out = resolvePlan(
+      'did:plc:a',
+      { handle: 'alice.test', giftPlan: 'pro', giftPlanUntil: new Date('2026-12-05T00:00:00Z') },
+      null,
+      NOW
+    );
+    expect(out).toEqual({ plan: 'pro', source: 'gift' });
+  });
+
+  it('falls back to Free once a gift has expired', () => {
+    const out = resolvePlan(
+      'did:plc:a',
+      { handle: 'alice.test', giftPlan: 'pro', giftPlanUntil: new Date('2026-12-01T00:00:00Z') },
+      null,
+      NOW
+    );
+    expect(out).toEqual({ plan: 'free', source: 'free' });
+  });
+
+  it('is Admin for a platform admin, regardless of any gift on the row', () => {
+    process.env.ADMIN_DIDS = 'did:plc:admin';
+    const out = resolvePlan(
+      'did:plc:admin',
+      { handle: 'admin.test', giftPlan: 'plus', giftPlanUntil: null },
+      null,
+      NOW,
+      process.env
+    );
+    expect(out).toEqual({ plan: 'admin', source: 'free' });
+  });
+
+  it('prefers a subscription to a lower active gift', () => {
+    const out = resolvePlan(
+      'did:plc:a',
+      { handle: 'alice.test', giftPlan: 'plus', giftPlanUntil: null },
+      'pro',
+      NOW
+    );
+    expect(out).toEqual({ plan: 'pro', source: 'subscription' });
+  });
+
+  it('prefers a more generous gift to a lower subscription', () => {
+    const out = resolvePlan(
+      'did:plc:a',
+      { handle: 'alice.test', giftPlan: 'pro', giftPlanUntil: null },
+      'plus',
+      NOW
+    );
+    expect(out).toEqual({ plan: 'pro', source: 'gift' });
+  });
+});
+
+describe('planFor', () => {
+  it('queries the User row and resolves through resolvePlan', async () => {
+    mockFindUnique.mockResolvedValueOnce({ handle: 'alice.test', giftPlan: 'plus', giftPlanUntil: null });
+    const out = await planFor('did:plc:a', NOW);
+    expect(out).toEqual({ plan: 'plus', source: 'gift' });
+    expect(mockFindUnique).toHaveBeenCalledWith({
+      where: { did: 'did:plc:a' },
+      select: { handle: true, giftPlan: true, giftPlanUntil: true },
+    });
+  });
+});
+
+describe('PLAN_LIMITS', () => {
+  it('matches the issue #478 table', () => {
+    expect(PLAN_LIMITS.free).toEqual({
+      maxListeners: 100,
+      maxStageSize: 3,
+      maxShowMinutes: 75,
+      canRecord: false,
+      hasPodcastFeed: false,
+    });
+    expect(PLAN_LIMITS.plus).toEqual({
+      maxListeners: 250,
+      maxStageSize: 6,
+      maxShowMinutes: 120,
+      canRecord: true,
+      hasPodcastFeed: false,
+    });
+    expect(PLAN_LIMITS.pro).toEqual({
+      maxListeners: null,
+      maxStageSize: 6,
+      maxShowMinutes: null,
+      canRecord: true,
+      hasPodcastFeed: true,
+    });
+    expect(PLAN_LIMITS.admin).toEqual({
+      maxListeners: null,
+      maxStageSize: null,
+      maxShowMinutes: null,
+      canRecord: true,
+      hasPodcastFeed: true,
+    });
+  });
+});

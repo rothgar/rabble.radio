@@ -18,6 +18,7 @@ import { recordLeave } from '@/lib/metrics';
 import { endLiveShow } from '@/lib/live';
 import { logger } from '@/lib/logger';
 import { didAllowlist, isAllowlisted } from '@/lib/did-allowlist';
+import { GIFTABLE_PLANS, type Plan } from '@/lib/plans';
 
 /** Parse ADMIN_DIDS (DIDs, comma separated). */
 export function adminDids(env: Record<string, string | undefined> = process.env): Set<string> {
@@ -528,6 +529,10 @@ export interface AdminUserRow {
   maxShowMinutes: number | null;
   /** Expiry for the override above; null means it never expires. */
   limitsUntil: Date | null;
+  /** Admin-gifted plan (issue #478, src/lib/plans.ts). Null = no gift. */
+  giftPlan: string | null;
+  /** Expiry for the gift above; null means it never expires. */
+  giftPlanUntil: Date | null;
 }
 
 const userSelect = {
@@ -540,6 +545,8 @@ const userSelect = {
   maxListeners: true,
   maxShowMinutes: true,
   limitsUntil: true,
+  giftPlan: true,
+  giftPlanUntil: true,
 } as const;
 
 export async function listUsersForAdmin(limit = 50): Promise<AdminUserRow[]> {
@@ -658,4 +665,40 @@ export async function setShowLimits(did: string, input: SetShowLimitsInput): Pro
 /** Clear a host's show-limit override, dropping them back to the defaults. */
 export async function clearShowLimits(did: string): Promise<AdminUserRow> {
   return setShowLimits(did, { maxListeners: null, maxShowMinutes: null, limitsUntil: null });
+}
+
+export interface SetGiftPlanInput {
+  plan: Plan;
+  /** Expiry for the gift, or null/undefined for one that never expires. */
+  giftPlanUntil?: Date | null;
+}
+
+/**
+ * Gift (or edit) a user's plan — Plus or Pro (src/lib/plans.ts); Free is
+ * the baseline and is never gifted, it's what `clearGiftPlan` returns to.
+ */
+export async function setGiftPlan(did: string, input: SetGiftPlanInput): Promise<AdminUserRow> {
+  if (!did) throw new AdminActionError('did is required.');
+  if (!GIFTABLE_PLANS.includes(input.plan)) {
+    throw new AdminActionError(`plan must be one of: ${GIFTABLE_PLANS.join(', ')}.`);
+  }
+  const existing = await prisma.user.findUnique({ where: { did }, select: { did: true } });
+  if (!existing) throw new AdminActionError('user_not_found');
+  return prisma.user.update({
+    where: { did },
+    data: { giftPlan: input.plan, giftPlanUntil: input.giftPlanUntil ?? null },
+    select: userSelect,
+  });
+}
+
+/** Clear a user's gifted plan, dropping them back to Free (or their subscription). */
+export async function clearGiftPlan(did: string): Promise<AdminUserRow> {
+  if (!did) throw new AdminActionError('did is required.');
+  const existing = await prisma.user.findUnique({ where: { did }, select: { did: true } });
+  if (!existing) throw new AdminActionError('user_not_found');
+  return prisma.user.update({
+    where: { did },
+    data: { giftPlan: null, giftPlanUntil: null },
+    select: userSelect,
+  });
 }

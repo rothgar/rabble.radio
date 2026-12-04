@@ -11,6 +11,8 @@ const {
   mockKickFromPlatform,
   mockSetShowLimits,
   mockClearShowLimits,
+  mockSetGiftPlan,
+  mockClearGiftPlan,
 } = vi.hoisted(() => ({
   mockGetCurrentUser: vi.fn(),
   mockIsAdmin: vi.fn(),
@@ -19,6 +21,8 @@ const {
   mockKickFromPlatform: vi.fn(),
   mockSetShowLimits: vi.fn(),
   mockClearShowLimits: vi.fn(),
+  mockSetGiftPlan: vi.fn(),
+  mockClearGiftPlan: vi.fn(),
 }));
 
 vi.mock('@/lib/session', () => ({ getCurrentUser: mockGetCurrentUser }));
@@ -32,6 +36,8 @@ vi.mock('@/lib/admin', async () => {
     kickFromPlatform: mockKickFromPlatform,
     setShowLimits: mockSetShowLimits,
     clearShowLimits: mockClearShowLimits,
+    setGiftPlan: mockSetGiftPlan,
+    clearGiftPlan: mockClearGiftPlan,
   };
 });
 
@@ -197,5 +203,88 @@ describe('POST /api/admin/users', () => {
     mockSetShowLimits.mockRejectedValueOnce(new AdminActionError('maxListeners must be an integer between 1 and 1000.'));
     const res = await post({ did: 'did:plc:a', action: 'set-limits', maxListeners: 5000 });
     expect(res.status).toBe(400);
+  });
+
+  describe('plan gift (issue #478)', () => {
+    it('gifts a plan with an expiry', async () => {
+      mockSetGiftPlan.mockResolvedValueOnce({
+        did: 'did:plc:a',
+        handle: 'alice.test',
+        displayName: null,
+        createdAt: new Date('2026-11-01T00:00:00Z'),
+        bannedAt: null,
+        banReason: null,
+        maxListeners: null,
+        maxShowMinutes: null,
+        limitsUntil: null,
+        giftPlan: 'pro',
+        giftPlanUntil: new Date('2026-12-11T00:00:00Z'),
+      });
+      const res = await post({
+        did: 'did:plc:a',
+        action: 'gift-plan',
+        plan: 'pro',
+        giftPlanUntil: '2026-12-11T00:00:00.000Z',
+      });
+      expect(res.status).toBe(200);
+      expect(mockSetGiftPlan).toHaveBeenCalledWith('did:plc:a', {
+        plan: 'pro',
+        giftPlanUntil: new Date('2026-12-11T00:00:00.000Z'),
+      });
+      const body = await res.json();
+      expect(body.user.giftPlan).toBe('pro');
+      expect(body.user.giftPlanUntil).toBe('2026-12-11T00:00:00.000Z');
+    });
+
+    it('gifting with no expiry sends a null giftPlanUntil', async () => {
+      mockSetGiftPlan.mockResolvedValueOnce({
+        did: 'did:plc:a',
+        handle: 'alice.test',
+        displayName: null,
+        createdAt: new Date('2026-11-01T00:00:00Z'),
+        bannedAt: null,
+        banReason: null,
+        maxListeners: null,
+        maxShowMinutes: null,
+        limitsUntil: null,
+        giftPlan: 'plus',
+        giftPlanUntil: null,
+      });
+      await post({ did: 'did:plc:a', action: 'gift-plan', plan: 'plus' });
+      expect(mockSetGiftPlan).toHaveBeenCalledWith('did:plc:a', { plan: 'plus', giftPlanUntil: null });
+    });
+
+    it('rejects a plan outside Plus/Pro', async () => {
+      const res = await post({ did: 'did:plc:a', action: 'gift-plan', plan: 'free' });
+      expect(res.status).toBe(400);
+      expect(mockSetGiftPlan).not.toHaveBeenCalled();
+    });
+
+    it('clears a plan gift', async () => {
+      mockClearGiftPlan.mockResolvedValueOnce({
+        did: 'did:plc:a',
+        handle: 'alice.test',
+        displayName: null,
+        createdAt: new Date('2026-11-01T00:00:00Z'),
+        bannedAt: null,
+        banReason: null,
+        maxListeners: null,
+        maxShowMinutes: null,
+        limitsUntil: null,
+        giftPlan: null,
+        giftPlanUntil: null,
+      });
+      const res = await post({ did: 'did:plc:a', action: 'clear-plan' });
+      expect(res.status).toBe(200);
+      expect(mockClearGiftPlan).toHaveBeenCalledWith('did:plc:a');
+      expect(mockSetGiftPlan).not.toHaveBeenCalled();
+    });
+
+    it('turns a validation error from setGiftPlan into a 400', async () => {
+      const { AdminActionError } = await import('@/lib/admin');
+      mockSetGiftPlan.mockRejectedValueOnce(new AdminActionError('plan must be one of: plus, pro.'));
+      const res = await post({ did: 'did:plc:a', action: 'gift-plan', plan: 'pro' });
+      expect(res.status).toBe(400);
+    });
   });
 });

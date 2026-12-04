@@ -13,6 +13,7 @@ const m = vi.hoisted(() => ({
   getJoinedShows: vi.fn(),
   getRecordingsForHost: vi.fn(),
   getOrCreateFollowingFeedToken: vi.fn(),
+  showLimitsFor: vi.fn(),
   redirect: vi.fn((url: string) => {
     throw new Error(`REDIRECT:${url}`);
   }),
@@ -21,6 +22,7 @@ const m = vi.hoisted(() => ({
 vi.mock('next/navigation', () => ({ redirect: m.redirect }));
 vi.mock('@/lib/session', () => ({ getCurrentUser: m.getCurrentUser }));
 vi.mock('@/lib/users', () => ({ getUserByDid: m.getUserByDid }));
+vi.mock('@/lib/show-limits', () => ({ showLimitsFor: m.showLimitsFor }));
 vi.mock('@/lib/spaces', () => ({
   getHostedSpaces: m.getHostedSpaces,
   defaultPublicOrigin: () => 'https://rabble.rodeo',
@@ -90,6 +92,15 @@ beforeEach(() => {
   m.getJoinedShows.mockResolvedValue([]);
   m.getRecordingsForHost.mockResolvedValue([]);
   m.getOrCreateFollowingFeedToken.mockResolvedValue('feedtoken123');
+  m.showLimitsFor.mockResolvedValue({
+    plan: 'free',
+    source: 'free',
+    maxListeners: 100,
+    maxStageSize: 3,
+    maxShowMinutes: 75,
+    canRecord: false,
+    hasPodcastFeed: false,
+  });
 });
 
 describe('/me', () => {
@@ -111,6 +122,26 @@ describe('/me', () => {
       'https://rabble.rodeo/podcast/following/feedtoken123/feed.xml'
     );
     expect(screen.getAllByTestId('start-show-button').length).toBeGreaterThan(0);
+  });
+
+  it('shows the user\'s plan and limits (issue #478)', async () => {
+    m.showLimitsFor.mockResolvedValueOnce({
+      plan: 'plus',
+      source: 'gift',
+      maxListeners: 250,
+      maxStageSize: 6,
+      maxShowMinutes: 120,
+      canRecord: true,
+      hasPodcastFeed: false,
+    });
+    const { default: MePage } = await import('@/app/me/page');
+    render(await MePage());
+    const plan = screen.getByTestId('me-plan');
+    expect(plan).toHaveTextContent('Your plan: Plus');
+    expect(plan).toHaveTextContent('250 listeners');
+    expect(plan).toHaveTextContent('6 on stage');
+    expect(plan).toHaveTextContent('120 min shows');
+    expect(plan).toHaveTextContent('recording');
   });
 
   it('lists hosted stations with their recordings and joined shows', async () => {

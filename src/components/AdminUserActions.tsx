@@ -4,6 +4,7 @@ import { useCallback, useState } from 'react';
 import type { FormEvent, ReactElement } from 'react';
 import { Button } from '@/components/ui';
 import { DEFAULT_MAX_LISTENERS, DEFAULT_MAX_SHOW_MINUTES } from '@/lib/show-limits';
+import { GIFTABLE_PLANS, PLAN_DISPLAY_NAMES, type Plan } from '@/lib/plans';
 
 export interface AdminUserActionsProps {
   did: string;
@@ -12,6 +13,15 @@ export interface AdminUserActionsProps {
   maxListeners: number | null;
   maxShowMinutes: number | null;
   limitsUntil: string | null;
+  /** What's actually enforced once the override is merged with the plan's
+   * own limits (issue #478, src/lib/show-limits.ts#effectiveShowLimits) —
+   * can differ from the raw override above when it's below the plan's
+   * baseline, since an override only ever raises a limit, never lowers one. */
+  effectiveMaxListeners: number | null;
+  effectiveMaxShowMinutes: number | null;
+  /** Gifted plan (issue #478). Null means no gift. */
+  giftPlan: string | null;
+  giftPlanUntil: string | null;
 }
 
 interface ActionResponse {
@@ -20,7 +30,7 @@ interface ActionResponse {
   message?: string;
 }
 
-type Action = 'ban' | 'unban' | 'kick' | 'set-limits' | 'clear-limits';
+type Action = 'ban' | 'unban' | 'kick' | 'set-limits' | 'clear-limits' | 'gift-plan' | 'clear-plan';
 
 const INPUT_CLASSES =
   'min-h-touch w-24 rounded-sm border border-[var(--color-border-strong)] bg-[var(--color-bg)] px-2 py-1 text-body text-[var(--color-text)] focus:border-[var(--color-accent)] focus:outline-none';
@@ -31,6 +41,10 @@ export function AdminUserActions({
   maxListeners,
   maxShowMinutes,
   limitsUntil,
+  effectiveMaxListeners,
+  effectiveMaxShowMinutes,
+  giftPlan,
+  giftPlanUntil,
 }: AdminUserActionsProps): ReactElement {
   const [pending, setPending] = useState<Action | null>(null);
   const [error, setError] = useState<string | null>(null);
@@ -38,8 +52,15 @@ export function AdminUserActions({
   const [listenersInput, setListenersInput] = useState(String(maxListeners ?? ''));
   const [minutesInput, setMinutesInput] = useState(String(maxShowMinutes ?? ''));
   const [untilInput, setUntilInput] = useState(limitsUntil ? limitsUntil.slice(0, 10) : '');
+  const [planOpen, setPlanOpen] = useState(false);
+  const [planInput, setPlanInput] = useState<Plan>((giftPlan as Plan | null) ?? GIFTABLE_PLANS[0]);
+  const [planUntilInput, setPlanUntilInput] = useState(giftPlanUntil ? giftPlanUntil.slice(0, 10) : '');
   const banned = bannedAt !== null;
   const hasOverride = maxListeners !== null || maxShowMinutes !== null || limitsUntil !== null;
+  const hasGiftPlan = giftPlan !== null;
+  const belowPlanBaseline =
+    (maxListeners !== null && effectiveMaxListeners !== maxListeners) ||
+    (maxShowMinutes !== null && effectiveMaxShowMinutes !== maxShowMinutes);
 
   const act = useCallback(
     async (action: Action, body: Record<string, unknown> = {}) => {
@@ -84,6 +105,15 @@ export function AdminUserActions({
       });
     },
     [act, listenersInput, minutesInput, untilInput]
+  );
+
+  const submitPlanGift = useCallback(
+    (e: FormEvent) => {
+      e.preventDefault();
+      const giftPlanUntilValue = planUntilInput ? new Date(`${planUntilInput}T00:00:00.000Z`).toISOString() : null;
+      void act('gift-plan', { plan: planInput, giftPlanUntil: giftPlanUntilValue });
+    },
+    [act, planInput, planUntilInput]
   );
 
   return (
@@ -143,11 +173,48 @@ export function AdminUserActions({
             {pending === 'clear-limits' ? 'Clearing…' : 'Clear gift'}
           </Button>
         ) : null}
+        <Button
+          type="button"
+          variant="secondary"
+          size="sm"
+          onClick={() => setPlanOpen((open) => !open)}
+          data-testid={`admin-gift-plan-toggle-${did}`}
+        >
+          {hasGiftPlan ? 'Edit plan gift' : 'Gift plan'}
+        </Button>
+        {hasGiftPlan ? (
+          <Button
+            type="button"
+            variant="secondary"
+            size="sm"
+            onClick={() => void act('clear-plan')}
+            disabled={pending !== null}
+            data-testid={`admin-clear-plan-${did}`}
+          >
+            {pending === 'clear-plan' ? 'Clearing…' : 'Clear plan'}
+          </Button>
+        ) : null}
       </div>
       {hasOverride ? (
         <p className="text-caption text-[var(--color-text-secondary)]" data-testid={`admin-limits-current-${did}`}>
           Gifted: {maxListeners ?? DEFAULT_MAX_LISTENERS} listeners, {maxShowMinutes ?? DEFAULT_MAX_SHOW_MINUTES} min
           {limitsUntil ? ` until ${limitsUntil.slice(0, 10)}` : ' (no expiry)'}
+          {belowPlanBaseline ? (
+            <>
+              {' — '}
+              <strong>
+                enforced: {effectiveMaxListeners ?? DEFAULT_MAX_LISTENERS} listeners,{' '}
+                {effectiveMaxShowMinutes ?? DEFAULT_MAX_SHOW_MINUTES} min
+              </strong>{' '}
+              (the plan&apos;s own limit is higher than this gift)
+            </>
+          ) : null}
+        </p>
+      ) : null}
+      {hasGiftPlan ? (
+        <p className="text-caption text-[var(--color-text-secondary)]" data-testid={`admin-plan-current-${did}`}>
+          Gifted plan: {PLAN_DISPLAY_NAMES[giftPlan as Plan]}
+          {giftPlanUntil ? ` until ${giftPlanUntil.slice(0, 10)}` : ' (no expiry)'}
         </p>
       ) : null}
       {giftOpen ? (
@@ -192,6 +259,48 @@ export function AdminUserActions({
           </label>
           <Button type="submit" variant="primary" size="sm" disabled={pending !== null} data-testid={`admin-gift-save-${did}`}>
             {pending === 'set-limits' ? 'Saving…' : 'Save'}
+          </Button>
+        </form>
+      ) : null}
+      {planOpen ? (
+        <form
+          className="flex flex-wrap items-end gap-3 rounded-sm border border-[var(--color-border)] bg-[var(--color-surface)] p-3"
+          onSubmit={submitPlanGift}
+          data-testid={`admin-gift-plan-form-${did}`}
+        >
+          <label className="flex flex-col gap-1 text-caption text-[var(--color-text-secondary)]">
+            Plan
+            <select
+              className={INPUT_CLASSES}
+              value={planInput}
+              onChange={(e) => setPlanInput(e.target.value as Plan)}
+              data-testid={`admin-gift-plan-select-${did}`}
+            >
+              {GIFTABLE_PLANS.map((plan) => (
+                <option key={plan} value={plan}>
+                  {PLAN_DISPLAY_NAMES[plan]}
+                </option>
+              ))}
+            </select>
+          </label>
+          <label className="flex flex-col gap-1 text-caption text-[var(--color-text-secondary)]">
+            Until <span className="text-[var(--color-text-tertiary)]">(optional)</span>
+            <input
+              type="date"
+              className={INPUT_CLASSES}
+              value={planUntilInput}
+              onChange={(e) => setPlanUntilInput(e.target.value)}
+              data-testid={`admin-gift-plan-until-${did}`}
+            />
+          </label>
+          <Button
+            type="submit"
+            variant="primary"
+            size="sm"
+            disabled={pending !== null}
+            data-testid={`admin-gift-plan-save-${did}`}
+          >
+            {pending === 'gift-plan' ? 'Saving…' : 'Save'}
           </Button>
         </form>
       ) : null}

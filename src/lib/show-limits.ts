@@ -1,68 +1,97 @@
 // src/lib/show-limits.ts
 //
-// Default show limits (issue #476): every show gets 100 listeners and 75
-// minutes on air. A platform admin has no limits; an admin can gift a host
-// longer/bigger shows (and a future paid tier can do the same) by writing
-// `maxListeners`/`maxShowMinutes`/`limitsUntil` on their User row
-// (src/lib/admin.ts). Nothing here is gift-specific: the same fields serve
-// either source.
+// A host's effective show limits (issue #478): their plan's limits
+// (src/lib/plans.ts), with #476's per-host numeric override layered on top
+// field by field — the effective `maxListeners`/`maxShowMinutes` is
+// whichever of the plan's and the override's is more generous (null always
+// wins: it means unlimited). The override predates plans and still comes
+// from the same `User` row (`maxListeners`/`maxShowMinutes`/`limitsUntil`);
+// nothing else about it changed. `maxStageSize`, `canRecord` and
+// `hasPodcastFeed` have no override — they come straight from the plan.
 
 import { prisma } from '@/lib/db';
-import { didAllowlist, isAllowlisted } from '@/lib/did-allowlist';
+import { PLAN_LIMITS, resolvePlan, subscriptionPlanFor, type EffectivePlan, type PlanLimits, type PlanSource } from '@/lib/plans';
 
-// Checks ADMIN_DIDS itself (same allowlist src/lib/admin.ts#isAdmin reads)
-// rather than importing that module: src/lib/live.ts (which admin.ts
-// imports, for endLiveShow) imports this file for the duration-cap sweep,
-// and importing admin.ts here would close that into a cycle.
-function isPlatformAdmin(
-  user: { did: string; handle: string } | null,
-  env: Record<string, string | undefined> = process.env
-): boolean {
-  return isAllowlisted(user, didAllowlist(env.ADMIN_DIDS));
+export const DEFAULT_MAX_LISTENERS = PLAN_LIMITS.free.maxListeners as number;
+export const DEFAULT_MAX_SHOW_MINUTES = PLAN_LIMITS.free.maxShowMinutes as number;
+
+export interface ShowLimits extends PlanLimits {
+  plan: EffectivePlan;
+  source: PlanSource;
 }
 
-/** Enforced on POST /api/spaces/[id]/join for signed-in and anonymous listeners alike. */
-export const DEFAULT_MAX_LISTENERS = 100;
-/** Enforced from when a show goes on air (the open ShowSession). */
-export const DEFAULT_MAX_SHOW_MINUTES = 75;
+/** The more generous of the plan's value and the override's: null (unlimited)
+ * always wins; an unset override (null) leaves the plan's value untouched. A
+ * per-host override only ever raises a limit — admins gift, they don't
+ * restrict below the plan's own baseline (src/lib/admin.ts#setShowLimits
+ * takes any positive value, but a value below the plan's baseline has no
+ * effect here; the admin UI shows the enforced number, not the raw gift, so
+ * that case is never silently misleading — see
+ * effectiveShowLimits/AdminUserActions). */
+function withOverride(planValue: number | null, overrideValue: number | null): number | null {
+  if (overrideValue === null) return planValue;
+  if (planValue === null) return null;
+  return Math.max(planValue, overrideValue);
+}
 
-export interface ShowLimits {
-  /** null = unlimited (a platform admin). */
+export interface ShowLimitsOverride {
   maxListeners: number | null;
-  /** null = unlimited (a platform admin). */
   maxShowMinutes: number | null;
+  limitsUntil: Date | null;
 }
-
-const UNLIMITED: ShowLimits = { maxListeners: null, maxShowMinutes: null };
-const DEFAULTS: ShowLimits = {
-  maxListeners: DEFAULT_MAX_LISTENERS,
-  maxShowMinutes: DEFAULT_MAX_SHOW_MINUTES,
-};
 
 /**
- * Resolve the effective show limits for a host: unlimited for a platform
- * admin, their own override while it hasn't expired, otherwise the
- * defaults. A host with no User row (shouldn't happen outside tests) also
- * gets the defaults.
+ * Merge a plan's limits with a per-host override, with no DB access — for
+ * the admin page, which already has both in hand from `listUsersForAdmin`
+ * and `resolvePlan` and would otherwise re-query per row.
  */
-export async function showLimitsFor(
-  hostDid: string,
-  now: Date = new Date()
-): Promise<ShowLimits> {
-  const user = await prisma.user.findUnique({
-    where: { did: hostDid },
-    select: { handle: true, maxListeners: true, maxShowMinutes: true, limitsUntil: true },
-  });
-  if (isPlatformAdmin(user ? { did: hostDid, handle: user.handle } : null)) {
-    return UNLIMITED;
-  }
-  if (!user) return DEFAULTS;
+export function effectiveShowLimits(
+  plan: EffectivePlan,
+  override: ShowLimitsOverride,
+  now: Date
+): { maxListeners: number | null; maxShowMinutes: number | null } {
+  const base = PLAN_LIMITS[plan];
+  const overrideActive = override.limitsUntil === null || override.limitsUntil > now;
+  if (!overrideActive) return { maxListeners: base.maxListeners, maxShowMinutes: base.maxShowMinutes };
+  return {
+    maxListeners: withOverride(base.maxListeners, override.maxListeners),
+    maxShowMinutes: withOverride(base.maxShowMinutes, override.maxShowMinutes),
+  };
+}
 
-  const overrideActive = user.limitsUntil === null || user.limitsUntil > now;
-  if (!overrideActive) return DEFAULTS;
+/**
+ * Resolve the effective show limits for a host: their plan's limits
+ * (unlimited for a platform admin, regardless of any override on their
+ * row), with their own per-host override — while it hasn't expired —
+ * raising `maxListeners`/`maxShowMinutes` further if it's more generous.
+ */
+export async function showLimitsFor(hostDid: string, now: Date = new Date()): Promise<ShowLimits> {
+  const [user, subscriptionPlan] = await Promise.all([
+    prisma.user.findUnique({
+      where: { did: hostDid },
+      select: {
+        handle: true,
+        giftPlan: true,
+        giftPlanUntil: true,
+        maxListeners: true,
+        maxShowMinutes: true,
+        limitsUntil: true,
+      },
+    }),
+    subscriptionPlanFor(hostDid),
+  ]);
+
+  const resolved = resolvePlan(hostDid, user, subscriptionPlan, now);
+  const base = PLAN_LIMITS[resolved.plan];
+  if (!user) return { ...base, ...resolved };
 
   return {
-    maxListeners: user.maxListeners ?? DEFAULTS.maxListeners,
-    maxShowMinutes: user.maxShowMinutes ?? DEFAULTS.maxShowMinutes,
+    ...base,
+    ...resolved,
+    ...effectiveShowLimits(
+      resolved.plan,
+      { maxListeners: user.maxListeners, maxShowMinutes: user.maxShowMinutes, limitsUntil: user.limitsUntil },
+      now
+    ),
   };
 }

@@ -5,6 +5,7 @@ import type { ReactElement } from 'react';
 import { Card } from '@/components/ui';
 import { AdminUserActions } from '@/components/AdminUserActions';
 import { formatUtcDateTime } from '@/lib/format';
+import { PLAN_DISPLAY_NAMES, type EffectivePlan, type PlanSource } from '@/lib/plans';
 
 export interface AdminUserStatsView {
   did: string;
@@ -22,6 +23,17 @@ export interface AdminUserStatsView {
   maxListeners: number | null;
   maxShowMinutes: number | null;
   limitsUntil: string | null;
+  /** Gifted plan (issue #478). Null fields mean no gift. */
+  giftPlan: string | null;
+  giftPlanUntil: string | null;
+  /** This user's resolved plan and where it comes from (issue #478). */
+  plan: EffectivePlan;
+  planSource: PlanSource;
+  /** The plan's limits merged with the #476 override — what's actually
+   * enforced, which can differ from the raw `maxListeners`/`maxShowMinutes`
+   * above when the override is below the plan's own baseline. */
+  effectiveMaxListeners: number | null;
+  effectiveMaxShowMinutes: number | null;
 }
 
 type SortKey = 'createdAt' | 'hoursHosted' | 'hoursGuested' | 'hoursListened' | 'showsHosted' | 'lastActiveAt';
@@ -37,6 +49,12 @@ const COLUMNS: { key: SortKey; label: string }[] = [
 
 function hours(n: number): string {
   return `${n.toLocaleString(undefined, { maximumFractionDigits: 1 })}h`;
+}
+
+function planLabel(plan: EffectivePlan, source: PlanSource): string {
+  const name = PLAN_DISPLAY_NAMES[plan];
+  if (plan === 'admin' || plan === 'free') return name;
+  return `${name} (${source})`;
 }
 
 function sortValue(u: AdminUserStatsView, key: SortKey): number {
@@ -78,6 +96,7 @@ export function AdminUsersTable({ users }: AdminUsersTableProps): ReactElement {
           <thead>
             <tr className="border-b border-[var(--color-divider)] text-caption text-[var(--color-text-secondary)]">
               <th className="py-2 pr-2 font-semibold">User</th>
+              <th className="py-2 pr-2 font-semibold">Plan</th>
               {COLUMNS.map((col) => (
                 <th
                   key={col.key}
@@ -117,6 +136,9 @@ export function AdminUsersTable({ users }: AdminUsersTableProps): ReactElement {
                     ) : null}
                   </div>
                 </td>
+                <td className="py-2 pr-2" data-testid={`admin-user-plan-${u.did}`}>
+                  {planLabel(u.plan, u.planSource)}
+                </td>
                 <td className="py-2 pr-2">{hours(u.hoursHosted)}</td>
                 <td className="py-2 pr-2">{hours(u.hoursGuested)}</td>
                 <td className="py-2 pr-2">{hours(u.hoursListened)}</td>
@@ -130,6 +152,10 @@ export function AdminUsersTable({ users }: AdminUsersTableProps): ReactElement {
                     maxListeners={u.maxListeners}
                     maxShowMinutes={u.maxShowMinutes}
                     limitsUntil={u.limitsUntil}
+                    effectiveMaxListeners={u.effectiveMaxListeners}
+                    effectiveMaxShowMinutes={u.effectiveMaxShowMinutes}
+                    giftPlan={u.giftPlan}
+                    giftPlanUntil={u.giftPlanUntil}
                   />
                 </td>
               </tr>
@@ -157,6 +183,9 @@ export function AdminUsersTable({ users }: AdminUsersTableProps): ReactElement {
                   ) : null}
                 </div>
                 <span className="break-all text-caption text-[var(--color-text-tertiary)]">{u.did}</span>
+                <span className="text-caption text-[var(--color-text-secondary)]" data-testid={`admin-user-plan-${u.did}`}>
+                  {planLabel(u.plan, u.planSource)}
+                </span>
                 <span className="text-caption text-[var(--color-text-secondary)]">
                   joined {formatUtcDateTime(new Date(u.createdAt))}
                 </span>
@@ -191,6 +220,10 @@ export function AdminUsersTable({ users }: AdminUsersTableProps): ReactElement {
                 maxListeners={u.maxListeners}
                 maxShowMinutes={u.maxShowMinutes}
                 limitsUntil={u.limitsUntil}
+                effectiveMaxListeners={u.effectiveMaxListeners}
+                effectiveMaxShowMinutes={u.effectiveMaxShowMinutes}
+                giftPlan={u.giftPlan}
+                giftPlanUntil={u.giftPlanUntil}
               />
             </Card>
           </li>

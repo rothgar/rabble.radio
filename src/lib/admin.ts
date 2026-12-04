@@ -2,7 +2,7 @@
 //
 // Platform admin dashboard: overview counts, build version and per-user
 // ban/kick actions. Reading /admin and acting through POST /api/admin/users
-// is limited to the DIDs or handles listed in the ADMIN_DIDS environment
+// is limited to the DIDs listed in the ADMIN_DIDS environment
 // variable (comma separated) — the same allowlist shape as FEEDBACK_ADMIN_DIDS
 // and REPORT_ADMIN_DIDS (src/lib/feedback.ts, src/lib/reports.ts).
 //

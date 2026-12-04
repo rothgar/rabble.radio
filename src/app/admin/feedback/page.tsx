@@ -1,7 +1,7 @@
 // src/app/admin/feedback/page.tsx
 //
 // Reports sent from the feedback button, newest first, with the captured
-// state and environment. Only the DIDs/handles in FEEDBACK_ADMIN_DIDS can
+// state and environment. Only the DIDs in FEEDBACK_ADMIN_DIDS can
 // see it; everyone else gets a 404 so the page's existence is not leaked.
 
 import { notFound } from 'next/navigation';

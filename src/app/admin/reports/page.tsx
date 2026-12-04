@@ -1,7 +1,7 @@
 // src/app/admin/reports/page.tsx
 //
 // Reports filed by hosts against speakers, newest first. Only the
-// DIDs/handles in REPORT_ADMIN_DIDS can see it; everyone else gets a 404 so
+// DIDs in REPORT_ADMIN_DIDS can see it; everyone else gets a 404 so
 // the page's existence is not leaked.
 
 import { notFound } from 'next/navigation';

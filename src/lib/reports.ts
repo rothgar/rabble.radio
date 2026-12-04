@@ -4,7 +4,7 @@
 // behavior. Host-only and speaker-only: the API route checks the caller is
 // the space's host before calling createReport.
 //
-// Reading reports is limited to the DIDs or handles listed in the
+// Reading reports is limited to the DIDs listed in the
 // REPORT_ADMIN_DIDS environment variable (comma separated).
 
 import { prisma } from '@/lib/db';
@@ -103,7 +103,7 @@ export async function listReports(limit = 100): Promise<ReportRow[]> {
   return rows.map((r) => rowToReport(r as unknown as Record<string, unknown>));
 }
 
-/** Parse REPORT_ADMIN_DIDS (DIDs or handles, comma separated). */
+/** Parse REPORT_ADMIN_DIDS (DIDs only, comma separated). */
 export function reportAdmins(env: Record<string, string | undefined> = process.env): Set<string> {
   return didAllowlist(env.REPORT_ADMIN_DIDS);
 }

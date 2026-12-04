@@ -449,14 +449,13 @@ final class ShowModel: ObservableObject {
         setOnAir(false, reason: "duration_limit")
     }
 
-    /// Host only. Rename the show or set a description from inside the room.
-    func saveDetails(title: String, description: String) {
+    /// Host only. Rename the show from inside the room.
+    func saveDetails(title: String) {
         Task {
             do {
                 show = try await env.api.updateShow(
                     showId: showId,
-                    title: title.trimmingCharacters(in: .whitespacesAndNewlines),
-                    description: description.trimmingCharacters(in: .whitespacesAndNewlines)
+                    title: title.trimmingCharacters(in: .whitespacesAndNewlines)
                 )
             } catch {
                 update { $0.notice = error.localizedDescription }

@@ -7,6 +7,7 @@ enum Route: Hashable {
     case admin
     case about
     case search
+    case createShow
 }
 
 /// The navigation stack's path, shared so pushed screens can push further

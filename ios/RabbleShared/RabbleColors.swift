@@ -26,6 +26,10 @@ enum RabbleColors {
     static let accent2Dark = dynamic(0x9E4E00, 0xFFC185)
     static let highlight = dynamic(0xF9C74F, 0xF9C74F)     // Mustard Yellow
     static let highlightMuted = dynamic(0xF9C74F, 0xF9C74F, lightAlpha: 0.35, darkAlpha: 0.22)
+    /// Fixed teal on the mustard "Paid" tag, never flips (mirrors
+    /// --color-highlight-text and Android's highlightText token): `ink`
+    /// itself flips to cream in dark mode, which would be illegible on mustard.
+    static let highlightText = dynamic(0x073B4C, 0x073B4C)
     static let border = dynamic(0x073B4C, 0xE9F4EC)
     static let divider = dynamic(0x073B4C, 0xF1FAEE, lightAlpha: 0.18, darkAlpha: 0.18)
     static let live = dynamic(0xE32231, 0xF0515D)

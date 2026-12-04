@@ -247,6 +247,22 @@ struct SectionLabel: View {
     }
 }
 
+/// The little "Paid" badge next to a paywalled option (mirrors the web's
+/// PaidTag in CreateSpaceForm): mustard fill, a fixed teal text/glyph, a lock.
+struct PaidTag: View {
+    var body: some View {
+        HStack(spacing: 3) {
+            Image(systemName: "lock.fill")
+            Text("Paid")
+        }
+        .font(RabbleFont.style(.caption2, .semibold))
+        .foregroundStyle(RabbleColors.highlightText)
+        .padding(.horizontal, 6)
+        .padding(.vertical, 2)
+        .background(RabbleColors.highlight, in: Capsule())
+    }
+}
+
 /// Round avatar: the Bluesky picture when there is one, initials otherwise.
 struct Avatar: View {
     let name: String

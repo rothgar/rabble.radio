@@ -127,8 +127,8 @@ struct ShowView: View {
         }
         .sheet(isPresented: $model.editing) {
             if let show = model.show {
-                ShowDetailsSheet(title: show.title, description: show.description ?? "") { title, description in
-                    model.saveDetails(title: title, description: description)
+                ShowDetailsSheet(title: show.title) { title in
+                    model.saveDetails(title: title)
                 }
             }
         }
@@ -204,6 +204,12 @@ struct ShowView: View {
             hostFollowBusy: model.hostFollowBusy,
             onToggleHostFollow: { model.toggleHostFollow() }
         )
+        if model.isHostOfShow, !onAir {
+            ShowAudienceCard(show: show) { newAudience, newInvitees in
+                model.show?.audience = newAudience
+                model.show?.inviteDids = newInvitees
+            }
+        }
         if showReplay, let replay = show.replay {
             // Off air with a recording: play it instead of opening an empty stage.
             ReplayPanel(
@@ -295,9 +301,6 @@ private struct ShowHeader: View {
                     }
                 )
                 Text(show.host.label).foregroundStyle(RabbleColors.textSecondary)
-            }
-            if let description = show.description, !description.trimmingCharacters(in: .whitespaces).isEmpty {
-                Text(description)
             }
             if !show.tags.isEmpty {
                 FlowLayout(spacing: 6) { ForEach(show.tags, id: \.self) { Pill(text: Text(verbatim: $0)) } }
@@ -1064,12 +1067,10 @@ struct ReplayPanel: View {
 private struct ShowDetailsSheet: View {
     @Environment(\.dismiss) private var dismiss
     @State private var title: String
-    @State private var description: String
-    let onSave: (String, String) -> Void
+    let onSave: (String) -> Void
 
-    init(title: String, description: String, onSave: @escaping (String, String) -> Void) {
+    init(title: String, onSave: @escaping (String) -> Void) {
         _title = State(initialValue: title)
-        _description = State(initialValue: description)
         self.onSave = onSave
     }
 
@@ -1078,9 +1079,6 @@ private struct ShowDetailsSheet: View {
             Form {
                 TextField("Title", text: $title)
                     .onChange(of: title) { _, v in if v.count > 200 { title = String(v.prefix(200)) } }
-                TextField("What's the show about?", text: $description, axis: .vertical)
-                    .lineLimit(2...6)
-                    .onChange(of: description) { _, v in if v.count > 2000 { description = String(v.prefix(2000)) } }
                 Text("Topics (stations) can be set from the web for now.")
                     .font(RabbleFont.style(.caption)).foregroundStyle(RabbleColors.textTertiary)
             }
@@ -1091,10 +1089,104 @@ private struct ShowDetailsSheet: View {
             .toolbar {
                 ToolbarItem(placement: .topBarLeading) { Button("Cancel") { dismiss() } }
                 ToolbarItem(placement: .topBarTrailing) {
-                    Button("Save") { onSave(title, description) }
+                    Button("Save") { onSave(title) }
                         .disabled(title.trimmingCharacters(in: .whitespaces).isEmpty)
                 }
             }
+        }
+    }
+}
+
+/// Host-only "Who can join" card (issue #331), shown pre-air. Mirrors the web's
+/// ShowAudienceForm: every pick saves on its own (PATCH /api/spaces/[id]) so a
+/// restriction is never left unsaved when the host goes on air. A scheduled
+/// show can't be restricted, so it just says so.
+private struct ShowAudienceCard: View {
+    @EnvironmentObject private var env: AppEnvironment
+    let show: Show
+    let onSaved: (String, [Invitee]) -> Void
+
+    @State private var audience: String
+    @State private var invitees: [Invitee]
+    @State private var savedAudience: String
+    @State private var savedInvitees: [Invitee]
+    @State private var saving = false
+    @State private var error: String?
+    @State private var savedNote = false
+
+    init(show: Show, onSaved: @escaping (String, [Invitee]) -> Void) {
+        self.show = show
+        self.onSaved = onSaved
+        _audience = State(initialValue: show.audience)
+        _invitees = State(initialValue: show.inviteDids)
+        _savedAudience = State(initialValue: show.audience)
+        _savedInvitees = State(initialValue: show.inviteDids)
+    }
+
+    private var scheduled: Bool { show.status == "scheduled" }
+
+    var body: some View {
+        if scheduled {
+            VStack(alignment: .leading, spacing: 6) {
+                Text("Who can join")
+                    .font(RabbleFont.style(.subheadline, .semibold))
+                    .foregroundStyle(RabbleColors.text)
+                Text("A scheduled show is open to everyone. Start a show now to restrict who can join.")
+                    .font(RabbleFont.style(.caption))
+                    .foregroundStyle(RabbleColors.textTertiary)
+            }
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .card()
+        } else {
+            VStack(alignment: .leading, spacing: 12) {
+                AudiencePicker(
+                    audience: audience,
+                    onAudienceChange: { save($0, invitees) },
+                    invitees: invitees,
+                    onInviteesChange: { save(audience, $0) },
+                    disabled: saving,
+                    locked: !show.hostPaidFeatures
+                )
+                if let error {
+                    Text(error)
+                        .font(RabbleFont.style(.caption))
+                        .foregroundStyle(RabbleColors.liveText)
+                }
+                if savedNote {
+                    Text("Saved")
+                        .font(RabbleFont.style(.caption))
+                        .foregroundStyle(RabbleColors.successText)
+                }
+            }
+            .card()
+        }
+    }
+
+    /// Optimistically apply the change, PATCH it, and revert on failure so the
+    /// card never claims a restriction that isn't in force.
+    private func save(_ newAudience: String, _ newInvitees: [Invitee]) {
+        audience = newAudience
+        invitees = newInvitees
+        saving = true
+        error = nil
+        savedNote = false
+        Task {
+            do {
+                _ = try await env.api.setAudience(
+                    showId: show.id,
+                    audience: newAudience,
+                    inviteDids: newAudience == "invited" ? newInvitees : nil
+                )
+                savedAudience = newAudience
+                savedInvitees = newInvitees
+                savedNote = true
+                onSaved(newAudience, newInvitees)
+            } catch {
+                self.audience = savedAudience
+                self.invitees = savedInvitees
+                self.error = error.localizedDescription
+            }
+            saving = false
         }
     }
 }

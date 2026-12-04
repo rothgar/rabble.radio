@@ -1,13 +1,17 @@
 // tests/app/admin-page.test.tsx
 
 import { beforeEach, describe, expect, it, vi } from 'vitest';
-import { cleanup, render, screen } from '@testing-library/react';
+import { cleanup, render, screen, within } from '@testing-library/react';
 
 const {
   mockGetCurrentUser,
   mockGetPlatformOverview,
   mockGetPlatformActivity,
   mockListUsersForAdmin,
+  mockGetHostingLeaderboard,
+  mockGetListeningLeaderboard,
+  mockGetPlatformStatsTotals,
+  mockGetUserStatsForAdmin,
   mockIsAdmin,
   mockIsFeedbackAdmin,
   mockIsReportAdmin,
@@ -17,6 +21,10 @@ const {
   mockGetPlatformOverview: vi.fn(),
   mockGetPlatformActivity: vi.fn(),
   mockListUsersForAdmin: vi.fn(),
+  mockGetHostingLeaderboard: vi.fn(),
+  mockGetListeningLeaderboard: vi.fn(),
+  mockGetPlatformStatsTotals: vi.fn(),
+  mockGetUserStatsForAdmin: vi.fn(),
   mockIsAdmin: vi.fn(),
   mockIsFeedbackAdmin: vi.fn(),
   mockIsReportAdmin: vi.fn(),
@@ -30,7 +38,12 @@ vi.mock('@/lib/admin', () => ({
   getPlatformOverview: mockGetPlatformOverview,
   getPlatformActivity: mockGetPlatformActivity,
   listUsersForAdmin: mockListUsersForAdmin,
+  getHostingLeaderboard: mockGetHostingLeaderboard,
+  getListeningLeaderboard: mockGetListeningLeaderboard,
+  getPlatformStatsTotals: mockGetPlatformStatsTotals,
+  getUserStatsForAdmin: mockGetUserStatsForAdmin,
   isAdmin: mockIsAdmin,
+  STATS_WINDOWS: ['7d', '30d', 'all'],
 }));
 vi.mock('@/lib/feedback', () => ({ isFeedbackAdmin: mockIsFeedbackAdmin }));
 vi.mock('@/lib/reports', () => ({ isReportAdmin: mockIsReportAdmin }));
@@ -72,6 +85,15 @@ beforeEach(() => {
       listenerJoins: i,
     })),
   });
+  mockGetHostingLeaderboard.mockResolvedValue([]);
+  mockGetListeningLeaderboard.mockResolvedValue([]);
+  mockGetPlatformStatsTotals.mockResolvedValue({
+    hoursHosted: 0,
+    signedInListeningHours: 0,
+    anonymousListeningHours: 0,
+    hasParticipationData: false,
+  });
+  mockGetUserStatsForAdmin.mockResolvedValue(new Map());
 });
 
 describe('/admin', () => {
@@ -104,7 +126,7 @@ describe('/admin', () => {
     expect(table.textContent).toContain('2026-09-01');
   });
 
-  it('renders users with their ban state and actions', async () => {
+  it('renders users with their ban state, stats and actions', async () => {
     mockIsAdmin.mockReturnValue(true);
     mockListUsersForAdmin.mockResolvedValue([
       {
@@ -116,12 +138,35 @@ describe('/admin', () => {
         banReason: 'spam',
       },
     ]);
+    mockGetUserStatsForAdmin.mockResolvedValue(
+      new Map([
+        [
+          'did:plc:a',
+          {
+            hoursHosted: 3,
+            hoursGuested: 1,
+            hoursListened: 5,
+            showsHosted: 2,
+            lastActiveAt: new Date('2026-11-20T00:00:00Z'),
+          },
+        ],
+      ])
+    );
     render(await AdminPage());
-    expect(screen.getByTestId('admin-user-did:plc:a')).toBeTruthy();
-    expect(screen.getByText('@alice.test')).toBeTruthy();
-    expect(screen.getByText('banned')).toBeTruthy();
-    expect(screen.getByText(/reason: spam/)).toBeTruthy();
-    expect(screen.getByTestId('admin-actions-did:plc:a')).toBeTruthy();
+
+    // Mobile stacked list (scoped: the desktop table repeats the same data).
+    const list = within(screen.getByTestId('admin-users-list'));
+    expect(list.getByTestId('admin-user-did:plc:a')).toBeTruthy();
+    expect(list.getByText('@alice.test')).toBeTruthy();
+    expect(list.getByText('banned')).toBeTruthy();
+    expect(list.getByText(/reason: spam/)).toBeTruthy();
+    expect(list.getByTestId('admin-actions-did:plc:a')).toBeTruthy();
+    expect(list.getByText('Hosted')).toBeTruthy();
+    expect(list.getByText('3h')).toBeTruthy();
+
+    // Desktop table carries the same stats.
+    const table = within(screen.getByTestId('admin-users-table'));
+    expect(table.getByTestId('admin-user-row-did:plc:a').textContent).toContain('5h');
   });
 
   it('shows an empty state', async () => {
@@ -129,6 +174,37 @@ describe('/admin', () => {
     mockListUsersForAdmin.mockResolvedValue([]);
     render(await AdminPage());
     expect(screen.getByTestId('admin-users-empty')).toBeTruthy();
+  });
+
+  it('renders the hosting and listening leaderboards for the default window', async () => {
+    mockIsAdmin.mockReturnValue(true);
+    mockListUsersForAdmin.mockResolvedValue([]);
+    mockGetHostingLeaderboard.mockResolvedValue([
+      { did: 'did:plc:a', handle: 'alice.test', displayName: 'Alice', avatarUrl: null, bannedAt: null, hours: 4, shows: 2 },
+    ]);
+    mockGetListeningLeaderboard.mockResolvedValue([
+      { did: 'did:plc:b', handle: 'bob.test', displayName: null, avatarUrl: null, bannedAt: null, hours: 1.5, shows: 3 },
+    ]);
+    mockGetPlatformStatsTotals.mockResolvedValue({
+      hoursHosted: 10,
+      signedInListeningHours: 6,
+      anonymousListeningHours: 2,
+      hasParticipationData: true,
+    });
+
+    render(await AdminPage());
+
+    expect(screen.getByTestId('admin-leaderboard-hosting').textContent).toContain('Alice');
+    expect(screen.getByTestId('admin-leaderboard-listening').textContent).toContain('@bob.test');
+    expect(screen.getByTestId('admin-stats-totals').textContent).toContain('10h');
+  });
+
+  it('shows an explanatory empty state when there is no participation data at all', async () => {
+    mockIsAdmin.mockReturnValue(true);
+    mockListUsersForAdmin.mockResolvedValue([]);
+    render(await AdminPage());
+    expect(screen.getByTestId('admin-stats-empty')).toBeTruthy();
+    expect(screen.queryByTestId('admin-stats-totals')).toBeNull();
   });
 
   it('links to the Feedback and Reports pages near the top', async () => {

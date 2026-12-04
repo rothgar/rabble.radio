@@ -299,6 +299,12 @@ model ShowParticipation {
   /// Seconds spent on stage, accumulated when leaving the stage or the room.
   stageSeconds Int       @default(0)
   stageSince   DateTime?
+  /// Seconds spent in the room but off stage ("listening"), accumulated
+  /// the same way as stageSeconds — when stepping onto the stage or
+  /// leaving the room — so a leave-and-rejoin's away gap is never counted
+  /// (src/lib/metrics.ts, issue #477).
+  listenSeconds Int       @default(0)
+  listenSince   DateTime?
 
   session ShowSession @relation(fields: [sessionId], references: [id], onDelete: Cascade)
 

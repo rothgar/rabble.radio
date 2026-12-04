@@ -161,6 +161,8 @@ export async function endShowSession(
           leftAt: now,
           stageSeconds: p.stageSeconds + secondsBetween(p.stageSince, now),
           stageSince: null,
+          listenSeconds: p.listenSeconds + secondsBetween(p.listenSince, now),
+          listenSince: null,
         },
       });
     }
@@ -297,12 +299,18 @@ export async function recordJoin(input: JoinInput): Promise<void> {
       where: { sessionId_identity: { sessionId: session.id, identity: input.identity } },
     });
     if (existing) {
+      const finalStageSince = stage ? (existing.stageSince ?? now) : existing.stageSince;
+      const turningOnStage = finalStageSince !== null && existing.stageSince === null;
       await prisma.showParticipation.update({
         where: { id: existing.id },
         data: {
           leftAt: null,
           role: higherRole(existing.role, input.role),
-          stageSince: stage ? (existing.stageSince ?? now) : existing.stageSince,
+          stageSince: finalStageSince,
+          listenSeconds: turningOnStage
+            ? existing.listenSeconds + secondsBetween(existing.listenSince, now)
+            : existing.listenSeconds,
+          listenSince: finalStageSince ? null : (existing.listenSince ?? now),
         },
       });
     } else {
@@ -315,6 +323,7 @@ export async function recordJoin(input: JoinInput): Promise<void> {
           role: input.role,
           joinedAt: now,
           stageSince: stage ? now : null,
+          listenSince: stage ? null : now,
         },
       });
     }
@@ -346,6 +355,8 @@ export async function recordLeave(input: PresenceInput): Promise<void> {
         leftAt: now,
         stageSeconds: existing.stageSeconds + secondsBetween(existing.stageSince, now),
         stageSince: null,
+        listenSeconds: existing.listenSeconds + secondsBetween(existing.listenSince, now),
+        listenSince: null,
       },
     });
   })().catch(swallow('metrics.leave_failed', { spaceId: input.spaceId, identity: input.identity }));
@@ -375,6 +386,7 @@ export async function recordStageChange(input: StageChangeInput): Promise<void> 
           role: 'speaker',
           joinedAt: now,
           stageSince: now,
+          listenSince: null,
         },
       });
       return;
@@ -385,6 +397,8 @@ export async function recordStageChange(input: StageChangeInput): Promise<void> 
         data: {
           role: higherRole(existing.role, 'speaker'),
           stageSince: existing.stageSince ?? now,
+          listenSeconds: existing.listenSeconds + secondsBetween(existing.listenSince, now),
+          listenSince: null,
         },
       });
     } else if (existing.stageSince) {
@@ -393,6 +407,7 @@ export async function recordStageChange(input: StageChangeInput): Promise<void> 
         data: {
           stageSeconds: existing.stageSeconds + secondsBetween(existing.stageSince, now),
           stageSince: null,
+          listenSince: existing.listenSince ?? now,
         },
       });
     }

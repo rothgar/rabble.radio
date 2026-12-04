@@ -239,6 +239,283 @@ export async function getPlatformActivity(now: Date = new Date()): Promise<Platf
   };
 }
 
+// ---------------------------------------------------------------------------
+// Per-user hosting and listening stats, and leaderboards (issue #477)
+// ---------------------------------------------------------------------------
+//
+// "Hosting" hours are a user's own involvement: every second their own
+// ShowSession ran (hostDid, an open one counted up to now) plus every second
+// they spent on stage as a guest in someone else's (ShowParticipation.
+// stageSeconds, plus the live stretch while stageSince is still open). Two
+// users on the same show's stage each add their own hours, so summed across
+// users this exceeds the show's own wall-clock length; that's intentional —
+// it is a personal total, not room-time. "Listening" hours are
+// ShowParticipation.listenSeconds (plus any open listenSince stretch): time
+// in the room while off stage, accumulated the same way stageSeconds is so a
+// leave-and-rejoin's away gap is never counted (src/lib/metrics.ts).
+//
+// Anonymous identities never surface here individually — getListeningLeaderboard
+// excludes them, and getUserStatsForAdmin only ever joins against signed-in
+// User rows — but DO feed the platform-wide anonymous listening total in
+// getPlatformStatsTotals, since cost estimates need every listener counted
+// somewhere.
+
+const DAY_MS = 24 * 60 * 60 * 1000;
+
+export type StatsWindow = '7d' | '30d' | 'all';
+
+export const STATS_WINDOWS: readonly StatsWindow[] = ['7d', '30d', 'all'];
+
+/** Before the platform existed: an "all time" lower bound every row's
+ * `startedAt` always clears, so every query below can stay one unconditional
+ * range scan instead of branching its SQL text per window. */
+const EPOCH_ISO = '0000-01-01T00:00:00+00:00';
+
+function windowStartIso(window: StatsWindow, now: Date): string {
+  if (window === 'all') return EPOCH_ISO;
+  const days = window === '7d' ? 7 : 30;
+  return toSqliteIso(new Date(now.getTime() - days * DAY_MS));
+}
+
+export interface StatsLeaderboardRow {
+  did: string;
+  handle: string;
+  displayName: string | null;
+  avatarUrl: string | null;
+  bannedAt: Date | null;
+  hours: number;
+  shows: number;
+}
+
+async function joinUserProfiles(
+  rows: { did: string; seconds: unknown; shows: unknown }[]
+): Promise<StatsLeaderboardRow[]> {
+  if (rows.length === 0) return [];
+  const users = await prisma.user.findMany({
+    where: { did: { in: rows.map((r) => r.did) } },
+    select: { did: true, handle: true, displayName: true, avatarUrl: true, bannedAt: true },
+  });
+  const byDid = new Map(users.map((u) => [u.did, u]));
+  return rows.map((r) => {
+    const u = byDid.get(r.did);
+    return {
+      did: r.did,
+      handle: u?.handle ?? '',
+      displayName: u?.displayName ?? null,
+      avatarUrl: u?.avatarUrl ?? null,
+      bannedAt: u?.bannedAt ?? null,
+      hours: Math.round((toNumber(r.seconds) / 3600) * 10) / 10,
+      shows: toNumber(r.shows),
+    };
+  });
+}
+
+/**
+ * Top hosts by hours (own shows, up to `now` for an open one, plus guest
+ * stage time elsewhere) within `window`. "Shows" counts only sessions they
+ * hosted, matching the "shows hosted" column in `getUserStatsForAdmin`.
+ */
+export async function getHostingLeaderboard(
+  window: StatsWindow,
+  now: Date = new Date(),
+  limit = 10
+): Promise<StatsLeaderboardRow[]> {
+  const nowIso = toSqliteIso(now);
+  const startIso = windowStartIso(window, now);
+  const take = Math.min(Math.max(limit, 1), 100);
+
+  const rows = await prisma.$queryRaw<{ did: string; seconds: unknown; shows: unknown }[]>`
+    SELECT did, SUM(seconds) AS seconds, SUM(shows) AS shows FROM (
+      SELECT "hostDid" AS did,
+        SUM(CASE WHEN "endedAt" IS NULL
+          THEN CAST((julianday(${nowIso}) - julianday("startedAt")) * 86400 AS INTEGER)
+          ELSE "durationSeconds" END) AS seconds,
+        COUNT(*) AS shows
+      FROM "ShowSession"
+      WHERE "startedAt" >= ${startIso} AND "startedAt" < ${nowIso}
+      GROUP BY "hostDid"
+      UNION ALL
+      SELECT p."identity" AS did,
+        SUM(p."stageSeconds" + CASE WHEN p."stageSince" IS NOT NULL
+          THEN CAST((julianday(${nowIso}) - julianday(p."stageSince")) * 86400 AS INTEGER)
+          ELSE 0 END) AS seconds,
+        0 AS shows
+      FROM "ShowParticipation" p
+      JOIN "ShowSession" s ON s."id" = p."sessionId"
+      WHERE s."hostDid" != p."identity" AND p."role" != 'listener'
+        AND s."startedAt" >= ${startIso} AND s."startedAt" < ${nowIso}
+      GROUP BY p."identity"
+    )
+    GROUP BY did
+    ORDER BY seconds DESC
+    LIMIT ${take}
+  `;
+  return joinUserProfiles(rows);
+}
+
+/**
+ * Top listeners by hours in the room off stage (`listenSeconds`, plus a
+ * still-open stretch) within `window`. Anonymous identities never appear
+ * here (issue #477) — their total is in `getPlatformStatsTotals` instead.
+ */
+export async function getListeningLeaderboard(
+  window: StatsWindow,
+  now: Date = new Date(),
+  limit = 10
+): Promise<StatsLeaderboardRow[]> {
+  const nowIso = toSqliteIso(now);
+  const startIso = windowStartIso(window, now);
+  const take = Math.min(Math.max(limit, 1), 100);
+
+  const rows = await prisma.$queryRaw<{ did: string; seconds: unknown; shows: unknown }[]>`
+    SELECT p."identity" AS did,
+      SUM(p."listenSeconds" + CASE WHEN p."listenSince" IS NOT NULL
+        THEN CAST((julianday(${nowIso}) - julianday(p."listenSince")) * 86400 AS INTEGER)
+        ELSE 0 END) AS seconds,
+      COUNT(*) AS shows
+    FROM "ShowParticipation" p
+    JOIN "ShowSession" s ON s."id" = p."sessionId"
+    WHERE s."hostDid" != p."identity" AND p."anonymous" = 0
+      AND s."startedAt" >= ${startIso} AND s."startedAt" < ${nowIso}
+    GROUP BY p."identity"
+    ORDER BY seconds DESC
+    LIMIT ${take}
+  `;
+  return joinUserProfiles(rows);
+}
+
+export interface PlatformStatsTotals {
+  hoursHosted: number;
+  signedInListeningHours: number;
+  anonymousListeningHours: number;
+  /** False when `ShowParticipation` has no rows at all — the LiveKit webhook
+   * (src/app/api/livekit/webhook/route.ts) isn't configured on every
+   * project, so zero here means "no data", not "nobody listened". */
+  hasParticipationData: boolean;
+}
+
+export async function getPlatformStatsTotals(
+  window: StatsWindow,
+  now: Date = new Date()
+): Promise<PlatformStatsTotals> {
+  const nowIso = toSqliteIso(now);
+  const startIso = windowStartIso(window, now);
+
+  const [[hostedRow], [listenRow], [presenceRow]] = await Promise.all([
+    prisma.$queryRaw<{ seconds: unknown }[]>`
+      SELECT COALESCE(SUM(CASE WHEN "endedAt" IS NULL
+        THEN CAST((julianday(${nowIso}) - julianday("startedAt")) * 86400 AS INTEGER)
+        ELSE "durationSeconds" END), 0) AS seconds
+      FROM "ShowSession"
+      WHERE "startedAt" >= ${startIso} AND "startedAt" < ${nowIso}
+    `,
+    prisma.$queryRaw<{ signedIn: unknown; anon: unknown }[]>`
+      SELECT
+        COALESCE(SUM(CASE WHEN p."anonymous" = 0 THEN p."listenSeconds" + CASE WHEN p."listenSince" IS NOT NULL
+          THEN CAST((julianday(${nowIso}) - julianday(p."listenSince")) * 86400 AS INTEGER) ELSE 0 END
+          ELSE 0 END), 0) AS signedIn,
+        COALESCE(SUM(CASE WHEN p."anonymous" = 1 THEN p."listenSeconds" + CASE WHEN p."listenSince" IS NOT NULL
+          THEN CAST((julianday(${nowIso}) - julianday(p."listenSince")) * 86400 AS INTEGER) ELSE 0 END
+          ELSE 0 END), 0) AS anon
+      FROM "ShowParticipation" p
+      JOIN "ShowSession" s ON s."id" = p."sessionId"
+      WHERE s."hostDid" != p."identity" AND s."startedAt" >= ${startIso} AND s."startedAt" < ${nowIso}
+    `,
+    prisma.$queryRaw<{ hasRows: unknown }[]>`SELECT EXISTS(SELECT 1 FROM "ShowParticipation") AS hasRows`,
+  ]);
+
+  return {
+    hoursHosted: Math.round((toNumber(hostedRow?.seconds) / 3600) * 10) / 10,
+    signedInListeningHours: Math.round((toNumber(listenRow?.signedIn) / 3600) * 10) / 10,
+    anonymousListeningHours: Math.round((toNumber(listenRow?.anon) / 3600) * 10) / 10,
+    hasParticipationData: toNumber(presenceRow?.hasRows) > 0,
+  };
+}
+
+export interface AdminUserStatsRow {
+  hoursHosted: number;
+  hoursGuested: number;
+  hoursListened: number;
+  showsHosted: number;
+  lastActiveAt: Date | null;
+}
+
+/**
+ * All-time per-user totals backing the admin users table's extra columns
+ * (issue #477), keyed by DID. One query, aggregated in SQL across every
+ * user, rather than one round trip per row.
+ */
+export async function getUserStatsForAdmin(now: Date = new Date()): Promise<Map<string, AdminUserStatsRow>> {
+  const nowIso = toSqliteIso(now);
+
+  const rows = await prisma.$queryRaw<
+    {
+      did: string;
+      hostedSeconds: unknown;
+      showsHosted: unknown;
+      guestSeconds: unknown;
+      listenedSeconds: unknown;
+      lastActiveAt: string | null;
+    }[]
+  >`
+    SELECT
+      u."did" AS did,
+      COALESCE(hosted.seconds, 0) AS hostedSeconds,
+      COALESCE(hosted.shows, 0) AS showsHosted,
+      COALESCE(guested.seconds, 0) AS guestSeconds,
+      COALESCE(listened.seconds, 0) AS listenedSeconds,
+      lastActive.lastActiveAt AS lastActiveAt
+    FROM "User" u
+    LEFT JOIN (
+      SELECT "hostDid" AS did,
+        SUM(CASE WHEN "endedAt" IS NULL
+          THEN CAST((julianday(${nowIso}) - julianday("startedAt")) * 86400 AS INTEGER)
+          ELSE "durationSeconds" END) AS seconds,
+        COUNT(*) AS shows
+      FROM "ShowSession"
+      GROUP BY "hostDid"
+    ) hosted ON hosted.did = u."did"
+    LEFT JOIN (
+      SELECT p."identity" AS did,
+        SUM(p."stageSeconds" + CASE WHEN p."stageSince" IS NOT NULL
+          THEN CAST((julianday(${nowIso}) - julianday(p."stageSince")) * 86400 AS INTEGER)
+          ELSE 0 END) AS seconds
+      FROM "ShowParticipation" p
+      JOIN "ShowSession" s ON s."id" = p."sessionId"
+      WHERE s."hostDid" != p."identity" AND p."role" != 'listener'
+      GROUP BY p."identity"
+    ) guested ON guested.did = u."did"
+    LEFT JOIN (
+      SELECT p."identity" AS did,
+        SUM(p."listenSeconds" + CASE WHEN p."listenSince" IS NOT NULL
+          THEN CAST((julianday(${nowIso}) - julianday(p."listenSince")) * 86400 AS INTEGER)
+          ELSE 0 END) AS seconds
+      FROM "ShowParticipation" p
+      JOIN "ShowSession" s ON s."id" = p."sessionId"
+      WHERE s."hostDid" != p."identity"
+      GROUP BY p."identity"
+    ) listened ON listened.did = u."did"
+    LEFT JOIN (
+      SELECT "identity" AS did, MAX("joinedAt") AS lastActiveAt
+      FROM "ShowParticipation"
+      GROUP BY "identity"
+    ) lastActive ON lastActive.did = u."did"
+  `;
+
+  return new Map(
+    rows.map((r) => [
+      r.did,
+      {
+        hoursHosted: Math.round((toNumber(r.hostedSeconds) / 3600) * 10) / 10,
+        hoursGuested: Math.round((toNumber(r.guestSeconds) / 3600) * 10) / 10,
+        hoursListened: Math.round((toNumber(r.listenedSeconds) / 3600) * 10) / 10,
+        showsHosted: toNumber(r.showsHosted),
+        lastActiveAt: r.lastActiveAt ? new Date(r.lastActiveAt) : null,
+      },
+    ])
+  );
+}
+
 export interface AdminUserRow {
   did: string;
   handle: string;

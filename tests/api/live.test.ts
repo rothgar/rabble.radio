@@ -52,6 +52,7 @@ const {
   mockWeeklyShowUsage,
   mockClaimWeeklyShowSlot,
   mockGetRoomListenerIdentities,
+  mockGetRoomSpeakerIdentities,
 } = vi.hoisted(() => ({
   mockGetCurrentUser: vi.fn(),
   mockResolveSpaceForUser: vi.fn(),
@@ -73,6 +74,7 @@ const {
   mockWeeklyShowUsage: vi.fn(),
   mockClaimWeeklyShowSlot: vi.fn(),
   mockGetRoomListenerIdentities: vi.fn(async () => [] as string[]),
+  mockGetRoomSpeakerIdentities: vi.fn(async () => [] as string[]),
 }));
 
 vi.mock('@/lib/paid-features', () => ({
@@ -97,6 +99,7 @@ vi.mock('@/lib/livekit', () => ({
   setAudienceSubscriptions: mockSetAudienceSubscriptions,
   broadcastRoomData: mockBroadcastRoomData,
   getRoomListenerIdentities: mockGetRoomListenerIdentities,
+  getRoomSpeakerIdentities: mockGetRoomSpeakerIdentities,
 }));
 
 vi.mock('@/lib/recording', () => ({
@@ -317,6 +320,51 @@ describe('POST /api/spaces/[id]/live', () => {
     expect(mockGetRoomListenerIdentities).toHaveBeenCalledWith('space-sp1');
     expect(recordJoin).toHaveBeenCalledWith({ spaceId: 'sp1', identity: 'did:plc:early1', role: 'listener' });
     expect(recordJoin).toHaveBeenCalledWith({ spaceId: 'sp1', identity: 'anon:early2', role: 'listener' });
+  });
+
+  it('start: backfills recordJoin for stage speakers already in the room from the pre-show hold (issue #539)', async () => {
+    mockGetCurrentUser.mockResolvedValueOnce({
+      did: 'did:plc:host123',
+      handle: 'alice.bsky.social',
+    });
+    mockResolveSpaceForUser.mockResolvedValueOnce({
+      space: makeSpace({ isLive: false }),
+      isHost: true,
+    });
+    mockSetSpaceLive.mockResolvedValueOnce(makeSpace({ isLive: true }));
+    mockPublishLiveStatus.mockResolvedValueOnce({ ok: true, uri: 'at://x', record: {} });
+    mockGetRoomListenerIdentities.mockResolvedValueOnce(['anon:early2']);
+    mockGetRoomSpeakerIdentities.mockResolvedValueOnce(['did:plc:cohost1']);
+
+    const { POST } = await import('@/app/api/spaces/[id]/live/route');
+    const res = await POST(makeRequest({ action: 'start' }), {
+      params: Promise.resolve({ id: 'sp1' }),
+    });
+    expect(res.status).toBe(200);
+    expect(mockGetRoomSpeakerIdentities).toHaveBeenCalledWith('space-sp1');
+    expect(recordJoin).toHaveBeenCalledWith({ spaceId: 'sp1', identity: 'did:plc:cohost1', role: 'speaker' });
+  });
+
+  it('start: backfills recordJoin with role host for the host themself already in the room (issue #539)', async () => {
+    mockGetCurrentUser.mockResolvedValueOnce({
+      did: 'did:plc:host123',
+      handle: 'alice.bsky.social',
+    });
+    mockResolveSpaceForUser.mockResolvedValueOnce({
+      space: makeSpace({ isLive: false }),
+      isHost: true,
+    });
+    mockSetSpaceLive.mockResolvedValueOnce(makeSpace({ isLive: true }));
+    mockPublishLiveStatus.mockResolvedValueOnce({ ok: true, uri: 'at://x', record: {} });
+    mockGetRoomSpeakerIdentities.mockResolvedValueOnce(['did:plc:host123', 'did:plc:cohost1']);
+
+    const { POST } = await import('@/app/api/spaces/[id]/live/route');
+    const res = await POST(makeRequest({ action: 'start' }), {
+      params: Promise.resolve({ id: 'sp1' }),
+    });
+    expect(res.status).toBe(200);
+    expect(recordJoin).toHaveBeenCalledWith({ spaceId: 'sp1', identity: 'did:plc:host123', role: 'host' });
+    expect(recordJoin).toHaveBeenCalledWith({ spaceId: 'sp1', identity: 'did:plc:cohost1', role: 'speaker' });
   });
 
   it('start: on-air broadcast carries the fresh endsAt so staying listeners refresh their countdown (issue #503)', async () => {

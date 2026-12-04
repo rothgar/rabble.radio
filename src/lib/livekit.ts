@@ -392,6 +392,30 @@ export async function getRoomListenerIdentities(roomName: string): Promise<strin
 }
 
 /**
+ * Identities currently on stage (publish rights) — the host and any
+ * speakers, used by `action: 'start'` (issue #539) to backfill
+ * `ShowParticipation` for stage participants who joined during the
+ * pre-show hold, same reasoning as `getRoomListenerIdentities` (issue
+ * #480) for the audience. A participant whose permission is missing or
+ * not yet synced is left out, not treated as a speaker.
+ */
+export async function getRoomSpeakerIdentities(roomName: string): Promise<string[] | null> {
+  try {
+    const client = getLiveKitClient();
+    const rooms = await client.listRooms([roomName]);
+    if (!rooms.some((r) => r.name === roomName)) return [];
+    const participants = await client.listParticipants(roomName);
+    return participants
+      .filter((p) => (p.permission as { canPublish?: boolean } | undefined)?.canPublish === true)
+      .map((p) => p.identity);
+  } catch (err) {
+    if (isRoomNotFound(err)) return [];
+    logger.warn('livekit.speaker_identities.failed', { roomName, err: serializeError(err) });
+    return null;
+  }
+}
+
+/**
  * Listener count plus whether `identity` already holds a presence in the
  * room, in one LiveKit call — used by the join route's listener cap
  * (issue #476): a reconnecting listener is always readmitted regardless of

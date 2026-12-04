@@ -110,6 +110,7 @@ vi.mock('@/lib/livekit', () => ({
   setAudienceSubscriptions: mockSetAudienceSubscriptions,
   broadcastRoomData: mockBroadcastRoomData,
   getRoomListenerIdentities: vi.fn(async () => [] as string[]),
+  getRoomSpeakerIdentities: vi.fn(async () => [] as string[]),
 }));
 
 vi.mock('@/lib/recording', () => ({

@@ -13,7 +13,6 @@ const m = vi.hoisted(() => {
     sessionCreate: marker('showSession.create'),
     sessionUpdate: marker('showSession.update'),
     sessionFindMany: vi.fn(),
-    airingCreate: marker('showAiring.create'),
     partFindUnique: vi.fn(),
     partCreate: marker('showParticipation.create'),
     partUpdate: marker('showParticipation.update'),
@@ -51,7 +50,6 @@ vi.mock('@/lib/db', () => ({
       update: m.sessionUpdate,
       findMany: m.sessionFindMany,
     },
-    showAiring: { create: m.airingCreate },
     showParticipation: {
       findUnique: m.partFindUnique,
       create: m.partCreate,
@@ -153,9 +151,6 @@ describe('startShowSession', () => {
     const s = await startShowSession({ spaceId: 'sp1', hostDid: 'did:plc:host', tags: ['Music'] });
     expect(s?.id).toBe('sess1');
     expect(m.sessionCreate).not.toHaveBeenCalled();
-    // Resuming an already-open session must never cost the weekly allowance
-    // a second time (issue #479): no fresh ShowAiring row.
-    expect(m.airingCreate).not.toHaveBeenCalled();
   });
 
   it('creates a session with a snapshot of the tags', async () => {
@@ -169,14 +164,6 @@ describe('startShowSession', () => {
         startedAt: T0,
       },
       include: { tags: { select: { tag: true } } },
-    });
-  });
-
-  it('writes a ShowAiring row on a fresh start (issue #479: counted for the weekly allowance, and survives the Space being deleted since it has no relation to it)', async () => {
-    m.sessionFindFirst.mockResolvedValueOnce(null);
-    await startShowSession({ spaceId: 'sp1', hostDid: 'did:plc:host', tags: ['Music'], now: T0 });
-    expect(m.airingCreate).toHaveBeenCalledWith({
-      data: { hostDid: 'did:plc:host', spaceId: 'sp1', startedAt: T0 },
     });
   });
 

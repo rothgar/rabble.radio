@@ -12,11 +12,20 @@
 // cascade-delete with their Space) on purpose: counting ShowSession rows
 // directly let a host delete an aired show and recreate it to bypass the
 // cap entirely, since Space deletion has no check on whether the show
-// aired. Checked in POST /api/spaces/[id]/live before a new session opens;
-// read by the web UI so a host sees how many shows they have left before
-// they press Go live.
+// aired. Read by the web UI so a host sees how many shows they have left
+// before they press Go live.
+//
+// `claimWeeklyShowSlot` (issue #531) is what POST /api/spaces/[id]/live
+// calls before a new session opens, not a plain `weeklyShowUsage` read
+// followed by the insert: D1 has no multi-statement transactions (see
+// src/lib/db.ts), so two concurrent "start" requests for different shows
+// of the same host would both read `used < limit` before either insert
+// landed, both passing a host with one slot left. The count and the insert
+// are instead one SQL statement — `INSERT ... SELECT ... WHERE (count) <
+// limit` — which SQLite (and so D1) always runs as a single atomic unit,
+// closing the window a separate read and write left open.
 
-import { prisma } from '@/lib/db';
+import { prisma, toSqliteIso } from '@/lib/db';
 import { showLimitsFor } from '@/lib/show-limits';
 
 const WEEK_MS = 7 * 24 * 60 * 60 * 1000;
@@ -59,6 +68,53 @@ export async function weeklyShowUsage(
 /** Whether `usage` is at or over its limit; always false when unlimited. */
 export function atWeeklyShowLimit(usage: Pick<WeeklyShowUsage, 'limit' | 'used'>): boolean {
   return usage.limit !== null && usage.used >= usage.limit;
+}
+
+/**
+ * Claim one of the host's weekly show slots for a fresh go-live, writing the
+ * `ShowAiring` row that counts it. Returns whether the claim succeeded —
+ * `false` means the host was already at their plan's limit and no row was
+ * written.
+ *
+ * Unlimited plans (`maxShowsPerWeek` null) always claim: there's no cap to
+ * race against, so the row is just inserted.
+ *
+ * A capped plan claims through one `INSERT ... SELECT ... WHERE` statement
+ * that counts the host's `ShowAiring` rows in the window and the insert in
+ * the same statement, so two concurrent claims for the same host can never
+ * both read the count as under the limit before either writes: SQLite (and
+ * so D1) runs one statement as one atomic unit, where a separate count-then-
+ * create would leave a window for both to pass.
+ */
+export async function claimWeeklyShowSlot(
+  hostDid: string,
+  spaceId: string,
+  now: Date = new Date()
+): Promise<boolean> {
+  const limits = await showLimitsFor(hostDid, now);
+  if (limits.maxShowsPerWeek === null) {
+    await prisma.showAiring.create({ data: { hostDid, spaceId, startedAt: now } });
+    return true;
+  }
+
+  const windowStart = new Date(now.getTime() - WEEK_MS);
+  // randomUUID is available in Node 19+ and the runtime we target (src/lib/logger.ts does the same fallback).
+  const id = globalThis.crypto?.randomUUID?.() ?? Math.random().toString(36).slice(2);
+  // Both bounds go through toSqliteIso, not a raw Date: Prisma/D1 stores
+  // DateTime as text in that exact format (src/lib/db.ts), and a raw-SQL
+  // comparison or insert against the column has to match it — a bound Date
+  // isn't guaranteed to serialize the same way, which would both mis-count
+  // the window and leave this row's own startedAt in a different format
+  // than one written through `prisma.showAiring.create`.
+  const inserted = await prisma.$executeRaw`
+    INSERT INTO "ShowAiring" ("id", "hostDid", "spaceId", "startedAt")
+    SELECT ${id}, ${hostDid}, ${spaceId}, ${toSqliteIso(now)}
+    WHERE (
+      SELECT COUNT(*) FROM "ShowAiring"
+      WHERE "hostDid" = ${hostDid} AND "startedAt" >= ${toSqliteIso(windowStart)}
+    ) < ${limits.maxShowsPerWeek}
+  `;
+  return inserted > 0;
 }
 
 // Pinned locale and zone, spelled out, so the message reads the same,

@@ -96,11 +96,10 @@ export interface StartShowSessionInput {
  * Open a session for a Space going live. Idempotent: an already-open session
  * is returned untouched so a double "start" never splits one show in two.
  *
- * Also writes a ShowAiring row (issue #479), but only on a genuinely fresh
- * start: it has no relation to Space or ShowSession, so it survives either
- * being deleted afterward — unlike counting ShowSession rows directly, which
- * a delete-and-recreate cycle could use to bypass the weekly show allowance
- * (src/lib/weekly-show-limit.ts).
+ * The weekly show allowance (issue #479, #531) is claimed by the caller
+ * before this runs (`claimWeeklyShowSlot`, src/lib/weekly-show-limit.ts),
+ * not here: that claim has to happen atomically with the allowance count,
+ * which this function's own read-then-write of ShowSession isn't.
  */
 export async function startShowSession(
   input: StartShowSessionInput
@@ -117,9 +116,6 @@ export async function startShowSession(
         startedAt: now,
       },
       include: sessionInclude,
-    });
-    await prisma.showAiring.create({
-      data: { hostDid: input.hostDid, spaceId: input.spaceId, startedAt: now },
     });
     return flattenSession(created);
   })().catch(swallow('metrics.session.start_failed', { spaceId: input.spaceId }));

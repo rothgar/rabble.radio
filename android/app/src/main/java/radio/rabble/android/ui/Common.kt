@@ -46,6 +46,7 @@ import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.drawscope.scale
 import androidx.compose.ui.graphics.vector.PathParser
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.clearAndSetSemantics
@@ -340,12 +341,12 @@ fun ShowCard(show: Show, api: RabbleApi, signedIn: Boolean, viewerDid: String?, 
             Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
                 Text(stringResource(R.string.count_audience, show.audienceCount), color = RabbleColors.TextSecondary, style = MaterialTheme.typography.labelSmall)
                 Text(
-                    "${show.hostsCount} ${if (show.hostsCount == 1) stringResource(R.string.unit_host_singular) else stringResource(R.string.unit_host_plural)}",
+                    pluralStringResource(R.plurals.host_count, show.hostsCount, show.hostsCount),
                     color = RabbleColors.TextSecondary,
                     style = MaterialTheme.typography.labelSmall,
                 )
                 Text(
-                    "${show.shareCount} ${if (show.shareCount == 1) stringResource(R.string.unit_share_singular) else stringResource(R.string.unit_share_plural)}",
+                    pluralStringResource(R.plurals.share_count, show.shareCount, show.shareCount),
                     color = RabbleColors.TextSecondary,
                     style = MaterialTheme.typography.labelSmall,
                 )

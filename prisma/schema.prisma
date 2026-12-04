@@ -582,3 +582,14 @@ model BlockCache {
   count     Int      @default(0)
   fetchedAt DateTime @default(now())
 }
+
+/// Cached follower/follows counts from `app.bsky.actor.getProfile`, refreshed
+/// at most once an hour (src/lib/host-eligibility.ts). Backs the host
+/// eligibility check (issue #475): a host needs at least 100 followers and
+/// 20 follows on Bluesky.
+model ProfileCountCache {
+  did            String   @id
+  followersCount Int      @default(0)
+  followsCount   Int      @default(0)
+  fetchedAt      DateTime @default(now())
+}

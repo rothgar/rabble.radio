@@ -45,6 +45,12 @@ import { endShowSession, startShowSession } from '@/lib/metrics';
 import { pushHostFollowersOnAir, pushRemindersOnAir, pushShowFollowersOnAir } from '@/lib/push';
 import { endLiveShow } from '@/lib/live';
 import { isRestrictedAudience, SPACE_AUDIENCE } from '@/lib/audience';
+import {
+  checkHostEligibility,
+  hostIneligibleMessage,
+  MIN_FOLLOWERS,
+  MIN_FOLLOWS,
+} from '@/lib/host-eligibility';
 
 export const dynamic = 'force-dynamic';
 export const runtime = 'nodejs';
@@ -102,6 +108,26 @@ export async function POST(
 
   try {
     if (action === 'start') {
+      // Host eligibility (issue #475), re-checked here so a scheduled show
+      // from an account that no longer qualifies can't air. Fails open: the
+      // host already passed this check once to create the show, so a
+      // lookup failure with no cache to fall back on doesn't block it.
+      const eligibility = await checkHostEligibility(user, { failOpen: true });
+      if (!eligibility.eligible) {
+        return jsonError(
+          403,
+          'host_ineligible',
+          hostIneligibleMessage(eligibility),
+          {
+            ok: false,
+            followers: eligibility.followers,
+            follows: eligibility.follows,
+            minFollowers: MIN_FOLLOWERS,
+            minFollows: MIN_FOLLOWS,
+          }
+        );
+      }
+
       const updated = await setSpaceLive(space.id, true);
       await startShowSession({
         spaceId: space.id,

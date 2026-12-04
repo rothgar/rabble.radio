@@ -38,6 +38,7 @@ const {
   mockSetShowInvites,
   mockListShowInvites,
   mockCanJoinRestrictedSpace,
+  mockCheckHostEligibility,
 } = vi.hoisted(() => ({
   mockCreateSpace: vi.fn(),
   mockGetSpaces: vi.fn(),
@@ -76,6 +77,7 @@ const {
   mockSetShowInvites: vi.fn(),
   mockListShowInvites: vi.fn(async (): Promise<Array<{ did: string; handle: string | null }>> => []),
   mockCanJoinRestrictedSpace: vi.fn(async () => false),
+  mockCheckHostEligibility: vi.fn(),
 }));
 
 vi.mock('@/lib/audience', () => ({
@@ -128,6 +130,14 @@ vi.mock('@/lib/db', () => ({
 
 vi.mock('@/lib/admin', () => ({
   isAdmin: mockIsAdmin,
+}));
+
+vi.mock('@/lib/host-eligibility', () => ({
+  checkHostEligibility: mockCheckHostEligibility,
+  hostIneligibleMessage: (e: { followers: number; follows: number }) =>
+    `Hosting needs 100 followers and 20 follows on Bluesky; you have ${e.followers} and ${e.follows}.`,
+  MIN_FOLLOWERS: 100,
+  MIN_FOLLOWS: 20,
 }));
 
 vi.mock('@/lib/system-host', () => ({
@@ -237,6 +247,8 @@ beforeEach(() => {
   // Default: a non-admin caller well under the per-hour create limit.
   mockIsAdmin.mockReturnValue(false);
   mockSpaceCount.mockResolvedValue(0);
+  // Default: an established account that clears the host eligibility bar (issue #475).
+  mockCheckHostEligibility.mockResolvedValue({ eligible: true, followers: 500, follows: 500 });
 });
 
 describe('GET /api/spaces', () => {
@@ -1190,6 +1202,93 @@ describe('POST /api/spaces', () => {
       expect(res.status).toBe(201);
       expect(mockSpaceCount).not.toHaveBeenCalled();
       expect(mockCreateSpace).not.toHaveBeenCalled();
+    });
+  });
+
+  describe('host eligibility (issue #475)', () => {
+    beforeEach(() => {
+      mockGetCurrentUser.mockResolvedValue({
+        did: 'did:plc:host123',
+        handle: 'alice.bsky.social',
+      });
+    });
+
+    it('refuses a non-admin below the thresholds with 403 host_ineligible', async () => {
+      mockCheckHostEligibility.mockResolvedValueOnce({ eligible: false, followers: 42, follows: 18 });
+
+      const { POST } = await import('@/app/api/spaces/route');
+      const req = new NextRequest('http://localhost/api/spaces', {
+        method: 'POST',
+        headers: { 'content-type': 'application/json' },
+        body: JSON.stringify({ title: 'Not allowed' }),
+      });
+      const res = await POST(req);
+      expect(res.status).toBe(403);
+      const body = await res.json();
+      expect(body.error).toBe('host_ineligible');
+      expect(body.followers).toBe(42);
+      expect(body.follows).toBe(18);
+      expect(body.minFollowers).toBe(100);
+      expect(body.minFollows).toBe(20);
+      expect(body.message).toBe(
+        'Hosting needs 100 followers and 20 follows on Bluesky; you have 42 and 18.'
+      );
+      expect(mockCreateSpace).not.toHaveBeenCalled();
+    });
+
+    it('marks the 403 body "unknown" when the refusal came from a failed lookup, not real counts', async () => {
+      mockCheckHostEligibility.mockResolvedValueOnce({
+        eligible: false,
+        followers: 0,
+        follows: 0,
+        unknown: true,
+      });
+
+      const { POST } = await import('@/app/api/spaces/route');
+      const req = new NextRequest('http://localhost/api/spaces', {
+        method: 'POST',
+        headers: { 'content-type': 'application/json' },
+        body: JSON.stringify({ title: 'Not allowed' }),
+      });
+      const res = await POST(req);
+      expect(res.status).toBe(403);
+      const body = await res.json();
+      expect(body.unknown).toBe(true);
+      expect(mockCreateSpace).not.toHaveBeenCalled();
+    });
+
+    it('creates the space for an eligible host', async () => {
+      mockCheckHostEligibility.mockResolvedValueOnce({ eligible: true, followers: 150, follows: 40 });
+      // Pin this explicitly: an earlier describe block's `mockResolvedValueOnce`
+      // on the admin's never-taken count branch can otherwise leak into
+      // whichever later test is first to actually call prisma.space.count.
+      mockSpaceCount.mockReset().mockResolvedValue(0);
+      mockCreateSpace.mockResolvedValueOnce(makeSpaceRow({ title: 'Allowed' }));
+
+      const { POST } = await import('@/app/api/spaces/route');
+      const req = new NextRequest('http://localhost/api/spaces', {
+        method: 'POST',
+        headers: { 'content-type': 'application/json' },
+        body: JSON.stringify({ title: 'Allowed' }),
+      });
+      const res = await POST(req);
+      expect(res.status).toBe(201);
+    });
+
+    it('does not gate the admin-only hostless flow on the caller eligibility check', async () => {
+      mockIsAdmin.mockReturnValue(true);
+      mockEnsureSystemHostUser.mockResolvedValueOnce(undefined);
+      mockCreateSpace.mockResolvedValueOnce(makeSpaceRow({ title: 'Placeholder', hostId: 'did:rabble:system' }));
+
+      const { POST } = await import('@/app/api/spaces/route');
+      const req = new NextRequest('http://localhost/api/spaces', {
+        method: 'POST',
+        headers: { 'content-type': 'application/json' },
+        body: JSON.stringify({ title: 'Placeholder', hostless: true }),
+      });
+      const res = await POST(req);
+      expect(res.status).toBe(201);
+      expect(mockCheckHostEligibility).not.toHaveBeenCalled();
     });
   });
 });

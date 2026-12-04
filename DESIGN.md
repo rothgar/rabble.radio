@@ -468,6 +468,20 @@ out. Keep line length under about 70 characters; the content column is
 desktop. Headlines are set as one piece: never italicise or recolour a
 single word for emphasis.
 
+### Japanese (日本語)
+
+Neither Fraunces nor Inter has Japanese glyphs, and the brand doesn't ship
+a Japanese display/body pair of its own, so both font stacks name the
+visitor's own platform font — Hiragino Sans (macOS/iOS), Yu Gothic
+(Windows) and Noto Sans JP as the last resort — right after the Latin
+webfont, instead of a hosted Japanese font file. A browser only reaches
+past Inter/Fraunces for the glyphs they're missing, so this costs nothing
+for an English visitor and needs no separate font download for a Japanese
+one either. `line-break: strict` and `word-break: auto-phrase` (`globals.css`)
+keep Japanese text from breaking right after an opening bracket or
+mid-phrase. This is a stand-in, not a chosen Japanese typeface: picking one
+is a follow-up once a Japanese presence is worth the investment.
+
 ## Layout
 
 A 4px grid; every spacing value is a multiple of four. The `spacing` tokens

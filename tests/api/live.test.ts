@@ -8,8 +8,9 @@ import { describe, it, expect, vi, beforeEach } from 'vitest';
 // The modules under test pull in @/lib/db transitively; stub it so no real
 // PrismaClient is constructed (its engine load rejects asynchronously).
 vi.mock('@/lib/metrics', () => ({
-  startShowSession: vi.fn(async () => undefined),
+  startShowSession: vi.fn(async () => ({ session: undefined, created: true })),
   endShowSession: vi.fn(async () => undefined),
+  discardShowSession: mockDiscardShowSession,
   getOpenSession: mockGetOpenSession,
   recordJoin: vi.fn(async () => undefined),
   recordLeave: vi.fn(async () => undefined),
@@ -49,6 +50,7 @@ const {
   mockCheckHostEligibility,
   mockCanUsePaidFeatures,
   mockGetOpenSession,
+  mockDiscardShowSession,
   mockWeeklyShowUsage,
   mockClaimWeeklyShowSlot,
   mockGetRoomListenerIdentities,
@@ -71,6 +73,7 @@ const {
   // Paid by default; the plan gate has its own tests below.
   mockCanUsePaidFeatures: vi.fn(async () => true),
   mockGetOpenSession: vi.fn(),
+  mockDiscardShowSession: vi.fn(async () => undefined),
   mockWeeklyShowUsage: vi.fn(),
   mockClaimWeeklyShowSlot: vi.fn(),
   mockGetRoomListenerIdentities: vi.fn(async () => [] as string[]),
@@ -168,8 +171,16 @@ beforeEach(() => {
   mockCheckHostEligibility.mockResolvedValue({ eligible: true, followers: 500, follows: 500 });
   mockCanUsePaidFeatures.mockResolvedValue(true);
   mockGetOpenSession.mockResolvedValue(null);
+  mockDiscardShowSession.mockResolvedValue(undefined);
   mockWeeklyShowUsage.mockResolvedValue({ limit: null, used: 0, resetsAt: null });
   mockClaimWeeklyShowSlot.mockResolvedValue(true);
+  // A default so a rollback's second setSpaceLive call (issue #541: the
+  // weekly-claim refusal, and the pre-existing atproto-failure refusal)
+  // resolves instead of throwing when a test hasn't queued its own
+  // mockResolvedValueOnce for that call.
+  mockSetSpaceLive.mockImplementation(async (id: string, isLive: boolean) =>
+    makeSpace({ id, isLive })
+  );
 });
 
 function makeRequest(body: unknown) {
@@ -383,8 +394,9 @@ describe('POST /api/spaces/[id]/live', () => {
       record: { status: 'live' },
     });
     vi.mocked(startShowSession).mockResolvedValueOnce({
-      startedAt: new Date('2026-01-01T00:00:00.000Z'),
-    } as never);
+      session: { startedAt: new Date('2026-01-01T00:00:00.000Z') } as never,
+      created: true,
+    });
 
     const { POST } = await import('@/app/api/spaces/[id]/live/route');
     const res = await POST(makeRequest({ action: 'start' }), {
@@ -482,6 +494,45 @@ describe('POST /api/spaces/[id]/live', () => {
     expect(mockPublishLiveStatus).not.toHaveBeenCalled();
   });
 
+  it('start: refuses with 403 weekly_show_limit, and rolls back isLive and the session, when a concurrent "end" raced the open-session hint (issue #541)', async () => {
+    mockGetCurrentUser.mockResolvedValueOnce({
+      did: 'did:plc:host123',
+      handle: 'alice.bsky.social',
+    });
+    mockResolveSpaceForUser.mockResolvedValueOnce({
+      space: makeSpace({ isLive: false }),
+      isHost: true,
+    });
+    // The hint says a session is still open (so the upfront claim is
+    // skipped), but startShowSession's own write finds none and creates a
+    // fresh one — the race this issue closes. The claim attempted after
+    // that creation fails: the host is at their limit.
+    mockGetOpenSession.mockResolvedValueOnce({ id: 'stale', startedAt: new Date() });
+    vi.mocked(startShowSession).mockResolvedValueOnce({
+      session: { id: 'sess-fresh', startedAt: new Date('2026-12-04T00:00:00Z') } as never,
+      created: true,
+    });
+    mockClaimWeeklyShowSlot.mockResolvedValueOnce(false);
+    mockWeeklyShowUsage.mockResolvedValueOnce({
+      limit: 1,
+      used: 1,
+      resetsAt: '2026-12-05T00:00:00.000Z',
+    });
+
+    const { POST } = await import('@/app/api/spaces/[id]/live/route');
+    const res = await POST(makeRequest({ action: 'start' }), {
+      params: Promise.resolve({ id: 'sp1' }),
+    });
+    expect(res.status).toBe(403);
+    const body = await res.json();
+    expect(body.error).toBe('weekly_show_limit');
+    expect(mockClaimWeeklyShowSlot).toHaveBeenCalledTimes(1);
+    expect(mockDiscardShowSession).toHaveBeenCalledWith('sess-fresh');
+    expect(mockSetSpaceLive).toHaveBeenNthCalledWith(1, 'sp1', true);
+    expect(mockSetSpaceLive).toHaveBeenNthCalledWith(2, 'sp1', false);
+    expect(mockPublishLiveStatus).not.toHaveBeenCalled();
+  });
+
   it('start: re-going live in a session that is still open never checks the weekly cap', async () => {
     mockGetCurrentUser.mockResolvedValueOnce({
       did: 'did:plc:host123',
@@ -492,6 +543,10 @@ describe('POST /api/spaces/[id]/live', () => {
       isHost: true,
     });
     mockGetOpenSession.mockResolvedValueOnce({ id: 'sess1', startedAt: new Date('2026-12-04T00:00:00Z') });
+    vi.mocked(startShowSession).mockResolvedValueOnce({
+      session: { id: 'sess1', startedAt: new Date('2026-12-04T00:00:00Z') } as never,
+      created: false,
+    });
     mockSetSpaceLive.mockResolvedValueOnce(makeSpace({ isLive: true }));
     mockPublishLiveStatus.mockResolvedValueOnce({ ok: true, uri: 'at://x', record: {} });
 

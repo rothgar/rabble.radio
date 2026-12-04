@@ -92,22 +92,36 @@ export interface StartShowSessionInput {
   now?: Date;
 }
 
+export interface StartShowSessionResult {
+  /** The open session afterward: the existing one, or the one just created. */
+  session: OpenSession | undefined;
+  /**
+   * Whether this call is what created it. `false` either means an
+   * already-open session was returned untouched, or the read/write below
+   * failed (best-effort, like the rest of this file).
+   */
+  created: boolean;
+}
+
 /**
  * Open a session for a Space going live. Idempotent: an already-open session
  * is returned untouched so a double "start" never splits one show in two.
  *
- * The weekly show allowance (issue #479, #531) is claimed by the caller
- * before this runs (`claimWeeklyShowSlot`, src/lib/weekly-show-limit.ts),
- * not here: that claim has to happen atomically with the allowance count,
- * which this function's own read-then-write of ShowSession isn't.
+ * The weekly show allowance (issue #479, #531, #541) is claimed by the
+ * caller, keyed off `created`, not off a separate earlier "is one already
+ * open?" read: a concurrent "end" landing between that earlier read and this
+ * function's own write could close the session the read saw, leaving this
+ * call to create a fresh one behind a claim that had already been skipped.
+ * Tying the claim to this function's own outcome instead closes that window
+ * — whatever `created` is, it reflects the write that actually happened.
  */
 export async function startShowSession(
   input: StartShowSessionInput
-): Promise<OpenSession | undefined> {
+): Promise<StartShowSessionResult> {
   const now = input.now ?? new Date();
-  return (async () => {
+  return (async (): Promise<StartShowSessionResult> => {
     const existing = await getOpenSession(input.spaceId);
-    if (existing) return existing;
+    if (existing) return { session: existing, created: false };
     const created = await prisma.showSession.create({
       data: {
         spaceId: input.spaceId,
@@ -117,8 +131,26 @@ export async function startShowSession(
       },
       include: sessionInclude,
     });
-    return flattenSession(created);
-  })().catch(swallow('metrics.session.start_failed', { spaceId: input.spaceId }));
+    return { session: flattenSession(created), created: true };
+  })().catch((err: unknown) => {
+    swallow('metrics.session.start_failed', { spaceId: input.spaceId })(err);
+    return { session: undefined, created: false };
+  });
+}
+
+/**
+ * Undo a session `startShowSession` just reported `created: true` for, when
+ * the weekly-show claim for it (issue #541) failed: deletes the row outright
+ * rather than `endShowSession`'s roll-up, or merely closing it — the show
+ * never actually aired, so either would leave a phantom `ShowSession` with no
+ * `ShowAiring` behind it, exactly the inconsistency this issue closes.
+ */
+export async function discardShowSession(sessionId: string): Promise<void> {
+  try {
+    await prisma.showSession.delete({ where: { id: sessionId } });
+  } catch (err) {
+    swallow('metrics.session.discard_failed', { sessionId })(err);
+  }
 }
 
 export interface EndShowSessionInput {

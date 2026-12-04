@@ -67,6 +67,16 @@ const fakeDb = vi.hoisted(() => {
       else tables[table].push({ createdAt: new Date(), ...create });
       return existing ?? create;
     },
+    create: async ({ data }: { data: Row }) => {
+      const row = { createdAt: new Date(), ...data };
+      tables[table].push(row);
+      return row;
+    },
+    update: async ({ where, data }: { where: Row; data: Row }) => {
+      const existing = tables[table].find((r) => matches(r, keyOf(table, where)));
+      if (existing) Object.assign(existing, data);
+      return existing;
+    },
     findUnique: async ({ where }: { where: Row }) =>
       tables[table].find((r) => matches(r, keyOf(table, where))) ?? null,
     findMany: async ({ where }: { where: Row }) => tables[table].filter((r) => matches(r, where)),
@@ -76,8 +86,48 @@ const fakeDb = vi.hoisted(() => {
       return { count: before - tables[table].length };
     },
   });
+  // Fakes the two conditional-insert `$executeRaw` calls stage.ts uses to
+  // close the invite/accept cap race (issue #485 security audit): the count
+  // and the write must happen as one "statement" here too, or the race the
+  // production code closes would silently reopen in these tests.
+  const executeRaw = async (strings: TemplateStringsArray, ...values: unknown[]) => {
+    const sql = strings.join('?');
+    if (sql.includes('"StageSpeaker"') && !sql.includes('"StageInvite"')) {
+      const [spaceId, identity, , cap] = values as [string, string, string, number];
+      const count = tables.stageSpeaker.filter((r) => r.spaceId === spaceId).length;
+      if (count >= cap) return 0;
+      if (!tables.stageSpeaker.some((r) => r.spaceId === spaceId && r.identity === identity)) {
+        tables.stageSpeaker.push({ spaceId, identity });
+      }
+      return 1;
+    }
+    if (sql.includes('"StageInvite"')) {
+      const [spaceId, targetIdentity, hostDid, roomName, , , cap] = values as [
+        string,
+        string,
+        string,
+        string,
+        string,
+        string,
+        number,
+      ];
+      const speakerCount = tables.stageSpeaker.filter((r) => r.spaceId === spaceId).length;
+      const inviteCount = tables.stageInvite.filter((r) => r.spaceId === spaceId).length;
+      if (speakerCount + inviteCount >= cap) return 0;
+      if (!tables.stageInvite.some((r) => r.spaceId === spaceId && r.targetIdentity === targetIdentity)) {
+        tables.stageInvite.push({ spaceId, targetIdentity, hostDid, roomName, createdAt: new Date() });
+      }
+      return 1;
+    }
+    throw new Error(`unhandled $executeRaw in fake db: ${sql}`);
+  };
   return {
-    prisma: { stageInvite: model('stageInvite'), stageSpeaker: model('stageSpeaker'), stageBlock: model('stageBlock') },
+    prisma: {
+      stageInvite: model('stageInvite'),
+      stageSpeaker: model('stageSpeaker'),
+      stageBlock: model('stageBlock'),
+      $executeRaw: executeRaw,
+    },
     reset: () => {
       for (const t of Object.keys(tables)) tables[t] = [];
     },
@@ -336,6 +386,29 @@ describe('inviteToStage stage size cap (issue #485)', () => {
     });
     expect(result.ok).toBe(true);
   });
+
+  it('never overfills the cap when invites to different targets truly race (security audit, issue #485)', async () => {
+    const stage = await import('@/lib/stage');
+    fakeDb.reset();
+    mockLimitsFor.mockResolvedValue({ maxStageSize: 3 });
+    const targets = ['did:plc:a', 'did:plc:b', 'did:plc:c', 'did:plc:d', 'did:plc:e'];
+
+    const results = await Promise.allSettled(
+      targets.map((targetIdentity) =>
+        stage.inviteToStage({ spaceId: 'sp1', hostDid: 'did:plc:host123', targetIdentity })
+      )
+    );
+
+    const fulfilled = results.filter((r) => r.status === 'fulfilled');
+    const rejected = results.filter((r) => r.status === 'rejected');
+    // Host (1) + at most 2 pending invites = cap of 3, however many fire at once.
+    expect(fulfilled).toHaveLength(2);
+    expect(rejected).toHaveLength(3);
+    for (const r of rejected) {
+      expect((r as PromiseRejectedResult).reason).toMatchObject({ code: 'stage_full', status: 409 });
+    }
+    expect(await stage.listPendingInvites('sp1')).toHaveLength(2);
+  });
 });
 
 // Most acceptStageInvite/declineStageInvite tests seed a pending invite
@@ -488,6 +561,30 @@ describe('acceptStageInvite stage size cap (issue #485)', () => {
     expect(result.role).toBe('speaker');
     expect(await stage.listActiveSpeakers('sp1')).toContain('did:plc:listener');
   });
+
+  it('never overfills the cap when accepts truly race (security audit, issue #485): exactly cap-1 of N concurrent accepts win', async () => {
+    const stage = await import('@/lib/stage');
+    fakeDb.reset();
+    mockLimitsFor.mockResolvedValue({ maxStageSize: 3 });
+    const targets = ['did:plc:a', 'did:plc:b', 'did:plc:c', 'did:plc:d', 'did:plc:e'];
+    for (const targetIdentity of targets) {
+      await seedPendingInvite({ targetIdentity });
+    }
+
+    const results = await Promise.allSettled(
+      targets.map((userDid) => stage.acceptStageInvite({ spaceId: 'sp1', userDid }))
+    );
+
+    const fulfilled = results.filter((r) => r.status === 'fulfilled');
+    const rejected = results.filter((r) => r.status === 'rejected');
+    // Host (1) + at most 2 speakers = cap of 3, however many fire at once.
+    expect(fulfilled).toHaveLength(2);
+    expect(rejected).toHaveLength(3);
+    for (const r of rejected) {
+      expect((r as PromiseRejectedResult).reason).toMatchObject({ code: 'stage_full', status: 409 });
+    }
+    expect(await stage.listActiveSpeakers('sp1')).toHaveLength(2);
+  });
 });
 
 describe('declineStageInvite', () => {
@@ -634,6 +731,66 @@ describe('removeFromStage', () => {
         targetIdentity: '',
       })
     ).rejects.toMatchObject({ code: 'validation_error', status: 400 });
+  });
+});
+
+describe('muteSpeaker (security audit, issue #485)', () => {
+  it('refuses to unmute an identity that is not a current stage speaker', async () => {
+    const stage = await import('@/lib/stage');
+    fakeDb.reset();
+
+    await expect(
+      stage.muteSpeaker({
+        spaceId: 'sp1',
+        hostDid: 'did:plc:host123',
+        targetIdentity: 'did:plc:listener',
+        muted: false,
+      })
+    ).rejects.toMatchObject({ code: 'not_speaker', status: 403 });
+    expect(mockMuteParticipant).not.toHaveBeenCalled();
+  });
+
+  it('unmutes a current stage speaker', async () => {
+    const stage = await import('@/lib/stage');
+    fakeDb.reset();
+    await seedSpeaker('did:plc:speaker1');
+
+    const result = await stage.muteSpeaker({
+      spaceId: 'sp1',
+      hostDid: 'did:plc:host123',
+      targetIdentity: 'did:plc:speaker1',
+      muted: false,
+    });
+    expect(result).toEqual({ ok: true, muted: false });
+    expect(mockMuteParticipant).toHaveBeenCalledWith('space-sp1', 'did:plc:speaker1', false);
+  });
+
+  it('allows muting anyone, speaker or not', async () => {
+    const stage = await import('@/lib/stage');
+    fakeDb.reset();
+
+    const result = await stage.muteSpeaker({
+      spaceId: 'sp1',
+      hostDid: 'did:plc:host123',
+      targetIdentity: 'did:plc:listener',
+      muted: true,
+    });
+    expect(result).toEqual({ ok: true, muted: true });
+  });
+
+  it('throws 403 when the caller is not the host', async () => {
+    const stage = await import('@/lib/stage');
+    fakeDb.reset();
+    await seedSpeaker('did:plc:speaker1');
+
+    await expect(
+      stage.muteSpeaker({
+        spaceId: 'sp1',
+        hostDid: 'did:plc:not-the-host',
+        targetIdentity: 'did:plc:speaker1',
+        muted: false,
+      })
+    ).rejects.toMatchObject({ code: 'forbidden', status: 403 });
   });
 });
 

@@ -304,9 +304,10 @@ export async function inviteToStage(
   }
 
   // Stage size cap (issue #485), the host's own plan — re-inviting someone
-  // who already has a pending invite is a no-op below (upsert) and never
-  // refused here, so a flaky client can safely retry.
-  if (!(await getPendingInvite(space.id, input.targetIdentity))) {
+  // who already has a pending invite is a no-op below and never refused
+  // here, so a flaky client can safely retry.
+  const existingInvite = await getPendingInvite(space.id, input.targetIdentity);
+  if (!existingInvite) {
     const limits = await limitsFor(space.hostId);
     if (limits.maxStageSize !== null) {
       const occupancy = await stageOccupancy(space.id, true);
@@ -331,16 +332,42 @@ export async function inviteToStage(
     }
   }
 
-  await prisma.stageInvite.upsert({
-    where: { spaceId_targetIdentity: { spaceId: space.id, targetIdentity: input.targetIdentity } },
-    create: {
-      spaceId: space.id,
-      targetIdentity: input.targetIdentity,
-      hostDid: input.hostDid,
-      roomName: space.roomName,
-    },
-    update: { hostDid: input.hostDid },
-  });
+  if (existingInvite) {
+    await prisma.stageInvite.update({
+      where: { spaceId_targetIdentity: { spaceId: space.id, targetIdentity: input.targetIdentity } },
+      data: { hostDid: input.hostDid },
+    });
+  } else {
+    const limits = await limitsFor(space.hostId);
+    if (limits.maxStageSize !== null) {
+      // The count-and-write race (issue #485 security audit): two
+      // concurrent invites to two different new targets must not both read
+      // the same under-cap count and both write. D1 has no multi-statement
+      // transactions (src/lib/db.ts), but one statement is still atomic, so
+      // the count and the insert happen together here. 0 rows changed means
+      // the WHERE didn't hold — the earlier check above raced and lost.
+      const inserted = await prisma.$executeRaw`
+        INSERT OR IGNORE INTO "StageInvite" ("spaceId", "targetIdentity", "hostDid", "roomName")
+        SELECT ${space.id}, ${input.targetIdentity}, ${input.hostDid}, ${space.roomName}
+        WHERE (
+          (SELECT COUNT(*) FROM "StageSpeaker" WHERE "spaceId" = ${space.id}) +
+          (SELECT COUNT(*) FROM "StageInvite" WHERE "spaceId" = ${space.id})
+        ) < ${limits.maxStageSize - 1}
+      `;
+      if (inserted === 0) {
+        throw stageFullError(limits.maxStageSize);
+      }
+    } else {
+      await prisma.stageInvite.create({
+        data: {
+          spaceId: space.id,
+          targetIdentity: input.targetIdentity,
+          hostDid: input.hostDid,
+          roomName: space.roomName,
+        },
+      });
+    }
+  }
 
   await broadcastRoomData(
     space.roomName,
@@ -368,13 +395,13 @@ export async function inviteToStage(
  *
  * Re-checks the stage size cap (issue #485) against who is actually on
  * stage right now, not the pending-invite count `inviteToStage` checked:
- * two invited listeners accepting one after another can both pass that
- * earlier check, so this stops the later of the two from overfilling the
- * stage. This read-then-write check is best-effort, not atomic, like the
- * rest of this file's D1 access: two truly simultaneous accepts can both
- * read occupancy before either commits and briefly exceed the cap by one.
- * The later acceptor (sequential case) gets `stage_full` and stays a
- * listener; their invite is cleared either way so it doesn't linger.
+ * two invited listeners accepting at once can both pass a simple
+ * read-then-write check, so the count and the seat grant happen in one
+ * statement (`prisma.$executeRaw`) — D1 has no multi-statement
+ * transactions (src/lib/db.ts), but a single statement is still atomic, so
+ * only one of two truly simultaneous accepts can win the last seat. The
+ * loser gets `stage_full` and stays a listener; their invite is cleared
+ * either way so it doesn't linger.
  */
 export async function acceptStageInvite(
   input: AcceptStageInviteInput
@@ -391,15 +418,20 @@ export async function acceptStageInvite(
 
   const limits = await limitsFor(space.hostId);
   if (limits.maxStageSize !== null) {
-    const occupancy = await stageOccupancy(space.id, false);
-    if (occupancy >= limits.maxStageSize) {
+    const inserted = await prisma.$executeRaw`
+      INSERT OR IGNORE INTO "StageSpeaker" ("spaceId", "identity")
+      SELECT ${space.id}, ${input.userDid}
+      WHERE (SELECT COUNT(*) FROM "StageSpeaker" WHERE "spaceId" = ${space.id}) < ${limits.maxStageSize - 1}
+    `;
+    if (inserted === 0) {
       await deleteInvite(space.id, input.userDid);
       throw stageFullError(limits.maxStageSize);
     }
+  } else {
+    await markSpeaker(space.id, input.userDid);
   }
 
   await deleteInvite(space.id, input.userDid);
-  await markSpeaker(space.id, input.userDid);
   await recordStageChange({ spaceId: space.id, identity: input.userDid, onStage: true });
   await muteParticipant(space.roomName, input.userDid, false);
 
@@ -672,7 +704,11 @@ export interface MuteSpeakerInput {
 
 /**
  * Host mutes or unmutes a speaker. Delegates to the LiveKit
- * RoomServiceClient.updateParticipant permission update.
+ * RoomServiceClient.updateParticipant permission update, which grants
+ * publish rights on an unmute — so unmuting is restricted to identities
+ * already holding a stage seat (`StageSpeaker`), the same roster the stage
+ * cap counts. Without this check a host could grant any listener publish
+ * rights through `unmute` with no invite, no accept and no cap.
  */
 export async function muteSpeaker(
   input: MuteSpeakerInput
@@ -685,6 +721,13 @@ export async function muteSpeaker(
     );
   }
   const space = await requireHost(input.spaceId, input.hostDid, 'mute speakers');
+  if (!input.muted && !(await isSpeaker(space.id, input.targetIdentity))) {
+    throw new StageError(
+      'not_speaker',
+      403,
+      'Only a current stage speaker can be unmuted.'
+    );
+  }
   await muteParticipant(space.roomName, input.targetIdentity, input.muted);
   return { ok: true, muted: input.muted };
 }

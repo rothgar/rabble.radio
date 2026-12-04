@@ -50,6 +50,12 @@ import { createHostToken } from '@/lib/livekit';
 import { pushHostFollowersOnScheduled } from '@/lib/push';
 import { getCurrentUser } from '@/lib/session';
 import { isAdmin } from '@/lib/admin';
+import {
+  checkHostEligibility,
+  hostIneligibleMessage,
+  MIN_FOLLOWERS,
+  MIN_FOLLOWS,
+} from '@/lib/host-eligibility';
 import { ensureSystemHostUser, SYSTEM_HOST_DID } from '@/lib/system-host';
 import { jsonError, readJson, requireUser } from '@/lib/api';
 import { decoratePublicSpaces } from '@/lib/space-extras';
@@ -259,6 +265,26 @@ export async function POST(request: NextRequest): Promise<NextResponse> {
       logger.error('spaces.create_hostless_failed', { err, did: user.did });
       return jsonError(500, 'create_failed', 'Failed to create space.');
     }
+  }
+
+  // ---- Host eligibility (issue #475): at least MIN_FOLLOWERS followers and
+  // MIN_FOLLOWS follows on Bluesky, admins exempt. Fails closed: a lookup
+  // failure with no cache to fall back on refuses the create, since a show
+  // going live unchecked is the thing this guards against.
+  const eligibility = await checkHostEligibility(user, { failOpen: false });
+  if (!eligibility.eligible) {
+    return jsonError(
+      403,
+      'host_ineligible',
+      hostIneligibleMessage(eligibility),
+      {
+        followers: eligibility.followers,
+        follows: eligibility.follows,
+        minFollowers: MIN_FOLLOWERS,
+        minFollows: MIN_FOLLOWS,
+        ...(eligibility.unknown ? { unknown: true } : {}),
+      }
+    );
   }
 
   // ---- Reuse an existing show for a new session ---------------------------

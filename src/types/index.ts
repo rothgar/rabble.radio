@@ -25,6 +25,15 @@ export interface FollowingFeedEpisode {
   showTitle: string;
 }
 
+/** Whether the viewer may host a show (src/lib/host-eligibility.ts, issue #475). */
+export interface HostEligibility {
+  eligible: boolean;
+  followers: number;
+  follows: number;
+  minFollowers: number;
+  minFollows: number;
+}
+
 /**
  * GET /api/me's body: PublicUser plus the listener's following-feed link
  * and episode list, for the Android/iOS podcatcher-import flow. The feed
@@ -33,6 +42,7 @@ export interface FollowingFeedEpisode {
 export interface MeResponse extends PublicUser {
   followingFeedUrl: string;
   episodes: FollowingFeedEpisode[];
+  hostEligibility: HostEligibility;
 }
 
 export interface PublicHost {

@@ -45,6 +45,17 @@ vi.mock('@/lib/admin', () => ({
   isAdmin: () => false,
 }));
 
+// Both HOST and LISTENER are established accounts in this flow (issue #475's
+// eligibility gate is exercised in tests/api/spaces.test.ts and
+// tests/api/live.test.ts).
+vi.mock('@/lib/host-eligibility', () => ({
+  checkHostEligibility: async () => ({ eligible: true, followers: 500, follows: 500 }),
+  hostIneligibleMessage: (e: { followers: number; follows: number }) =>
+    `Hosting needs 100 followers and 20 follows on Bluesky; you have ${e.followers} and ${e.follows}.`,
+  MIN_FOLLOWERS: 100,
+  MIN_FOLLOWS: 20,
+}));
+
 vi.mock('@/lib/db', () => ({
   prisma: {
     user: {

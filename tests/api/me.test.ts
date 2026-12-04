@@ -10,6 +10,7 @@ const m = vi.hoisted(() => ({
   getAllFollowedHostDids: vi.fn(),
   getPublishedEpisodesForFollowedHosts: vi.fn(),
   toPublicReplay: vi.fn(),
+  checkHostEligibility: vi.fn(),
 }));
 
 vi.mock('@/lib/session', () => ({ getSession: m.getSession, renewSessionIfStale: m.renewSessionIfStale }));
@@ -19,6 +20,11 @@ vi.mock('@/lib/host-follows', () => ({ getAllFollowedHostDids: m.getAllFollowedH
 vi.mock('@/lib/recording', () => ({ getPublishedEpisodesForFollowedHosts: m.getPublishedEpisodesForFollowedHosts }));
 vi.mock('@/lib/space-extras', () => ({ toPublicReplay: m.toPublicReplay }));
 vi.mock('@/lib/spaces', () => ({ defaultPublicOrigin: () => 'https://rabble.test' }));
+vi.mock('@/lib/host-eligibility', () => ({
+  checkHostEligibility: m.checkHostEligibility,
+  MIN_FOLLOWERS: 100,
+  MIN_FOLLOWS: 20,
+}));
 
 import { GET } from '@/app/api/me/route';
 
@@ -38,6 +44,7 @@ beforeEach(() => {
   m.getOrCreateFollowingFeedToken.mockResolvedValue('tok123');
   m.getAllFollowedHostDids.mockResolvedValue([]);
   m.getPublishedEpisodesForFollowedHosts.mockResolvedValue([]);
+  m.checkHostEligibility.mockResolvedValue({ eligible: true, followers: 500, follows: 500 });
   process.env.ADMIN_DIDS = 'did:plc:admin';
 });
 
@@ -103,5 +110,18 @@ describe('GET /api/me', () => {
     });
     expect(m.getPublishedEpisodesForFollowedHosts).toHaveBeenCalledWith(['did:plc:host1']);
     expect(m.toPublicReplay).toHaveBeenCalledWith(recording);
+  });
+
+  it('carries host eligibility (issue #475)', async () => {
+    m.checkHostEligibility.mockResolvedValueOnce({ eligible: false, followers: 42, follows: 18 });
+    const res = await GET();
+    expect(res.status).toBe(200);
+    await expect(res.json()).resolves.toMatchObject({
+      hostEligibility: { eligible: false, followers: 42, follows: 18, minFollowers: 100, minFollows: 20 },
+    });
+    expect(m.checkHostEligibility).toHaveBeenCalledWith(
+      expect.objectContaining({ did: 'did:plc:admin' }),
+      { failOpen: true }
+    );
   });
 });

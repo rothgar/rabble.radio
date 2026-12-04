@@ -32,6 +32,7 @@ const {
   mockPushShowFollowersOnAir,
   mockStartRecording,
   mockFindActiveRecordingForSpace,
+  mockCheckHostEligibility,
 } = vi.hoisted(() => ({
   mockGetCurrentUser: vi.fn(),
   mockResolveSpaceForUser: vi.fn(),
@@ -46,6 +47,7 @@ const {
   mockPushShowFollowersOnAir: vi.fn(async () => ({ users: 0, delivered: 0 })),
   mockStartRecording: vi.fn(async () => null),
   mockFindActiveRecordingForSpace: vi.fn(async () => null),
+  mockCheckHostEligibility: vi.fn(),
 }));
 
 vi.mock('@/lib/push', () => ({
@@ -85,6 +87,14 @@ vi.mock('@/lib/atproto', () => ({
   deleteLiveStatus: mockDeleteLiveStatus,
 }));
 
+vi.mock('@/lib/host-eligibility', () => ({
+  checkHostEligibility: mockCheckHostEligibility,
+  hostIneligibleMessage: (e: { followers: number; follows: number }) =>
+    `Hosting needs 100 followers and 20 follows on Bluesky; you have ${e.followers} and ${e.follows}.`,
+  MIN_FOLLOWERS: 100,
+  MIN_FOLLOWS: 20,
+}));
+
 function makeSpace(overrides: Record<string, unknown> = {}) {
   return {
     id: 'sp1',
@@ -117,6 +127,7 @@ beforeEach(() => {
   }));
   mockFindActiveRecordingForSpace.mockResolvedValue(null);
   mockStartRecording.mockResolvedValue(null);
+  mockCheckHostEligibility.mockResolvedValue({ eligible: true, followers: 500, follows: 500 });
 });
 
 function makeRequest(body: unknown) {
@@ -238,6 +249,31 @@ describe('POST /api/spaces/[id]/live', () => {
       { id: 'sp1', title: 'My room', host: { handle: 'alice.bsky.social', displayName: null } },
       'https://rabble.invalid'
     );
+  });
+
+  it('start: refuses with 403 host_ineligible when the host no longer qualifies (issue #475)', async () => {
+    mockGetCurrentUser.mockResolvedValueOnce({
+      did: 'did:plc:host123',
+      handle: 'alice.bsky.social',
+    });
+    mockResolveSpaceForUser.mockResolvedValueOnce({
+      space: makeSpace({ isLive: false }),
+      isHost: true,
+    });
+    mockCheckHostEligibility.mockResolvedValueOnce({ eligible: false, followers: 42, follows: 18 });
+
+    const { POST } = await import('@/app/api/spaces/[id]/live/route');
+    const res = await POST(makeRequest({ action: 'start' }), {
+      params: Promise.resolve({ id: 'sp1' }),
+    });
+    expect(res.status).toBe(403);
+    const body = await res.json();
+    expect(body.ok).toBe(false);
+    expect(body.error).toBe('host_ineligible');
+    expect(body.followers).toBe(42);
+    expect(body.follows).toBe(18);
+    expect(mockSetSpaceLive).not.toHaveBeenCalled();
+    expect(mockPublishLiveStatus).not.toHaveBeenCalled();
   });
 
   it('start: a "followers" show skips the public go-live post but still pushes to followers', async () => {

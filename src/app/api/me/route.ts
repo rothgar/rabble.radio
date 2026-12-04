@@ -21,6 +21,7 @@ import { getAllFollowedHostDids } from '@/lib/host-follows';
 import { getPublishedEpisodesForFollowedHosts } from '@/lib/recording';
 import { toPublicReplay } from '@/lib/space-extras';
 import { defaultPublicOrigin } from '@/lib/spaces';
+import { checkHostEligibility, MIN_FOLLOWERS, MIN_FOLLOWS } from '@/lib/host-eligibility';
 import type { FollowingFeedEpisode, MeResponse } from '@/types';
 
 export const dynamic = 'force-dynamic';
@@ -44,9 +45,13 @@ export async function GET(): Promise<NextResponse<MeResponse | { error: string }
   // account's stored cookie renews itself through this call).
   await renewSessionIfStale();
 
-  const [followingFeedToken, hostDids] = await Promise.all([
+  const [followingFeedToken, hostDids, eligibility] = await Promise.all([
     getOrCreateFollowingFeedToken(did),
     getAllFollowedHostDids(did),
+    // Display only: a lookup failure here shows the create flow rather than
+    // a false "ineligible" (the actual create/go-live routes re-check and
+    // fail closed/open on their own terms).
+    checkHostEligibility(user, { failOpen: true }),
   ]);
   const publishedEpisodes = await getPublishedEpisodesForFollowedHosts(hostDids);
   const episodes: FollowingFeedEpisode[] = publishedEpisodes.map((e) => ({
@@ -65,6 +70,13 @@ export async function GET(): Promise<NextResponse<MeResponse | { error: string }
     isAdmin: isAdmin(user),
     followingFeedUrl: `${origin}/podcast/following/${encodeURIComponent(followingFeedToken)}/feed.xml`,
     episodes,
+    hostEligibility: {
+      eligible: eligibility.eligible,
+      followers: eligibility.followers,
+      follows: eligibility.follows,
+      minFollowers: MIN_FOLLOWERS,
+      minFollows: MIN_FOLLOWS,
+    },
   };
   return NextResponse.json(body, { status: 200 });
 }

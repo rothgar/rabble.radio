@@ -113,6 +113,83 @@ if (!removeOnly) {
       sql.push(`INSERT INTO "SpaceTag" ("spaceId","tag") VALUES (${q(s.id)},${q(tag)});`);
     }
   }
+
+  // Past (ended) ShowSession + ShowParticipation rows so /admin's per-user
+  // hosting/listening stats and leaderboards (issue #477) have something to
+  // show: every host gets a session 3 days ago (in the 7d and 30d windows)
+  // and one 20 days ago (30d and all only); the first host also gets one 60
+  // days ago so the "all time" tab differs from "30d". Every session is
+  // already closed (endedAt set, no open stageSince/listenSince stretch) so
+  // the numbers stay the same regardless of when the box's clock reads this.
+  let sessionN = 0;
+  for (const host of HOSTS) {
+    const space = SHOWS.find((s) => s.host === host.n);
+    const ages = host.n === 1 ? [3 * DAY, 20 * DAY, 60 * DAY] : [3 * DAY, 20 * DAY];
+    for (const age of ages) {
+      sessionN += 1;
+      const sessionId = `demo_session_${sessionN}`;
+      const durationSeconds = 1800 + host.n * 300 + (age > 10 * DAY ? 900 : 0);
+      const startedAt = plus(-age - durationSeconds * 1000);
+      const endedAt = plus(-age);
+
+      sql.push(
+        `INSERT INTO "ShowSession" ("id","spaceId","hostDid","startedAt","endedAt","durationSeconds","peakListeners","uniqueListeners","guestCount","reactionCount","likeCount","createdAt","updatedAt") VALUES (` +
+          [q(sessionId), q(space.id), q(host.did), q(iso(startedAt)), q(iso(endedAt)), durationSeconds, 5, 5, 1, 20, 4, q(iso(startedAt)), q(iso(endedAt))].join(',') +
+          `);`
+      );
+      for (const tag of space.tags) {
+        sql.push(`INSERT INTO "ShowSessionTag" ("sessionId","tag") VALUES (${q(sessionId)},${q(tag)});`);
+      }
+
+      const guestHost = HOSTS[(host.n) % HOSTS.length]; // the next host in the list, on stage as a guest
+      const listenerHost = HOSTS[(host.n + 1) % HOSTS.length]; // another host, listening only
+      const stageSeconds = Math.round(durationSeconds * 0.4);
+      const participants = [
+        {
+          id: `${sessionId}_p1`,
+          identity: guestHost.did,
+          anonymous: 0,
+          role: 'speaker',
+          stageSeconds,
+          listenSeconds: durationSeconds - stageSeconds,
+        },
+        {
+          id: `${sessionId}_p2`,
+          identity: listenerHost.did,
+          anonymous: 0,
+          role: 'listener',
+          stageSeconds: 0,
+          listenSeconds: durationSeconds,
+        },
+        {
+          id: `${sessionId}_p3`,
+          identity: `anon:demo-${sessionId}-1`,
+          anonymous: 1,
+          role: 'listener',
+          stageSeconds: 0,
+          listenSeconds: Math.round(durationSeconds * 0.8),
+        },
+        {
+          id: `${sessionId}_p4`,
+          identity: `anon:demo-${sessionId}-2`,
+          anonymous: 1,
+          role: 'listener',
+          stageSeconds: 0,
+          listenSeconds: Math.round(durationSeconds * 0.5),
+        },
+      ];
+      for (const p of participants) {
+        sql.push(
+          `INSERT INTO "ShowParticipation" ("id","sessionId","spaceId","identity","anonymous","role","joinedAt","leftAt","stageSeconds","stageSince","listenSeconds","listenSince") VALUES (` +
+            [
+              q(p.id), q(sessionId), q(space.id), q(p.identity), p.anonymous, q(p.role),
+              q(iso(startedAt)), q(iso(endedAt)), p.stageSeconds, q(null), p.listenSeconds, q(null),
+            ].join(',') +
+            `);`
+        );
+      }
+    }
+  }
 }
 
 const dir = mkdtempSync(join(tmpdir(), 'rabble-seed-'));

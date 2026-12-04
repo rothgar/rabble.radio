@@ -8,18 +8,23 @@ import { notFound } from 'next/navigation';
 import type { ReactElement } from 'react';
 import { getCurrentUser } from '@/lib/session';
 import {
+  getHostingLeaderboard,
+  getListeningLeaderboard,
   getPlatformActivity,
   getPlatformOverview,
+  getPlatformStatsTotals,
+  getUserStatsForAdmin,
   isAdmin,
   listUsersForAdmin,
-  type AdminUserRow,
+  STATS_WINDOWS,
   type PlatformActivity,
+  type StatsWindow,
 } from '@/lib/admin';
 import { isFeedbackAdmin } from '@/lib/feedback';
 import { isReportAdmin } from '@/lib/reports';
-import { formatUtcDateTime } from '@/lib/format';
 import { SiteHeader } from '@/components/SiteHeaderServer';
-import { AdminUserActions } from '@/components/AdminUserActions';
+import { AdminStatsPanel, type WindowedStats } from '@/components/AdminStatsPanel';
+import { AdminUsersTable, type AdminUserStatsView } from '@/components/AdminUsersTable';
 import { Button, Card, PageLayout } from '@/components/ui';
 
 export const dynamic = 'force-dynamic';
@@ -85,42 +90,52 @@ function WeeklyActivityTable({ series }: { series: PlatformActivity['weeklySerie
   );
 }
 
-function UserRow({ row }: { row: AdminUserRow }): ReactElement {
-  return (
-    <Card
-      className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between"
-      data-testid={`admin-user-${row.did}`}
-    >
-      <div className="flex flex-col gap-1">
-        <div className="flex flex-wrap items-center gap-2">
-          <span className="font-semibold text-[var(--color-text)]">
-            {row.handle ? `@${row.handle}` : row.did}
-          </span>
-          {row.bannedAt ? (
-            <span className="rounded-full bg-[var(--color-error-muted)] px-2 py-0.5 text-caption font-semibold text-[var(--color-error-text)]">
-              banned
-            </span>
-          ) : null}
-        </div>
-        <span className="break-all text-caption text-[var(--color-text-tertiary)]">{row.did}</span>
-        <span className="text-caption text-[var(--color-text-secondary)]">joined {formatUtcDateTime(row.createdAt)}</span>
-        {row.bannedAt && row.banReason ? (
-          <span className="text-caption text-[var(--color-text-secondary)]">reason: {row.banReason}</span>
-        ) : null}
-      </div>
-      <AdminUserActions did={row.did} bannedAt={row.bannedAt ? row.bannedAt.toISOString() : null} />
-    </Card>
-  );
-}
-
 export default async function AdminPage(): Promise<ReactElement> {
   const user = await getCurrentUser();
   if (!isAdmin(user)) notFound();
-  const [overview, activity, users] = await Promise.all([
+  const now = new Date();
+  const [overview, activity, users, windowStats, userStatsByDid] = await Promise.all([
     getPlatformOverview(),
     getPlatformActivity(),
     listUsersForAdmin(100),
+    Promise.all(
+      STATS_WINDOWS.map(async (w) => {
+        const [hosting, listening, totals] = await Promise.all([
+          getHostingLeaderboard(w, now),
+          getListeningLeaderboard(w, now),
+          getPlatformStatsTotals(w, now),
+        ]);
+        return [w, { hosting, listening, totals }] as const;
+      })
+    ),
+    getUserStatsForAdmin(now),
   ]);
+  const statsByWindow = Object.fromEntries(
+    windowStats.map(([w, stats]) => [
+      w,
+      {
+        hosting: stats.hosting.map((r) => ({ ...r, bannedAt: r.bannedAt ? r.bannedAt.toISOString() : null })),
+        listening: stats.listening.map((r) => ({ ...r, bannedAt: r.bannedAt ? r.bannedAt.toISOString() : null })),
+        totals: stats.totals,
+      },
+    ])
+  ) as unknown as Record<StatsWindow, WindowedStats>;
+  const userStatsRows: AdminUserStatsView[] = users.map((row) => {
+    const stats = userStatsByDid.get(row.did);
+    return {
+      did: row.did,
+      handle: row.handle,
+      displayName: row.displayName,
+      createdAt: row.createdAt.toISOString(),
+      bannedAt: row.bannedAt ? row.bannedAt.toISOString() : null,
+      banReason: row.banReason,
+      hoursHosted: stats?.hoursHosted ?? 0,
+      hoursGuested: stats?.hoursGuested ?? 0,
+      hoursListened: stats?.hoursListened ?? 0,
+      showsHosted: stats?.showsHosted ?? 0,
+      lastActiveAt: stats?.lastActiveAt ? stats.lastActiveAt.toISOString() : null,
+    };
+  });
   // ADMIN_DIDS, FEEDBACK_ADMIN_DIDS and REPORT_ADMIN_DIDS are separate
   // allowlists (docs/DEPLOY.md says they're kept in sync, but nothing
   // enforces it) — link only to what this admin can actually open, so a
@@ -196,6 +211,7 @@ export default async function AdminPage(): Promise<ReactElement> {
           </div>
           <WeeklyActivityTable series={activity.weeklySeries} />
         </section>
+        <AdminStatsPanel windows={statsByWindow} />
         <section className="flex flex-col gap-3">
           <h2 className="text-title font-display font-bold">Users</h2>
           {users.length === 0 ? (
@@ -203,13 +219,7 @@ export default async function AdminPage(): Promise<ReactElement> {
               No users yet.
             </p>
           ) : (
-            <ul className="flex flex-col gap-3" data-testid="admin-users-list">
-              {users.map((row) => (
-                <li key={row.did}>
-                  <UserRow row={row} />
-                </li>
-              ))}
-            </ul>
+            <AdminUsersTable users={userStatsRows} />
           )}
         </section>
       </PageLayout>

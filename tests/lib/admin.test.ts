@@ -48,8 +48,12 @@ import {
   AdminActionError,
   adminDids,
   banUser,
+  getHostingLeaderboard,
+  getListeningLeaderboard,
   getPlatformActivity,
   getPlatformOverview,
+  getPlatformStatsTotals,
+  getUserStatsForAdmin,
   isAdmin,
   kickFromPlatform,
   listUsersForAdmin,
@@ -313,5 +317,169 @@ describe('getPlatformActivity', () => {
     expect(out.hoursHosted).toEqual({ current: 0, previous: 0 });
     expect(out.peakConcurrentListeners).toEqual({ current: 0, previous: 0 });
     expect(out.weeklySeries.every((w) => w.signUps === 0 && w.showsHosted === 0 && w.listenerJoins === 0)).toBe(true);
+  });
+});
+
+describe('hosting and listening leaderboards and stats (issue #477)', () => {
+  const now = new Date('2026-11-27T12:00:00.000Z');
+  const toSqliteIso = (d: Date) => d.toISOString().replace('Z', '+00:00');
+  const nowIso = toSqliteIso(now);
+  const sevenDaysIso = toSqliteIso(new Date(now.getTime() - 7 * 24 * 60 * 60 * 1000));
+  const thirtyDaysIso = toSqliteIso(new Date(now.getTime() - 30 * 24 * 60 * 60 * 1000));
+
+  function valuesOf(call: unknown[]): unknown[] {
+    return call.slice(1);
+  }
+  function sqlOf(call: unknown[]): string {
+    return (call[0] as string[]).join('');
+  }
+
+  describe('getHostingLeaderboard', () => {
+    it('windows on the last 7 days and joins user profiles', async () => {
+      mockQueryRaw.mockResolvedValueOnce([
+        { did: 'did:plc:a', seconds: 7200, shows: 2 },
+        { did: 'did:plc:b', seconds: 3600, shows: 0 },
+      ]);
+      mockFindMany.mockResolvedValueOnce([
+        { did: 'did:plc:a', handle: 'alice.test', displayName: 'Alice', avatarUrl: null, bannedAt: null },
+        { did: 'did:plc:b', handle: 'bob.test', displayName: null, avatarUrl: null, bannedAt: new Date('2026-01-01') },
+      ]);
+
+      const board = await getHostingLeaderboard('7d', now);
+
+      expect(valuesOf(mockQueryRaw.mock.calls[0])).toEqual([
+        nowIso,
+        sevenDaysIso,
+        nowIso,
+        nowIso,
+        sevenDaysIso,
+        nowIso,
+        10,
+      ]);
+      expect(board).toEqual([
+        { did: 'did:plc:a', handle: 'alice.test', displayName: 'Alice', avatarUrl: null, bannedAt: null, hours: 2, shows: 2 },
+        {
+          did: 'did:plc:b',
+          handle: 'bob.test',
+          displayName: null,
+          avatarUrl: null,
+          bannedAt: new Date('2026-01-01'),
+          hours: 1,
+          shows: 0,
+        },
+      ]);
+    });
+
+    it('uses a 30-day window and clamps the limit', async () => {
+      mockQueryRaw.mockResolvedValueOnce([]);
+      await getHostingLeaderboard('30d', now, 500);
+      expect(valuesOf(mockQueryRaw.mock.calls[0])).toEqual([
+        nowIso,
+        thirtyDaysIso,
+        nowIso,
+        nowIso,
+        thirtyDaysIso,
+        nowIso,
+        100,
+      ]);
+      expect(mockFindMany).not.toHaveBeenCalled();
+    });
+
+    it("skips the host's own participation rows (never counted twice)", async () => {
+      mockQueryRaw.mockResolvedValueOnce([]);
+      await getHostingLeaderboard('all', now);
+      expect(sqlOf(mockQueryRaw.mock.calls[0])).toContain('s."hostDid" != p."identity"');
+    });
+
+    it('never pads the board with plain listeners (no stage time, never on it)', async () => {
+      mockQueryRaw.mockResolvedValueOnce([]);
+      await getHostingLeaderboard('all', now);
+      expect(sqlOf(mockQueryRaw.mock.calls[0])).toContain(`p."role" != 'listener'`);
+    });
+  });
+
+  describe('getListeningLeaderboard', () => {
+    it('excludes anonymous identities and sums listenSeconds', async () => {
+      mockQueryRaw.mockResolvedValueOnce([{ did: 'did:plc:a', seconds: 1800, shows: 3 }]);
+      mockFindMany.mockResolvedValueOnce([
+        { did: 'did:plc:a', handle: 'alice.test', displayName: 'Alice', avatarUrl: null, bannedAt: null },
+      ]);
+
+      const board = await getListeningLeaderboard('7d', now);
+
+      expect(sqlOf(mockQueryRaw.mock.calls[0])).toContain('p."anonymous" = 0');
+      expect(sqlOf(mockQueryRaw.mock.calls[0])).toContain('p."listenSeconds"');
+      expect(valuesOf(mockQueryRaw.mock.calls[0])).toEqual([nowIso, sevenDaysIso, nowIso, 10]);
+      expect(board).toEqual([
+        { did: 'did:plc:a', handle: 'alice.test', displayName: 'Alice', avatarUrl: null, bannedAt: null, hours: 0.5, shows: 3 },
+      ]);
+    });
+  });
+
+  describe('getPlatformStatsTotals', () => {
+    it('rolls hosted, signed-in and anonymous listening seconds into hours', async () => {
+      mockQueryRaw
+        .mockResolvedValueOnce([{ seconds: 36000 }])
+        .mockResolvedValueOnce([{ signedIn: 7200, anon: 1800 }])
+        .mockResolvedValueOnce([{ hasRows: 1 }]);
+
+      const out = await getPlatformStatsTotals('all', now);
+      expect(out).toEqual({
+        hoursHosted: 10,
+        signedInListeningHours: 2,
+        anonymousListeningHours: 0.5,
+        hasParticipationData: true,
+      });
+    });
+
+    it('flags no participation data at all so the UI can explain the zeros', async () => {
+      mockQueryRaw
+        .mockResolvedValueOnce([{ seconds: 0 }])
+        .mockResolvedValueOnce([{ signedIn: 0, anon: 0 }])
+        .mockResolvedValueOnce([{ hasRows: 0 }]);
+
+      const out = await getPlatformStatsTotals('7d', now);
+      expect(out.hasParticipationData).toBe(false);
+    });
+  });
+
+  describe('getUserStatsForAdmin', () => {
+    it('maps aggregated rows by did and converts lastActiveAt to a Date', async () => {
+      mockQueryRaw.mockResolvedValueOnce([
+        {
+          did: 'did:plc:a',
+          hostedSeconds: 7200,
+          showsHosted: 2,
+          guestSeconds: 1800,
+          listenedSeconds: 3600,
+          lastActiveAt: '2026-11-20T10:00:00.000+00:00',
+        },
+        {
+          did: 'did:plc:b',
+          hostedSeconds: 0,
+          showsHosted: 0,
+          guestSeconds: 0,
+          listenedSeconds: 0,
+          lastActiveAt: null,
+        },
+      ]);
+
+      const stats = await getUserStatsForAdmin(now);
+      expect(stats.get('did:plc:a')).toEqual({
+        hoursHosted: 2,
+        hoursGuested: 0.5,
+        hoursListened: 1,
+        showsHosted: 2,
+        lastActiveAt: new Date('2026-11-20T10:00:00.000+00:00'),
+      });
+      expect(stats.get('did:plc:b')).toEqual({
+        hoursHosted: 0,
+        hoursGuested: 0,
+        hoursListened: 0,
+        showsHosted: 0,
+        lastActiveAt: null,
+      });
+      expect(stats.has('did:plc:ghost')).toBe(false);
+    });
   });
 });

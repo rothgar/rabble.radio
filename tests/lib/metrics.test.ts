@@ -131,6 +131,8 @@ function participation(overrides: Record<string, unknown> = {}) {
     leftAt: null,
     stageSeconds: 0,
     stageSince: null,
+    listenSeconds: 0,
+    listenSince: T0,
     ...overrides,
   };
 }
@@ -196,6 +198,7 @@ describe('recordJoin', () => {
         role: 'listener',
         joinedAt: T0,
         stageSince: null,
+        listenSince: T0,
       },
     });
     expect(m.partCount).toHaveBeenCalledWith({
@@ -213,7 +216,7 @@ describe('recordJoin', () => {
     m.partCount.mockResolvedValueOnce(1);
     await recordJoin({ spaceId: 'sp1', identity: 'did:plc:host', role: 'host', now: T0 });
     expect(m.partCreate.mock.calls[0][0]).toMatchObject({
-      data: { role: 'host', anonymous: false, stageSince: T0 },
+      data: { role: 'host', anonymous: false, stageSince: T0, listenSince: null },
     });
     expect(m.sessionUpdate).not.toHaveBeenCalled();
   });
@@ -221,12 +224,12 @@ describe('recordJoin', () => {
   it('reopens a returning participant and keeps the highest role', async () => {
     m.sessionFindFirst.mockResolvedValueOnce(session());
     m.partFindUnique.mockResolvedValueOnce(
-      participation({ role: 'speaker', leftAt: at(60), stageSince: null })
+      participation({ role: 'speaker', leftAt: at(60), stageSince: null, listenSince: null })
     );
     await recordJoin({ spaceId: 'sp1', identity: 'did:plc:bob', role: 'listener', now: at(120) });
     expect(m.partUpdate).toHaveBeenCalledWith({
       where: { id: 'p1' },
-      data: { leftAt: null, role: 'speaker', stageSince: null },
+      data: { leftAt: null, role: 'speaker', stageSince: null, listenSeconds: 0, listenSince: at(120) },
     });
   });
 });
@@ -322,12 +325,22 @@ describe('recordLeave', () => {
   it('closes the participation and banks stage time', async () => {
     m.sessionFindFirst.mockResolvedValueOnce(session());
     m.partFindUnique.mockResolvedValueOnce(
-      participation({ role: 'speaker', stageSeconds: 10, stageSince: at(100) })
+      participation({ role: 'speaker', stageSeconds: 10, stageSince: at(100), listenSince: null })
     );
     await recordLeave({ spaceId: 'sp1', identity: 'did:plc:bob', now: at(160) });
     expect(m.partUpdate).toHaveBeenCalledWith({
       where: { id: 'p1' },
-      data: { leftAt: at(160), stageSeconds: 70, stageSince: null },
+      data: { leftAt: at(160), stageSeconds: 70, stageSince: null, listenSeconds: 0, listenSince: null },
+    });
+  });
+
+  it('banks listening time for a plain listener leaving the room', async () => {
+    m.sessionFindFirst.mockResolvedValueOnce(session());
+    m.partFindUnique.mockResolvedValueOnce(participation({ listenSince: at(100) }));
+    await recordLeave({ spaceId: 'sp1', identity: 'did:plc:bob', now: at(160) });
+    expect(m.partUpdate).toHaveBeenCalledWith({
+      where: { id: 'p1' },
+      data: { leftAt: at(160), stageSeconds: 0, stageSince: null, listenSeconds: 60, listenSince: null },
     });
   });
 
@@ -339,6 +352,38 @@ describe('recordLeave', () => {
     await recordLeave({ spaceId: 'sp1', identity: 'did:plc:bob' });
     expect(m.partUpdate).not.toHaveBeenCalled();
   });
+
+  it('a leave-and-rejoin never counts the away gap as listening', async () => {
+    // Listens from T0, leaves at 100s (banks 100s), is away for 1000s, then
+    // rejoins at 1100s and listens another 50s: total listening is 150s, not
+    // the 1150s that `leftAt - joinedAt` on the single row would give.
+    m.sessionFindFirst.mockResolvedValue(session());
+    m.partFindUnique.mockResolvedValueOnce(participation({ listenSince: T0 }));
+    await recordLeave({ spaceId: 'sp1', identity: 'did:plc:bob', now: at(100) });
+    expect(m.partUpdate).toHaveBeenNthCalledWith(1, {
+      where: { id: 'p1' },
+      data: { leftAt: at(100), stageSeconds: 0, stageSince: null, listenSeconds: 100, listenSince: null },
+    });
+
+    m.partFindUnique.mockResolvedValueOnce(
+      participation({ leftAt: at(100), listenSeconds: 100, listenSince: null })
+    );
+    m.partCount.mockResolvedValueOnce(1);
+    await recordJoin({ spaceId: 'sp1', identity: 'did:plc:bob', role: 'listener', now: at(1100) });
+    expect(m.partUpdate).toHaveBeenNthCalledWith(2, {
+      where: { id: 'p1' },
+      data: { leftAt: null, role: 'listener', stageSince: null, listenSeconds: 100, listenSince: at(1100) },
+    });
+
+    m.partFindUnique.mockResolvedValueOnce(
+      participation({ leftAt: null, listenSeconds: 100, listenSince: at(1100) })
+    );
+    await recordLeave({ spaceId: 'sp1', identity: 'did:plc:bob', now: at(1150) });
+    expect(m.partUpdate).toHaveBeenNthCalledWith(3, {
+      where: { id: 'p1' },
+      data: { leftAt: at(1150), stageSeconds: 0, stageSince: null, listenSeconds: 150, listenSince: null },
+    });
+  });
 });
 
 describe('recordStageChange', () => {
@@ -348,19 +393,19 @@ describe('recordStageChange', () => {
     await recordStageChange({ spaceId: 'sp1', identity: 'did:plc:bob', onStage: true, now: at(30) });
     expect(m.partUpdate).toHaveBeenCalledWith({
       where: { id: 'p1' },
-      data: { role: 'speaker', stageSince: at(30) },
+      data: { role: 'speaker', stageSince: at(30), listenSeconds: 30, listenSince: null },
     });
   });
 
   it('banks stage time when stepping down but keeps the speaker role', async () => {
     m.sessionFindFirst.mockResolvedValueOnce(session());
     m.partFindUnique.mockResolvedValueOnce(
-      participation({ role: 'speaker', stageSeconds: 5, stageSince: at(30) })
+      participation({ role: 'speaker', stageSeconds: 5, stageSince: at(30), listenSince: null })
     );
     await recordStageChange({ spaceId: 'sp1', identity: 'did:plc:bob', onStage: false, now: at(90) });
     expect(m.partUpdate).toHaveBeenCalledWith({
       where: { id: 'p1' },
-      data: { stageSeconds: 65, stageSince: null },
+      data: { stageSeconds: 65, stageSince: null, listenSince: at(90) },
     });
   });
 
@@ -369,7 +414,7 @@ describe('recordStageChange', () => {
     m.partFindUnique.mockResolvedValueOnce(null);
     await recordStageChange({ spaceId: 'sp1', identity: 'did:plc:guest', onStage: true, now: at(30) });
     expect(m.partCreate.mock.calls[0][0]).toMatchObject({
-      data: { identity: 'did:plc:guest', role: 'speaker', stageSince: at(30) },
+      data: { identity: 'did:plc:guest', role: 'speaker', stageSince: at(30), listenSince: null },
     });
   });
 });
@@ -463,13 +508,21 @@ describe('endShowSession', () => {
   it('closes stragglers, totals the show and rolls it up per topic', async () => {
     const now = at(3600);
     m.sessionFindFirst.mockResolvedValueOnce(session({ reactionCount: 7, likeCount: 2 }));
-    const host = participation({ id: 'ph', identity: 'did:plc:host', role: 'host', stageSince: T0 });
+    const host = participation({
+      id: 'ph',
+      identity: 'did:plc:host',
+      role: 'host',
+      stageSince: T0,
+      listenSince: null,
+    });
     const guest = participation({
       id: 'pg',
       identity: 'did:plc:guest',
       role: 'speaker',
       stageSeconds: 100,
       stageSince: at(3000),
+      listenSeconds: 3000,
+      listenSince: null,
     });
     const anon = participation({ id: 'pa', identity: 'anon:1', anonymous: true, leftAt: at(500) });
     const listener = participation({ id: 'pl', identity: 'did:plc:bob' });
@@ -478,14 +531,14 @@ describe('endShowSession', () => {
 
     const result = await endShowSession({ spaceId: 'sp1', now });
 
-    // Stragglers closed with stage time banked.
+    // Stragglers closed with stage and listening time banked.
     expect(m.partUpdate).toHaveBeenCalledWith({
       where: { id: 'pg' },
-      data: { leftAt: now, stageSeconds: 700, stageSince: null },
+      data: { leftAt: now, stageSeconds: 700, stageSince: null, listenSeconds: 3000, listenSince: null },
     });
     expect(m.partUpdate).toHaveBeenCalledWith({
       where: { id: 'pl' },
-      data: { leftAt: now, stageSeconds: 0, stageSince: null },
+      data: { leftAt: now, stageSeconds: 0, stageSince: null, listenSeconds: 3600, listenSince: null },
     });
 
     const sent = m.transaction.mock.calls[0][0] as { op: string; args: Record<string, unknown> }[];

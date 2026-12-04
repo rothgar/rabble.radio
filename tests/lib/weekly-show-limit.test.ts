@@ -2,18 +2,29 @@
 
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 
-const { mockShowLimitsFor, mockCount, mockFindFirst } = vi.hoisted(() => ({
+const { mockShowLimitsFor, mockCount, mockFindFirst, mockCreate, mockExecuteRaw } = vi.hoisted(() => ({
   mockShowLimitsFor: vi.fn(),
   mockCount: vi.fn(),
   mockFindFirst: vi.fn(),
+  mockCreate: vi.fn(),
+  mockExecuteRaw: vi.fn(),
 }));
 
 vi.mock('@/lib/show-limits', () => ({ showLimitsFor: mockShowLimitsFor }));
 vi.mock('@/lib/db', () => ({
-  prisma: { showAiring: { count: mockCount, findFirst: mockFindFirst } },
+  prisma: {
+    showAiring: { count: mockCount, findFirst: mockFindFirst, create: mockCreate },
+    $executeRaw: mockExecuteRaw,
+  },
+  toSqliteIso: (d: Date) => d.toISOString().replace('Z', '+00:00'),
 }));
 
-import { atWeeklyShowLimit, weeklyShowLimitMessage, weeklyShowUsage } from '@/lib/weekly-show-limit';
+import {
+  atWeeklyShowLimit,
+  claimWeeklyShowSlot,
+  weeklyShowLimitMessage,
+  weeklyShowUsage,
+} from '@/lib/weekly-show-limit';
 
 const NOW = new Date('2026-12-04T12:00:00Z');
 
@@ -69,6 +80,59 @@ describe('atWeeklyShowLimit', () => {
 
   it('is true over the limit', () => {
     expect(atWeeklyShowLimit({ limit: 3, used: 4 })).toBe(true);
+  });
+});
+
+describe('claimWeeklyShowSlot', () => {
+  it('claims straight through, with no count, for an unlimited plan', async () => {
+    mockShowLimitsFor.mockResolvedValueOnce({ maxShowsPerWeek: null });
+    const claimed = await claimWeeklyShowSlot('did:plc:a', 'sp1', NOW);
+    expect(claimed).toBe(true);
+    expect(mockCreate).toHaveBeenCalledWith({
+      data: { hostDid: 'did:plc:a', spaceId: 'sp1', startedAt: NOW },
+    });
+    expect(mockExecuteRaw).not.toHaveBeenCalled();
+  });
+
+  it('claims a slot for a capped plan under the limit via one conditional insert', async () => {
+    mockShowLimitsFor.mockResolvedValueOnce({ maxShowsPerWeek: 3 });
+    mockExecuteRaw.mockResolvedValueOnce(1);
+    const claimed = await claimWeeklyShowSlot('did:plc:a', 'sp1', NOW);
+    expect(claimed).toBe(true);
+    expect(mockCreate).not.toHaveBeenCalled();
+    expect(mockExecuteRaw).toHaveBeenCalledTimes(1);
+  });
+
+  it('refuses the claim when the conditional insert matches no row', async () => {
+    mockShowLimitsFor.mockResolvedValueOnce({ maxShowsPerWeek: 3 });
+    mockExecuteRaw.mockResolvedValueOnce(0);
+    const claimed = await claimWeeklyShowSlot('did:plc:a', 'sp1', NOW);
+    expect(claimed).toBe(false);
+  });
+
+  it('admits exactly one of two concurrent claims for the last slot (issue #531)', async () => {
+    // Stands in for the real `INSERT ... SELECT ... WHERE` statement, which
+    // SQLite (and so D1) always runs as one atomic unit: each call reads and
+    // increments the counter synchronously, with no `await` in between, so
+    // two concurrent claims against the same counter can never both read it
+    // as under the limit before either one claims.
+    let sessionsInWindow = 2;
+    const limit = 3;
+    mockShowLimitsFor.mockResolvedValue({ maxShowsPerWeek: limit });
+    mockExecuteRaw.mockImplementation(() => {
+      if (sessionsInWindow < limit) {
+        sessionsInWindow += 1;
+        return Promise.resolve(1);
+      }
+      return Promise.resolve(0);
+    });
+
+    const [a, b] = await Promise.all([
+      claimWeeklyShowSlot('did:plc:a', 'sp1', NOW),
+      claimWeeklyShowSlot('did:plc:a', 'sp2', NOW),
+    ]);
+    expect([a, b].sort()).toEqual([false, true]);
+    expect(sessionsInWindow).toBe(3);
   });
 });
 

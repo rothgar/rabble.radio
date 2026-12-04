@@ -113,3 +113,13 @@ export const prisma: PrismaInstance = new Proxy({} as PrismaInstance, {
 });
 
 export default prisma;
+
+/** Prisma/D1 stores DateTime as text in this exact format; match it so a
+ * raw-SQL (`$queryRaw`/`$executeRaw`) range comparison or insert against a
+ * DateTime column is correct and can use a plain index on it instead of
+ * falling back to a full scan. A `Date` bound as-is into a raw query isn't
+ * guaranteed to serialize to this format, so every raw-SQL DateTime value
+ * goes through this first. */
+export function toSqliteIso(d: Date): string {
+  return d.toISOString().replace('Z', '+00:00');
+}

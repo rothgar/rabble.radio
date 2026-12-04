@@ -34,6 +34,7 @@ vi.mock('@/lib/db', () => ({
     showParticipation: { findMany: mockParticipationFindMany },
     $queryRaw: mockQueryRaw,
   },
+  toSqliteIso: (d: Date) => d.toISOString().replace('Z', '+00:00'),
 }));
 
 vi.mock('@/lib/livekit', () => ({

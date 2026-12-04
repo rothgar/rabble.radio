@@ -23,8 +23,7 @@ vi.mock('@/lib/show-limits', () => ({
 }));
 vi.mock('@/lib/weekly-show-limit', () => ({
   weeklyShowUsage: mockWeeklyShowUsage,
-  atWeeklyShowLimit: (usage: { limit: number | null; used: number }) =>
-    usage.limit !== null && usage.used >= usage.limit,
+  claimWeeklyShowSlot: mockClaimWeeklyShowSlot,
   weeklyShowLimitMessage: (usage: { limit: number | null; resetsAt: string | null }) =>
     `You've aired ${usage.limit} shows this week, the most your plan allows.`,
 }));
@@ -51,6 +50,7 @@ const {
   mockCanUsePaidFeatures,
   mockGetOpenSession,
   mockWeeklyShowUsage,
+  mockClaimWeeklyShowSlot,
 } = vi.hoisted(() => ({
   mockGetCurrentUser: vi.fn(),
   mockResolveSpaceForUser: vi.fn(),
@@ -70,6 +70,7 @@ const {
   mockCanUsePaidFeatures: vi.fn(async () => true),
   mockGetOpenSession: vi.fn(),
   mockWeeklyShowUsage: vi.fn(),
+  mockClaimWeeklyShowSlot: vi.fn(),
 }));
 
 vi.mock('@/lib/paid-features', () => ({
@@ -162,6 +163,7 @@ beforeEach(() => {
   mockCanUsePaidFeatures.mockResolvedValue(true);
   mockGetOpenSession.mockResolvedValue(null);
   mockWeeklyShowUsage.mockResolvedValue({ limit: null, used: 0, resetsAt: null });
+  mockClaimWeeklyShowSlot.mockResolvedValue(true);
 });
 
 function makeRequest(body: unknown) {
@@ -258,6 +260,7 @@ describe('POST /api/spaces/[id]/live', () => {
     expect(body.uri).toBe(
       'at://did:plc:host123/app.bsky.actor.status/self'
     );
+    expect(mockClaimWeeklyShowSlot).toHaveBeenCalledWith('did:plc:host123', 'sp1');
     expect(mockSetSpaceLive).toHaveBeenCalledWith('sp1', true);
     expect(mockPublishLiveStatus).toHaveBeenCalledTimes(1);
     expect(mockPublishLiveStatus.mock.calls[0][0].spaceUrl).toBe(
@@ -358,6 +361,7 @@ describe('POST /api/spaces/[id]/live', () => {
       space: makeSpace({ isLive: false }),
       isHost: true,
     });
+    mockClaimWeeklyShowSlot.mockResolvedValueOnce(false);
     mockWeeklyShowUsage.mockResolvedValueOnce({
       limit: 3,
       used: 3,
@@ -397,6 +401,7 @@ describe('POST /api/spaces/[id]/live', () => {
       params: Promise.resolve({ id: 'sp1' }),
     });
     expect(res.status).toBe(200);
+    expect(mockClaimWeeklyShowSlot).not.toHaveBeenCalled();
     expect(mockWeeklyShowUsage).not.toHaveBeenCalled();
   });
 

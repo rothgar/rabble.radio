@@ -12,7 +12,7 @@
 // room they are currently in; kicking alone does the disconnect without the
 // persistent ban.
 
-import { prisma } from '@/lib/db';
+import { prisma, toSqliteIso } from '@/lib/db';
 import { removeParticipant, roomNameForSpace, ROOM_MAX_PARTICIPANTS } from '@/lib/livekit';
 import { recordLeave } from '@/lib/metrics';
 import { endLiveShow } from '@/lib/live';
@@ -90,13 +90,6 @@ export interface PlatformActivity {
 
 const WEEK_MS = 7 * 24 * 60 * 60 * 1000;
 const WEEKS_OF_SERIES = 12;
-
-/** Prisma/D1 stores DateTime as text in this exact format; match it so a
- * raw-SQL range comparison on the column can use a plain index on it
- * instead of falling back to a full scan. */
-function toSqliteIso(d: Date): string {
-  return d.toISOString().replace('Z', '+00:00');
-}
 
 function toNumber(value: unknown): number {
   return value === null || value === undefined ? 0 : Number(value);

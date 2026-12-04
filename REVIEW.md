@@ -1756,3 +1756,17 @@ to edge.
   audience yet to check). Any future per-field edit to an already-
   restricted show's gated properties needs the same "check the stored
   state too, not just what the request names" treatment.
+
+## src/lib/weekly-show-limit.ts (raw-SQL DateTime values must go through toSqliteIso)
+
+- Any `$queryRaw`/`$executeRaw` statement comparing or writing a DateTime
+  column must bind `toSqliteIso(d)` (now `src/lib/db.ts`), never a raw `Date`:
+  Prisma/D1 stores DateTime as text in that exact
+  `toISOString().replace('Z', '+00:00')` format, and a bound `Date` isn't
+  guaranteed to serialize to it. `claimWeeklyShowSlot`'s first draft (issue
+  #531) bound raw `Date`s for both the inserted `startedAt` and the
+  `windowStart` range check — caught in review before merge, since the unit
+  tests mock `$executeRaw` and can't see a format mismatch. `toSqliteIso`
+  was previously private to `src/lib/admin.ts`'s raw aggregate queries;
+  hoisted to `src/lib/db.ts` as part of this fix so every raw-SQL call site
+  shares one implementation instead of a second copy drifting from it.

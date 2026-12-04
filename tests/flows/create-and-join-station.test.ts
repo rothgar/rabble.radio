@@ -40,7 +40,7 @@ vi.mock('@/lib/metrics', () => ({
 // this flow.
 vi.mock('@/lib/weekly-show-limit', () => ({
   weeklyShowUsage: vi.fn(async () => ({ limit: null, used: 0, resetsAt: null })),
-  atWeeklyShowLimit: () => false,
+  claimWeeklyShowSlot: vi.fn(async () => true),
   weeklyShowLimitMessage: () => '',
 }));
 

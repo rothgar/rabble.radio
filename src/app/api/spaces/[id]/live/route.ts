@@ -72,7 +72,7 @@ import {
 } from '@/lib/host-eligibility';
 import { showLimitsFor } from '@/lib/show-limits';
 import { canUsePaidFeatures, PAID_FEATURE_MESSAGES, PLAN_REQUIRED } from '@/lib/paid-features';
-import { atWeeklyShowLimit, weeklyShowLimitMessage, weeklyShowUsage } from '@/lib/weekly-show-limit';
+import { claimWeeklyShowSlot, weeklyShowLimitMessage, weeklyShowUsage } from '@/lib/weekly-show-limit';
 
 export const dynamic = 'force-dynamic';
 export const runtime = 'nodejs';
@@ -165,10 +165,15 @@ export async function POST(
       // Weekly show allowance (issue #479): only a fresh show costs it —
       // re-going live in a session that's still open isn't a new show
       // (startShowSession below is idempotent and would simply return it).
+      // The claim itself (issue #531) is one atomic conditional write, not
+      // a count read followed by an insert: concurrent "start" requests for
+      // different shows of this host must never both pass a count taken
+      // before either wrote its row.
       const alreadyOpen = await getOpenSession(space.id);
       if (!alreadyOpen) {
-        const usage = await weeklyShowUsage(user.did);
-        if (atWeeklyShowLimit(usage)) {
+        const claimed = await claimWeeklyShowSlot(user.did, space.id);
+        if (!claimed) {
+          const usage = await weeklyShowUsage(user.did);
           return jsonError(403, 'weekly_show_limit', weeklyShowLimitMessage(usage), {
             ok: false,
             limit: usage.limit,

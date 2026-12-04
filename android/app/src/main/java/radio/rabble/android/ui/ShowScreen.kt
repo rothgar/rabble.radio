@@ -174,8 +174,11 @@ internal fun isLastOnStage(holderRoom: RoomState): Boolean =
 /**
  * Whether leaving now deletes [show] instead of leaving it open to come back
  * to: it has never gone on air (no session yet, and not `scheduled`, mirroring
- * the LiveKit webhook's own delete condition from issue #429) and the host is
- * the only one in the room. Takes precedence over [isLastOnStage].
+ * the LiveKit webhook's own delete condition from issue #429) and no one else
+ * is left on stage — the webhook's own `stageIsEmpty` (issue #468), not an
+ * empty room: a listener or anonymous listener still present doesn't keep a
+ * never-aired show alive. Takes precedence over [isLastOnStage], which only
+ * applies to a show that is currently live.
  */
 internal fun deletesShowOnLeave(holderRoom: RoomState, show: Show?): Boolean =
     holderRoom is RoomState.Connected &&
@@ -184,8 +187,7 @@ internal fun deletesShowOnLeave(holderRoom: RoomState, show: Show?): Boolean =
         show != null &&
         show.sessionCount == 0 &&
         show.status != "scheduled" &&
-        holderRoom.members.count { !it.isLocal } == 0 &&
-        holderRoom.anonymousListeners == 0
+        holderRoom.members.count { it.onStage } <= 1
 
 /**
  * A reaction in flight. `origin` is the centre of the sender's avatar in

@@ -332,9 +332,17 @@ fun ShowCard(show: Show, api: RabbleApi, signedIn: Boolean, viewerDid: String?, 
                 }
             }
             Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-                Text(stringResource(R.string.count_listening, show.listenerCount), color = RabbleColors.TextSecondary, style = MaterialTheme.typography.labelSmall)
-                Text(stringResource(R.string.count_on_stage, show.speakerCount), color = RabbleColors.TextSecondary, style = MaterialTheme.typography.labelSmall)
-                Text(stringResource(R.string.count_reactions, show.reactionCount), color = RabbleColors.TextSecondary, style = MaterialTheme.typography.labelSmall)
+                Text(stringResource(R.string.count_audience, show.audienceCount), color = RabbleColors.TextSecondary, style = MaterialTheme.typography.labelSmall)
+                Text(
+                    "${show.hostsCount} ${if (show.hostsCount == 1) stringResource(R.string.unit_host_singular) else stringResource(R.string.unit_host_plural)}",
+                    color = RabbleColors.TextSecondary,
+                    style = MaterialTheme.typography.labelSmall,
+                )
+                Text(
+                    "${show.shareCount} ${if (show.shareCount == 1) stringResource(R.string.unit_share_singular) else stringResource(R.string.unit_share_plural)}",
+                    color = RabbleColors.TextSecondary,
+                    style = MaterialTheme.typography.labelSmall,
+                )
             }
             if (show.tags.isNotEmpty()) {
                 Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) { show.tags.forEach { Pill(it) } }

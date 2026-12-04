@@ -99,6 +99,12 @@ data class Show(
     val likeCount: Int = 0,
     val sessionCount: Int = 0,
     val totalListeners: Int = 0,
+    /** Distinct identities who ever reached speaker/host, cumulative for the life of the show, including the host. */
+    val hostsCount: Int = 0,
+    /** Distinct identities other than the host who were ever in the room, cumulative for the life of the show. */
+    val audienceCount: Int = 0,
+    /** Running count of share taps (Share on Bluesky or Copy link), cumulative for the life of the show. */
+    val shareCount: Int = 0,
     val tags: List<String> = emptyList(),
     val createdAt: String = "",
     val updatedAt: String = "",
@@ -140,6 +146,9 @@ data class Show(
             likeCount = o.optInt("likeCount", 0),
             sessionCount = o.optInt("sessionCount", 0),
             totalListeners = o.optInt("totalListeners", 0),
+            hostsCount = o.optInt("hostsCount", 0),
+            audienceCount = o.optInt("audienceCount", 0),
+            shareCount = o.optInt("shareCount", 0),
             tags = o.optJSONArray("tags")?.toStringList() ?: emptyList(),
             createdAt = o.optString("createdAt", ""),
             updatedAt = o.optString("updatedAt", ""),

@@ -128,6 +128,12 @@ struct Show: Codable, Identifiable, Hashable {
     var likeCount: Int = 0
     var sessionCount: Int = 0
     var totalListeners: Int = 0
+    /// Distinct identities who ever reached speaker/host, cumulative for the life of the show, including the host.
+    var hostsCount: Int = 0
+    /// Distinct identities other than the host who were ever in the room, cumulative for the life of the show.
+    var audienceCount: Int = 0
+    /// Running count of share taps (Share on Bluesky or Copy link), cumulative for the life of the show.
+    var shareCount: Int = 0
     var tags: [String] = []
     var createdAt: String = ""
     var updatedAt: String = ""
@@ -158,6 +164,7 @@ struct Show: Codable, Identifiable, Hashable {
     enum CodingKeys: String, CodingKey {
         case id, slug, title, description, isLive, status, scheduledAt, expiresAt
         case listenerCount, speakerCount, reactionCount, likeCount, sessionCount, totalListeners
+        case hostsCount, audienceCount, shareCount
         case tags, createdAt, updatedAt, host, shareableUrl, replay, reminded, hostFollowed, hostSubscribed
         case isNamedShow, showFollowed, followedInRoom, musicMood, musicOnStage
     }
@@ -178,6 +185,9 @@ struct Show: Codable, Identifiable, Hashable {
         likeCount = c.opt(.likeCount, 0)
         sessionCount = c.opt(.sessionCount, 0)
         totalListeners = c.opt(.totalListeners, 0)
+        hostsCount = c.opt(.hostsCount, 0)
+        audienceCount = c.opt(.audienceCount, 0)
+        shareCount = c.opt(.shareCount, 0)
         tags = c.opt(.tags, [])
         createdAt = c.opt(.createdAt, "")
         updatedAt = c.opt(.updatedAt, "")

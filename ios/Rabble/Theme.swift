@@ -464,9 +464,9 @@ struct ShowCard: View {
                 }
             }
             HStack(spacing: 12) {
-                Text("\(show.listenerCount) listening")
-                Text("\(show.speakerCount) on stage")
-                Text("\(show.reactionCount) reactions")
+                Text("\(show.audienceCount) audience")
+                Text("\(show.hostsCount) \(show.hostsCount == 1 ? "host" : "hosts")")
+                Text("\(show.shareCount) \(show.shareCount == 1 ? "share" : "shares")")
             }
             .font(RabbleFont.style(.caption))
             .foregroundStyle(RabbleColors.textSecondary)

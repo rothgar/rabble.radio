@@ -43,8 +43,7 @@
     <string name="status_on_stage">on stage</string>
 
     <string name="count_listening">%1$d listening</string>
-    <string name="count_on_stage">%1$d on stage</string>
-    <string name="count_reactions">%1$d reactions</string>
+    <string name="count_audience">%1$d audience</string>
 
     <string name="wordmark_content_description">Rabble Radio</string>
     <string name="wordmark_text">rabble radio</string>
@@ -132,6 +131,10 @@
     <string name="unit_listener_plural">listeners</string>
     <string name="unit_like_singular">like</string>
     <string name="unit_like_plural">likes</string>
+    <string name="unit_host_singular">host</string>
+    <string name="unit_host_plural">hosts</string>
+    <string name="unit_share_singular">share</string>
+    <string name="unit_share_plural">shares</string>
     <string name="show_back_to_room">Back to the room</string>
     <string name="show_page">Show page</string>
     <string name="show_ended_pill">Ended</string>

@@ -1731,3 +1731,28 @@ to edge.
   `scheduled` show can never have aired — `scheduledAt` is set once at
   creation with no reschedule path. A future reschedule feature breaking
   that invariant needs this condition revisited on all three clients.
+
+## src/app/api/spaces/route.ts and src/app/api/spaces/[id]/route.ts (paid-plan gate: two checks, not one redundant pair)
+
+- The paid-feature gate (`canUsePaidFeatures`, `src/lib/paid-features.ts`)
+  was only consulted when a request *named* a restricted audience
+  (`wantsRestricted` in `route.ts`, computed from the request body). A
+  reopen (`startNow` + `spaceId`, or the untitled-default reuse) with no
+  `audience` field skipped it entirely and kept reviving the show's stored
+  restricted audience; a PATCH that only edited `inviteDids` skipped it the
+  same way on an already-`invited` show (issue #515). Fixed by adding a
+  second check in each route: `route.ts`'s reopen path checks the
+  *existing* show's stored `audience` when the request names none, right
+  before `reopenSpace` runs; `[id]/route.ts`'s PATCH checks the *effective*
+  audience (`patch.audience ?? resolved.space.audience`) when `inviteDids`
+  is being edited. **These are not redundant with the gates already there**
+  (`wantsRestricted` in `route.ts`, `isRestrictedAudience(patch.audience)`
+  in `[id]/route.ts`): those only ever look at the request body, so they
+  catch a request that *names* a restricted audience; the new checks catch
+  a request that *doesn't* and so would otherwise ride on a show's already-
+  restricted stored state. Don't dedupe the two into one — collapsing onto
+  the body-only gate reintroduces #515; collapsing onto the stored-state
+  gate un-gates creation of a *new* restricted show (there's no stored
+  audience yet to check). Any future per-field edit to an already-
+  restricted show's gated properties needs the same "check the stored
+  state too, not just what the request names" treatment.

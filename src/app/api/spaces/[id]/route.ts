@@ -261,10 +261,15 @@ export async function PATCH(
     return jsonError(400, 'validation_error', 'A scheduled show cannot be made restricted.');
   }
   // Restricting who can join needs a paid plan (src/lib/paid-features.ts);
-  // opening a show back up to everyone never does.
+  // opening a show back up to everyone never does. The same gate covers an
+  // inviteDids-only edit of an already-`invited` show: otherwise a host
+  // whose plan lapsed could keep curating the allowlist of a show they
+  // restricted while still paid (issue #515).
+  const wantsInviteEdit =
+    inviteDids !== undefined &&
+    (patch.audience ?? resolved.space.audience) === SPACE_AUDIENCE.INVITED;
   if (
-    patch.audience !== undefined &&
-    isRestrictedAudience(patch.audience) &&
+    ((patch.audience !== undefined && isRestrictedAudience(patch.audience)) || wantsInviteEdit) &&
     !(await canUsePaidFeatures(user))
   ) {
     return jsonError(403, PLAN_REQUIRED, PAID_FEATURE_MESSAGES.audience);

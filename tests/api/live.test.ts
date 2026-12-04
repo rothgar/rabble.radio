@@ -37,6 +37,7 @@ const {
   mockStartRecording,
   mockFindActiveRecordingForSpace,
   mockCheckHostEligibility,
+  mockCanUsePaidFeatures,
 } = vi.hoisted(() => ({
   mockGetCurrentUser: vi.fn(),
   mockResolveSpaceForUser: vi.fn(),
@@ -52,6 +53,17 @@ const {
   mockStartRecording: vi.fn(async () => null),
   mockFindActiveRecordingForSpace: vi.fn(async () => null),
   mockCheckHostEligibility: vi.fn(),
+  // Paid by default; the plan gate has its own tests below.
+  mockCanUsePaidFeatures: vi.fn(async () => true),
+}));
+
+vi.mock('@/lib/paid-features', () => ({
+  canUsePaidFeatures: mockCanUsePaidFeatures,
+  PAID_FEATURE_MESSAGES: {
+    schedule: 'Scheduling a show is part of a paid plan.',
+    audience: 'Choosing who can join is part of a paid plan.',
+  },
+  PLAN_REQUIRED: 'plan_required',
 }));
 
 vi.mock('@/lib/push', () => ({
@@ -132,6 +144,7 @@ beforeEach(() => {
   mockFindActiveRecordingForSpace.mockResolvedValue(null);
   mockStartRecording.mockResolvedValue(null);
   mockCheckHostEligibility.mockResolvedValue({ eligible: true, followers: 500, follows: 500 });
+  mockCanUsePaidFeatures.mockResolvedValue(true);
 });
 
 function makeRequest(body: unknown) {
@@ -361,6 +374,29 @@ describe('POST /api/spaces/[id]/live', () => {
     expect(mockPushShowFollowersOnAir).not.toHaveBeenCalled();
     // Reminders for this exact show still fire regardless of audience.
     expect(mockPushRemindersOnAir).toHaveBeenCalled();
+  });
+
+  it('start: refuses with 403 plan_required for a restricted show whose host has no paid plan (issue #515)', async () => {
+    mockGetCurrentUser.mockResolvedValueOnce({
+      did: 'did:plc:host123',
+      handle: 'alice.bsky.social',
+    });
+    mockResolveSpaceForUser.mockResolvedValueOnce({
+      space: makeSpace({ isLive: false, audience: 'followers' }),
+      isHost: true,
+    });
+    mockCanUsePaidFeatures.mockResolvedValueOnce(false);
+
+    const { POST } = await import('@/app/api/spaces/[id]/live/route');
+    const res = await POST(makeRequest({ action: 'start' }), {
+      params: Promise.resolve({ id: 'sp1' }),
+    });
+    expect(res.status).toBe(403);
+    const body = await res.json();
+    expect(body.ok).toBe(false);
+    expect(body.error).toBe('plan_required');
+    expect(mockSetSpaceLive).not.toHaveBeenCalled();
+    expect(mockPublishLiveStatus).not.toHaveBeenCalled();
   });
 
   it('start: a recording failure never leaks the upstream error into the 200 body', async () => {

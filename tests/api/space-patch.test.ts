@@ -346,6 +346,26 @@ describe('PATCH /api/spaces/[id]', () => {
       ]);
     });
 
+    it('refuses a host without a paid plan to edit the invite list of an invited show', async () => {
+      m.resolveSpaceForUser.mockResolvedValueOnce({
+        space: space({ audience: 'invited' }),
+        isHost: true,
+      });
+      m.canUsePaidFeatures.mockResolvedValue(false);
+      try {
+        const { PATCH } = await import('@/app/api/spaces/[id]/route');
+        const res = await PATCH(
+          patch({ inviteDids: [{ did: 'did:plc:friend', handle: 'friend.bsky.social' }] }),
+          ctx
+        );
+        expect(res.status).toBe(403);
+        expect(((await res.json()) as { error: string }).error).toBe('plan_required');
+        expect(m.setShowInvites).not.toHaveBeenCalled();
+      } finally {
+        m.canUsePaidFeatures.mockResolvedValue(true);
+      }
+    });
+
     it('evicts a participant already in the room who fails the new audience gate', async () => {
       m.updateSpace.mockResolvedValueOnce(space({ audience: 'invited' }));
       m.listParticipants.mockResolvedValueOnce([

@@ -1148,6 +1148,33 @@ describe('POST /api/spaces', () => {
         { did: 'did:plc:friend', handle: 'friend.bsky.social' },
       ]);
     });
+
+    it('does not let a host without a paid plan reopen a restricted show by spaceId', async () => {
+      mockGetCurrentUser.mockResolvedValueOnce(host);
+      mockCanUsePaidFeatures.mockResolvedValue(false);
+      mockResolveSpaceForUser.mockResolvedValueOnce({
+        space: makeSpaceRow({ id: 'sp2', audience: 'followers' }),
+        isHost: true,
+      });
+      mockReopenSpace.mockResolvedValueOnce(
+        makeSpaceRow({ id: 'sp2', audience: 'followers', status: 'active', isLive: false })
+      );
+      mockCreateHostToken.mockResolvedValueOnce({
+        token: 't',
+        wsUrl: 'ws://livekit:7880',
+        roomName: 'space-sp2',
+        identity: 'did:plc:host123',
+      });
+      try {
+        const { POST } = await import('@/app/api/spaces/route');
+        const res = await POST(post({ startNow: true, spaceId: 'sp2' }));
+        expect(res.status).toBe(403);
+        expect(((await res.json()) as { error: string }).error).toBe('plan_required');
+        expect(mockReopenSpace).not.toHaveBeenCalled();
+      } finally {
+        mockCanUsePaidFeatures.mockResolvedValue(true);
+      }
+    });
   });
 
   describe('hostless placeholder shows (issue #265)', () => {

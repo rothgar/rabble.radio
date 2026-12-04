@@ -44,10 +44,18 @@ interface AdminUsersBody {
 const str = (v: unknown): string | undefined => (typeof v === 'string' ? v : undefined);
 const num = (v: unknown): number | null | undefined =>
   v === null || v === undefined ? (v as null | undefined) : typeof v === 'number' ? v : undefined;
-const date = (v: unknown): Date | null => {
-  if (v === null || v === undefined) return null;
-  const parsed = typeof v === 'string' ? new Date(v) : undefined;
-  return parsed && !Number.isNaN(parsed.getTime()) ? parsed : null;
+
+// An absent or null expiry means "no expiry". Anything else must be a
+// parseable, non-past date string, or the request is a 400: a value that
+// doesn't parse is not the same as no expiry at all, and a grant that fails
+// open becomes a silent permanent one.
+type ExpiryResult = { ok: true; value: Date | null } | { ok: false };
+const parseExpiry = (v: unknown): ExpiryResult => {
+  if (v === null || v === undefined) return { ok: true, value: null };
+  if (typeof v !== 'string') return { ok: false };
+  const parsed = new Date(v);
+  if (Number.isNaN(parsed.getTime()) || parsed.getTime() < Date.now()) return { ok: false };
+  return { ok: true, value: parsed };
 };
 
 function serializeUser(row: AdminUserRow) {
@@ -90,35 +98,44 @@ export async function POST(request: NextRequest): Promise<NextResponse> {
       return NextResponse.json({ ok: true, kicked }, { status: 200 });
     }
     if (action === 'set-limits' || action === 'clear-limits') {
+      let limitsUntil: Date | null = null;
+      if (action === 'set-limits') {
+        const parsed = parseExpiry(body.limitsUntil);
+        if (!parsed.ok) {
+          return jsonError(400, 'validation_error', 'limitsUntil must be a parseable date that is not in the past, or absent.');
+        }
+        limitsUntil = parsed.value;
+      }
       const row =
         action === 'clear-limits'
           ? await clearShowLimits(did)
           : await setShowLimits(did, {
               maxListeners: num(body.maxListeners),
               maxShowMinutes: num(body.maxShowMinutes),
-              limitsUntil: (() => {
-                const raw = body.limitsUntil;
-                if (raw === null || raw === undefined) return null;
-                const parsed = typeof raw === 'string' ? new Date(raw) : undefined;
-                return parsed && !Number.isNaN(parsed.getTime()) ? parsed : null;
-              })(),
+              limitsUntil,
             });
       logger.info('admin.user_action', { adminDid: user?.did, did, action });
       return NextResponse.json({ ok: true, user: serializeUser(row) }, { status: 200 });
     }
     if (action === 'gift-plan' || action === 'clear-plan') {
+      let giftPlanUntil: Date | null = null;
       if (action === 'gift-plan') {
         const plan = str(body.plan) as Plan | undefined;
         if (!plan || !GIFTABLE_PLANS.includes(plan)) {
           return jsonError(400, 'validation_error', `plan must be one of: ${GIFTABLE_PLANS.join(', ')}.`);
         }
+        const parsed = parseExpiry(body.giftPlanUntil);
+        if (!parsed.ok) {
+          return jsonError(400, 'validation_error', 'giftPlanUntil must be a parseable date that is not in the past, or absent.');
+        }
+        giftPlanUntil = parsed.value;
       }
       const row =
         action === 'clear-plan'
           ? await clearGiftPlan(did)
           : await setGiftPlan(did, {
               plan: str(body.plan) as Plan,
-              giftPlanUntil: date(body.giftPlanUntil),
+              giftPlanUntil,
             });
       logger.info('admin.user_action', { adminDid: user?.did, did, action });
       return NextResponse.json({ ok: true, user: serializeUser(row) }, { status: 200 });

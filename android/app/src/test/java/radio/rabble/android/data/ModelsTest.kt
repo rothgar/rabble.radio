@@ -147,6 +147,7 @@ class ModelsTest {
         "id":"show-1","slug":"friday-jam","title":"Friday Jam","description":"A chill set",
         "isLive":true,"status":"live","scheduledAt":"2026-01-01T00:00:00Z","expiresAt":"2026-01-02T00:00:00Z",
         "listenerCount":12,"speakerCount":3,"reactionCount":7,"likeCount":42,"sessionCount":5,"totalListeners":100,
+        "hostsCount":2,"audienceCount":15,"shareCount":9,
         "tags":["music","chill"],"createdAt":"2025-12-01T00:00:00Z","updatedAt":"2025-12-02T00:00:00Z",
         "host":{"did":"did:plc:host","handle":"host.bsky.social"},
         "shareableUrl":"https://rabble.radio/s/show-1",
@@ -175,6 +176,9 @@ class ModelsTest {
         assertEquals(42, show.likeCount)
         assertEquals(5, show.sessionCount)
         assertEquals(100, show.totalListeners)
+        assertEquals(2, show.hostsCount)
+        assertEquals(15, show.audienceCount)
+        assertEquals(9, show.shareCount)
         assertEquals(listOf("music", "chill"), show.tags)
         assertEquals("2025-12-01T00:00:00Z", show.createdAt)
         assertEquals("2025-12-02T00:00:00Z", show.updatedAt)
@@ -250,6 +254,21 @@ class ModelsTest {
     @Test
     fun `Show defaults a missing totalListeners to zero`() {
         assertEquals(0, Show.fromJson(showJsonWithout("totalListeners")).totalListeners)
+    }
+
+    @Test
+    fun `Show defaults a missing hostsCount to zero`() {
+        assertEquals(0, Show.fromJson(showJsonWithout("hostsCount")).hostsCount)
+    }
+
+    @Test
+    fun `Show defaults a missing audienceCount to zero`() {
+        assertEquals(0, Show.fromJson(showJsonWithout("audienceCount")).audienceCount)
+    }
+
+    @Test
+    fun `Show defaults a missing shareCount to zero`() {
+        assertEquals(0, Show.fromJson(showJsonWithout("shareCount")).shareCount)
     }
 
     @Test

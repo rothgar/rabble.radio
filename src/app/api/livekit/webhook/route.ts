@@ -29,6 +29,7 @@ import {
   getLiveKitConfig,
   getRoomParticipantSummary,
   LiveKitConfigError,
+  muteParticipant,
   roomNameForSpace,
   spaceIdFromRoomName,
   type RoomParticipantSummary,
@@ -36,6 +37,7 @@ import {
 import { getOpenSession, recordJoin, recordLeave, type ParticipantRole } from '@/lib/metrics';
 import { expireSpace, getSpaceById, SPACE_STATUS } from '@/lib/spaces';
 import { endLiveShow } from '@/lib/live';
+import { isSpeaker } from '@/lib/stage';
 import { createLogger, correlationIdFromRequest } from '@/lib/logger';
 import { runInBackground } from '@/lib/background';
 import { prisma } from '@/lib/db';
@@ -138,6 +140,23 @@ export async function POST(request: NextRequest): Promise<NextResponse> {
           ? 'speaker'
           : 'listener';
     await recordJoin({ spaceId: space.id, identity, role });
+
+    // A speaker's minted JWT outlives their stage seat (livekit.ts's token
+    // TTL; leave/remove only delete the StageSpeaker row and demote the
+    // live connection, not the token itself) — so it can be kept and
+    // reconnected on after leaving or being removed, bypassing the stage
+    // cap entirely (security audit, issue #485). Revoke publish rights the
+    // moment a non-host connection shows up carrying them without a
+    // current seat; a legitimate speaker's own reconnect is unaffected
+    // since their StageSpeaker row is still there.
+    if (
+      participant?.permission?.canPublish &&
+      identity !== space.hostId &&
+      !(await isSpeaker(space.id, identity))
+    ) {
+      await muteParticipant(roomName, identity, true, space.isLive);
+      log.warn('livekit.webhook.revoked_stale_publish', { spaceId: space.id, identity });
+    }
   } else {
     await recordLeave({ spaceId: space.id, identity });
 

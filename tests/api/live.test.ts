@@ -10,6 +10,7 @@ import { describe, it, expect, vi, beforeEach } from 'vitest';
 vi.mock('@/lib/metrics', () => ({
   startShowSession: vi.fn(async () => undefined),
   endShowSession: vi.fn(async () => undefined),
+  getOpenSession: mockGetOpenSession,
   recordJoin: vi.fn(async () => undefined),
   recordLeave: vi.fn(async () => undefined),
   recordStageChange: vi.fn(async () => undefined),
@@ -20,6 +21,14 @@ vi.mock('@/lib/show-limits', () => ({
   // canRecord true by default; the plan gate has its own tests below.
   showLimitsFor: vi.fn(async () => ({ maxListeners: 100, maxShowMinutes: 75, canRecord: true })),
 }));
+vi.mock('@/lib/weekly-show-limit', () => ({
+  weeklyShowUsage: mockWeeklyShowUsage,
+  atWeeklyShowLimit: (usage: { limit: number | null; used: number }) =>
+    usage.limit !== null && usage.used >= usage.limit,
+  weeklyShowLimitMessage: (usage: { limit: number | null; resetsAt: string | null }) =>
+    `You've aired ${usage.limit} shows this week, the most your plan allows.`,
+}));
+
 import { NextRequest } from 'next/server';
 import { startShowSession } from '@/lib/metrics';
 import { showLimitsFor as mockShowLimitsFor } from '@/lib/show-limits';
@@ -40,6 +49,8 @@ const {
   mockFindActiveRecordingForSpace,
   mockCheckHostEligibility,
   mockCanUsePaidFeatures,
+  mockGetOpenSession,
+  mockWeeklyShowUsage,
 } = vi.hoisted(() => ({
   mockGetCurrentUser: vi.fn(),
   mockResolveSpaceForUser: vi.fn(),
@@ -57,6 +68,8 @@ const {
   mockCheckHostEligibility: vi.fn(),
   // Paid by default; the plan gate has its own tests below.
   mockCanUsePaidFeatures: vi.fn(async () => true),
+  mockGetOpenSession: vi.fn(),
+  mockWeeklyShowUsage: vi.fn(),
 }));
 
 vi.mock('@/lib/paid-features', () => ({
@@ -147,6 +160,8 @@ beforeEach(() => {
   mockStartRecording.mockResolvedValue(null);
   mockCheckHostEligibility.mockResolvedValue({ eligible: true, followers: 500, follows: 500 });
   mockCanUsePaidFeatures.mockResolvedValue(true);
+  mockGetOpenSession.mockResolvedValue(null);
+  mockWeeklyShowUsage.mockResolvedValue({ limit: null, used: 0, resetsAt: null });
 });
 
 function makeRequest(body: unknown) {
@@ -332,6 +347,57 @@ describe('POST /api/spaces/[id]/live', () => {
     expect(body.follows).toBe(18);
     expect(mockSetSpaceLive).not.toHaveBeenCalled();
     expect(mockPublishLiveStatus).not.toHaveBeenCalled();
+  });
+
+  it('start: refuses with 403 weekly_show_limit at the weekly show cap (issue #479)', async () => {
+    mockGetCurrentUser.mockResolvedValueOnce({
+      did: 'did:plc:host123',
+      handle: 'alice.bsky.social',
+    });
+    mockResolveSpaceForUser.mockResolvedValueOnce({
+      space: makeSpace({ isLive: false }),
+      isHost: true,
+    });
+    mockWeeklyShowUsage.mockResolvedValueOnce({
+      limit: 3,
+      used: 3,
+      resetsAt: '2026-12-05T00:00:00.000Z',
+    });
+
+    const { POST } = await import('@/app/api/spaces/[id]/live/route');
+    const res = await POST(makeRequest({ action: 'start' }), {
+      params: Promise.resolve({ id: 'sp1' }),
+    });
+    expect(res.status).toBe(403);
+    const body = await res.json();
+    expect(body.ok).toBe(false);
+    expect(body.error).toBe('weekly_show_limit');
+    expect(body.limit).toBe(3);
+    expect(body.used).toBe(3);
+    expect(body.resetsAt).toBe('2026-12-05T00:00:00.000Z');
+    expect(mockSetSpaceLive).not.toHaveBeenCalled();
+    expect(mockPublishLiveStatus).not.toHaveBeenCalled();
+  });
+
+  it('start: re-going live in a session that is still open never checks the weekly cap', async () => {
+    mockGetCurrentUser.mockResolvedValueOnce({
+      did: 'did:plc:host123',
+      handle: 'alice.bsky.social',
+    });
+    mockResolveSpaceForUser.mockResolvedValueOnce({
+      space: makeSpace({ isLive: false }),
+      isHost: true,
+    });
+    mockGetOpenSession.mockResolvedValueOnce({ id: 'sess1', startedAt: new Date('2026-12-04T00:00:00Z') });
+    mockSetSpaceLive.mockResolvedValueOnce(makeSpace({ isLive: true }));
+    mockPublishLiveStatus.mockResolvedValueOnce({ ok: true, uri: 'at://x', record: {} });
+
+    const { POST } = await import('@/app/api/spaces/[id]/live/route');
+    const res = await POST(makeRequest({ action: 'start' }), {
+      params: Promise.resolve({ id: 'sp1' }),
+    });
+    expect(res.status).toBe(200);
+    expect(mockWeeklyShowUsage).not.toHaveBeenCalled();
   });
 
   it('start: a "followers" show skips the public go-live post but still pushes to followers', async () => {

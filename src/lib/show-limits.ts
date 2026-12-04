@@ -6,8 +6,9 @@
 // whichever of the plan's and the override's is more generous (null always
 // wins: it means unlimited). The override predates plans and still comes
 // from the same `User` row (`maxListeners`/`maxShowMinutes`/`limitsUntil`);
-// nothing else about it changed. `maxStageSize`, `canRecord` and
-// `hasPodcastFeed` have no override — they come straight from the plan.
+// nothing else about it changed. `maxStageSize`, `maxShowsPerWeek`,
+// `canRecord` and `hasPodcastFeed` have no override — they come straight
+// from the plan.
 
 import { prisma } from '@/lib/db';
 import { PLAN_LIMITS, resolvePlan, subscriptionPlanFor, type EffectivePlan, type PlanLimits, type PlanSource } from '@/lib/plans';

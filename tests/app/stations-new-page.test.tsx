@@ -9,19 +9,31 @@
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 import { render, screen } from '@testing-library/react';
 
-const { mockGetCurrentUser, mockCheckHostEligibility, mockCanUsePaidFeatures, mockRedirect } = vi.hoisted(
-  () => ({
-    mockGetCurrentUser: vi.fn(),
-    mockCheckHostEligibility: vi.fn(),
-    mockCanUsePaidFeatures: vi.fn(async () => false),
-    mockRedirect: vi.fn((url: string) => {
-      throw new Error(`NEXT_REDIRECT ${url}`);
-    }),
-  })
-);
+const {
+  mockGetCurrentUser,
+  mockCheckHostEligibility,
+  mockCanUsePaidFeatures,
+  mockWeeklyShowUsage,
+  mockRedirect,
+} = vi.hoisted(() => ({
+  mockGetCurrentUser: vi.fn(),
+  mockCheckHostEligibility: vi.fn(),
+  mockCanUsePaidFeatures: vi.fn(async () => false),
+  mockWeeklyShowUsage: vi.fn(
+    async (): Promise<{ limit: number | null; used: number; resetsAt: string | null }> => ({
+      limit: null,
+      used: 0,
+      resetsAt: null,
+    })
+  ),
+  mockRedirect: vi.fn((url: string) => {
+    throw new Error(`NEXT_REDIRECT ${url}`);
+  }),
+}));
 
 vi.mock('next/navigation', () => ({ redirect: mockRedirect }));
 vi.mock('@/lib/paid-features', () => ({ canUsePaidFeatures: mockCanUsePaidFeatures }));
+vi.mock('@/lib/weekly-show-limit', () => ({ weeklyShowUsage: mockWeeklyShowUsage }));
 
 vi.mock('@/lib/session', () => ({ getCurrentUser: mockGetCurrentUser }));
 vi.mock('@/lib/host-eligibility', () => ({
@@ -33,8 +45,19 @@ vi.mock('@/lib/host-eligibility', () => ({
 // CreateSpaceForm needs the app router and search params; stand it in with a
 // plain marker so this test stays about the page's own gating.
 vi.mock('@/components/CreateSpaceForm', () => ({
-  CreateSpaceForm: ({ paidFeatures }: { paidFeatures?: boolean }) => (
-    <div data-testid="create-space-form" data-paid={String(Boolean(paidFeatures))} />
+  CreateSpaceForm: ({
+    paidFeatures,
+    weeklyShowUsage,
+  }: {
+    paidFeatures?: boolean;
+    weeklyShowUsage?: { limit: number | null; used: number; resetsAt: string | null };
+  }) => (
+    <div
+      data-testid="create-space-form"
+      data-paid={String(Boolean(paidFeatures))}
+      data-weekly-limit={String(weeklyShowUsage?.limit)}
+      data-weekly-used={String(weeklyShowUsage?.used)}
+    />
   ),
 }));
 
@@ -58,6 +81,17 @@ describe('/stations/new', () => {
     mockCanUsePaidFeatures.mockResolvedValueOnce(true);
     render(await NewShowPage());
     expect(screen.getByTestId('create-space-form')).toHaveAttribute('data-paid', 'true');
+  });
+
+  it("tells the form the host's weekly show usage", async () => {
+    mockGetCurrentUser.mockResolvedValue({ did: 'did:plc:me', handle: 'me.bsky.social' });
+    mockCheckHostEligibility.mockResolvedValue({ eligible: true, followers: 500, follows: 500 });
+    mockWeeklyShowUsage.mockResolvedValueOnce({ limit: 3, used: 2, resetsAt: '2026-12-05T00:00:00.000Z' });
+    render(await NewShowPage());
+    const form = screen.getByTestId('create-space-form');
+    expect(form).toHaveAttribute('data-weekly-limit', '3');
+    expect(form).toHaveAttribute('data-weekly-used', '2');
+    expect(mockWeeklyShowUsage).toHaveBeenCalledWith('did:plc:me');
   });
 
   it('shows the form to an eligible host', async () => {

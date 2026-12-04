@@ -12,6 +12,7 @@ import { PageLayout } from '@/components/ui';
 import { getCurrentUser } from '@/lib/session';
 import { checkHostEligibility, hostIneligibleMessage } from '@/lib/host-eligibility';
 import { canUsePaidFeatures } from '@/lib/paid-features';
+import { weeklyShowUsage } from '@/lib/weekly-show-limit';
 
 export const dynamic = 'force-dynamic';
 
@@ -24,9 +25,10 @@ export default async function NewShowPage(): Promise<ReactElement> {
   // A lookup failure shows the form rather than a false "ineligible": the
   // create route re-checks and fails closed on its own terms. Same for the
   // plan: a wrong "locked" here only hides what the API would allow.
-  const [eligibility, paidFeatures] = await Promise.all([
+  const [eligibility, paidFeatures, showUsage] = await Promise.all([
     checkHostEligibility(user, { failOpen: true }),
     canUsePaidFeatures(user).catch(() => false),
+    weeklyShowUsage(user.did).catch(() => undefined),
   ]);
 
   return (
@@ -52,7 +54,7 @@ export default async function NewShowPage(): Promise<ReactElement> {
           {hostIneligibleMessage(eligibility)}
         </p>
       ) : (
-        <CreateSpaceForm paidFeatures={paidFeatures} />
+        <CreateSpaceForm paidFeatures={paidFeatures} weeklyShowUsage={showUsage} />
       )}
     </PageLayout>
   );

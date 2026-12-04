@@ -393,7 +393,10 @@
     "scheduleDateRequired": "Schedule date is required.",
     "scheduleDateInvalid": "Schedule date is not valid.",
     "createFailed": "Failed to create space (HTTP {status}).",
-    "unexpectedError": "Unexpected error creating space."
+    "unexpectedError": "Unexpected error creating space.",
+    "weeklyShowsLeft": "{count, plural, one {# show left this week.} other {# shows left this week.}}",
+    "weeklyShowLimitMessage": "You've aired {limit} shows this week, the most your plan allows.",
+    "weeklyShowLimitNextSlot": "Your next slot opens {when}."
   },
   "ShowDetailsForm": {
     "title": "Show details",

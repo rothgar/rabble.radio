@@ -52,6 +52,7 @@ describe('showLimitsFor', () => {
       maxListeners: DEFAULT_MAX_LISTENERS,
       maxStageSize: 3,
       maxShowMinutes: DEFAULT_MAX_SHOW_MINUTES,
+      maxShowsPerWeek: 3,
       canRecord: false,
       hasPodcastFeed: false,
     });
@@ -152,10 +153,11 @@ describe('showLimitsFor', () => {
       expect(out.maxShowMinutes).toBe(500);
     });
 
-    it('does not touch maxStageSize, canRecord or hasPodcastFeed, which have no override', async () => {
+    it('does not touch maxStageSize, maxShowsPerWeek, canRecord or hasPodcastFeed, which have no override', async () => {
       mockFindUnique.mockResolvedValueOnce(row({ maxListeners: 5000, maxShowMinutes: 500, limitsUntil: null }));
       const out = await showLimitsFor('did:plc:a', NOW);
       expect(out.maxStageSize).toBe(3);
+      expect(out.maxShowsPerWeek).toBe(3);
       expect(out.canRecord).toBe(false);
       expect(out.hasPodcastFeed).toBe(false);
     });

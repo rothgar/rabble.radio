@@ -427,6 +427,40 @@ describe('<CreateSpaceForm />', () => {
   });
 });
 
+describe('weekly show allowance (issue #479)', () => {
+  it('shows nothing for an unlimited host', () => {
+    render(<CreateSpaceForm weeklyShowUsage={{ limit: null, used: 5, resetsAt: null }} />);
+    expect(screen.queryByTestId('weekly-show-usage')).not.toBeInTheDocument();
+  });
+
+  it('shows nothing when no usage was given', () => {
+    render(<CreateSpaceForm />);
+    expect(screen.queryByTestId('weekly-show-usage')).not.toBeInTheDocument();
+  });
+
+  it('shows how many shows are left this week', () => {
+    render(<CreateSpaceForm weeklyShowUsage={{ limit: 3, used: 1, resetsAt: null }} />);
+    expect(screen.getByTestId('weekly-show-usage')).toHaveTextContent('2 shows left this week.');
+  });
+
+  it('uses singular wording for exactly one show left', () => {
+    render(<CreateSpaceForm weeklyShowUsage={{ limit: 3, used: 2, resetsAt: null }} />);
+    expect(screen.getByTestId('weekly-show-usage')).toHaveTextContent('1 show left this week.');
+  });
+
+  it('shows the limit message and when the next slot opens, at the limit', () => {
+    render(
+      <CreateSpaceForm
+        weeklyShowUsage={{ limit: 3, used: 3, resetsAt: '2026-12-05T00:00:00.000Z' }}
+      />
+    );
+    const note = screen.getByTestId('weekly-show-usage');
+    expect(note).toHaveAttribute('role', 'alert');
+    expect(note).toHaveTextContent("You've aired 3 shows this week, the most your plan allows.");
+    expect(note).toHaveTextContent('Your next slot opens');
+  });
+});
+
 describe('CreateSpaceForm submit button press/hover feedback (DESIGN.md Motion & Micro-interaction)', () => {
   it('gives the submit button hover/press transition classes', () => {
     render(<CreateSpaceForm />);

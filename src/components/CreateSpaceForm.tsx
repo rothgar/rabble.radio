@@ -25,6 +25,7 @@ import { useTranslations } from 'next-intl';
 import Link from 'next/link';
 import type { PublicSpace } from '@/types';
 import { isValidTag, MAX_TAGS_PER_SHOW, YOUTUBE_CATEGORIES } from '@/lib/tags';
+import { formatLocalDateTime } from '@/lib/format';
 import { AudiencePicker, type AudienceInvitee } from '@/components/AudiencePicker';
 import { PaidTag } from '@/components/PaidTag';
 import { useActiveRoomOptional } from '@/components/ActiveRoomProvider';
@@ -92,12 +93,29 @@ function computeDefaultSchedule(now: Date = new Date()): string {
   return formatLocal(result);
 }
 
+export interface WeeklyShowUsageView {
+  /** The host's plan allowance; null is unlimited. */
+  limit: number | null;
+  /** Shows aired in the last 7 days. */
+  used: number;
+  /** ISO timestamp when the oldest counted show leaves the window. */
+  resetsAt: string | null;
+}
+
 export interface CreateSpaceFormProps {
   /** The host has a paid plan: scheduling and restricted audiences unlock. */
   paidFeatures?: boolean;
+  /** Weekly show allowance (issue #479): how many of the host's plan's
+   * shows-per-week they've used, so they see it before starting or
+   * scheduling one rather than finding out after pressing Go live.
+   * Undefined or a null `limit` shows nothing (unlimited). */
+  weeklyShowUsage?: WeeklyShowUsageView;
 }
 
-export function CreateSpaceForm({ paidFeatures = false }: CreateSpaceFormProps): ReactElement {
+export function CreateSpaceForm({
+  paidFeatures = false,
+  weeklyShowUsage,
+}: CreateSpaceFormProps): ReactElement {
   const t = useTranslations('CreateSpaceForm');
   const router = useRouter();
   const searchParams = useSearchParams();
@@ -125,6 +143,15 @@ export function CreateSpaceForm({ paidFeatures = false }: CreateSpaceFormProps):
     { value: 'now', label: t('startNow'), hint: t('modeNowHint') },
     { value: 'schedule', label: t('scheduleLater'), hint: t('modeScheduleHint') },
   ];
+
+  const atWeeklyShowLimit =
+    weeklyShowUsage !== undefined &&
+    weeklyShowUsage.limit !== null &&
+    weeklyShowUsage.used >= weeklyShowUsage.limit;
+  const weeklyShowsLeft =
+    weeklyShowUsage && weeklyShowUsage.limit !== null
+      ? Math.max(0, weeklyShowUsage.limit - weeklyShowUsage.used)
+      : null;
 
   const chooseMode = useCallback(
     (next: Mode) => {
@@ -298,6 +325,21 @@ export function CreateSpaceForm({ paidFeatures = false }: CreateSpaceFormProps):
 
   return (
     <form onSubmit={onSubmit} className="flex flex-col gap-4">
+      {weeklyShowsLeft !== null ? (
+        <p
+          role={atWeeklyShowLimit ? 'alert' : 'status'}
+          className="text-xs text-[var(--color-text-secondary)]"
+          data-testid="weekly-show-usage"
+        >
+          {atWeeklyShowLimit
+            ? `${t('weeklyShowLimitMessage', { limit: weeklyShowUsage?.limit ?? 0 })}${
+                weeklyShowUsage?.resetsAt
+                  ? ` ${t('weeklyShowLimitNextSlot', { when: formatLocalDateTime(weeklyShowUsage.resetsAt) })}`
+                  : ''
+              }`
+            : t('weeklyShowsLeft', { count: weeklyShowsLeft ?? 0 })}
+        </p>
+      ) : null}
       <div className="flex flex-col gap-1">
         <label htmlFor="title" className="text-sm font-medium text-[var(--color-text)]">
           {t('titleLabel')}{' '}

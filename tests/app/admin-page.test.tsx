@@ -9,6 +9,8 @@ const {
   mockGetPlatformActivity,
   mockListUsersForAdmin,
   mockIsAdmin,
+  mockIsFeedbackAdmin,
+  mockIsReportAdmin,
   mockNotFound,
 } = vi.hoisted(() => ({
   mockGetCurrentUser: vi.fn(),
@@ -16,6 +18,8 @@ const {
   mockGetPlatformActivity: vi.fn(),
   mockListUsersForAdmin: vi.fn(),
   mockIsAdmin: vi.fn(),
+  mockIsFeedbackAdmin: vi.fn(),
+  mockIsReportAdmin: vi.fn(),
   mockNotFound: vi.fn(() => {
     throw new Error('NEXT_NOT_FOUND');
   }),
@@ -28,6 +32,8 @@ vi.mock('@/lib/admin', () => ({
   listUsersForAdmin: mockListUsersForAdmin,
   isAdmin: mockIsAdmin,
 }));
+vi.mock('@/lib/feedback', () => ({ isFeedbackAdmin: mockIsFeedbackAdmin }));
+vi.mock('@/lib/reports', () => ({ isReportAdmin: mockIsReportAdmin }));
 vi.mock('next/navigation', () => ({ notFound: mockNotFound }));
 vi.mock('@/components/SiteHeaderServer', () => ({ SiteHeader: () => <header data-testid="site-header" /> }));
 vi.mock('@/components/AdminUserActions', () => ({
@@ -40,6 +46,8 @@ beforeEach(() => {
   vi.clearAllMocks();
   cleanup();
   mockGetCurrentUser.mockResolvedValue({ did: 'did:plc:admin', handle: 'admin.test' });
+  mockIsFeedbackAdmin.mockReturnValue(true);
+  mockIsReportAdmin.mockReturnValue(true);
   mockGetPlatformOverview.mockResolvedValue({
     totalUsers: 5,
     bannedUsers: 1,
@@ -121,5 +129,40 @@ describe('/admin', () => {
     mockListUsersForAdmin.mockResolvedValue([]);
     render(await AdminPage());
     expect(screen.getByTestId('admin-users-empty')).toBeTruthy();
+  });
+
+  it('links to the Feedback and Reports pages near the top', async () => {
+    mockIsAdmin.mockReturnValue(true);
+    mockListUsersForAdmin.mockResolvedValue([]);
+    render(await AdminPage());
+    expect(screen.getByTestId('admin-nav-feedback').getAttribute('href')).toBe('/admin/feedback');
+    expect(screen.getByTestId('admin-nav-reports').getAttribute('href')).toBe('/admin/reports');
+  });
+
+  it('hides the Feedback link for a platform admin who is not a feedback admin', async () => {
+    mockIsAdmin.mockReturnValue(true);
+    mockIsFeedbackAdmin.mockReturnValue(false);
+    mockListUsersForAdmin.mockResolvedValue([]);
+    render(await AdminPage());
+    expect(screen.queryByTestId('admin-nav-feedback')).toBeNull();
+    expect(screen.getByTestId('admin-nav-reports')).toBeTruthy();
+  });
+
+  it('hides the Reports link for a platform admin who is not a report admin', async () => {
+    mockIsAdmin.mockReturnValue(true);
+    mockIsReportAdmin.mockReturnValue(false);
+    mockListUsersForAdmin.mockResolvedValue([]);
+    render(await AdminPage());
+    expect(screen.queryByTestId('admin-nav-reports')).toBeNull();
+    expect(screen.getByTestId('admin-nav-feedback')).toBeTruthy();
+  });
+
+  it('renders no admin-nav at all when neither sub-allowlist includes this admin', async () => {
+    mockIsAdmin.mockReturnValue(true);
+    mockIsFeedbackAdmin.mockReturnValue(false);
+    mockIsReportAdmin.mockReturnValue(false);
+    mockListUsersForAdmin.mockResolvedValue([]);
+    render(await AdminPage());
+    expect(screen.queryByTestId('admin-nav')).toBeNull();
   });
 });

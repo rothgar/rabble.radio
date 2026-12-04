@@ -3,7 +3,7 @@
 // Guards the 44px touch target on the brand link in the global header.
 
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { cleanup, render, screen, waitFor, within } from '@testing-library/react';
+import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 
 const pushMock = vi.fn();
 vi.mock('next/navigation', () => ({
@@ -107,6 +107,43 @@ it('keeps a server-seeded signed-in visitor signed in through a 404 from /api/me
   await waitFor(() => expect(fetchMock).toHaveBeenCalled());
   expect(screen.getByTestId('user-menu')).toBeTruthy();
   expect(screen.queryByTestId('site-signin')).toBeNull();
+});
+
+it('shows no Admin item for a signed-in visitor who is not an admin', async () => {
+  fetchMock.mockImplementation((url: string) => {
+    if (url === '/api/me') {
+      return Promise.resolve({
+        ok: true, status: 200,
+        json: async () => ({ did: 'did:h', handle: 'host.test', displayName: null, avatarUrl: null, isAdmin: false }),
+      });
+    }
+    throw new Error(`unexpected fetch: ${url}`);
+  });
+
+  render(<SiteHeader />);
+  await waitFor(() => expect(screen.getByTestId('user-menu-trigger')).toBeTruthy());
+  fireEvent.click(screen.getByTestId('user-menu-trigger'));
+
+  expect(screen.queryByTestId('user-menu-admin')).toBeNull();
+});
+
+it('shows an Admin item linking to /admin for a signed-in admin', async () => {
+  fetchMock.mockImplementation((url: string) => {
+    if (url === '/api/me') {
+      return Promise.resolve({
+        ok: true, status: 200,
+        json: async () => ({ did: 'did:a', handle: 'admin.test', displayName: null, avatarUrl: null, isAdmin: true }),
+      });
+    }
+    throw new Error(`unexpected fetch: ${url}`);
+  });
+
+  render(<SiteHeader />);
+  await waitFor(() => expect(screen.getByTestId('user-menu-trigger')).toBeTruthy());
+  fireEvent.click(screen.getByTestId('user-menu-trigger'));
+
+  const admin = screen.getByTestId('user-menu-admin');
+  expect(admin.getAttribute('href')).toBe('/admin');
 });
 
 it('offers no recent-shows picker beside "Start a show" for a signed-in host', async () => {

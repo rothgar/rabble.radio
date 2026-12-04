@@ -8,11 +8,15 @@ import type { ReactElement } from 'react';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
 const mockGetCurrentUser = vi.fn();
+const mockIsAdmin = vi.fn();
 
 vi.mock('@/lib/session', () => ({ getCurrentUser: mockGetCurrentUser }));
+vi.mock('@/lib/admin', () => ({ isAdmin: mockIsAdmin }));
 
 beforeEach(() => {
   mockGetCurrentUser.mockReset();
+  mockIsAdmin.mockReset();
+  mockIsAdmin.mockReturnValue(false);
 });
 
 describe('SiteHeader (server)', () => {
@@ -31,7 +35,22 @@ describe('SiteHeader (server)', () => {
       handle: 'host.test',
       displayName: 'Host',
       avatarUrl: null,
+      isAdmin: false,
     });
+  });
+
+  it('seeds isAdmin true for a DID in ADMIN_DIDS', async () => {
+    mockGetCurrentUser.mockResolvedValue({
+      did: 'did:admin',
+      handle: 'admin.test',
+      displayName: null,
+    });
+    mockIsAdmin.mockReturnValue(true);
+    const { SiteHeader } = await import('@/components/SiteHeaderServer');
+
+    const el = (await SiteHeader()) as ReactElement<{ initialMe: { isAdmin: boolean } }>;
+
+    expect(el.props.initialMe.isAdmin).toBe(true);
   });
 
   it('seeds a confirmed anonymous visitor as null, not undefined', async () => {

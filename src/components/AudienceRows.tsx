@@ -16,6 +16,13 @@ export interface AudienceRowsProps {
   title: string;
   /** Music removed from stage while live (issue #111); null when there is none to invite back. */
   musicGuest?: { onInvite: () => void } | null;
+  /**
+   * The host's plan's stage cap is reached (issue #485): disables every
+   * Invite button (accepting a raised hand is the same action) and
+   * explains why, with an upgrade hint only when the host is on Free —
+   * Plus and Pro share the same cap.
+   */
+  stageCap?: { limit: number; isFreeHost: boolean } | null;
 }
 
 function initialsFor(name: string): string {
@@ -28,10 +35,12 @@ function Row({
   member,
   invited,
   onInvite,
+  disabled = false,
 }: {
   member: AudienceMember;
   invited: boolean;
   onInvite: () => void;
+  disabled?: boolean;
 }): ReactElement {
   const t = useTranslations('AudienceRows');
   const [broken, setBroken] = useState(false);
@@ -88,7 +97,8 @@ function Row({
         <button
           type="button"
           onClick={onInvite}
-          className="inline-flex shrink-0 items-center gap-1 rounded-full bg-[var(--color-accent)] px-3 py-1 text-xs font-medium text-white pressable hover:bg-[var(--color-accent-hover)] focus:outline-none focus-visible:ring-2 focus-visible:ring-[var(--color-accent-200)]"
+          disabled={disabled}
+          className="inline-flex shrink-0 items-center gap-1 rounded-full bg-[var(--color-accent)] px-3 py-1 text-xs font-medium text-white pressable hover:bg-[var(--color-accent-hover)] focus:outline-none focus-visible:ring-2 focus-visible:ring-[var(--color-accent-200)] disabled:cursor-not-allowed disabled:opacity-40 disabled:hover:bg-[var(--color-accent)]"
           data-testid={`audience-invite-${member.identity}`}
         >
           <Plus size={12} weight="bold" />
@@ -141,14 +151,25 @@ export function AudienceRows({
   shareableUrl,
   title,
   musicGuest = null,
+  stageCap = null,
 }: AudienceRowsProps): ReactElement {
   const t = useTranslations('AudienceRows');
   const shareEntry = <ShareEntry variant="row" spaceId={spaceId} shareableUrl={shareableUrl} title={title} />;
   const musicRow = musicGuest ? <MusicRow onInvite={musicGuest.onInvite} /> : null;
+  const stageCapBanner = stageCap ? (
+    <div
+      className="rounded-[var(--radius-md)] border border-[var(--color-border)] bg-[var(--color-surface-translucent)] p-3 text-xs text-[var(--color-text-secondary)]"
+      data-testid="stage-cap-banner"
+    >
+      {t('stageFull', { count: stageCap.limit })}
+      {stageCap.isFreeHost ? ` ${t('stageFullUpgradeHint')}` : ''}
+    </div>
+  ) : null;
   if (audience.length === 0) {
     return (
       <div className="flex flex-col gap-3" data-testid="audience-rows" data-count={0}>
         {shareEntry}
+        {stageCapBanner}
         {musicRow}
         {musicRow ? null : (
           <div
@@ -170,11 +191,13 @@ export function AudienceRows({
         member={member}
         invited={invitedSet.has(member.identity)}
         onInvite={() => onInvite(member.identity)}
+        disabled={Boolean(stageCap) && !invitedSet.has(member.identity)}
       />
     ));
   return (
     <div className="flex flex-col gap-4" data-testid="audience-rows" data-count={audience.length}>
       {shareEntry}
+      {stageCapBanner}
       {raised.length > 0 ? (
         <section
           className="flex flex-col gap-2 rounded-[var(--radius-md)] border-2 border-[var(--color-border)] bg-[var(--color-highlight-muted)] p-3"

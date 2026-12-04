@@ -141,6 +141,17 @@ export interface SpaceRoomProps {
    */
   onEndsAtChange?: (endsAt: string | null, maxShowMinutes: number | null) => void;
   /**
+   * The host's plan's cap on people on stage, host included (issue #485);
+   * null = no cap. Host-only UI: disables "Invite to stage" (and accepting
+   * a raised hand, the same action) once the stage and its pending invites
+   * already reach it. `src/lib/stage.ts` enforces the same cap
+   * server-side regardless of what this client believes.
+   */
+  maxStageSize?: number | null;
+  /** The host's resolved plan, for the upgrade hint shown at the stage cap
+   * (Plus and Pro share `maxStageSize`, so it only applies to Free). */
+  hostPlan?: string;
+  /**
    * True while this show is eligible for the host-leaves-an-empty-room
    * auto-delete (issue #429): never had a session and not `scheduled` —
    * mirrors the condition the LiveKit webhook deletes on.
@@ -576,6 +587,10 @@ interface InnerProps {
    * on-air cycle doesn't keep the previous segment's stale deadline.
    */
   onEndsAtChange?: (endsAt: string | null, maxShowMinutes: number | null) => void;
+  /** The host's plan's cap on people on stage, host included (issue #485); null = no cap. */
+  maxStageSize: number | null;
+  /** The host's resolved plan, for the upgrade hint shown at the stage cap. */
+  hostPlan: string;
   /** Host only: the local user ends the show itself once `endsAt` passes. */
   onDurationLimitReached?: () => void;
   /** Set once this show just ended for hitting `endsAt`, cleared when back on air. */
@@ -630,6 +645,8 @@ function Inner({
   onLiveChange,
   endsAt,
   onEndsAtChange,
+  maxStageSize,
+  hostPlan,
   onDurationLimitReached,
   durationLimitReachedMinutes,
   onShowEndedForDurationLimit,
@@ -825,6 +842,16 @@ function Inner({
     // before the room fully connects).
     speakers.unshift(localParticipant);
   }
+
+  // Stage size cap (issue #485): `speakers` already includes the host, so
+  // this plus the host's own pending invites this session is a live proxy
+  // for src/lib/stage.ts's own host-plus-speakers-plus-invites count. It's
+  // only ever a soft, client-side gate — inviteToStage/acceptStageInvite
+  // enforce the real cap server-side regardless of what this adds up to.
+  const stageCap =
+    isHost && maxStageSize !== null && speakers.length + invitedSet.size >= maxStageSize
+      ? { limit: maxStageSize, isFreeHost: hostPlan === 'free' }
+      : null;
 
   const bottomRole: BottomRole = useMemo(() => {
     if (isHost) return 'host';
@@ -1096,6 +1123,7 @@ function Inner({
         shareableUrl={shareableUrl}
         title={title}
         invitedSet={invitedSet}
+        stageCap={stageCap}
         onInvite={async (target) => {
           setInvitedSet((prev) => {
             if (prev.has(target)) return prev;
@@ -1324,6 +1352,8 @@ export function SpaceRoom({
   endsAt = null,
   maxShowMinutes = null,
   onEndsAtChange,
+  maxStageSize = null,
+  hostPlan = 'free',
   neverWentLive = false,
   scheduled = false,
   tags = [],
@@ -1643,6 +1673,8 @@ export function SpaceRoom({
         onLiveChange={onLiveChange}
         endsAt={endsAt}
         onEndsAtChange={onEndsAtChange}
+        maxStageSize={maxStageSize}
+        hostPlan={hostPlan}
         onDurationLimitReached={isHost && isLive ? handleDurationLimitTrigger : undefined}
         durationLimitReachedMinutes={limitReachedMinutes}
         onShowEndedForDurationLimit={handleShowEndedForDurationLimit}

@@ -30,6 +30,7 @@ import {
 import { recordLeave, recordStageChange } from '@/lib/metrics';
 import { pushHostFollowersOnAir } from '@/lib/push';
 import { prisma } from '@/lib/db';
+import { limitsFor } from '@/lib/plans';
 
 export interface StageParticipantSummary {
   identity: string;
@@ -102,12 +103,39 @@ export async function isSpeaker(spaceId: string, identity: string): Promise<bool
 export class StageError extends Error {
   status: number;
   code: string;
-  constructor(code: string, status: number, message: string) {
+  /** Extra JSON fields the route merges into the error body (e.g. `{ limit }` on `stage_full`). */
+  extra?: Record<string, unknown>;
+  constructor(code: string, status: number, message: string, extra?: Record<string, unknown>) {
     super(message);
     this.name = 'StageError';
     this.code = code;
     this.status = status;
+    this.extra = extra;
   }
+}
+
+/**
+ * How many stage slots a show's plan cap already holds: the host (always
+ * on stage, never in StageSpeaker), every active speaker, and — for the
+ * invite-time check — every pending invite, since each one can still be
+ * accepted. `acceptStageInvite`'s own re-check omits pending invites: by
+ * then the only thing that matters is who is actually on stage.
+ */
+async function stageOccupancy(spaceId: string, countPendingInvites: boolean): Promise<number> {
+  const [speakers, invites] = await Promise.all([
+    listActiveSpeakers(spaceId),
+    countPendingInvites ? listPendingInvites(spaceId) : Promise.resolve([]),
+  ]);
+  return 1 + speakers.length + invites.length;
+}
+
+function stageFullError(limit: number): StageError {
+  return new StageError(
+    'stage_full',
+    409,
+    `This show's stage is full (max ${limit}).`,
+    { limit }
+  );
 }
 
 export interface InviteToStageInput {
@@ -275,6 +303,19 @@ export async function inviteToStage(
     throw new StageError('blocked', 403, 'That listener is blocked from this show.');
   }
 
+  // Stage size cap (issue #485), the host's own plan — re-inviting someone
+  // who already has a pending invite is a no-op below (upsert) and never
+  // refused here, so a flaky client can safely retry.
+  if (!(await getPendingInvite(space.id, input.targetIdentity))) {
+    const limits = await limitsFor(space.hostId);
+    if (limits.maxStageSize !== null) {
+      const occupancy = await stageOccupancy(space.id, true);
+      if (occupancy >= limits.maxStageSize) {
+        throw stageFullError(limits.maxStageSize);
+      }
+    }
+  }
+
   // Best-effort validation that the target is currently in the room as
   // audience. If we cannot reach LiveKit we still proceed (single-replica
   // MVP).
@@ -324,6 +365,16 @@ export async function inviteToStage(
  * reconnects on it instead. They stay muted — the grant only lets them
  * publish if they choose to — so the browser/app only asks for microphone
  * permission when they unmute.
+ *
+ * Re-checks the stage size cap (issue #485) against who is actually on
+ * stage right now, not the pending-invite count `inviteToStage` checked:
+ * two invited listeners accepting one after another can both pass that
+ * earlier check, so this stops the later of the two from overfilling the
+ * stage. This read-then-write check is best-effort, not atomic, like the
+ * rest of this file's D1 access: two truly simultaneous accepts can both
+ * read occupancy before either commits and briefly exceed the cap by one.
+ * The later acceptor (sequential case) gets `stage_full` and stays a
+ * listener; their invite is cleared either way so it doesn't linger.
  */
 export async function acceptStageInvite(
   input: AcceptStageInviteInput
@@ -336,6 +387,15 @@ export async function acceptStageInvite(
       404,
       'No pending stage invite for this user.'
     );
+  }
+
+  const limits = await limitsFor(space.hostId);
+  if (limits.maxStageSize !== null) {
+    const occupancy = await stageOccupancy(space.id, false);
+    if (occupancy >= limits.maxStageSize) {
+      await deleteInvite(space.id, input.userDid);
+      throw stageFullError(limits.maxStageSize);
+    }
   }
 
   await deleteInvite(space.id, input.userDid);

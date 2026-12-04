@@ -126,6 +126,10 @@ interface JoinResponse {
   listenSecondsLeft?: number | null;
   /** When some of this window's usage ages out, for the limit message. */
   listenLimitResetsAt?: string | null;
+  /** The host's plan's cap on people on stage, host included (issue #485); null = no cap. */
+  maxStageSize?: number | null;
+  /** The host's resolved plan, for the upgrade hint at the stage cap. */
+  hostPlan?: string;
   /** Per-join STUN/TURN servers; absent when no relay is configured. */
   iceServers?: RTCIceServer[];
 }
@@ -201,6 +205,13 @@ export function SpacePageClient({
   // once it falls back to the pre-join view.
   const [listenSecondsLeft, setListenSecondsLeft] = useState<number | null>(null);
   const [listenLimitResetsAt, setListenLimitResetsAt] = useState<string | null>(null);
+  // Stage size cap (issue #485): learned from the join response, fixed for
+  // the session like maxShowMinutes above. hostPlan only matters to decide
+  // whether the host's own UI shows an upgrade hint at the cap (Plus and
+  // Pro share the same stage cap, so reaching it isn't itself a sign
+  // upgrading would help).
+  const [maxStageSize, setMaxStageSize] = useState<number | null>(null);
+  const [hostPlan, setHostPlan] = useState<string>('free');
   // Show details can change while in the room (the host renames the show
   // or picks topics), so they live in state seeded from the page props.
   const [details, setDetails] = useState<ShowDetails>({
@@ -452,6 +463,8 @@ export function SpacePageClient({
       setEndsAtAndMinutes(body.endsAt ?? null, body.maxShowMinutes ?? null);
       setListenSecondsLeft(body.listenSecondsLeft ?? null);
       setListenLimitResetsAt(body.listenLimitResetsAt ?? null);
+      setMaxStageSize(body.maxStageSize ?? null);
+      if (body.hostPlan) setHostPlan(body.hostPlan);
     } catch (err) {
       setError(err instanceof Error ? err.message : t('joinUnexpectedError'));
       setErrorCode(null);
@@ -560,6 +573,8 @@ export function SpacePageClient({
         onEndsAtChange={setEndsAtAndMinutes}
         listenSecondsLeft={listenSecondsLeft}
         onListenLimitReached={handleListenLimitReached}
+        maxStageSize={maxStageSize}
+        hostPlan={hostPlan}
         neverWentLive={neverWentLive}
         scheduled={status === 'scheduled'}
         spaceId={spaceId}

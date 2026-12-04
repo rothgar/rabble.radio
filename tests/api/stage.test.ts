@@ -61,10 +61,12 @@ vi.mock('@/lib/stage', () => ({
   StageError: class StageError extends Error {
     code: string;
     status: number;
-    constructor(code: string, status: number, message: string) {
+    extra?: Record<string, unknown>;
+    constructor(code: string, status: number, message: string, extra?: Record<string, unknown>) {
       super(message);
       this.code = code;
       this.status = status;
+      this.extra = extra;
     }
   },
 }));
@@ -298,6 +300,22 @@ describe('POST /api/spaces/[id]/stage', () => {
     expect(res.status).toBe(403);
     const body = await res.json();
     expect(body.error).toBe('forbidden');
+  });
+
+  it('maps StageError(409, stage_full) to HTTP 409 with the limit in the body (issue #485)', async () => {
+    mockGetCurrentUser.mockResolvedValueOnce(HOST);
+    const { StageError } = await import('@/lib/stage');
+    mockInviteToStage.mockRejectedValueOnce(
+      new StageError('stage_full', 409, "This show's stage is full (max 3).", { limit: 3 })
+    );
+    const { POST } = await import('@/app/api/spaces/[id]/stage/route');
+    const res = await POST(
+      buildRequest({ action: 'invite', targetIdentity: 'did:plc:listener' }),
+      { params: Promise.resolve({ id: 'sp1' }) }
+    );
+    expect(res.status).toBe(409);
+    const body = await res.json();
+    expect(body).toMatchObject({ error: 'stage_full', limit: 3 });
   });
 
   it('maps StageError(404) to HTTP 404', async () => {

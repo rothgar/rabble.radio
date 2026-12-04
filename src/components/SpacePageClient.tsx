@@ -122,6 +122,10 @@ interface JoinResponse {
   endsAt?: string | null;
   /** The cap behind `endsAt`, for the "reached its N-minute limit" message. */
   maxShowMinutes?: number | null;
+  /** Seconds left before the weekly listen limit (issue #480), null when unlimited. */
+  listenSecondsLeft?: number | null;
+  /** When some of this window's usage ages out, for the limit message. */
+  listenLimitResetsAt?: string | null;
   /** Per-join STUN/TURN servers; absent when no relay is configured. */
   iceServers?: RTCIceServer[];
 }
@@ -190,6 +194,13 @@ export function SpacePageClient({
     setEndsAt(nextEndsAt);
     setMaxShowMinutes(nextMaxShowMinutes);
   }, []);
+  // Weekly listen limit (issue #480): learned from the join response, null
+  // when the listener's plan is unlimited. SpaceRoom owns the in-room
+  // countdown and disconnects itself at zero, then calls
+  // handleListenLimitReached below so this screen shows the right message
+  // once it falls back to the pre-join view.
+  const [listenSecondsLeft, setListenSecondsLeft] = useState<number | null>(null);
+  const [listenLimitResetsAt, setListenLimitResetsAt] = useState<string | null>(null);
   // Show details can change while in the room (the host renames the show
   // or picks topics), so they live in state seeded from the page props.
   const [details, setDetails] = useState<ShowDetails>({
@@ -439,6 +450,8 @@ export function SpacePageClient({
       });
       if (typeof body.onAir === 'boolean') setLive(body.onAir);
       setEndsAtAndMinutes(body.endsAt ?? null, body.maxShowMinutes ?? null);
+      setListenSecondsLeft(body.listenSecondsLeft ?? null);
+      setListenLimitResetsAt(body.listenLimitResetsAt ?? null);
     } catch (err) {
       setError(err instanceof Error ? err.message : t('joinUnexpectedError'));
       setErrorCode(null);
@@ -446,6 +459,14 @@ export function SpacePageClient({
       setJoining(false);
     }
   }, [activeRoom, details.title, isHost, joining, live, setEndsAtAndMinutes, setLive, shareableUrl, spaceId, t]);
+
+  // The room disconnected us for hitting the weekly listen limit (issue
+  // #480): once it falls back to this pre-join view, show the same message
+  // a refused join would, with the reset time and an upgrade link.
+  const handleListenLimitReached = useCallback(() => {
+    setError(t('listenLimitReached'));
+    setErrorCode('weekly_listen_limit');
+  }, [t]);
 
   // Claim a hostless placeholder (issue #265), then join as its new host:
   // re-running the normal join flow is what picks up the host role, since
@@ -484,6 +505,28 @@ export function SpacePageClient({
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [autoListen]);
 
+  // Weekly listen limit (issue #480): shown next to the join error on every
+  // branch below that can refuse a join, with the reset time and an
+  // upgrade link — there's no payment flow yet (issue #478), so this points
+  // at the account page, which shows the listener's plan.
+  const listenLimitNotice =
+    errorCode === 'weekly_listen_limit' ? (
+      <div className="flex flex-col gap-2" data-testid="listen-limit-notice">
+        {listenLimitResetsAt ? (
+          <p className="text-caption text-[var(--color-text-secondary)]">
+            {t('listenLimitResetsAt', { date: formatLocalDateTime(listenLimitResetsAt, locale) })}
+          </p>
+        ) : null}
+        <a
+          href="/me"
+          className="inline-flex min-h-touch w-fit items-center justify-center rounded-[var(--radius-md)] border border-[var(--color-border-strong)] px-4 text-sm font-medium text-[var(--color-text)] pressable hover:bg-[var(--color-surface-raised)]"
+          data-testid="listen-limit-upgrade-link"
+        >
+          {t('upgradeLink')}
+        </a>
+      </div>
+    ) : null;
+
   if (joinedHere && activeRoom.session) {
     const session = activeRoom.session;
     return (
@@ -515,6 +558,8 @@ export function SpacePageClient({
         endsAt={endsAt}
         maxShowMinutes={maxShowMinutes}
         onEndsAtChange={setEndsAtAndMinutes}
+        listenSecondsLeft={listenSecondsLeft}
+        onListenLimitReached={handleListenLimitReached}
         neverWentLive={neverWentLive}
         scheduled={status === 'scheduled'}
         spaceId={spaceId}
@@ -598,6 +643,7 @@ export function SpacePageClient({
             {t('signIn')}
           </a>
         ) : null}
+        {listenLimitNotice}
         {tipSucceeded ? (
           <p
             className="rounded-md border border-[var(--color-success)] bg-[var(--color-success-muted)] px-3 py-2 text-sm text-[var(--color-success-text)]"
@@ -710,6 +756,7 @@ export function SpacePageClient({
             {error}
           </p>
         ) : null}
+        {listenLimitNotice}
         <div className="flex flex-wrap items-center gap-3">
           <button
             type="button"
@@ -751,6 +798,7 @@ export function SpacePageClient({
             {error}
           </p>
         ) : null}
+        {listenLimitNotice}
         <div>
           <button
             type="button"

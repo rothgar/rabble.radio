@@ -94,6 +94,7 @@ import {
   generateToken,
   getRoomAudienceSummary,
   getRoomListenerCheck,
+  getRoomListenerIdentities,
   getRoomParticipantSummary,
   muteParticipant,
   ROOM_MAX_PARTICIPANTS,
@@ -516,6 +517,60 @@ describe('getRoomListenerCheck', () => {
     );
     const check = await getRoomListenerCheck('space-x', 'did:plc:a');
     expect(check).toBeNull();
+  });
+});
+
+describe('getRoomListenerIdentities (issue #480)', () => {
+  it('returns listener identities, excluding a confirmed speaker', async () => {
+    getLiveKitClient();
+    const client = lastRoomClient();
+    client.listParticipants.mockResolvedValueOnce([
+      { identity: 'did:plc:host', permission: { canPublish: true, canSubscribe: true } },
+      { identity: 'did:plc:a', permission: { canPublish: false, canSubscribe: true } },
+      { identity: 'anon:guest-1', permission: { canPublish: false, canSubscribe: true } },
+    ]);
+    const identities = await getRoomListenerIdentities('space-x');
+    expect(identities).toEqual(['did:plc:a', 'anon:guest-1']);
+  });
+
+  it('leaves out a participant with no permission info yet, not treating it as a listener', async () => {
+    getLiveKitClient();
+    const client = lastRoomClient();
+    client.listParticipants.mockResolvedValueOnce([
+      { identity: 'did:plc:a', permission: { canPublish: false, canSubscribe: true } },
+      { identity: 'did:plc:just-joined' },
+    ]);
+    const identities = await getRoomListenerIdentities('space-x');
+    expect(identities).toEqual(['did:plc:a']);
+  });
+
+  it('reads a room LiveKit no longer has as empty, without listing participants', async () => {
+    getLiveKitClient();
+    const client = lastRoomClient();
+    client.listRooms.mockResolvedValueOnce([]);
+    const identities = await getRoomListenerIdentities('space-closed');
+    expect(identities).toEqual([]);
+    expect(client.listParticipants).not.toHaveBeenCalled();
+  });
+
+  it('reads a not_found answer as an empty room', async () => {
+    getLiveKitClient();
+    const client = lastRoomClient();
+    client.listParticipants.mockRejectedValueOnce(
+      Object.assign(new Error('requested room does not exist'), { code: 'not_found', status: 404 })
+    );
+    const identities = await getRoomListenerIdentities('space-x');
+    expect(identities).toEqual([]);
+  });
+
+  it('returns null (fail safe) on any other LiveKit error', async () => {
+    getLiveKitClient();
+    const client = lastRoomClient();
+    client.listRooms.mockRejectedValueOnce(
+      Object.assign(new Error('invalid token'), { code: 'unauthenticated', status: 401 })
+    );
+    const identities = await getRoomListenerIdentities('space-x');
+    expect(identities).toBeNull();
   });
 });
 

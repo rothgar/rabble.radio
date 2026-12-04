@@ -151,6 +151,20 @@ code, and mistakes already made there.
   the stage stayed empty. Any new caller of this function must decide for
   itself whether a brief undercount is tolerable, not assume the sweep's
   tolerance carries over.
+- `getRoomListenerIdentities` (issue #480's weekly listen limit) feeds a
+  third failure mode neither of the above covers: its one caller
+  (`removeListenLimitedListeners`) calls LiveKit's `removeParticipant` on
+  every identity it returns, so defaulting unclear permission to listener
+  (like `getRoomParticipantSummary`) would risk forcibly disconnecting a
+  host or co-host from their own room over unsynced permission, not just
+  under- or over-counting one. A destructive action needs
+  `setAudienceSubscriptions`'s conservative default, not the display
+  helpers': it only includes a participant whose `permission.canPublish` is
+  explicitly `false`, leaving an unclear one out of the sweep rather than
+  risk removing it (self-correcting on the next 5-minute pass, same as a
+  mute mid-connect would). Any future reader that acts destructively on
+  what it reads needs this same direction of caution, not the display
+  helpers' tolerance for an undercount.
 
 ## src/app/api/livekit/webhook/route.ts (participant_left ordering)
 
@@ -984,6 +998,19 @@ to edge.
   other's DB work (or a new cron path built the same way) needs its own
   `ctx`, or it reopens #214's cross-request DataLoader hang through the
   scheduled handler instead of a user request.
+- The invariant is about the wrapping, not the count: it holds for any
+  number of routes in that `for` loop as long as every one of them is
+  fired through `ctx.waitUntil(handler.fetch(request, env, ctx))` on the
+  same shared `ctx`, since none of their `fetch` calls then returns (and
+  tears `ctx` down) before the others' DB work settles. The loop has since
+  grown to five routes and then six (`/api/spaces/announce-popular`,
+  `/api/spaces/end-overlong`, `/api/spaces/remove-listen-limited` — issue
+  #480 — and `/api/users/resync-follows`), each added the same way as the
+  original two; the invariant still holds for all of them for that reason.
+  It would stop holding the moment a route in this loop is called any other
+  way — a bare `handler.fetch(...)` not wrapped in this `ctx`'s
+  `waitUntil`, or a path given its own `ctx` — since then one route's work
+  could outlive the shared client's cache entry.
 
 ## src/app/api/me/reminders/route.ts (late-rejection logging)
 

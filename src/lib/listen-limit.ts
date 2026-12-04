@@ -1,0 +1,122 @@
+// src/lib/listen-limit.ts
+//
+// The weekly listening limit (issue #480): a Free listener — signed in or
+// anonymous (the `rabble_anon_id` cookie identity) — gets 4 hours in the
+// audience per rolling 7 days (PLAN_LIMITS.free.maxListenSecondsPerWeek,
+// src/lib/plans.ts); Plus, Pro and admins are unlimited. Stage time and a
+// host's own shows never count (src/lib/metrics.ts#getListenWindowUsage,
+// the same accounting issue #477 built). Enforced in two places:
+//
+//   - POST /api/spaces/[id]/join refuses a listener already over the limit
+//     and tells everyone else how long they have left.
+//   - The */5 cron backstop (src/app/api/spaces/remove-listen-limited)
+//     removes a Free listener who is still in a room more than
+//     BACKSTOP_GRACE_SECONDS past their limit, in case their own client
+//     never disconnected them.
+//
+// A listener invited to stage is never refused or removed for this: callers
+// only check this for the audience role.
+
+import { prisma } from '@/lib/db';
+import { getListenWindowUsage } from '@/lib/metrics';
+import { limitsFor } from '@/lib/plans';
+import { getRoomListenerIdentities, removeParticipant, roomNameForSpace } from '@/lib/livekit';
+import { logger } from '@/lib/logger';
+
+/** The rolling window the weekly cap counts over. */
+export const WINDOW_MS = 7 * 24 * 60 * 60 * 1000;
+
+/** The cron backstop's grace period past the limit before it removes someone
+ * whose own client never disconnected them. */
+export const BACKSTOP_GRACE_SECONDS = 5 * 60;
+
+export interface ListenLimitStatus {
+  /** The listener's weekly cap, in seconds, or null when their plan is unlimited. */
+  limitSeconds: number | null;
+  /** Listening time already used within the current window. Always 0 when unlimited. */
+  secondsUsed: number;
+  /** Seconds left before the limit, or null when unlimited. Never negative. */
+  secondsLeft: number | null;
+  /** `secondsUsed >= limitSeconds`. Always false when unlimited. */
+  overLimit: boolean;
+  /** How far past the limit this listener is, in seconds; 0 while under it. */
+  overBySeconds: number;
+  /** When enough of this window's usage ages out to give back some
+   * headroom, or null when unlimited or nothing has been counted yet. This
+   * is a rolling window, not a fixed weekly reset, so it does not guarantee
+   * the listener is back under the limit at this instant — only that it's
+   * the earliest moment some of their usage stops counting. */
+  resetsAt: Date | null;
+}
+
+/**
+ * Resolve a listener's (or anonymous guest's) weekly listen-limit status.
+ * `limitsFor` resolves Free for an `anon:` identity exactly as it does for
+ * any signed-in listener with no row — there's no `User` for either to
+ * find, so both land on the same plan lookup.
+ */
+export async function listenLimitStatusFor(
+  identity: string,
+  now: Date = new Date()
+): Promise<ListenLimitStatus> {
+  const limits = await limitsFor(identity, now);
+  const limitSeconds = limits.maxListenSecondsPerWeek;
+  if (limitSeconds === null) {
+    return {
+      limitSeconds: null,
+      secondsUsed: 0,
+      secondsLeft: null,
+      overLimit: false,
+      overBySeconds: 0,
+      resetsAt: null,
+    };
+  }
+
+  const since = new Date(now.getTime() - WINDOW_MS);
+  const usage = await getListenWindowUsage(identity, since, now);
+  const overBySeconds = Math.max(0, usage.secondsUsed - limitSeconds);
+  return {
+    limitSeconds,
+    secondsUsed: usage.secondsUsed,
+    secondsLeft: Math.max(0, limitSeconds - usage.secondsUsed),
+    overLimit: usage.secondsUsed >= limitSeconds,
+    overBySeconds,
+    resetsAt: usage.oldestJoinedAt ? new Date(usage.oldestJoinedAt.getTime() + WINDOW_MS) : null,
+  };
+}
+
+/**
+ * Cron backstop: remove any Free listener still in a live room more than
+ * BACKSTOP_GRACE_SECONDS past their weekly limit, in case their own client
+ * never disconnected them (offline, closed tab). Normally the room's own
+ * notice disconnects them right at the limit, well before this runs again,
+ * so this only bites when that didn't happen. One room failing to read or
+ * one identity failing to remove does not stop the rest of the sweep.
+ */
+export async function removeListenLimitedListeners(now: Date = new Date()): Promise<number> {
+  const liveSpaces = await prisma.space.findMany({
+    where: { isLive: true },
+    select: { id: true },
+  });
+
+  let removed = 0;
+  for (const { id: spaceId } of liveSpaces) {
+    try {
+      const roomName = roomNameForSpace(spaceId);
+      const identities = await getRoomListenerIdentities(roomName);
+      if (!identities) continue;
+      for (const identity of identities) {
+        try {
+          const status = await listenLimitStatusFor(identity, now);
+          if (status.overBySeconds <= BACKSTOP_GRACE_SECONDS) continue;
+          if (await removeParticipant(roomName, identity)) removed += 1;
+        } catch (err) {
+          logger.error('listen_limit.remove.failed', { err, spaceId, identity });
+        }
+      }
+    } catch (err) {
+      logger.error('listen_limit.sweep.failed', { err, spaceId });
+    }
+  }
+  return removed;
+}

@@ -55,6 +55,7 @@ describe('showLimitsFor', () => {
       maxStageSize: 3,
       maxShowMinutes: DEFAULT_MAX_SHOW_MINUTES,
       maxShowsPerWeek: 3,
+      maxListenSecondsPerWeek: 4 * 60 * 60,
       canRecord: false,
       hasPodcastFeed: false,
     });

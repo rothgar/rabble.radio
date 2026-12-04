@@ -56,6 +56,10 @@ export interface PlanLimits {
   /** Shows aired per rolling 7 days. Enforced by issue #479
    * (src/lib/weekly-show-limit.ts). Null = unlimited. */
   maxShowsPerWeek: number | null;
+  /** Time in the audience (not on stage, not a host's own shows) per
+   * rolling 7 days. Enforced on join and by the backstop sweep
+   * (src/lib/listen-limit.ts, issue #480). Null = unlimited. */
+  maxListenSecondsPerWeek: number | null;
   /** Shows can be recorded into replays. Gate lands in its own issue. */
   canRecord: boolean;
   /** Published recordings get a podcast feed. Gate lands in its own issue. */
@@ -67,6 +71,7 @@ const FREE: PlanLimits = {
   maxStageSize: 3,
   maxShowMinutes: 75,
   maxShowsPerWeek: 3,
+  maxListenSecondsPerWeek: 4 * 60 * 60,
   canRecord: false,
   hasPodcastFeed: false,
 };
@@ -75,6 +80,7 @@ const PLUS: PlanLimits = {
   maxStageSize: 6,
   maxShowMinutes: 120,
   maxShowsPerWeek: 10,
+  maxListenSecondsPerWeek: null,
   canRecord: true,
   hasPodcastFeed: false,
 };
@@ -83,6 +89,7 @@ const PRO: PlanLimits = {
   maxStageSize: 6,
   maxShowMinutes: null,
   maxShowsPerWeek: null,
+  maxListenSecondsPerWeek: null,
   canRecord: true,
   hasPodcastFeed: true,
 };
@@ -91,6 +98,7 @@ const ADMIN: PlanLimits = {
   maxStageSize: null,
   maxShowMinutes: null,
   maxShowsPerWeek: null,
+  maxListenSecondsPerWeek: null,
   canRecord: true,
   hasPodcastFeed: true,
 };

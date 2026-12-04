@@ -361,6 +361,39 @@ describe('<SpacePageClient /> anonymous listening', () => {
       `/login?next=${encodeURIComponent(`/show/${SPACE_ID}`)}`
     );
   });
+
+  it('shows the reset time and an upgrade link when a Free listener hits the weekly listen limit (issue #480)', async () => {
+    global.fetch = vi.fn(
+      async (input: RequestInfo | URL, init?: RequestInit) => {
+        const url = typeof input === 'string' ? input : input.toString();
+        if (url.endsWith('/join') && init?.method === 'POST') {
+          return {
+            ok: false,
+            status: 403,
+            json: async () => ({
+              error: 'weekly_listen_limit',
+              message: "You've used your listening time this week.",
+              resetsAt: '2026-12-11T00:00:00.000Z',
+            }),
+          } as unknown as Response;
+        }
+        return {
+          ok: true,
+          status: 200,
+          json: async () => ({ posts: [] }),
+        } as unknown as Response;
+      }
+    ) as unknown as typeof fetch;
+
+    renderPage(<SpacePageClient {...baseProps()} isAuthenticated isHost={false} />);
+
+    fireEvent.click(await screen.findByTestId('join-button'));
+
+    await waitFor(() => {
+      expect(screen.getByTestId('join-error')).toHaveTextContent("You've used your listening time this week.");
+    });
+    expect(screen.getByTestId('listen-limit-upgrade-link')).toHaveAttribute('href', '/me');
+  });
 });
 
 describe('SpacePageClient scheduled and replay branches', () => {

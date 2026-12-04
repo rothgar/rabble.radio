@@ -34,6 +34,7 @@ vi.mock('@/lib/metrics', () => ({
   recordJoin: vi.fn(async () => undefined),
   recordLeave: vi.fn(async () => undefined),
   recordStageChange: vi.fn(async () => undefined),
+  getListenWindowUsage: vi.fn(async () => ({ secondsUsed: 0, oldestJoinedAt: null })),
 }));
 
 // Not under test here: the host is nowhere near their weekly show cap in

@@ -8,6 +8,7 @@ import { NextRequest } from 'next/server';
 import { makeSpace } from '../helpers/factories';
 import { jsonRequest } from '../helpers/request';
 import { mockSession, prismaStub } from '../helpers/mocks';
+import type { ListenLimitStatus } from '@/lib/listen-limit';
 
 // The route is imported dynamically inside each test below, so these
 // vi.mock factories run lazily at test time and can call the
@@ -29,6 +30,7 @@ const {
   mockGetRoomAudienceSummary,
   mockGetRoomListenerCheck,
   mockGetOpenSession,
+  mockListenLimitStatusFor,
 } = vi.hoisted(() => ({
   mockGetSpaceById: vi.fn(),
   mockGetSpaceBySlug: vi.fn(),
@@ -48,6 +50,20 @@ const {
     })
   ),
   mockGetOpenSession: vi.fn(async (): Promise<{ startedAt: Date } | null> => null),
+  mockListenLimitStatusFor: vi.fn(
+    async (): Promise<ListenLimitStatus> => ({
+      limitSeconds: null,
+      secondsUsed: 0,
+      secondsLeft: null,
+      overLimit: false,
+      overBySeconds: 0,
+      resetsAt: null,
+    })
+  ),
+}));
+
+vi.mock('@/lib/listen-limit', () => ({
+  listenLimitStatusFor: mockListenLimitStatusFor,
 }));
 
 vi.mock('@/lib/stage', () => ({
@@ -550,6 +566,97 @@ describe('POST /api/spaces/[id]/join', () => {
       });
       expect(res.status).toBe(200);
       expect(mockGetRoomListenerCheck).not.toHaveBeenCalled();
+    });
+  });
+
+  describe('the weekly listen limit (issue #480)', () => {
+    it('refuses a Free listener who has used their 4 hours this week', async () => {
+      mockGetCurrentUser.mockResolvedValueOnce({ did: 'did:plc:listener', handle: 'bob.bsky.social' });
+      mockGetSpaceById.mockResolvedValueOnce(makeSpace());
+      mockListenLimitStatusFor.mockResolvedValueOnce({
+        limitSeconds: 4 * 3600,
+        secondsUsed: 4 * 3600 + 60,
+        secondsLeft: 0,
+        overLimit: true,
+        overBySeconds: 60,
+        resetsAt: new Date('2026-12-11T00:00:00Z'),
+      });
+
+      const { POST } = await import('@/app/api/spaces/[id]/join/route');
+      const res = await POST(jsonRequest('POST', 'http://localhost/api/spaces/sp1/join'), {
+        params: Promise.resolve({ id: 'sp1' }),
+      });
+      expect(res.status).toBe(403);
+      const body = await res.json();
+      expect(body.error).toBe('weekly_listen_limit');
+      expect(body.resetsAt).toBe('2026-12-11T00:00:00.000Z');
+      expect(mockGenerateToken).not.toHaveBeenCalled();
+      expect(mockListenLimitStatusFor).toHaveBeenCalledWith('did:plc:listener');
+    });
+
+    it('includes the seconds left for a listener still under the limit', async () => {
+      mockGetCurrentUser.mockResolvedValueOnce({ did: 'did:plc:listener', handle: 'bob.bsky.social' });
+      mockGetSpaceById.mockResolvedValueOnce(makeSpace());
+      mockListenLimitStatusFor.mockResolvedValueOnce({
+        limitSeconds: 4 * 3600,
+        secondsUsed: 3600,
+        secondsLeft: 3 * 3600,
+        overLimit: false,
+        overBySeconds: 0,
+        resetsAt: new Date('2026-12-08T00:00:00Z'),
+      });
+
+      const { POST } = await import('@/app/api/spaces/[id]/join/route');
+      const res = await POST(jsonRequest('POST', 'http://localhost/api/spaces/sp1/join'), {
+        params: Promise.resolve({ id: 'sp1' }),
+      });
+      expect(res.status).toBe(200);
+      const body = await res.json();
+      expect(body.listenSecondsLeft).toBe(3 * 3600);
+      expect(body.listenLimitResetsAt).toBe('2026-12-08T00:00:00.000Z');
+    });
+
+    it('is null for an unlimited plan', async () => {
+      mockGetCurrentUser.mockResolvedValueOnce({ did: 'did:plc:listener', handle: 'bob.bsky.social' });
+      mockGetSpaceById.mockResolvedValueOnce(makeSpace());
+      const { POST } = await import('@/app/api/spaces/[id]/join/route');
+      const res = await POST(jsonRequest('POST', 'http://localhost/api/spaces/sp1/join'), {
+        params: Promise.resolve({ id: 'sp1' }),
+      });
+      const body = await res.json();
+      expect(body.listenSecondsLeft).toBeNull();
+      expect(body.listenLimitResetsAt).toBeNull();
+    });
+
+    it('applies the same limit to an anonymous listener, by cookie identity', async () => {
+      mockGetCurrentUser.mockResolvedValueOnce(null);
+      mockGetSpaceById.mockResolvedValueOnce(makeSpace());
+      mockListenLimitStatusFor.mockResolvedValueOnce({
+        limitSeconds: 4 * 3600,
+        secondsUsed: 4 * 3600 + 1,
+        secondsLeft: 0,
+        overLimit: true,
+        overBySeconds: 1,
+        resetsAt: null,
+      });
+      const { POST } = await import('@/app/api/spaces/[id]/join/route');
+      const req = new NextRequest('http://localhost/api/spaces/sp1/join', { method: 'POST' });
+      req.cookies.set('rabble_anon_id', 'anon:over-limit');
+      const res = await POST(req, { params: Promise.resolve({ id: 'sp1' }) });
+      expect(res.status).toBe(403);
+      expect((await res.json()).error).toBe('weekly_listen_limit');
+      expect(mockListenLimitStatusFor).toHaveBeenCalledWith('anon:over-limit');
+    });
+
+    it('never checks or refuses the host or a stage speaker', async () => {
+      mockGetCurrentUser.mockResolvedValueOnce({ did: 'did:plc:host123', handle: 'alice.bsky.social' });
+      mockGetSpaceById.mockResolvedValueOnce(makeSpace());
+      const { POST } = await import('@/app/api/spaces/[id]/join/route');
+      const res = await POST(jsonRequest('POST', 'http://localhost/api/spaces/sp1/join'), {
+        params: Promise.resolve({ id: 'sp1' }),
+      });
+      expect(res.status).toBe(200);
+      expect(mockListenLimitStatusFor).not.toHaveBeenCalled();
     });
   });
 

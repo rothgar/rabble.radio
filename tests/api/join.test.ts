@@ -419,6 +419,21 @@ describe('POST /api/spaces/[id]/join', () => {
     });
   });
 
+  it("carries the host's plan and stage cap (issue #485)", async () => {
+    mockGetCurrentUser.mockResolvedValueOnce({
+      did: 'did:plc:host123',
+      handle: 'alice.bsky.social',
+    });
+    mockGetSpaceById.mockResolvedValueOnce(makeSpace());
+
+    const { POST } = await import('@/app/api/spaces/[id]/join/route');
+    const req = jsonRequest('POST', 'http://localhost/api/spaces/sp1/join');
+    const res = await POST(req, { params: Promise.resolve({ id: 'sp1' }) });
+    const body = await res.json();
+    // No row for the host (the default prisma stub) resolves to Free.
+    expect(body).toMatchObject({ maxStageSize: 3, hostPlan: 'free' });
+  });
+
   it('issues an audience token for non-host users', async () => {
     mockGetCurrentUser.mockResolvedValueOnce({
       did: 'did:plc:listener',

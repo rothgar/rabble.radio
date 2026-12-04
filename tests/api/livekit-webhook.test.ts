@@ -18,6 +18,8 @@ const {
   mockEndLiveShow,
   mockRunInBackground,
   mockSpaceDelete,
+  mockMuteParticipant,
+  mockIsSpeaker,
 } = vi.hoisted(() => ({
   mockReceive: vi.fn(),
   mockGetSpaceById: vi.fn(),
@@ -31,6 +33,10 @@ const {
     task.catch(() => undefined);
   }),
   mockSpaceDelete: vi.fn(async () => undefined),
+  mockMuteParticipant: vi.fn(async () => true),
+  // Defaults to "yes, seated" so existing tests that don't care about the
+  // stale-token check (issue #485 security audit) aren't affected by it.
+  mockIsSpeaker: vi.fn(async () => true),
 }));
 
 vi.mock('livekit-server-sdk', () => ({
@@ -45,7 +51,9 @@ vi.mock('@/lib/livekit', () => ({
   spaceIdFromRoomName: (room: string) => (room.startsWith('space-') ? room.slice(6) : null),
   roomNameForSpace: (spaceId: string) => `space-${spaceId}`,
   getRoomParticipantSummary: mockGetRoomParticipantSummary,
+  muteParticipant: mockMuteParticipant,
 }));
+vi.mock('@/lib/stage', () => ({ isSpeaker: mockIsSpeaker }));
 
 vi.mock('@/lib/spaces', () => ({
   getSpaceById: mockGetSpaceById,
@@ -504,6 +512,56 @@ describe('POST /api/livekit/webhook', () => {
     const { POST } = await import('@/app/api/livekit/webhook/route');
     await POST(post({}));
     expect(mockEndLiveShow).not.toHaveBeenCalled();
+  });
+
+  it("revokes a stale speaker token's publish rights on reconnect (security audit, issue #485)", async () => {
+    mockIsSpeaker.mockResolvedValueOnce(false);
+    mockReceive.mockResolvedValueOnce({
+      event: 'participant_joined',
+      room: { name: 'space-sp1' },
+      participant: { identity: 'did:plc:left-already', permission: { canPublish: true } },
+    });
+    const { POST } = await import('@/app/api/livekit/webhook/route');
+    const res = await POST(post({}));
+    expect(res.status).toBe(200);
+    expect(mockIsSpeaker).toHaveBeenCalledWith('sp1', 'did:plc:left-already');
+    expect(mockMuteParticipant).toHaveBeenCalledWith('space-sp1', 'did:plc:left-already', true, true);
+  });
+
+  it('does not revoke a currently-seated speaker reconnecting', async () => {
+    mockIsSpeaker.mockResolvedValueOnce(true);
+    mockReceive.mockResolvedValueOnce({
+      event: 'participant_joined',
+      room: { name: 'space-sp1' },
+      participant: { identity: 'did:plc:speaker1', permission: { canPublish: true } },
+    });
+    const { POST } = await import('@/app/api/livekit/webhook/route');
+    await POST(post({}));
+    expect(mockMuteParticipant).not.toHaveBeenCalled();
+  });
+
+  it("never checks or revokes the host's own publish rights", async () => {
+    mockReceive.mockResolvedValueOnce({
+      event: 'participant_joined',
+      room: { name: 'space-sp1' },
+      participant: { identity: 'did:plc:host', permission: { canPublish: true } },
+    });
+    const { POST } = await import('@/app/api/livekit/webhook/route');
+    await POST(post({}));
+    expect(mockIsSpeaker).not.toHaveBeenCalled();
+    expect(mockMuteParticipant).not.toHaveBeenCalled();
+  });
+
+  it('does not revoke a listener who never had publish rights', async () => {
+    mockIsSpeaker.mockResolvedValueOnce(false);
+    mockReceive.mockResolvedValueOnce({
+      event: 'participant_joined',
+      room: { name: 'space-sp1' },
+      participant: { identity: 'anon:1', permission: { canPublish: false } },
+    });
+    const { POST } = await import('@/app/api/livekit/webhook/route');
+    await POST(post({}));
+    expect(mockMuteParticipant).not.toHaveBeenCalled();
   });
 
   it('ignores rooms that are not shows or no longer exist', async () => {

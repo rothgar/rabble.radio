@@ -4,8 +4,13 @@
 //
 // Stage management endpoint. Accepts the following actions:
 //   - invite:   host invites an audience member to the stage; pending until
-//               they accept or decline (body.targetIdentity)
-//   - accept:   target accepts a pending invite, muted (returns speaker token)
+//               they accept or decline (body.targetIdentity). Refused with
+//               409 { error: 'stage_full', limit } once the host, speakers
+//               and pending invites already fill the host's plan's stage
+//               cap (issue #485).
+//   - accept:   target accepts a pending invite, muted (returns speaker
+//               token); also refused with 409 stage_full if the stage
+//               filled up while the invite was pending
 //   - decline:  target declines a pending invite
 //   - leave:    speaker leaves stage (returns audience token)
 //   - remove:   host removes a speaker (body.targetIdentity, returns audience token)
@@ -222,7 +227,7 @@ export async function POST(
     return NextResponse.json(result, { status: 200 });
   } catch (err) {
     if (err instanceof StageError) {
-      return jsonError(err.status, err.code, err.message);
+      return jsonError(err.status, err.code, err.message, err.extra);
     }
     logger.error('stage.action_failed', { err, spaceId: id, action });
     return jsonError(500, 'stage_failed', 'Stage action failed.');

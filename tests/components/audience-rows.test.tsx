@@ -101,6 +101,85 @@ describe('AudienceRows', () => {
   });
 });
 
+describe('AudienceRows stage size cap (issue #485)', () => {
+  it('disables every Invite button and explains why, with an upgrade hint for a Free host', () => {
+    render(
+      <AudienceRows
+        audience={audience}
+        invitedSet={new Set()}
+        onInvite={() => undefined}
+        stageCap={{ limit: 3, isFreeHost: true }}
+        {...shareProps}
+      />
+    );
+    const banner = screen.getByTestId('stage-cap-banner');
+    expect(banner.textContent).toContain('Stage is full');
+    expect(banner.textContent).toContain('Upgrade your plan');
+    for (const member of audience) {
+      expect(screen.getByTestId(`audience-invite-${member.identity}`)).toBeDisabled();
+    }
+  });
+
+  it('disables Invite buttons with no upgrade hint for a Plus/Pro host (same cap either way)', () => {
+    render(
+      <AudienceRows
+        audience={audience}
+        invitedSet={new Set()}
+        onInvite={() => undefined}
+        stageCap={{ limit: 6, isFreeHost: false }}
+        {...shareProps}
+      />
+    );
+    const banner = screen.getByTestId('stage-cap-banner');
+    expect(banner.textContent).toContain('Stage is full');
+    expect(banner.textContent).not.toContain('Upgrade your plan');
+  });
+
+  it('does not disable an already-invited row (nothing to click) nor fire onInvite on a disabled click', () => {
+    const onInvite = vi.fn();
+    render(
+      <AudienceRows
+        audience={[audience[0]]}
+        invitedSet={new Set()}
+        onInvite={onInvite}
+        stageCap={{ limit: 1, isFreeHost: true }}
+        {...shareProps}
+      />
+    );
+    fireEvent.click(screen.getByTestId(`audience-invite-${audience[0].identity}`));
+    expect(onInvite).not.toHaveBeenCalled();
+  });
+
+  it('shows no banner and leaves Invite enabled when the stage is under its cap', () => {
+    render(
+      <AudienceRows
+        audience={audience}
+        invitedSet={new Set()}
+        onInvite={() => undefined}
+        stageCap={null}
+        {...shareProps}
+      />
+    );
+    expect(screen.queryByTestId('stage-cap-banner')).toBeNull();
+    for (const member of audience) {
+      expect(screen.getByTestId(`audience-invite-${member.identity}`)).not.toBeDisabled();
+    }
+  });
+
+  it('shows the banner even with no listeners to invite', () => {
+    render(
+      <AudienceRows
+        audience={[]}
+        invitedSet={new Set()}
+        onInvite={() => undefined}
+        stageCap={{ limit: 3, isFreeHost: true }}
+        {...shareProps}
+      />
+    );
+    expect(screen.getByTestId('stage-cap-banner')).toBeInTheDocument();
+  });
+});
+
 describe('AudienceRows invite button press/hover feedback (DESIGN.md Motion & Micro-interaction)', () => {
   it('gives the Invite button hover/press transition classes', () => {
     render(

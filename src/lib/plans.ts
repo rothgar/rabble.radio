@@ -49,7 +49,8 @@ export interface PlanLimits {
    * still bounded by LiveKit's room `maxParticipants` and the project-wide
    * connection limit. */
   maxListeners: number | null;
-  /** On stage, host included. Enforced by issue #485. Null = no cap. */
+  /** On stage, host included, co-hosts and speakers with publish rights,
+   * plus pending invites. Enforced by src/lib/stage.ts. Null = no cap. */
   maxStageSize: number | null;
   /** On air. Enforced on join and by the duration-cap sweep (src/lib/live.ts). Null = unlimited. */
   maxShowMinutes: number | null;

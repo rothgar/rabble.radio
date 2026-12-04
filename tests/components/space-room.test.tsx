@@ -1376,3 +1376,89 @@ describe('<SpaceRoom /> show duration cap (issue #476)', () => {
     expect(onEndsAtChange).not.toHaveBeenCalled();
   });
 });
+
+describe('<SpaceRoom /> stage size cap (issue #485)', () => {
+  it("disables Invite and shows the stage-cap banner once the host's stage reaches the plan's cap", () => {
+    // The host (local participant) plus one connected speaker already
+    // fill a cap of 2; a third listener is still in the audience.
+    activeParticipants = [
+      { identity: 'did:plc:speaker1', isLocal: false, name: 'speaker1', permissions: { canPublish: true } },
+      { identity: 'did:plc:guest1', isLocal: false, name: 'guest1', permissions: { canPublish: false } },
+    ];
+
+    const { getByTestId } = render(
+      <SpaceRoom
+        {...baseProps({
+          role: 'host',
+          isHost: true,
+          maxStageSize: 2,
+          hostPlan: 'free',
+        })}
+      />
+    );
+
+    expect(getByTestId('stage-cap-banner')).toBeInTheDocument();
+    expect(getByTestId('audience-invite-did:plc:guest1')).toBeDisabled();
+  });
+
+  it('leaves Invite enabled and shows no banner under the cap', () => {
+    activeParticipants = [
+      { identity: 'did:plc:guest1', isLocal: false, name: 'guest1', permissions: { canPublish: false } },
+    ];
+
+    const { getByTestId, queryByTestId } = render(
+      <SpaceRoom
+        {...baseProps({
+          role: 'host',
+          isHost: true,
+          maxStageSize: 3,
+          hostPlan: 'free',
+        })}
+      />
+    );
+
+    expect(queryByTestId('stage-cap-banner')).not.toBeInTheDocument();
+    expect(getByTestId('audience-invite-did:plc:guest1')).not.toBeDisabled();
+  });
+
+  it('never shows the banner when the plan has no stage cap (an admin host)', () => {
+    activeParticipants = [
+      { identity: 'did:plc:speaker1', isLocal: false, name: 'speaker1', permissions: { canPublish: true } },
+      { identity: 'did:plc:guest1', isLocal: false, name: 'guest1', permissions: { canPublish: false } },
+    ];
+
+    const { queryByTestId } = render(
+      <SpaceRoom
+        {...baseProps({
+          role: 'host',
+          isHost: true,
+          maxStageSize: null,
+          hostPlan: 'admin',
+        })}
+      />
+    );
+
+    expect(queryByTestId('stage-cap-banner')).not.toBeInTheDocument();
+  });
+
+  it("omits the upgrade hint for a Plus/Pro host, who'd see the same cap either way", () => {
+    activeParticipants = [
+      { identity: 'did:plc:guest1', isLocal: false, name: 'guest1', permissions: { canPublish: false } },
+    ];
+
+    const { getByTestId } = render(
+      <SpaceRoom
+        {...baseProps({
+          role: 'host',
+          isHost: true,
+          maxStageSize: 1,
+          hostPlan: 'plus',
+        })}
+      />
+    );
+
+    const banner = getByTestId('stage-cap-banner');
+    expect(banner.textContent).toContain('Stage is full');
+    expect(banner.textContent).not.toContain('Upgrade your plan');
+  });
+});

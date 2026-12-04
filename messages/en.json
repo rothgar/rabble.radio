@@ -626,7 +626,9 @@
     "invite": "Invite",
     "music": "Music",
     "noListeners": "No listeners yet.",
-    "raisedHands": "Raised hands · {count}"
+    "raisedHands": "Raised hands · {count}",
+    "stageFull": "Stage is full (up to {count} on stage).",
+    "stageFullUpgradeHint": "Upgrade your plan to raise the cap."
   },
   "TipHostButton": {
     "tipHost": "Tip {name}",

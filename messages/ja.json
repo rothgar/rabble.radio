@@ -626,7 +626,9 @@
     "invite": "招待",
     "music": "音楽",
     "noListeners": "まだリスナーがいません。",
-    "raisedHands": "挙手 · {count}"
+    "raisedHands": "挙手 · {count}",
+    "stageFull": "ステージが満員です（最大{count}人）。",
+    "stageFullUpgradeHint": "上限を上げるにはプランをアップグレードしてください。"
   },
   "TipHostButton": {
     "tipHost": "{name}に投げ銭",

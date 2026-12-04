@@ -55,8 +55,20 @@ export async function POST(request: NextRequest): Promise<NextResponse> {
       if (activeSub.plan === plan) {
         return jsonError(400, 'already_subscribed', `You are already on the ${plan} plan.`);
       }
+      // A "past_due" row still grants its current plan (Stripe's own
+      // retry schedule may yet recover it) but can't change plan in place
+      // until that's resolved — otherwise its unpaid balance would ride
+      // along onto a higher-priced plan for free (security review, issue
+      // #482).
+      if (activeSub.status !== 'active' && activeSub.status !== 'trialing') {
+        return jsonError(
+          409,
+          'subscription_past_due',
+          "Resolve your current subscription's payment (Manage subscription) before changing plans."
+        );
+      }
       const updated = await changeSubscriptionPlan(activeSub.externalId, plan);
-      await syncSubscription(updated);
+      await syncSubscription(updated, new Date());
       return NextResponse.json({ updated: true, plan }, { status: 200 });
     }
 
@@ -73,6 +85,22 @@ export async function POST(request: NextRequest): Promise<NextResponse> {
     if (err instanceof PaymentsConfigError) {
       return jsonError(503, 'subscriptions_disabled', 'Subscriptions are not set up yet.');
     }
+    // An upgrade's immediate charge (changeSubscriptionPlan,
+    // payment_behavior: 'error_if_incomplete') failing throws a StripeError
+    // rather than changing the plan — surface it as a clean 402 instead of
+    // a 500 (security review, issue #482).
+    if (isStripeApiError(err)) {
+      return jsonError(402, 'payment_required', 'The charge for this change could not be completed.');
+    }
     throw err;
   }
+}
+
+function isStripeApiError(err: unknown): err is { type: string } {
+  return (
+    typeof err === 'object' &&
+    err !== null &&
+    typeof (err as { type?: unknown }).type === 'string' &&
+    (err as { type: string }).type.startsWith('Stripe')
+  );
 }

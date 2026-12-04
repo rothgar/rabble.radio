@@ -64,7 +64,10 @@ export async function POST(request: NextRequest): Promise<NextResponse> {
     event.type === 'customer.subscription.deleted'
   ) {
     const subscription = event.data.object as Stripe.Subscription;
-    await syncSubscription(subscription);
+    // The event's own `created` (not "now"): syncSubscription uses it to
+    // refuse an older, late/retried delivery that arrives after a newer
+    // one already wrote the row (security review, issue #482).
+    await syncSubscription(subscription, new Date(event.created * 1000));
     log.info('subscriptions.webhook.subscription_synced', { subscriptionId: subscription.id, type: event.type });
     return NextResponse.json({ ok: true, event: event.type }, { status: 200 });
   }

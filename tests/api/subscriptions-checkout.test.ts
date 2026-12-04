@@ -94,23 +94,51 @@ describe('POST /api/subscriptions/checkout', () => {
     );
   });
 
-  it('upgrade path: changes an existing subscription in place instead of starting a second one', async () => {
-    m.activeStripeSubscriptionFor.mockResolvedValue({ externalId: 'sub_1', plan: 'plus' });
+  it('upgrade path: changes an existing active subscription in place instead of starting a second one', async () => {
+    m.activeStripeSubscriptionFor.mockResolvedValue({ externalId: 'sub_1', plan: 'plus', status: 'active' });
     m.changeSubscriptionPlan.mockResolvedValue({ id: 'sub_1', status: 'active', plan: 'pro' });
     const res = await POST(post({ plan: 'pro' }));
     expect(res.status).toBe(200);
     expect(await res.json()).toEqual({ updated: true, plan: 'pro' });
     expect(m.changeSubscriptionPlan).toHaveBeenCalledWith('sub_1', 'pro');
-    expect(m.syncSubscription).toHaveBeenCalledWith({ id: 'sub_1', status: 'active', plan: 'pro' });
+    expect(m.syncSubscription).toHaveBeenCalledWith({ id: 'sub_1', status: 'active', plan: 'pro' }, expect.any(Date));
     expect(m.createSubscriptionCheckoutSession).not.toHaveBeenCalled();
   });
 
+  it('upgrade path: also allows a trialing subscription to change in place', async () => {
+    m.activeStripeSubscriptionFor.mockResolvedValue({ externalId: 'sub_1', plan: 'plus', status: 'trialing' });
+    m.changeSubscriptionPlan.mockResolvedValue({ id: 'sub_1', status: 'trialing', plan: 'pro' });
+    const res = await POST(post({ plan: 'pro' }));
+    expect(res.status).toBe(200);
+    expect(m.changeSubscriptionPlan).toHaveBeenCalledWith('sub_1', 'pro');
+  });
+
   it('400s when already on the requested plan', async () => {
-    m.activeStripeSubscriptionFor.mockResolvedValue({ externalId: 'sub_1', plan: 'pro' });
+    m.activeStripeSubscriptionFor.mockResolvedValue({ externalId: 'sub_1', plan: 'pro', status: 'active' });
     const res = await POST(post({ plan: 'pro' }));
     expect(res.status).toBe(400);
     expect((await res.json()).error).toBe('already_subscribed');
     expect(m.changeSubscriptionPlan).not.toHaveBeenCalled();
+  });
+
+  it('409s instead of changing plan in place for a past_due subscription (it would ride a free upgrade on the unpaid balance)', async () => {
+    m.activeStripeSubscriptionFor.mockResolvedValue({ externalId: 'sub_1', plan: 'plus', status: 'past_due' });
+    const res = await POST(post({ plan: 'pro' }));
+    expect(res.status).toBe(409);
+    expect((await res.json()).error).toBe('subscription_past_due');
+    expect(m.changeSubscriptionPlan).not.toHaveBeenCalled();
+    expect(m.createSubscriptionCheckoutSession).not.toHaveBeenCalled();
+  });
+
+  it('402s when the upgrade charge fails, without having synced any plan change', async () => {
+    m.activeStripeSubscriptionFor.mockResolvedValue({ externalId: 'sub_1', plan: 'plus', status: 'active' });
+    m.changeSubscriptionPlan.mockRejectedValue(
+      Object.assign(new Error('Your card was declined.'), { type: 'StripeCardError' })
+    );
+    const res = await POST(post({ plan: 'pro' }));
+    expect(res.status).toBe(402);
+    expect((await res.json()).error).toBe('payment_required');
+    expect(m.syncSubscription).not.toHaveBeenCalled();
   });
 
   it('503s when Stripe is misconfigured mid-request', async () => {

@@ -486,6 +486,12 @@ model Subscription {
   status            String
   currentPeriodEnd  DateTime?
   cancelAtPeriodEnd Boolean   @default(false)
+  /// The timestamp of whichever event (or direct API mutation) last
+  /// actually wrote this row — src/lib/subscriptions.ts#syncSubscription
+  /// never lets an older one overwrite a newer one, so a late/retried
+  /// webhook can't resurrect a plan a newer event already moved on from
+  /// (security review, issue #482).
+  lastEventAt       DateTime?
   createdAt         DateTime  @default(now())
   updatedAt         DateTime  @updatedAt
 

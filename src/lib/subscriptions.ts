@@ -10,9 +10,11 @@
 // `customer.subscription.*` event's own payload, or the one
 // changeSubscriptionPlan's Stripe call returns) rather than re-fetching —
 // Stripe fires that event for every field change on the object, including
-// a renewal's invoice.payment_failed flipping it to "past_due", so the
-// paired event is always the authoritative next write regardless of
-// delivery order.
+// a renewal's invoice.payment_failed flipping it to "past_due". A late or
+// retried delivery is still possible, so it also takes the timestamp of
+// whichever event produced that object and refuses to let an older one
+// overwrite a newer one, and never lets a terminal status (canceled,
+// incomplete_expired) be written over.
 //
 // Configuration (env vars, owner setup — see docs/DEPLOY.md):
 //   STRIPE_PRICE_PLUS, STRIPE_PRICE_PRO   Price ids for the monthly Plus/Pro
@@ -38,6 +40,31 @@ import type Stripe from 'stripe';
  * needed a downgrade in between.
  */
 export const ACTIVE_SUBSCRIPTION_STATUSES = ['active', 'trialing', 'past_due'] as const;
+
+/** Once a row reaches one of these, nothing ever moves it out again — a
+ * stale or replayed event for the same Stripe subscription id is noise,
+ * never a legitimate resurrection (security review, issue #482). */
+const TERMINAL_SUBSCRIPTION_STATUSES = new Set<string>(['canceled', 'incomplete_expired']);
+
+/** How long an "active"/"trialing"/"past_due" row is still trusted past its
+ * own `currentPeriodEnd` before plan resolution stops granting it — a
+ * safety net for a webhook that never arrived, not a billing grace period.
+ * Stripe itself retries a failed webhook delivery for up to 3 days, so by
+ * then a real status change would have landed (security review, issue
+ * #482). */
+export const SUBSCRIPTION_GRACE_MS = 3 * 24 * 60 * 60 * 1000;
+
+/** The Prisma where-fragment selecting subscription rows that still
+ * actively grant their plan right now: an active-ish status, and either no
+ * known expiry or still within the grace window past it. Shared by plan
+ * resolution (src/lib/plans.ts#subscriptionPlanFor) and the checkout
+ * route's upgrade decision (activeStripeSubscriptionFor below). */
+export function activePlanWhere(now: Date = new Date()) {
+  return {
+    status: { in: [...ACTIVE_SUBSCRIPTION_STATUSES] },
+    OR: [{ currentPeriodEnd: null }, { currentPeriodEnd: { gte: new Date(now.getTime() - SUBSCRIPTION_GRACE_MS) } }],
+  };
+}
 
 /** Whether STRIPE_SECRET_KEY and both price ids are configured; the Plans
  * page hides Subscribe buttons until this is true (owner setup). */
@@ -99,10 +126,20 @@ export async function createSubscriptionCheckoutSession(
 }
 
 /**
- * Change an existing Stripe subscription's price in place, prorated — a
- * Plus subscriber upgrading to Pro (or back down) never starts a second
+ * Change an existing Stripe subscription's price in place — a Plus
+ * subscriber upgrading to Pro (or back down) never starts a second
  * subscription. Returns the updated subscription so the caller can sync it
  * locally right away, without waiting on the webhook.
+ *
+ * An upgrade (to the only higher-ranked subscribable plan, "pro") invoices
+ * and charges the prorated difference immediately
+ * (`payment_behavior: 'error_if_incomplete'`): if that charge fails, this
+ * call throws and the subscription's price is left unchanged, so the plan
+ * never changes before the money does (security review, issue #482 — a
+ * `create_prorations` upgrade only adds a line item to the *next* invoice,
+ * charging nothing now). A downgrade keeps the original, uncharged
+ * `create_prorations` behaviour: crediting the difference against a future
+ * invoice needs no immediate payment.
  */
 export async function changeSubscriptionPlan(
   stripeSubscriptionId: string,
@@ -119,9 +156,16 @@ export async function changeSubscriptionPlan(
   if (!item) {
     throw new PaymentsConfigError(`Stripe subscription ${stripeSubscriptionId} has no items.`);
   }
+  const currentPlan = item.price?.id ? planForPriceId(item.price.id, env) : null;
+  // Only "plus" and "pro" are ever subscribable (GIFTABLE_PLANS), so "pro"
+  // is the only upgrade target; anything else here is a downgrade (or an
+  // unrecognized current price, treated cautiously as an upgrade).
+  const isUpgrade = currentPlan === null || (currentPlan !== plan && plan === 'pro');
   return stripe.subscriptions.update(stripeSubscriptionId, {
     items: [{ id: item.id, price: priceId }],
-    proration_behavior: 'create_prorations',
+    ...(isUpgrade
+      ? { proration_behavior: 'always_invoice', payment_behavior: 'error_if_incomplete' }
+      : { proration_behavior: 'create_prorations' }),
   });
 }
 
@@ -153,9 +197,18 @@ function didFromSubscription(subscription: Stripe.Subscription): string | null {
  * `changeSubscriptionPlan`'s own Stripe call returns. Never fetches Stripe
  * itself, so this (unlike creating a Checkout session) is fully
  * exercisable without network access to Stripe.
+ *
+ * `eventCreatedAt` is when whatever produced `subscription` actually
+ * happened — the webhook event's own `created`, or "now" for a direct
+ * Stripe API response — not when this function runs. A late or retried
+ * delivery older than the row's own last-applied timestamp is skipped, and
+ * once a row reaches a terminal status it is never written again, so a
+ * stale "active" event can't resurrect a plan Stripe (or a newer event)
+ * already cancelled (security review, issue #482).
  */
 export async function syncSubscription(
   subscription: Stripe.Subscription,
+  eventCreatedAt: Date,
   env: Record<string, string | undefined> = process.env
 ): Promise<void> {
   const did = didFromSubscription(subscription);
@@ -172,6 +225,27 @@ export async function syncSubscription(
     });
     return;
   }
+
+  const existing = await prisma.subscription.findUnique({
+    where: { provider_externalId: { provider: 'stripe', externalId: subscription.id } },
+    select: { status: true, lastEventAt: true },
+  });
+  if (existing && TERMINAL_SUBSCRIPTION_STATUSES.has(existing.status)) {
+    logger.warn('subscriptions.webhook.ignored_terminal_row', {
+      stripeSubscriptionId: subscription.id,
+      status: existing.status,
+    });
+    return;
+  }
+  if (existing?.lastEventAt && eventCreatedAt < existing.lastEventAt) {
+    logger.warn('subscriptions.webhook.ignored_stale_event', {
+      stripeSubscriptionId: subscription.id,
+      eventCreatedAt,
+      lastEventAt: existing.lastEventAt,
+    });
+    return;
+  }
+
   // `current_period_end` lives on the subscription item, not the
   // subscription itself, as of this Stripe API version.
   const currentPeriodEnd = item?.current_period_end ? new Date(item.current_period_end * 1000) : null;
@@ -186,6 +260,7 @@ export async function syncSubscription(
       status: subscription.status,
       currentPeriodEnd,
       cancelAtPeriodEnd: subscription.cancel_at_period_end,
+      lastEventAt: eventCreatedAt,
     },
     update: {
       did,
@@ -193,6 +268,7 @@ export async function syncSubscription(
       status: subscription.status,
       currentPeriodEnd,
       cancelAtPeriodEnd: subscription.cancel_at_period_end,
+      lastEventAt: eventCreatedAt,
     },
   });
 
@@ -207,9 +283,9 @@ export async function saveStripeCustomerId(did: string, stripeCustomerId: string
 
 /** The user's active Stripe subscription row, if any — the Plans page and
  * the checkout route's upgrade-in-place path both need this. */
-export async function activeStripeSubscriptionFor(did: string) {
+export async function activeStripeSubscriptionFor(did: string, now: Date = new Date()) {
   return prisma.subscription.findFirst({
-    where: { did, provider: 'stripe', status: { in: [...ACTIVE_SUBSCRIPTION_STATUSES] } },
+    where: { did, provider: 'stripe', ...activePlanWhere(now) },
   });
 }
 

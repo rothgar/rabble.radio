@@ -14,7 +14,7 @@
 
 import { prisma } from '@/lib/db';
 import { didAllowlist, isAllowlisted } from '@/lib/did-allowlist';
-import { ACTIVE_SUBSCRIPTION_STATUSES } from '@/lib/subscriptions';
+import { activePlanWhere } from '@/lib/subscriptions';
 
 /** A plan a host or listener can be gifted or subscribe to. */
 export type Plan = 'free' | 'plus' | 'pro';
@@ -126,11 +126,14 @@ function isPlan(value: string | null): value is Plan {
  * The highest plan among this did's active subscription rows, across every
  * provider (issue #482: Stripe today, App Store and Google Play in their
  * own issues) — so a listener who bought in two places isn't downgraded by
- * one lapsing. Null when none is active.
+ * one lapsing. Null when none is active. `activePlanWhere` also drops a row
+ * past its own `currentPeriodEnd` (plus a grace window) even if its status
+ * still says active — a safety net for a webhook that never arrived
+ * (security review, issue #482).
  */
-export async function subscriptionPlanFor(did: string): Promise<Plan | null> {
+export async function subscriptionPlanFor(did: string, now: Date = new Date()): Promise<Plan | null> {
   const rows = await prisma.subscription.findMany({
-    where: { did, status: { in: [...ACTIVE_SUBSCRIPTION_STATUSES] } },
+    where: { did, ...activePlanWhere(now) },
     select: { plan: true },
   });
   const plans = rows.map((r) => r.plan).filter(isPlan);
@@ -176,7 +179,7 @@ export async function planFor(hostDid: string, now: Date = new Date()): Promise<
       where: { did: hostDid },
       select: { handle: true, giftPlan: true, giftPlanUntil: true },
     }),
-    subscriptionPlanFor(hostDid),
+    subscriptionPlanFor(hostDid, now),
   ]);
   return resolvePlan(hostDid, user, subscriptionPlan, now);
 }

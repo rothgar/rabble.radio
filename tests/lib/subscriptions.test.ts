@@ -18,6 +18,7 @@ const {
   mockUpdateManyUser,
   mockFindUniqueUser,
   mockFindFirstSubscription,
+  mockFindUniqueSubscription,
 } = vi.hoisted(() => ({
   mockCheckoutCreate: vi.fn(),
   mockSubscriptionsRetrieve: vi.fn(),
@@ -27,6 +28,7 @@ const {
   mockUpdateManyUser: vi.fn(async () => ({ count: 1 })),
   mockFindUniqueUser: vi.fn(),
   mockFindFirstSubscription: vi.fn(),
+  mockFindUniqueSubscription: vi.fn(async (): Promise<{ status: string; lastEventAt: Date | null } | null> => null),
 }));
 
 vi.mock('stripe', () => {
@@ -43,7 +45,11 @@ vi.mock('stripe', () => {
 
 vi.mock('@/lib/db', () => ({
   prisma: {
-    subscription: { upsert: mockUpsertSubscription, findFirst: mockFindFirstSubscription },
+    subscription: {
+      upsert: mockUpsertSubscription,
+      findFirst: mockFindFirstSubscription,
+      findUnique: mockFindUniqueSubscription,
+    },
     user: { updateMany: mockUpdateManyUser, findUnique: mockFindUniqueUser },
   },
 }));
@@ -58,6 +64,7 @@ const ENV = {
 
 beforeEach(() => {
   vi.clearAllMocks();
+  mockFindUniqueSubscription.mockResolvedValue(null);
 });
 afterEach(() => {
   vi.resetModules();
@@ -129,7 +136,7 @@ describe('createSubscriptionCheckoutSession', () => {
 });
 
 describe('changeSubscriptionPlan', () => {
-  it('swaps the subscription item to the new plan price, prorated', async () => {
+  it('upgrading to Pro invoices and charges the proration immediately, erroring rather than changing plan on a failed charge', async () => {
     mockSubscriptionsRetrieve.mockResolvedValue({
       id: 'sub_1',
       items: { data: [{ id: 'si_1', price: { id: 'price_plus' } }] },
@@ -139,6 +146,32 @@ describe('changeSubscriptionPlan', () => {
     await changeSubscriptionPlan('sub_1', 'pro', ENV);
     expect(mockSubscriptionsUpdate).toHaveBeenCalledWith('sub_1', {
       items: [{ id: 'si_1', price: 'price_pro' }],
+      proration_behavior: 'always_invoice',
+      payment_behavior: 'error_if_incomplete',
+    });
+  });
+
+  it('propagates the Stripe error when an upgrade charge fails, without having changed the price', async () => {
+    mockSubscriptionsRetrieve.mockResolvedValue({
+      id: 'sub_1',
+      items: { data: [{ id: 'si_1', price: { id: 'price_plus' } }] },
+    });
+    const declined = Object.assign(new Error('Your card was declined.'), { type: 'StripeCardError' });
+    mockSubscriptionsUpdate.mockRejectedValue(declined);
+    const { changeSubscriptionPlan } = await import('@/lib/subscriptions');
+    await expect(changeSubscriptionPlan('sub_1', 'pro', ENV)).rejects.toBe(declined);
+  });
+
+  it('downgrading to Plus only credits a future invoice, charging nothing now', async () => {
+    mockSubscriptionsRetrieve.mockResolvedValue({
+      id: 'sub_1',
+      items: { data: [{ id: 'si_1', price: { id: 'price_pro' } }] },
+    });
+    mockSubscriptionsUpdate.mockResolvedValue({ id: 'sub_1', status: 'active' });
+    const { changeSubscriptionPlan } = await import('@/lib/subscriptions');
+    await changeSubscriptionPlan('sub_1', 'plus', ENV);
+    expect(mockSubscriptionsUpdate).toHaveBeenCalledWith('sub_1', {
+      items: [{ id: 'si_1', price: 'price_plus' }],
       proration_behavior: 'create_prorations',
     });
   });
@@ -174,10 +207,14 @@ function stripeSubscription(overrides: Record<string, unknown> = {}): Stripe.Sub
   } as unknown as Stripe.Subscription;
 }
 
+const T1 = new Date('2026-12-01T00:00:00Z');
+const T2 = new Date('2026-12-02T00:00:00Z');
+const T0 = new Date('2026-11-30T00:00:00Z');
+
 describe('syncSubscription', () => {
-  it('upserts the row from the subscription object it is handed', async () => {
+  it('upserts the row from the subscription object it is handed, recording the event timestamp', async () => {
     const { syncSubscription } = await import('@/lib/subscriptions');
-    await syncSubscription(stripeSubscription(), ENV);
+    await syncSubscription(stripeSubscription(), T1, ENV);
     expect(mockUpsertSubscription).toHaveBeenCalledWith({
       where: { provider_externalId: { provider: 'stripe', externalId: 'sub_1' } },
       create: {
@@ -188,6 +225,7 @@ describe('syncSubscription', () => {
         status: 'active',
         currentPeriodEnd: new Date('2027-01-04T12:00:00Z'),
         cancelAtPeriodEnd: false,
+        lastEventAt: T1,
       },
       update: {
         did: 'did:plc:alice',
@@ -195,13 +233,14 @@ describe('syncSubscription', () => {
         status: 'active',
         currentPeriodEnd: new Date('2027-01-04T12:00:00Z'),
         cancelAtPeriodEnd: false,
+        lastEventAt: T1,
       },
     });
   });
 
   it('saves the Stripe customer id onto the user once', async () => {
     const { syncSubscription } = await import('@/lib/subscriptions');
-    await syncSubscription(stripeSubscription(), ENV);
+    await syncSubscription(stripeSubscription(), T1, ENV);
     expect(mockUpdateManyUser).toHaveBeenCalledWith({
       where: { did: 'did:plc:alice', stripeCustomerId: null },
       data: { stripeCustomerId: 'cus_1' },
@@ -212,6 +251,7 @@ describe('syncSubscription', () => {
     const { syncSubscription } = await import('@/lib/subscriptions');
     await syncSubscription(
       stripeSubscription({ items: { data: [{ id: 'si_1', price: { id: 'price_pro' }, current_period_end: 1 }] } }),
+      T1,
       ENV
     );
     expect(mockUpsertSubscription).toHaveBeenCalledWith(
@@ -221,7 +261,7 @@ describe('syncSubscription', () => {
 
   it('records cancel-at-period-end', async () => {
     const { syncSubscription } = await import('@/lib/subscriptions');
-    await syncSubscription(stripeSubscription({ cancel_at_period_end: true }), ENV);
+    await syncSubscription(stripeSubscription({ cancel_at_period_end: true }), T1, ENV);
     expect(mockUpsertSubscription).toHaveBeenCalledWith(
       expect.objectContaining({ create: expect.objectContaining({ cancelAtPeriodEnd: true }) })
     );
@@ -229,48 +269,53 @@ describe('syncSubscription', () => {
 
   it('records a subscription Stripe has cancelled outright', async () => {
     const { syncSubscription } = await import('@/lib/subscriptions');
-    await syncSubscription(stripeSubscription({ status: 'canceled' }), ENV);
+    await syncSubscription(stripeSubscription({ status: 'canceled' }), T1, ENV);
     expect(mockUpsertSubscription).toHaveBeenCalledWith(
       expect.objectContaining({ create: expect.objectContaining({ status: 'canceled' }) })
     );
   });
 
-  it('records a past_due renewal failure, then recovering back to active', async () => {
+  it('applies a newer event over an existing row (a past_due renewal failure, then recovering back to active)', async () => {
     const { syncSubscription } = await import('@/lib/subscriptions');
-    await syncSubscription(stripeSubscription({ status: 'past_due' }), ENV);
+    mockFindUniqueSubscription.mockResolvedValueOnce(null);
+    await syncSubscription(stripeSubscription({ status: 'past_due' }), T1, ENV);
     expect(mockUpsertSubscription).toHaveBeenLastCalledWith(
       expect.objectContaining({ create: expect.objectContaining({ status: 'past_due' }) })
     );
-    await syncSubscription(stripeSubscription({ status: 'active' }), ENV);
+    mockFindUniqueSubscription.mockResolvedValueOnce({ status: 'past_due', lastEventAt: T1 });
+    await syncSubscription(stripeSubscription({ status: 'active' }), T2, ENV);
     expect(mockUpsertSubscription).toHaveBeenLastCalledWith(
       expect.objectContaining({ update: expect.objectContaining({ status: 'active' }) })
     );
   });
 
-  it('is order-independent: each call upserts whatever object it is handed, converging on the last one applied', async () => {
+  it('skips a stale event older than the one already applied to the row', async () => {
     const { syncSubscription } = await import('@/lib/subscriptions');
-    // A "newer" event lands first, then an "older" one is redelivered late.
-    // The row ends up wherever the most recently *applied* call left it —
-    // ordering is the webhook route's problem (it never reorders), not
-    // this function's; this just proves repeat calls don't compound state.
-    await syncSubscription(stripeSubscription({ status: 'active' }), ENV);
-    await syncSubscription(stripeSubscription({ status: 'past_due' }), ENV);
-    expect(mockUpsertSubscription).toHaveBeenLastCalledWith(
-      expect.objectContaining({ update: expect.objectContaining({ status: 'past_due' }) })
-    );
+    mockFindUniqueSubscription.mockResolvedValueOnce({ status: 'canceled', lastEventAt: T2 });
+    await syncSubscription(stripeSubscription({ status: 'active' }), T1, ENV);
+    expect(mockUpsertSubscription).not.toHaveBeenCalled();
   });
 
-  it('is idempotent: redelivering the same event upserts the same state again', async () => {
+  it('never moves a row out of a terminal status, even for a newer-timestamped event', async () => {
     const { syncSubscription } = await import('@/lib/subscriptions');
-    await syncSubscription(stripeSubscription(), ENV);
-    await syncSubscription(stripeSubscription(), ENV);
+    mockFindUniqueSubscription.mockResolvedValueOnce({ status: 'canceled', lastEventAt: T0 });
+    await syncSubscription(stripeSubscription({ status: 'active' }), T2, ENV);
+    expect(mockUpsertSubscription).not.toHaveBeenCalled();
+  });
+
+  it('is idempotent: redelivering the same event (same timestamp) upserts the same state again', async () => {
+    const { syncSubscription } = await import('@/lib/subscriptions');
+    mockFindUniqueSubscription.mockResolvedValueOnce(null);
+    await syncSubscription(stripeSubscription(), T1, ENV);
+    mockFindUniqueSubscription.mockResolvedValueOnce({ status: 'active', lastEventAt: T1 });
+    await syncSubscription(stripeSubscription(), T1, ENV);
     expect(mockUpsertSubscription).toHaveBeenCalledTimes(2);
     expect(mockUpsertSubscription.mock.calls[0]).toEqual(mockUpsertSubscription.mock.calls[1]);
   });
 
   it('skips a subscription with no did in its metadata', async () => {
     const { syncSubscription } = await import('@/lib/subscriptions');
-    await syncSubscription(stripeSubscription({ metadata: {} }), ENV);
+    await syncSubscription(stripeSubscription({ metadata: {} }), T1, ENV);
     expect(mockUpsertSubscription).not.toHaveBeenCalled();
   });
 
@@ -278,6 +323,7 @@ describe('syncSubscription', () => {
     const { syncSubscription } = await import('@/lib/subscriptions');
     await syncSubscription(
       stripeSubscription({ items: { data: [{ id: 'si_1', price: { id: 'price_unknown' }, current_period_end: 1 }] } }),
+      T1,
       ENV
     );
     expect(mockUpsertSubscription).not.toHaveBeenCalled();
@@ -285,12 +331,20 @@ describe('syncSubscription', () => {
 });
 
 describe('activeStripeSubscriptionFor', () => {
-  it('queries for an active, trialing or past_due Stripe row', async () => {
+  it('queries for an active, trialing or past_due Stripe row still within its grace window', async () => {
     mockFindFirstSubscription.mockResolvedValue(null);
     const { activeStripeSubscriptionFor } = await import('@/lib/subscriptions');
-    await activeStripeSubscriptionFor('did:plc:alice');
+    await activeStripeSubscriptionFor('did:plc:alice', T1);
     expect(mockFindFirstSubscription).toHaveBeenCalledWith({
-      where: { did: 'did:plc:alice', provider: 'stripe', status: { in: ['active', 'trialing', 'past_due'] } },
+      where: {
+        did: 'did:plc:alice',
+        provider: 'stripe',
+        status: { in: ['active', 'trialing', 'past_due'] },
+        OR: [
+          { currentPeriodEnd: null },
+          { currentPeriodEnd: { gte: new Date(T1.getTime() - 3 * 24 * 60 * 60 * 1000) } },
+        ],
+      },
     });
   });
 });

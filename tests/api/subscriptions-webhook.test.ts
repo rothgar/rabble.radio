@@ -6,6 +6,12 @@
 // delivery. constructWebhookEvent and syncSubscription are mocked so this
 // exercises only the route's own event-type dispatch, not Stripe's SDK or
 // the upsert itself (covered by tests/lib/subscriptions.test.ts).
+//
+// Every mocked event carries its own `created` (Stripe's event timestamp,
+// unix seconds): the route forwards `new Date(created * 1000)` to
+// syncSubscription unchanged, in arrival order — it never reorders or
+// filters; staleness protection lives in syncSubscription itself (security
+// review, issue #482; see tests/lib/subscriptions.test.ts).
 
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 import { NextRequest } from 'next/server';
@@ -39,6 +45,9 @@ function post(body: unknown, signature = 'sig'): NextRequest {
   });
 }
 
+const CREATED = 1_800_000_000;
+const CREATED_AT = new Date(CREATED * 1000);
+
 beforeEach(() => {
   vi.clearAllMocks();
 });
@@ -60,7 +69,11 @@ describe('POST /api/subscriptions/webhook', () => {
   });
 
   it('acknowledges and ignores event types it does not handle', async () => {
-    mockConstructWebhookEvent.mockResolvedValueOnce({ type: 'payment_intent.created', data: { object: {} } });
+    mockConstructWebhookEvent.mockResolvedValueOnce({
+      type: 'payment_intent.created',
+      created: CREATED,
+      data: { object: {} },
+    });
     const { POST } = await import('@/app/api/subscriptions/webhook/route');
     const res = await POST(post({ type: 'payment_intent.created' }));
     expect(res.status).toBe(200);
@@ -70,6 +83,7 @@ describe('POST /api/subscriptions/webhook', () => {
   it('ignores a completed Checkout session that is not a subscription', async () => {
     mockConstructWebhookEvent.mockResolvedValueOnce({
       type: 'checkout.session.completed',
+      created: CREATED,
       data: { object: { mode: 'payment', id: 'cs_1' } },
     });
     const { POST } = await import('@/app/api/subscriptions/webhook/route');
@@ -81,6 +95,7 @@ describe('POST /api/subscriptions/webhook', () => {
   it('creates: a completed subscription Checkout saves the customer id; the paired subscription.created event writes the row', async () => {
     mockConstructWebhookEvent.mockResolvedValueOnce({
       type: 'checkout.session.completed',
+      created: CREATED,
       data: {
         object: {
           mode: 'subscription',
@@ -97,49 +112,57 @@ describe('POST /api/subscriptions/webhook', () => {
 
     mockConstructWebhookEvent.mockResolvedValueOnce({
       type: 'customer.subscription.created',
+      created: CREATED,
       data: { object: { id: 'sub_1', status: 'active' } },
     });
     const res2 = await POST(post({ type: 'customer.subscription.created' }));
     expect(res2.status).toBe(200);
-    expect(mockSyncSubscription).toHaveBeenCalledWith({ id: 'sub_1', status: 'active' });
+    expect(mockSyncSubscription).toHaveBeenCalledWith({ id: 'sub_1', status: 'active' }, CREATED_AT);
   });
 
-  it('upgrade/cancel-at-period-end/past_due: customer.subscription.updated syncs from its own payload', async () => {
+  it('upgrade/cancel-at-period-end/past_due: customer.subscription.updated syncs from its own payload and event timestamp', async () => {
     mockConstructWebhookEvent.mockResolvedValueOnce({
       type: 'customer.subscription.updated',
+      created: CREATED,
       data: { object: { id: 'sub_1', status: 'past_due', cancel_at_period_end: true } },
     });
     const { POST } = await import('@/app/api/subscriptions/webhook/route');
     const res = await POST(post({ type: 'customer.subscription.updated' }));
     expect(res.status).toBe(200);
-    expect(mockSyncSubscription).toHaveBeenCalledWith({ id: 'sub_1', status: 'past_due', cancel_at_period_end: true });
+    expect(mockSyncSubscription).toHaveBeenCalledWith(
+      { id: 'sub_1', status: 'past_due', cancel_at_period_end: true },
+      CREATED_AT
+    );
   });
 
   it('recovered: a later customer.subscription.updated back to active syncs again', async () => {
     mockConstructWebhookEvent.mockResolvedValueOnce({
       type: 'customer.subscription.updated',
+      created: CREATED,
       data: { object: { id: 'sub_1', status: 'active' } },
     });
     const { POST } = await import('@/app/api/subscriptions/webhook/route');
     const res = await POST(post({ type: 'customer.subscription.updated' }));
     expect(res.status).toBe(200);
-    expect(mockSyncSubscription).toHaveBeenCalledWith({ id: 'sub_1', status: 'active' });
+    expect(mockSyncSubscription).toHaveBeenCalledWith({ id: 'sub_1', status: 'active' }, CREATED_AT);
   });
 
   it('deleted: customer.subscription.deleted syncs from its own payload', async () => {
     mockConstructWebhookEvent.mockResolvedValueOnce({
       type: 'customer.subscription.deleted',
+      created: CREATED,
       data: { object: { id: 'sub_1', status: 'canceled' } },
     });
     const { POST } = await import('@/app/api/subscriptions/webhook/route');
     const res = await POST(post({ type: 'customer.subscription.deleted' }));
     expect(res.status).toBe(200);
-    expect(mockSyncSubscription).toHaveBeenCalledWith({ id: 'sub_1', status: 'canceled' });
+    expect(mockSyncSubscription).toHaveBeenCalledWith({ id: 'sub_1', status: 'canceled' }, CREATED_AT);
   });
 
   it('payment failed: invoice.payment_failed is acknowledged without touching the table (the paired subscription.updated event does that)', async () => {
     mockConstructWebhookEvent.mockResolvedValueOnce({
       type: 'invoice.payment_failed',
+      created: CREATED,
       data: { object: { id: 'in_1', parent: { subscription_details: { subscription: 'sub_1' } } } },
     });
     const { POST } = await import('@/app/api/subscriptions/webhook/route');
@@ -151,6 +174,7 @@ describe('POST /api/subscriptions/webhook', () => {
   it('tolerates invoice.payment_failed with no subscription attached', async () => {
     mockConstructWebhookEvent.mockResolvedValueOnce({
       type: 'invoice.payment_failed',
+      created: CREATED,
       data: { object: { id: 'in_1', parent: null } },
     });
     const { POST } = await import('@/app/api/subscriptions/webhook/route');
@@ -161,6 +185,7 @@ describe('POST /api/subscriptions/webhook', () => {
   it('duplicate delivery: redelivering the same event syncs again, harmlessly (syncSubscription itself is the idempotent upsert)', async () => {
     mockConstructWebhookEvent.mockResolvedValue({
       type: 'customer.subscription.updated',
+      created: CREATED,
       data: { object: { id: 'sub_1', status: 'active' } },
     });
     const { POST } = await import('@/app/api/subscriptions/webhook/route');
@@ -170,14 +195,27 @@ describe('POST /api/subscriptions/webhook', () => {
     expect(mockSyncSubscription.mock.calls[0]).toEqual(mockSyncSubscription.mock.calls[1]);
   });
 
-  it('out-of-order delivery: the route never reorders — it syncs whatever payload each delivery carries, in arrival order', async () => {
+  it('out-of-order delivery: the route never reorders or filters — it forwards each payload and its own event timestamp, in arrival order', async () => {
+    const earlierEventCreated = CREATED - 3600;
     mockConstructWebhookEvent
-      .mockResolvedValueOnce({ type: 'customer.subscription.updated', data: { object: { id: 'sub_1', status: 'active' } } })
-      .mockResolvedValueOnce({ type: 'customer.subscription.updated', data: { object: { id: 'sub_1', status: 'past_due' } } });
+      .mockResolvedValueOnce({
+        type: 'customer.subscription.updated',
+        created: CREATED,
+        data: { object: { id: 'sub_1', status: 'active' } },
+      })
+      .mockResolvedValueOnce({
+        type: 'customer.subscription.updated',
+        created: earlierEventCreated,
+        data: { object: { id: 'sub_1', status: 'past_due' } },
+      });
     const { POST } = await import('@/app/api/subscriptions/webhook/route');
     await POST(post({ type: 'customer.subscription.updated' }));
     await POST(post({ type: 'customer.subscription.updated' }));
-    expect(mockSyncSubscription).toHaveBeenNthCalledWith(1, { id: 'sub_1', status: 'active' });
-    expect(mockSyncSubscription).toHaveBeenNthCalledWith(2, { id: 'sub_1', status: 'past_due' });
+    expect(mockSyncSubscription).toHaveBeenNthCalledWith(1, { id: 'sub_1', status: 'active' }, CREATED_AT);
+    expect(mockSyncSubscription).toHaveBeenNthCalledWith(
+      2,
+      { id: 'sub_1', status: 'past_due' },
+      new Date(earlierEventCreated * 1000)
+    );
   });
 });

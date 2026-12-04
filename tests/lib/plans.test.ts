@@ -33,11 +33,18 @@ describe('subscriptionPlanFor', () => {
     await expect(subscriptionPlanFor('did:plc:a')).resolves.toBeNull();
   });
 
-  it('reads the single active row', async () => {
+  it('reads the single active row, still within its grace window past currentPeriodEnd', async () => {
     mockFindManySubscriptions.mockResolvedValueOnce([{ plan: 'plus' }]);
-    await expect(subscriptionPlanFor('did:plc:a')).resolves.toBe('plus');
+    await expect(subscriptionPlanFor('did:plc:a', NOW)).resolves.toBe('plus');
     expect(mockFindManySubscriptions).toHaveBeenCalledWith({
-      where: { did: 'did:plc:a', status: { in: ['active', 'trialing', 'past_due'] } },
+      where: {
+        did: 'did:plc:a',
+        status: { in: ['active', 'trialing', 'past_due'] },
+        OR: [
+          { currentPeriodEnd: null },
+          { currentPeriodEnd: { gte: new Date(NOW.getTime() - 3 * 24 * 60 * 60 * 1000) } },
+        ],
+      },
       select: { plan: true },
     });
   });

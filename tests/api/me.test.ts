@@ -11,6 +11,7 @@ const m = vi.hoisted(() => ({
   getPublishedEpisodesForFollowedHosts: vi.fn(),
   toPublicReplay: vi.fn(),
   checkHostEligibility: vi.fn(),
+  canUsePaidFeatures: vi.fn(),
 }));
 
 vi.mock('@/lib/session', () => ({ getSession: m.getSession, renewSessionIfStale: m.renewSessionIfStale }));
@@ -25,6 +26,7 @@ vi.mock('@/lib/host-eligibility', () => ({
   MIN_FOLLOWERS: 100,
   MIN_FOLLOWS: 20,
 }));
+vi.mock('@/lib/paid-features', () => ({ canUsePaidFeatures: m.canUsePaidFeatures }));
 
 import { GET } from '@/app/api/me/route';
 
@@ -44,6 +46,7 @@ beforeEach(() => {
   m.getOrCreateFollowingFeedToken.mockResolvedValue('tok123');
   m.getAllFollowedHostDids.mockResolvedValue([]);
   m.getPublishedEpisodesForFollowedHosts.mockResolvedValue([]);
+  m.canUsePaidFeatures.mockResolvedValue(false);
   m.checkHostEligibility.mockResolvedValue({ eligible: true, followers: 500, follows: 500 });
   process.env.ADMIN_DIDS = 'did:plc:admin';
 });
@@ -123,5 +126,20 @@ describe('GET /api/me', () => {
       expect.objectContaining({ did: 'did:plc:admin' }),
       { failOpen: true }
     );
+  });
+
+  it('carries paidFeatures for the mobile create screen', async () => {
+    m.canUsePaidFeatures.mockResolvedValueOnce(true);
+    const res = await GET();
+    expect(res.status).toBe(200);
+    await expect(res.json()).resolves.toMatchObject({ paidFeatures: true });
+    expect(m.canUsePaidFeatures).toHaveBeenCalledWith(expect.objectContaining({ did: 'did:plc:admin' }));
+  });
+
+  it('shows the free, locked UI when the paid-features lookup fails', async () => {
+    m.canUsePaidFeatures.mockRejectedValueOnce(new Error('db down'));
+    const res = await GET();
+    expect(res.status).toBe(200);
+    await expect(res.json()).resolves.toMatchObject({ paidFeatures: false });
   });
 });

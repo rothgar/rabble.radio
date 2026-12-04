@@ -7,6 +7,7 @@ import okhttp3.MediaType.Companion.toMediaType
 import okhttp3.OkHttpClient
 import okhttp3.Request
 import okhttp3.RequestBody.Companion.toRequestBody
+import org.json.JSONArray
 import org.json.JSONObject
 import radio.rabble.android.Tags
 import java.io.IOException
@@ -65,6 +66,74 @@ class RabbleApi(
         val body = JSONObject().put("startNow", true)
         if (showId != null) body.put("spaceId", showId)
         return Show.fromJson(request(post("/api/spaces", body)).getJSONObject("space"))
+    }
+
+    /**
+     * Create a show from the create form (issue #506). With [startNow] the
+     * show opens immediately (and [audience]/[inviteDids] may restrict who
+     * can join); otherwise [scheduledAt] (an ISO instant) is required and the
+     * show is scheduled. Mirrors POST /api/spaces.
+     */
+    suspend fun createShow(
+        title: String?,
+        tags: List<String>,
+        startNow: Boolean,
+        scheduledAt: String? = null,
+        audience: String? = null,
+        inviteDids: List<Invitee>? = null,
+    ): Show {
+        val body = JSONObject()
+        if (!title.isNullOrBlank()) body.put("title", title)
+        body.put("tags", JSONArray(tags))
+        if (startNow) {
+            body.put("startNow", true)
+            if (audience != null) {
+                body.put("audience", audience)
+                if (audience == "invited" && inviteDids != null) body.put("inviteDids", inviteDidsJson(inviteDids))
+            }
+        } else {
+            body.put("scheduledAt", scheduledAt)
+        }
+        return Show.fromJson(request(post("/api/spaces", body)).getJSONObject("space"))
+    }
+
+    /** Host only: change who may join an existing show (issue #331). */
+    suspend fun setShowAudience(showId: String, audience: String, inviteDids: List<Invitee>? = null): Show {
+        val body = JSONObject().put("audience", audience)
+        if (audience == "invited" && inviteDids != null) body.put("inviteDids", inviteDidsJson(inviteDids))
+        return Show.fromJson(request(patch("/api/spaces/$showId", body)).getJSONObject("space"))
+    }
+
+    /**
+     * Bluesky actor typeahead for the "invite someone" search. Hits the public
+     * AppView directly (a different host than [baseUrl], so it bypasses the
+     * base-URL-prefixed helpers).
+     */
+    suspend fun searchActors(query: String): List<ActorSuggestion> {
+        val q = query.trim().removePrefix("@").trim()
+        if (q.isEmpty()) return emptyList()
+        val encoded = java.net.URLEncoder.encode(q, "UTF-8")
+        val url = "https://public.api.bsky.app/xrpc/app.bsky.actor.searchActorsTypeahead?q=$encoded&limit=6"
+        val req = Request.Builder().url(url).get().header("Accept", "application/json").build()
+        val arr = request(req).optJSONArray("actors") ?: return emptyList()
+        val out = mutableListOf<ActorSuggestion>()
+        for (i in 0 until arr.length()) {
+            val o = arr.optJSONObject(i) ?: continue
+            val handle = o.optString("handle", "")
+            if (handle.isEmpty() || handle == "handle.invalid") continue
+            out.add(ActorSuggestion.fromJson(o))
+        }
+        return out
+    }
+
+    private fun inviteDidsJson(invitees: List<Invitee>): JSONArray {
+        val arr = JSONArray()
+        invitees.forEach { inv ->
+            val o = JSONObject().put("did", inv.did)
+            if (inv.handle != null) o.put("handle", inv.handle)
+            arr.put(o)
+        }
+        return arr
     }
 
     /** The signed-in user's hosted and joined shows. */

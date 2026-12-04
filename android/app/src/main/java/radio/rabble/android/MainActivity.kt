@@ -16,6 +16,7 @@ import androidx.navigation.compose.rememberNavController
 import androidx.navigation.navArgument
 import radio.rabble.android.ui.AboutScreen
 import radio.rabble.android.ui.AdminScreen
+import radio.rabble.android.ui.CreateShowScreen
 import radio.rabble.android.ui.HomeScreen
 import radio.rabble.android.ui.LoginScreen
 import radio.rabble.android.ui.MeScreen
@@ -64,6 +65,7 @@ object Routes {
     const val HOME = "home"
     const val STATION = "station/{tag}"
     const val SHOW = "show/{id}?autoJoin={autoJoin}"
+    const val CREATE = "create"
     const val LOGIN = "login"
     const val ME = "me"
     const val ADMIN = "admin"
@@ -95,9 +97,17 @@ fun RabbleNav(app: RabbleApp, pendingShowId: androidx.compose.runtime.MutableSta
                 sessionVersion = sessionVersion,
                 onOpenShow = { nav.navigate(Routes.show(it)) },
                 onOpenStation = { nav.navigate(Routes.station(it)) },
-                onStartedShow = { nav.navigate(Routes.show(it, autoJoin = true)) },
+                onCreateShow = { nav.navigate(Routes.CREATE) },
                 onLogin = { nav.navigate(Routes.LOGIN) },
                 onOpenMe = { nav.navigate(Routes.ME) },
+            )
+        }
+        composable(Routes.CREATE) {
+            CreateShowScreen(
+                api = app.api,
+                onStarted = { nav.navigate(Routes.show(it, autoJoin = true)) },
+                onScheduled = { nav.popBackStack() },
+                onBack = { nav.popBackStack() },
             )
         }
         composable(Routes.ME) {
@@ -106,6 +116,7 @@ fun RabbleNav(app: RabbleApp, pendingShowId: androidx.compose.runtime.MutableSta
                 sessionVersion = sessionVersion,
                 onOpenShow = { nav.navigate(Routes.show(it)) },
                 onStartedShow = { nav.navigate(Routes.show(it, autoJoin = true)) },
+                onCreateShow = { nav.navigate(Routes.CREATE) },
                 onOpenAdmin = { nav.navigate(Routes.ADMIN) },
                 onOpenAbout = { nav.navigate(Routes.ABOUT) },
                 onLogout = {

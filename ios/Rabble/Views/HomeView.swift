@@ -10,8 +10,6 @@ struct HomeView: View {
     @State private var error: String?
     @State private var me: Me?
     @State private var showLogin = false
-    @State private var starting = false
-    @State private var startError: String?
     @AppStorage(Appearance.storageKey) private var appearance: String = Appearance.system.rawValue
 
     var body: some View {
@@ -62,6 +60,7 @@ struct HomeView: View {
                 case .admin: AdminView()
                 case .about: AboutView()
                 case .search: SearchView()
+                case .createShow: CreateShowView()
                 }
             }
             .sheet(isPresented: $showLogin) {
@@ -118,21 +117,6 @@ struct HomeView: View {
             if shows == nil { self.error = error.localizedDescription }
         }
         me = await profile
-    }
-
-    private func startShow(_ showId: String? = nil) {
-        if starting { return }
-        starting = true
-        startError = nil
-        Task {
-            do {
-                let show = try await env.api.startShow(showId: showId)
-                nav.goToShow(id: show.id, title: show.title, autoJoin: true, hostingShow: env.hostingShow)
-            } catch {
-                startError = error.localizedDescription
-            }
-            starting = false
-        }
     }
 
     @ViewBuilder
@@ -227,8 +211,7 @@ struct HomeView: View {
         VStack(alignment: .leading, spacing: 12) {
             Text("Go live from anywhere").font(RabbleFont.style(.headline))
             if let eligibility = me?.hostEligibility, !eligibility.eligible {
-                // A blocking state, not a descriptive caption: same red
-                // treatment as this card's own startError below.
+                // A blocking state, not a descriptive caption: red, like an error.
                 Text(eligibility.ineligibleMessage)
                     .font(RabbleFont.style(.caption))
                     .foregroundStyle(RabbleColors.liveText)
@@ -240,25 +223,17 @@ struct HomeView: View {
                     .foregroundStyle(RabbleColors.textSecondary)
                 if me != nil {
                     Button {
-                        startShow()
+                        nav.push(.createShow)
                     } label: {
-                        // The show exists and the studio is opening: signal-out, once.
-                        HStack(spacing: 8) {
-                            SignalMark(moment: starting ? .out : .quiet, size: 18, tint: RabbleColors.textOnAccent)
-                            Text(starting ? "Starting…" : "Start a show")
-                        }
+                        Text("Start a show")
                     }
                     .buttonStyle(.borderedProminent)
-                    .disabled(starting)
                     .wideButton()
                 } else {
                     Button("Sign in to start a show") { showLogin = true }
                         .buttonStyle(.bordered)
                         .wideButton()
                 }
-            }
-            if let startError {
-                Text(startError).font(RabbleFont.style(.caption)).foregroundStyle(RabbleColors.liveText)
             }
         }
         .card()

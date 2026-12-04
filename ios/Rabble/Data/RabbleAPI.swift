@@ -66,13 +66,54 @@ final class RabbleAPI {
         return try await request(OnAirResponse.self, path: "/api/spaces/\(showId)/live", method: "POST", json: body)
     }
 
-    /// Host only: rename the show or set its description from inside the room.
-    func updateShow(showId: String, title: String? = nil, description: String? = nil, tags: [String]? = nil) async throws -> Show {
+    /// Host only: rename the show from inside the room.
+    func updateShow(showId: String, title: String? = nil, tags: [String]? = nil) async throws -> Show {
         var body: [String: Any] = [:]
         if let title { body["title"] = title }
-        if let description { body["description"] = description }
         if let tags { body["tags"] = tags }
         return try await request(ShowEnvelope.self, path: "/api/spaces/\(showId)", method: "PATCH", json: body).space
+    }
+
+    /// Create a show (mirrors the web's CreateSpaceForm). With `scheduledAt`
+    /// the show is scheduled (always public); otherwise it starts now and the
+    /// caller can navigate straight into the room. `audience`/`inviteDids`
+    /// only apply to a show starting now.
+    func createShow(title: String? = nil,
+                    tags: [String] = [],
+                    audience: String = "public",
+                    inviteDids: [Invitee] = [],
+                    scheduledAt: Date? = nil) async throws -> Show {
+        var body: [String: Any] = ["tags": tags]
+        if let title, !title.isEmpty { body["title"] = title }
+        if let scheduledAt {
+            body["scheduledAt"] = ISO8601DateFormatter().string(from: scheduledAt)
+        } else {
+            body["startNow"] = true
+            body["audience"] = audience
+            if audience == "invited" {
+                body["inviteDids"] = Self.inviteDidsPayload(inviteDids)
+            }
+        }
+        return try await request(ShowEnvelope.self, path: "/api/spaces", method: "POST", json: body).space
+    }
+
+    /// Host only: set who can join (PATCH /api/spaces/[id]). Mirrors the
+    /// web's ShowAudienceForm, which PATCHes on every pick.
+    func setAudience(showId: String, audience: String, inviteDids: [Invitee]? = nil) async throws -> Show {
+        var body: [String: Any] = ["audience": audience]
+        if let inviteDids {
+            body["inviteDids"] = Self.inviteDidsPayload(inviteDids)
+        }
+        return try await request(ShowEnvelope.self, path: "/api/spaces/\(showId)", method: "PATCH", json: body).space
+    }
+
+    /// The inviteDids wire shape: [{did, handle?}].
+    private static func inviteDidsPayload(_ invitees: [Invitee]) -> [[String: Any]] {
+        invitees.map { entry in
+            var entryBody: [String: Any] = ["did": entry.did]
+            if let handle = entry.handle { entryBody["handle"] = handle }
+            return entryBody
+        }
     }
 
     /// Host only: set the pre-show music mood (nil for silence).
@@ -264,5 +305,53 @@ final class RabbleAPI {
             throw APIError(status: status, code: err.error, message: err.message)
         }
         return data
+    }
+}
+
+/// One account from Bluesky's public typeahead endpoint, or an empty list
+/// for a blank query. Mirrors src/lib/bluesky-typeahead.ts; the endpoint is
+/// public and needs no auth, so this goes straight to public.api.bsky.app
+/// rather than through the API base URL.
+func searchActorsTypeahead(_ query: String, limit: Int = 6) async throws -> [ActorSuggestion] {
+    var q = query.trimmingCharacters(in: .whitespacesAndNewlines)
+    if q.hasPrefix("@") { q.removeFirst() }
+    guard !q.isEmpty else { return [] }
+    var comps = URLComponents()
+    comps.scheme = "https"
+    comps.host = "public.api.bsky.app"
+    comps.path = "/xrpc/app.bsky.actor.searchActorsTypeahead"
+    comps.queryItems = [
+        URLQueryItem(name: "q", value: q),
+        URLQueryItem(name: "limit", value: String(limit)),
+    ]
+    guard let url = comps.url else { return [] }
+    var request = URLRequest(url: url)
+    request.setValue("application/json", forHTTPHeaderField: "Accept")
+    let (data, response) = try await URLSession.shared.data(for: request)
+    let status = (response as? HTTPURLResponse)?.statusCode ?? 0
+    guard (200..<300).contains(status) else {
+        throw APIError(status: status, code: "typeahead_failed", message: nil)
+    }
+    // Lenient per-entry decode: skip malformed actors instead of failing the
+    // whole search, like the web's typeahead does.
+    struct Response: Decodable {
+        struct Actor: Decodable {
+            var did: String?
+            var handle: String?
+            var displayName: String?
+            var avatar: String?
+        }
+        var actors: [Actor]?
+    }
+    let body = try JSONDecoder().decode(Response.self, from: data)
+    return (body.actors ?? []).compactMap { actor in
+        guard let did = actor.did, let handle = actor.handle, handle != "handle.invalid" else { return nil }
+        let name = actor.displayName?.trimmingCharacters(in: .whitespaces)
+        return ActorSuggestion(
+            did: did,
+            handle: handle,
+            displayName: (name?.isEmpty == false) ? name : nil,
+            avatar: actor.avatar
+        )
     }
 }

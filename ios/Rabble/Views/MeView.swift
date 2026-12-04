@@ -64,10 +64,10 @@ struct MeView: View {
         }
     }
 
-    /// Reopen `showId` (or the default show when nil) and jump into it.
-    private func start(_ showId: String?) {
+    /// Reopen `showId` and jump into it.
+    private func start(_ showId: String) {
         if startingId != nil { return }
-        startingId = showId ?? ""
+        startingId = showId
         startError = nil
         Task {
             do {
@@ -160,9 +160,8 @@ struct MeView: View {
             }
             Text("Start a show to open your studio. Sessions land in your default show unless you start one from a different show below.")
                 .font(RabbleFont.style(.caption)).foregroundStyle(RabbleColors.textSecondary)
-            Button(startingId == "" ? "Starting…" : "Start a show") { start(nil) }
+            Button("Start a show") { nav.push(.createShow) }
                 .buttonStyle(.borderedProminent)
-                .disabled(startingId != nil)
                 .wideButton()
             if let startError {
                 Text(startError).font(RabbleFont.style(.caption)).foregroundStyle(RabbleColors.liveText)

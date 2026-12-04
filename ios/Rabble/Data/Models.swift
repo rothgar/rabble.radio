@@ -111,6 +111,36 @@ struct DueReminder: Decodable {
 
 struct DueRemindersResponse: Decodable { var due: [DueReminder] = [] }
 
+/// One entry of an "invited"-audience show's allowlist (mirrors the web's
+/// ShowInviteEntry in src/types/index.ts).
+struct Invitee: Codable, Hashable, Identifiable {
+    let did: String
+    var handle: String?
+    var id: String { did }
+
+    init(did: String, handle: String? = nil) {
+        self.did = did
+        self.handle = handle
+    }
+
+    enum CodingKeys: String, CodingKey { case did, handle }
+
+    init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        did = try c.decode(String.self, forKey: .did)
+        handle = c.optional(.handle)
+    }
+}
+
+/// One Bluesky account from the public typeahead endpoint (no auth needed).
+struct ActorSuggestion: Identifiable, Hashable {
+    let did: String
+    let handle: String
+    var displayName: String?
+    var avatar: String?
+    var id: String { did }
+}
+
 /// Mirror of PublicSpace in src/types.ts.
 struct Show: Codable, Identifiable, Hashable {
     let id: String
@@ -157,6 +187,14 @@ struct Show: Codable, Identifiable, Hashable {
     var musicMood: String?
     /// Host only: whether music sits on stage or has been moved to "Listening" while live. Ignored off air.
     var musicOnStage: Bool = true
+    /// Who may join (issue #331): "public" (default), "followers", "following" or "invited".
+    var audience: String = "public"
+    /// Host only: the named allowlist for an "invited" show.
+    var inviteDids: [Invitee] = []
+    /// Host only: the host has a paid plan, so scheduling and restricted
+    /// audiences are unlocked (src/lib/paid-features.ts). Only GET
+    /// /api/spaces/[id] carries it; other responses decode it as false.
+    var hostPaidFeatures: Bool = false
 
     /// Worth surfacing in "For you": a followed host, or a follow in the room.
     var forYou: Bool { hostFollowed || !followedInRoom.isEmpty }
@@ -167,6 +205,7 @@ struct Show: Codable, Identifiable, Hashable {
         case hostsCount, audienceCount, shareCount
         case tags, createdAt, updatedAt, host, shareableUrl, replay, reminded, hostFollowed, hostSubscribed
         case isNamedShow, showFollowed, followedInRoom, musicMood, musicOnStage
+        case audience, inviteDids, hostPaidFeatures
     }
 
     init(from decoder: Decoder) throws {
@@ -202,6 +241,9 @@ struct Show: Codable, Identifiable, Hashable {
         followedInRoom = c.opt(.followedInRoom, [])
         musicMood = c.optional(.musicMood)
         musicOnStage = c.opt(.musicOnStage, true)
+        audience = c.opt(.audience, "public")
+        inviteDids = c.opt(.inviteDids, [])
+        hostPaidFeatures = c.opt(.hostPaidFeatures, false)
     }
 }
 
@@ -312,13 +354,17 @@ struct Me: Decodable, Hashable {
     /// Published episodes from hosts this listener follows, newest first.
     var episodes: [FollowingFeedEpisode] = []
     var hostEligibility: HostEligibility?
+    /// Scheduling a show and restricting who can join need a paid plan, any
+    /// tier (src/lib/paid-features.ts). The create screen reads this before a
+    /// show exists, where GET /api/spaces/[id]'s hostPaidFeatures is unavailable.
+    var paidFeatures: Bool = false
 
     var label: String {
         if let displayName, !displayName.trimmingCharacters(in: .whitespaces).isEmpty { return displayName }
         return "@\(handle)"
     }
 
-    enum CodingKeys: String, CodingKey { case id, did, handle, displayName, avatarUrl, isAdmin, followingFeedUrl, episodes, hostEligibility }
+    enum CodingKeys: String, CodingKey { case id, did, handle, displayName, avatarUrl, isAdmin, followingFeedUrl, episodes, hostEligibility, paidFeatures }
 
     init(from decoder: Decoder) throws {
         let c = try decoder.container(keyedBy: CodingKeys.self)
@@ -331,6 +377,7 @@ struct Me: Decodable, Hashable {
         followingFeedUrl = c.opt(.followingFeedUrl, "")
         episodes = c.opt(.episodes, [])
         hostEligibility = c.optional(.hostEligibility)
+        paidFeatures = c.opt(.paidFeatures, false)
     }
 }
 

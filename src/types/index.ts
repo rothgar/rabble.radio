@@ -43,6 +43,11 @@ export interface MeResponse extends PublicUser {
   followingFeedUrl: string;
   episodes: FollowingFeedEpisode[];
   hostEligibility: HostEligibility;
+  /** Scheduling a show and restricting who can join need a paid plan, any
+   *  tier (src/lib/paid-features.ts). The mobile create screen needs this
+   *  before a show exists, where GET /api/spaces/[id]'s hostPaidFeatures
+   *  isn't available yet. */
+  paidFeatures: boolean;
 }
 
 export interface PublicHost {

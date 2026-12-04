@@ -29,6 +29,43 @@ data class PublicHost(
     }
 }
 
+/**
+ * One entry of a show's "invited" audience allowlist (issue #331), and the
+ * shape of each element of the `inviteDids` field on create/update.
+ */
+data class Invitee(
+    val did: String,
+    val handle: String? = null,
+) {
+    companion object {
+        fun fromJson(o: JSONObject) = Invitee(
+            did = o.getString("did"),
+            handle = o.optNullableString("handle"),
+        )
+    }
+}
+
+/**
+ * One result of Bluesky's public actor typeahead
+ * (`app.bsky.actor.searchActorsTypeahead`), used to find people to invite to
+ * a restricted show. Mirrors src/lib/bluesky-typeahead.ts.
+ */
+data class ActorSuggestion(
+    val did: String,
+    val handle: String,
+    val displayName: String? = null,
+    val avatar: String? = null,
+) {
+    companion object {
+        fun fromJson(o: JSONObject) = ActorSuggestion(
+            did = o.getString("did"),
+            handle = o.getString("handle"),
+            displayName = o.optNullableString("displayName"),
+            avatar = o.optNullableString("avatar"),
+        )
+    }
+}
+
 /** Mirror of PublicReplay: a finished show's recording, playable without joining. */
 data class Replay(
     val recordingId: String,
@@ -126,6 +163,12 @@ data class Show(
     val musicMood: String? = null,
     /** Host only: whether music sits on stage or has been moved to "Listening" while live. Ignored off air. */
     val musicOnStage: Boolean = true,
+    /** Who may join (issue #331): "public", "followers", "following" or "invited". */
+    val audience: String = "public",
+    /** Host-only allowlist for an "invited" show; empty otherwise. */
+    val inviteDids: List<Invitee> = emptyList(),
+    /** Host-only: the host has a paid plan, so restricting who can join is unlocked. */
+    val hostPaidFeatures: Boolean = false,
 ) {
     /** Worth surfacing in "For you": a followed host, or a follow in the room. */
     val forYou: Boolean get() = hostFollowed || followedInRoom.isNotEmpty()
@@ -165,6 +208,11 @@ data class Show(
             } ?: emptyList(),
             musicMood = o.optNullableString("musicMood"),
             musicOnStage = o.optBoolean("musicOnStage", true),
+            audience = o.optString("audience", "public"),
+            inviteDids = o.optJSONArray("inviteDids")?.let { arr ->
+                (0 until arr.length()).mapNotNull { i -> arr.optJSONObject(i)?.let(Invitee::fromJson) }
+            } ?: emptyList(),
+            hostPaidFeatures = o.optBoolean("hostPaidFeatures", false),
         )
 
         fun listFromJson(arr: JSONArray): List<Show> =
@@ -265,6 +313,8 @@ data class Me(
     val episodes: List<FollowingFeedEpisode> = emptyList(),
     /** Whether the viewer may host a show right now (issue #475). */
     val hostEligibility: HostEligibility = HostEligibility(),
+    /** Whether the viewer's plan unlocks the paid features (scheduling, audiences). */
+    val paidFeatures: Boolean = false,
 ) {
     companion object {
         fun fromJson(o: JSONObject) = Me(
@@ -277,6 +327,7 @@ data class Me(
             followingFeedUrl = o.optString("followingFeedUrl", ""),
             episodes = o.optJSONArray("episodes")?.let { FollowingFeedEpisode.listFromJson(it) } ?: emptyList(),
             hostEligibility = HostEligibility.fromJson(o.optJSONObject("hostEligibility")),
+            paidFeatures = o.optBoolean("paidFeatures", false),
         )
     }
 }

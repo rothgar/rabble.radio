@@ -328,6 +328,22 @@ function HostAutoUnmute({
 }
 
 /**
+ * A `DataReceived` listener's `sender` argument (livekit-client's
+ * `this.remoteParticipants.get(packet.participantIdentity)`) is `undefined`
+ * not only for the server's own `broadcastRoomData`, but for any message
+ * published by a participant the receiving client doesn't currently have in
+ * its `remoteParticipants` map (a speaker who published then left, a
+ * receiver mid-resync) — so it can't tell a real server broadcast from that
+ * race. The packet's own `participantIdentity` (the data event's 6th
+ * argument) can: the server's broadcast always carries none, a
+ * participant-published message always carries the publisher's (issue
+ * #510).
+ */
+function isServerBroadcast(participantIdentity?: string): boolean {
+  return !participantIdentity;
+}
+
+/**
  * RoomSync: keeps the room UI in step with server-side state changes.
  *
  *  - `on_air_changed` data messages (sent by POST /api/spaces/[id]/live)
@@ -390,7 +406,14 @@ function RoomSync({
 
   useEffect(() => {
     if (!room) return;
-    const onData = (payload: Uint8Array, sender?: unknown): void => {
+    const onData = (
+      payload: Uint8Array,
+      _sender?: unknown,
+      _kind?: unknown,
+      _topic?: unknown,
+      _encryptionType?: unknown,
+      participantIdentity?: string
+    ): void => {
       let parsed: {
         type?: string;
         spaceId?: string;
@@ -413,12 +436,11 @@ function RoomSync({
         onLiveChange(parsed.onAir);
         // Unlike `onAir` itself (cosmetic), a forged `endsAt` drives the
         // host's own end-show action through ShowDurationBanner's
-        // onLimitReached — so, like host_changed below, only a
-        // server-originated broadcast (no `sender`) may set it. A stage
-        // speaker also holds canPublishData (src/lib/livekit.ts's
-        // videoGrantForRole) and must not be able to force-end the show by
-        // publishing a fake deadline.
-        if (!sender) {
+        // onLimitReached — so, like host_changed below, only a real
+        // server broadcast may set it. A stage speaker also holds
+        // canPublishData (src/lib/livekit.ts's videoGrantForRole) and must
+        // not be able to force-end the show by publishing a fake deadline.
+        if (isServerBroadcast(participantIdentity)) {
           onEndsAtChange?.(
             typeof parsed.endsAt === 'string' ? parsed.endsAt : null,
             typeof parsed.maxShowMinutes === 'number' ? parsed.maxShowMinutes : null
@@ -460,14 +482,13 @@ function RoomSync({
         // Every other data message here is cosmetic (a renamed title, a
         // floated reaction); this one redraws the host card a Tip/Follow
         // button acts on, so unlike the rest it must be tied to the server's
-        // own broadcastRoomData, not merely accepted at face value. LiveKit
-        // only attaches a `sender` to a message a participant published
-        // directly with its own canPublishData grant (host and speaker
-        // alike, src/lib/livekit.ts's videoGrantForRole) — the server's own
-        // sendData call (broadcastRoomData) carries none. A speaker forging
-        // this message could otherwise repaint the host card with their own
-        // DID and redirect a listener's tip to themselves.
-        !sender &&
+        // own broadcastRoomData, not merely accepted at face value. A
+        // participant's own canPublishData grant (host and speaker alike,
+        // src/lib/livekit.ts's videoGrantForRole) lets them publish this
+        // same message type directly — a speaker forging it could otherwise
+        // repaint the host card with their own DID and redirect a
+        // listener's tip to themselves.
+        isServerBroadcast(participantIdentity) &&
         typeof parsed.host?.did === 'string' &&
         typeof parsed.host?.handle === 'string'
       ) {

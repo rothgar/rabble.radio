@@ -895,9 +895,17 @@ describe('<SpaceRoom /> show details editing while live (issue #53)', () => {
 });
 
 describe('<SpaceRoom /> host_changed while already in the room (issue #317)', () => {
-  function emitData(payload: Record<string, unknown>, sender?: unknown): void {
+  function emitData(payload: Record<string, unknown>, sender?: unknown, participantIdentity?: string): void {
     if (!activeFakeRoom) throw new Error('No room provided in this test.');
-    activeFakeRoom.emit('dataReceived', new TextEncoder().encode(JSON.stringify(payload)), sender);
+    activeFakeRoom.emit(
+      'dataReceived',
+      new TextEncoder().encode(JSON.stringify(payload)),
+      sender,
+      'KIND_NORMAL',
+      undefined,
+      undefined,
+      participantIdentity
+    );
   }
 
   beforeEach(() => {
@@ -1008,7 +1016,35 @@ describe('<SpaceRoom /> host_changed while already in the room (issue #317)', ()
           identity: 'did:plc:attacker',
           host: { did: 'did:plc:attacker', handle: 'attacker.bsky.social', displayName: 'Attacker', avatarUrl: null },
         },
-        { identity: 'did:plc:attacker' }
+        { identity: 'did:plc:attacker' },
+        'did:plc:attacker'
+      );
+    });
+
+    expect(onHostChanged).not.toHaveBeenCalled();
+    expect(queryByTestId('host-changed-toast')).not.toBeInTheDocument();
+  });
+
+  it('ignores a host_changed whose packet names a participant identity, even when the sender is absent (issue #510)', () => {
+    // livekit-client's `sender` argument is also `undefined` for a message
+    // from a participant the client doesn't currently have resolved in its
+    // `remoteParticipants` map (a speaker who published then left, a
+    // receiver mid-resync), not only for the server's own broadcast — so
+    // the reliable signal is the packet's own `participantIdentity` (the
+    // data event's 6th argument), which a server broadcast never carries.
+    const onHostChanged = vi.fn();
+    const { queryByTestId } = render(<SpaceRoom {...baseProps({ onHostChanged })} />);
+
+    act(() => {
+      emitData(
+        {
+          type: 'host_changed',
+          spaceId: 'sp1',
+          identity: 'did:plc:attacker',
+          host: { did: 'did:plc:attacker', handle: 'attacker.bsky.social', displayName: 'Attacker', avatarUrl: null },
+        },
+        undefined,
+        'did:plc:attacker'
       );
     });
 
@@ -1018,9 +1054,17 @@ describe('<SpaceRoom /> host_changed while already in the room (issue #317)', ()
 });
 
 describe('<SpaceRoom /> show duration cap (issue #476)', () => {
-  function emitData(payload: Record<string, unknown>, sender?: unknown): void {
+  function emitData(payload: Record<string, unknown>, sender?: unknown, participantIdentity?: string): void {
     if (!activeFakeRoom) throw new Error('No room provided in this test.');
-    activeFakeRoom.emit('dataReceived', new TextEncoder().encode(JSON.stringify(payload)), sender);
+    activeFakeRoom.emit(
+      'dataReceived',
+      new TextEncoder().encode(JSON.stringify(payload)),
+      sender,
+      'KIND_NORMAL',
+      undefined,
+      undefined,
+      participantIdentity
+    );
   }
 
   beforeEach(() => {
@@ -1277,8 +1321,8 @@ describe('<SpaceRoom /> show duration cap (issue #476)', () => {
     );
 
     act(() => {
-      // Only a server broadcast (broadcastRoomData) carries no `sender`; a
-      // participant's own canPublishData grant (every speaker, not just the
+      // Only a real server broadcast carries no packet `participantIdentity`;
+      // a participant's own canPublishData grant (every speaker, not just the
       // host — src/lib/livekit.ts's videoGrantForRole) lets them publish
       // this same message type with an attacker-chosen endsAt.
       emitData(
@@ -1289,7 +1333,43 @@ describe('<SpaceRoom /> show duration cap (issue #476)', () => {
           endsAt: new Date('2026-12-04T12:00:01Z').toISOString(),
           maxShowMinutes: 75,
         },
-        { identity: 'did:plc:speaker' }
+        { identity: 'did:plc:speaker' },
+        'did:plc:speaker'
+      );
+    });
+
+    expect(onEndsAtChange).not.toHaveBeenCalled();
+  });
+
+  it('ignores endsAt/maxShowMinutes whose packet names a participant identity, even when the sender is absent (issue #510)', () => {
+    // Same race as host_changed: livekit-client's `sender` argument is also
+    // `undefined` for a message from a participant the client doesn't
+    // currently have resolved in its `remoteParticipants` map, not only for
+    // the server's own broadcast — so the reliable signal is the packet's
+    // own `participantIdentity`, which a server broadcast never carries.
+    const onEndsAtChange = vi.fn();
+    render(
+      <SpaceRoom
+        {...baseProps({
+          role: 'audience',
+          isLive: true,
+          endsAt: new Date('2026-12-04T13:15:00Z').toISOString(),
+          onEndsAtChange,
+        })}
+      />
+    );
+
+    act(() => {
+      emitData(
+        {
+          type: 'on_air_changed',
+          spaceId: 'sp1',
+          onAir: true,
+          endsAt: new Date('2026-12-04T12:00:01Z').toISOString(),
+          maxShowMinutes: 75,
+        },
+        undefined,
+        'did:plc:speaker'
       );
     });
 

@@ -60,6 +60,7 @@ import {
   MIN_FOLLOWS,
 } from '@/lib/host-eligibility';
 import { showLimitsFor } from '@/lib/show-limits';
+import { canUsePaidFeatures, PAID_FEATURE_MESSAGES, PLAN_REQUIRED } from '@/lib/paid-features';
 
 export const dynamic = 'force-dynamic';
 export const runtime = 'nodejs';
@@ -139,6 +140,14 @@ export async function POST(
             minFollows: MIN_FOLLOWS,
           }
         );
+      }
+
+      // Restricted audience outlives the paid plan (issue #515): a show
+      // that's already restricted can go live again through this route
+      // directly, with no reopen or PATCH call at all, so the plan gate
+      // (checked on create/reopen/PATCH) has to be checked here too.
+      if (isRestrictedAudience(space.audience) && !(await canUsePaidFeatures(user))) {
+        return jsonError(403, PLAN_REQUIRED, PAID_FEATURE_MESSAGES.audience, { ok: false });
       }
 
       const updated = await setSpaceLive(space.id, true);

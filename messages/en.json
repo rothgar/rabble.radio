@@ -210,7 +210,20 @@
     "activitySubtitle": "Last 7 days, with the 7 days before that for trend.",
     "usersHeading": "Users",
     "noUsersYet": "No users yet.",
-    "weekBefore": "{previous} the week before"
+    "weekBefore": "{previous} the week before",
+    "statUsers": "Users",
+    "statBanned": "Banned",
+    "statShows": "Shows",
+    "statLiveNow": "Live now",
+    "statLiveShowsRun": "Live shows run",
+    "statNewSignUps": "New sign-ups",
+    "statShowsHosted": "Shows hosted",
+    "statHoursHosted": "Hours hosted",
+    "statListenerJoins": "Listener joins",
+    "statSignedInListeners": "Signed-in listeners",
+    "statPeakConcurrentListeners": "Peak concurrent listeners",
+    "statReactions": "Reactions",
+    "statLikes": "Likes"
   },
   "ShowPage": {
     "onAir": "On air",

@@ -63,7 +63,7 @@ export function StartShowButton({
         className={className}
         data-testid="start-show-button"
       >
-        {label}
+        {label ?? t('label')}
       </Button>
     );
   }

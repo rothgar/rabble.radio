@@ -210,7 +210,20 @@
     "activitySubtitle": "直近7日間、およびそれ以前の7日間との比較。",
     "usersHeading": "ユーザー",
     "noUsersYet": "ユーザーはまだいません。",
-    "weekBefore": "前週: {previous}"
+    "weekBefore": "前週: {previous}",
+    "statUsers": "ユーザー",
+    "statBanned": "BAN済み",
+    "statShows": "番組",
+    "statLiveNow": "現在配信中",
+    "statLiveShowsRun": "実施済み配信数",
+    "statNewSignUps": "新規登録",
+    "statShowsHosted": "ホストした番組数",
+    "statHoursHosted": "ホスト時間",
+    "statListenerJoins": "リスナー参加数",
+    "statSignedInListeners": "サインイン済みリスナー数",
+    "statPeakConcurrentListeners": "同時リスナー数ピーク",
+    "statReactions": "リアクション",
+    "statLikes": "いいね"
   },
   "ShowPage": {
     "onAir": "配信中",

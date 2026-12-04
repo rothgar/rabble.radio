@@ -33,21 +33,19 @@ import { Button, Card, PageLayout } from '@/components/ui';
 
 export const dynamic = 'force-dynamic';
 
-function slug(label: string): string {
-  return label.toLowerCase().replace(/\s+/g, '-');
-}
-
 function OverviewStat({
+  id,
   label,
   value,
   trend,
 }: {
+  id: string;
   label: string;
   value: string | number;
   trend?: string;
 }): ReactElement {
   return (
-    <Card className="flex flex-col gap-1" data-testid={`admin-stat-${slug(label)}`}>
+    <Card className="flex flex-col gap-1" data-testid={`admin-stat-${id}`}>
       <span className="text-caption text-[var(--color-text-secondary)]">{label}</span>
       <span className="text-heading font-display font-bold">{value}</span>
       {trend ? <span className="text-caption text-[var(--color-text-tertiary)]">{trend}</span> : null}
@@ -56,16 +54,18 @@ function OverviewStat({
 }
 
 function ActivityStat({
+  id,
   label,
   current,
   previous,
 }: {
+  id: string;
   label: string;
   current: number;
   previous: number;
 }): ReactElement {
   const t = useTranslations('AdminPage');
-  return <OverviewStat label={label} value={current} trend={t('weekBefore', { previous })} />;
+  return <OverviewStat id={id} label={label} value={current} trend={t('weekBefore', { previous })} />;
 }
 
 function WeeklyActivityTable({ series }: { series: PlatformActivity['weeklySeries'] }): ReactElement {
@@ -198,11 +198,11 @@ export default async function AdminPage(): Promise<ReactElement> {
           ) : null}
         </header>
         <div className="grid grid-cols-2 gap-3 sm:grid-cols-3 lg:grid-cols-5" data-testid="admin-overview">
-          <OverviewStat label="Users" value={overview.totalUsers} />
-          <OverviewStat label="Banned" value={overview.bannedUsers} />
-          <OverviewStat label="Shows" value={overview.totalShows} />
-          <OverviewStat label="Live now" value={overview.liveNow} />
-          <OverviewStat label="Live shows run" value={overview.totalSessions} />
+          <OverviewStat id="users" label={t('statUsers')} value={overview.totalUsers} />
+          <OverviewStat id="banned" label={t('statBanned')} value={overview.bannedUsers} />
+          <OverviewStat id="shows" label={t('statShows')} value={overview.totalShows} />
+          <OverviewStat id="live-now" label={t('statLiveNow')} value={overview.liveNow} />
+          <OverviewStat id="live-shows-run" label={t('statLiveShowsRun')} value={overview.totalSessions} />
         </div>
         <section className="flex flex-col gap-3">
           <h2 className="text-title font-display font-bold">{t('activity')}</h2>
@@ -210,34 +210,49 @@ export default async function AdminPage(): Promise<ReactElement> {
             {t('activitySubtitle')}
           </p>
           <div className="grid grid-cols-2 gap-3 sm:grid-cols-3 lg:grid-cols-4" data-testid="admin-activity-overview">
-            <ActivityStat label="New sign-ups" current={activity.signUps.current} previous={activity.signUps.previous} />
             <ActivityStat
-              label="Shows hosted"
+              id="new-sign-ups"
+              label={t('statNewSignUps')}
+              current={activity.signUps.current}
+              previous={activity.signUps.previous}
+            />
+            <ActivityStat
+              id="shows-hosted"
+              label={t('statShowsHosted')}
               current={activity.showsHosted.current}
               previous={activity.showsHosted.previous}
             />
             <ActivityStat
-              label="Hours hosted"
+              id="hours-hosted"
+              label={t('statHoursHosted')}
               current={activity.hoursHosted.current}
               previous={activity.hoursHosted.previous}
             />
             <ActivityStat
-              label="Listener joins"
+              id="listener-joins"
+              label={t('statListenerJoins')}
               current={activity.listenerJoins.current}
               previous={activity.listenerJoins.previous}
             />
             <ActivityStat
-              label="Signed-in listeners"
+              id="signed-in-listeners"
+              label={t('statSignedInListeners')}
               current={activity.distinctListeners.current}
               previous={activity.distinctListeners.previous}
             />
             <ActivityStat
-              label="Peak concurrent listeners"
+              id="peak-concurrent-listeners"
+              label={t('statPeakConcurrentListeners')}
               current={activity.peakConcurrentListeners.current}
               previous={activity.peakConcurrentListeners.previous}
             />
-            <ActivityStat label="Reactions" current={activity.reactions.current} previous={activity.reactions.previous} />
-            <ActivityStat label="Likes" current={activity.likes.current} previous={activity.likes.previous} />
+            <ActivityStat
+              id="reactions"
+              label={t('statReactions')}
+              current={activity.reactions.current}
+              previous={activity.reactions.previous}
+            />
+            <ActivityStat id="likes" label={t('statLikes')} current={activity.likes.current} previous={activity.likes.previous} />
           </div>
           <WeeklyActivityTable series={activity.weeklySeries} />
         </section>

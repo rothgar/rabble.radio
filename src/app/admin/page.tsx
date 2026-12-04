@@ -15,10 +15,12 @@ import {
   type AdminUserRow,
   type PlatformActivity,
 } from '@/lib/admin';
+import { isFeedbackAdmin } from '@/lib/feedback';
+import { isReportAdmin } from '@/lib/reports';
 import { formatUtcDateTime } from '@/lib/format';
 import { SiteHeader } from '@/components/SiteHeaderServer';
 import { AdminUserActions } from '@/components/AdminUserActions';
-import { Card, PageLayout } from '@/components/ui';
+import { Button, Card, PageLayout } from '@/components/ui';
 
 export const dynamic = 'force-dynamic';
 
@@ -119,6 +121,12 @@ export default async function AdminPage(): Promise<ReactElement> {
     getPlatformActivity(),
     listUsersForAdmin(100),
   ]);
+  // ADMIN_DIDS, FEEDBACK_ADMIN_DIDS and REPORT_ADMIN_DIDS are separate
+  // allowlists (docs/DEPLOY.md says they're kept in sync, but nothing
+  // enforces it) — link only to what this admin can actually open, so a
+  // platform admin without feedback/report access never hits a 404.
+  const canSeeFeedback = isFeedbackAdmin(user);
+  const canSeeReports = isReportAdmin(user);
 
   return (
     <>
@@ -129,6 +137,20 @@ export default async function AdminPage(): Promise<ReactElement> {
           <p className="mt-1 text-label text-[var(--color-text-secondary)]">
             Running build {overview.buildId ?? 'unknown'}.
           </p>
+          {canSeeFeedback || canSeeReports ? (
+            <nav className="mt-3 flex gap-3" data-testid="admin-nav">
+              {canSeeFeedback ? (
+                <Button href="/admin/feedback" variant="secondary" size="sm" data-testid="admin-nav-feedback">
+                  Feedback
+                </Button>
+              ) : null}
+              {canSeeReports ? (
+                <Button href="/admin/reports" variant="secondary" size="sm" data-testid="admin-nav-reports">
+                  Reports
+                </Button>
+              ) : null}
+            </nav>
+          ) : null}
         </header>
         <div className="grid grid-cols-2 gap-3 sm:grid-cols-3 lg:grid-cols-5" data-testid="admin-overview">
           <OverviewStat label="Users" value={overview.totalUsers} />

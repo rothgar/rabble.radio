@@ -8,12 +8,14 @@ export interface UserMenuProps {
   handle: string;
   displayName?: string | null;
   avatarUrl?: string | null;
+  isAdmin?: boolean;
 }
 
 export function UserMenu({
   handle,
   displayName,
   avatarUrl,
+  isAdmin,
 }: UserMenuProps): ReactElement {
   const [open, setOpen] = useState(false);
   const menuRef = useRef<HTMLDivElement | null>(null);
@@ -64,7 +66,7 @@ export function UserMenu({
           <Link
             href="/me"
             role="menuitem"
-            className="block w-full rounded-md px-2 py-1.5 text-left text-[var(--color-text)] hover:bg-[var(--color-ink-muted)]"
+            className="flex min-h-touch w-full items-center rounded-md px-2 text-left text-[var(--color-text)] hover:bg-[var(--color-ink-muted)]"
             data-testid="user-menu-shows"
           >
             My shows
@@ -72,16 +74,26 @@ export function UserMenu({
           <Link
             href="/downloads"
             role="menuitem"
-            className="block w-full rounded-md px-2 py-1.5 text-left text-[var(--color-text)] hover:bg-[var(--color-ink-muted)]"
+            className="flex min-h-touch w-full items-center rounded-md px-2 text-left text-[var(--color-text)] hover:bg-[var(--color-ink-muted)]"
             data-testid="user-menu-apps"
           >
             Get the app
           </Link>
+          {isAdmin ? (
+            <Link
+              href="/admin"
+              role="menuitem"
+              className="flex min-h-touch w-full items-center rounded-md px-2 text-left text-[var(--color-text)] hover:bg-[var(--color-ink-muted)]"
+              data-testid="user-menu-admin"
+            >
+              Admin
+            </Link>
+          ) : null}
           <Link
             href="/logout"
             prefetch={false}
             role="menuitem"
-            className="block w-full rounded-md px-2 py-1.5 text-left text-[var(--color-error-text)] hover:bg-[var(--color-ink-muted)]"
+            className="flex min-h-touch w-full items-center rounded-md px-2 text-left text-[var(--color-error-text)] hover:bg-[var(--color-ink-muted)]"
             data-testid="user-menu-logout"
           >
             Log out

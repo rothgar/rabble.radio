@@ -1,6 +1,7 @@
 import type { Metadata } from 'next';
 import type { ReactNode } from 'react';
 import { Fraunces, Inter } from 'next/font/google';
+import { NextIntlClientProvider, useLocale, useMessages } from 'next-intl';
 import './globals.css';
 import { DiagnosticsInstaller } from '@/components/DiagnosticsInstaller';
 import { ReminderToasts } from '@/components/ReminderToasts';
@@ -74,9 +75,17 @@ export const viewport = {
   ],
 };
 
+// Stays synchronous: `useLocale`/`useMessages` (the sync, non-'/server' forms)
+// read the request config via React's `use()` over next-intl's internal
+// promise, which throws "not callable within an async component" if this
+// becomes `async` — reach for `getLocale`/`getMessages` from 'next-intl/server'
+// instead if this ever needs to `await` something.
 export default function RootLayout({ children }: { children: ReactNode }) {
+  const locale = useLocale();
+  const messages = useMessages();
+
   return (
-    <html lang="en" className={`${inter.variable} ${fraunces.variable}`}>
+    <html lang={locale} className={`${inter.variable} ${fraunces.variable}`}>
       <head>
         {/* Apply the stored appearance before first paint (see ThemeToggle). */}
         <script
@@ -94,12 +103,14 @@ export default function RootLayout({ children }: { children: ReactNode }) {
         )}
       </head>
       <body className="min-h-screen bg-[var(--color-bg)] text-[var(--color-text)] antialiased">
-        <DiagnosticsInstaller />
-        <ActiveRoomProvider>
-          {children}
-          <PersistentShowBar />
-          <ReminderToasts />
-        </ActiveRoomProvider>
+        <NextIntlClientProvider locale={locale} messages={messages}>
+          <DiagnosticsInstaller />
+          <ActiveRoomProvider>
+            {children}
+            <PersistentShowBar />
+            <ReminderToasts />
+          </ActiveRoomProvider>
+        </NextIntlClientProvider>
       </body>
     </html>
   );

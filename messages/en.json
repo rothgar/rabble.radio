@@ -1,0 +1,694 @@
+{
+  "Common": {
+    "signIn": "Sign in",
+    "cancel": "Cancel",
+    "close": "Close"
+  },
+  "LanguageSwitcher": {
+    "label": "Language",
+    "english": "English",
+    "japanese": "日本語"
+  },
+  "ThemeToggle": {
+    "system": "System",
+    "light": "Light",
+    "dark": "Dark",
+    "appearance": "Appearance: {mode}",
+    "switchTo": "Appearance: {mode}. Switch to {next}"
+  },
+  "Footer": {
+    "brand": "rabble radio",
+    "about": "About",
+    "privacy": "Privacy"
+  },
+  "UserMenu": {
+    "accountMenu": "Account menu",
+    "myShows": "My shows",
+    "getTheApp": "Get the app",
+    "admin": "Admin",
+    "logOut": "Log out"
+  },
+  "SiteHeader": {
+    "signIn": "Sign in"
+  },
+  "AboutPage": {
+    "title": "About",
+    "intro": "Rabble Radio is live audio shows: sign in with your account, and listen to anyone on air right now — no account needed to tune in.",
+    "howItWorksTitle": "How it works",
+    "howItWorks": "A <strong>host</strong> is an account that creates a <strong>station</strong> — the durable place a show comes back to, like a radio station's call sign. A <strong>show</strong> is one live run of that station: the host and anyone they bring on stage, talking live, with everyone else listening in.",
+    "whoBehindTitle": "Who's behind it",
+    "whoBehindBio": "Justin serves as Field CTO at Sidero Labs and hosts the Fork Around and Find Out podcast. He has been called the Steven Spielberg of Cloud Native and the Bill Nye of tech. His career includes contributions to Oscar-winning films, the Disney+ streaming platform, and Amazon EKS. In his free time, Justin enjoys building modern-retro computers and watching Moana.",
+    "justinLink": "JustinGarrison.com",
+    "kofiLink": "Support on Ko-fi",
+    "contactTitle": "Get in touch",
+    "contactLead": "Questions or support: email ",
+    "contactTail": ". Found a bug or have an idea? Send it straight from here."
+  },
+  "AdminFeedbackPage": {
+    "title": "Feedback",
+    "subtitle": "Problem reports from the web and mobile apps, newest first.",
+    "empty": "No reports yet.",
+    "capturedState": "Captured state",
+    "signedOut": "signed out"
+  },
+  "AdminReportsPage": {
+    "title": "Reports",
+    "subtitle": "Reports hosts filed against speakers, newest first.",
+    "empty": "No reports yet.",
+    "spaceLabel": "space {id}",
+    "reportedLabel": "Reported: ",
+    "reportedByLabel": "Reported by: "
+  },
+  "DownloadsPage": {
+    "title": "Get the Rabble app",
+    "intro": "Listen, react, and take the stage from anywhere. Both apps are test builds right now, updated often.",
+    "iosTitle": "iPhone & iPad",
+    "iosStep1": "Install Apple's free TestFlight app from the App Store.",
+    "iosStep2": "Open the link below on your iPhone or iPad and tap Install.",
+    "iosStep3": "TestFlight updates the app whenever a new build lands.",
+    "iosCta": "Join on TestFlight",
+    "androidTitle": "Android",
+    "playStep1": "Request access below, then open the link on the device you'll listen on once approved.",
+    "playStep2": "Google Play installs the app and keeps it updated.",
+    "apkStep1": "Download the APK below onto the Android device you'll listen on.",
+    "apkStep2": "Open it and allow installs from your browser if asked.",
+    "apkStep3": "Download again to update; it installs over the old build.",
+    "playCta": "Join on Google Play",
+    "apkCta": "Download the APK",
+    "apkSideload": "Or sideload the APK",
+    "betaTitle": "Android on Google Play",
+    "betaPlayCopy": "Android is live on Google Play as a closed test. Leave your email and we'll add you once your request is reviewed — no automatic enrollment.",
+    "betaSetupCopy": "We're setting up a closed beta on Google Play. Leave your email and we'll add you once it opens — no automatic enrollment, a person reviews every request."
+  },
+  "HostsPage": {
+    "title": "Top hosts",
+    "subtitle": "Hosts with the most engaged shows. See who's on air now and who's coming up — add scheduled shows to your calendar so you don't miss them.",
+    "empty": "No hosts yet.",
+    "emptyHint": "When people start hosting shows, their profiles will show up here."
+  },
+  "LogoutPage": {
+    "lead": "Signing you out… If you are not redirected, ",
+    "link": "click here",
+    "tail": "."
+  },
+  "LoginPage": {
+    "handleLabel": "Handle",
+    "redirecting": "Redirecting…",
+    "signInWithBluesky": "Sign in with Bluesky",
+    "title": "Sign in",
+    "subtitle": "Enter your handle to continue.",
+    "noAccount": "Don't have an account?",
+    "createAccount": "Create a {provider} account"
+  },
+  "PrivacyPage": {
+    "title": "Privacy policy",
+    "intro": "Rabble Radio is run by Justin Garrison. This page describes what the site and apps collect, why, and how long it's kept. Last updated {date}.",
+    "accountTitle": "Your account",
+    "accountBody": "Signing in uses your account provider's OAuth: we store the resulting session (tied to your AT Protocol DID), your handle, and the public profile info your account provider returns (display name, avatar). We never see or store your password. Signing out ends the session; deleting your account removes it.",
+    "audioTitle": "Live audio",
+    "audioBody": "While you're on stage, your microphone audio is carried live through LiveKit to other listeners in the room. It's not recorded unless the host starts a recording for that show; a recording is automatically deleted {days} days after the show ends. Listening doesn't use your microphone.",
+    "feedbackTitle": "Feedback reports",
+    "feedbackBody": "Using the feedback button is optional. A report can include your message, an email address if you give one, and technical context (the page you were on, app version, device info) to help us fix the problem. Reports are kept indefinitely so we can track recurring issues; contact us to have one removed.",
+    "notificationsTitle": "Notifications and app permissions",
+    "notificationsBody": "The Android app asks for microphone access to speak on stage, network state to manage the audio connection, and notification permission to remind you when a show you follow goes on air. None of these are used to track you off the app.",
+    "crashesTitle": "Crash reports",
+    "crashesBody": "If the app crashes, it can send a report (what happened, the device and app version, a stack trace) to our server logs so we can fix it. These aren't stored in our database; they age out with our hosting provider's own log retention.",
+    "contactTitle": "Contact",
+    "contactLead": "Questions about this policy, or a request to see or delete your data: email ",
+    "contactTail": "."
+  },
+  "HomePage": {
+    "liveAudioShows": "Live audio shows",
+    "skeletonPitch": "Listen to anyone on air right now, no account needed. Finding what's on…",
+    "onAirNow": "On air now",
+    "popularShows": "Popular shows",
+    "showsTitle": "Shows",
+    "signedInSubtitle": "On-air and upcoming shows. Tap Listen to join.",
+    "signedOutPitch": "Listen to anyone on air right now, no account needed. Sign in to react, take the stage, get notified about shows, or host your own.",
+    "listenNow": "Listen now · {title}",
+    "signIn": "Sign in",
+    "startShow": "Start a show",
+    "getTheApp": "Get the app",
+    "accountNote": "Starting a show needs an account. Listening never does.",
+    "forYou": "For you",
+    "forYouHint": "Hosts you follow, and shows your follows are in right now.",
+    "onAirHint": "Biggest rooms first. One tap to listen.",
+    "onAirEmpty": "Nobody is on air at the moment. {suffix}",
+    "onAirEmptySignedIn": "Start a show and be the first.",
+    "onAirEmptySignedOut": "Sign in to start one.",
+    "popularHint": "Replays, upcoming shows, and studios, by all-time engagement.",
+    "popularHosts": "Popular hosts",
+    "allHosts": "All hosts",
+    "stations": "Stations",
+    "stationsHint": "Browse shows by topic.",
+    "allStations": "All stations",
+    "seeAll": "See all"
+  },
+  "StationsPage": {
+    "title": "Stations",
+    "subtitle": "On-air and upcoming shows by station.",
+    "emptyTitle": "No stations yet.",
+    "emptyBody": "Stations fill up as hosts tag their shows. Create a show and pick up to 3 tags to get listed here.",
+    "signInToStart": "Sign in to start a show",
+    "startNewStation": "Start a new station"
+  },
+  "NewStationPage": {
+    "backToStations": "← Stations",
+    "title": "Create a show",
+    "description": "Give your show a title, (optionally) a description, and up to 3 tags so people can find it in Stations. You can start the audio room once the show is created."
+  },
+  "MePage": {
+    "hostedTitle": "Shows you host",
+    "podcastFeedTitle": "Your podcast feed",
+    "podcastFeedPublished": "Published recordings appear here as episodes. Add this URL to any podcast app. {count} published.",
+    "podcastFeedEmpty": "Published recordings appear here as episodes. Add this URL to any podcast app. Nothing published yet.",
+    "hostedEmpty": "You haven't hosted a show yet. Start one and invite people in.",
+    "followingTitle": "Shows you follow",
+    "followingFeedTitle": "Your following feed",
+    "followingFeedDescription": "Every published episode from a host you follow, in one feed. Keep this link to yourself — anyone who has it can read it.",
+    "joinedTitle": "Shows you joined",
+    "joinedEmpty": "Shows you listen to or speak on will show up here."
+  },
+  "Logo": {
+    "wordmark": "rabble radio"
+  },
+  "StationPage": {
+    "backToStations": "← Stations",
+    "stationNotFound": "Station not found",
+    "invalidCategory": "“{tag}” isn’t a valid category.",
+    "showsCount": "{count} shows",
+    "listenersTitle": "Everyone listening right now, including people without an account",
+    "listeningCount": "{count} listening",
+    "hostsCount": "{count, plural, one {# host} other {# hosts}}",
+    "noShowsYet": "No shows in this station yet.",
+    "showWhenTagged": "When a host tags a show with {tag}, it will appear here.",
+    "createShow": "Create a show",
+    "otherStations": "Other stations:"
+  },
+  "ShowOgImage": {
+    "wordmark": "rabble radio"
+  },
+  "AdminPage": {
+    "weekOf": "Week of",
+    "signups": "Signups",
+    "showsColumn": "Shows",
+    "joins": "Joins",
+    "dashboardTitle": "Admin dashboard",
+    "runningBuild": "Running build {buildId}.",
+    "feedback": "Feedback",
+    "reports": "Reports",
+    "activity": "Activity",
+    "activitySubtitle": "Last 7 days, with the 7 days before that for trend.",
+    "usersHeading": "Users",
+    "noUsersYet": "No users yet.",
+    "weekBefore": "{previous} the week before"
+  },
+  "ShowPage": {
+    "onAir": "On air",
+    "scheduled": "Scheduled",
+    "offAir": "Off air",
+    "ended": "Ended",
+    "expired": "Expired",
+    "upcoming": "Upcoming",
+    "backToStations": "← Stations",
+    "loadingShow": "Loading the show…",
+    "showNotFound": "Show not found",
+    "showNotFoundDesc": "We couldn't find a show with that ID. It may have ended or been removed.",
+    "somethingWentWrong": "Something went wrong",
+    "retry": "Retry",
+    "loadErrorHttp": "Failed to load the show (HTTP {status}).",
+    "loadError": "Failed to load the show.",
+    "scheduledFor": "Scheduled for",
+    "noDescription": "No description.",
+    "shareThisShow": "Share this show"
+  },
+  "ReplayPlayer": {
+    "replayBadge": "Replay",
+    "offAir": "This show is off air.",
+    "listenToRecording": "Listen to the recording of {title}.",
+    "browserCannotPlay": "Your browser cannot play this recording.",
+    "downloadInstead": "Download it instead.",
+    "recordedDate": "Recorded {date}"
+  },
+  "RecordingDownload": {
+    "recordingHeader": "Recording",
+    "statusStarting": "starting",
+    "statusAvailable": "available",
+    "statusFailed": "failed",
+    "statusExpired": "expired",
+    "startingMsg": "Recording is being prepared. Available until {expiresAt}.",
+    "availableMsg": "Recorded {startedAt} — {size}. Available until {expiresAt}.",
+    "downloadLink": "Download recording",
+    "refreshing": "Refreshing…",
+    "refreshLink": "Refresh link",
+    "expiredMsg": "This recording has been deleted (past the 30-day retention window).",
+    "failedMsg": "Recording failed. The host can try ending and starting live again.",
+    "refreshFailed": "Refresh failed.",
+    "unknownSize": "Unknown size"
+  },
+  "SpaceRoom": {
+    "you": "You",
+    "youAvatar": "YOU",
+    "listener": "Listener",
+    "anonymousListeners": "+{count} listening without an account",
+    "onStage": {
+      "heading": "On stage",
+      "empty": "No speakers yet."
+    },
+    "listening": "Listening · {count}",
+    "preShow": {
+      "host": {
+        "title": "You're off air",
+        "bodyLead": "Right now only you and your co-hosts can hear each other. Share the link to invite people, bring co-hosts on stage from the Listening list, then press ",
+        "onAir": "On air",
+        "bodyTail": " when you're ready to go on air."
+      },
+      "speaker": {
+        "title": "You're on stage, off air",
+        "body": "You and the host can hear each other. Listeners will hear you once the show goes on air."
+      },
+      "audience": {
+        "title": "The show hasn't started yet",
+        "body": "The host is getting ready. You'll hear audio as soon as they go on air, so stick around."
+      }
+    },
+    "hostChanged": "{name} is now hosting this show.",
+    "errors": {
+      "micAccessDenied": "Microphone access denied.",
+      "micError": "Microphone error.",
+      "micAccessBlocked": "Microphone access is blocked. Allow it in your browser settings, then try again.",
+      "onAirToggleFailed": "Could not change on-air state."
+    }
+  },
+  "SpacePageClient": {
+    "openingStudio": "Opening…",
+    "openStudio": "Open the studio",
+    "musicMoodSaveFailed": "Could not save the music mood (HTTP {status}).",
+    "musicMoveFailed": "Could not move the music (HTTP {status}).",
+    "inviteFailed": "Invite failed",
+    "removeFailed": "Remove failed",
+    "muteFailed": "Mute failed",
+    "kickFailed": "Kick failed",
+    "blockFailed": "Block failed",
+    "reportFailed": "Report failed",
+    "joinFailedHttp": "Failed to join the show (HTTP {status}).",
+    "joinUnexpectedError": "Unexpected error joining the show.",
+    "couldNotBecomeHost": "Could not become the host",
+    "notStartedWithDate": "This show hasn't started yet — it is planned for {date}.",
+    "notStarted": "This show hasn't started yet.",
+    "offAirJoin": "The host is off air right now. Join to be in the audience the moment they go live.",
+    "offAirNotify": "The host is off air right now. Get notified the moment they go live.",
+    "signIn": "Sign in",
+    "tipThanks": "Thanks for the tip! It can take a moment to show up as verified.",
+    "nobodyHosting": "Nobody is hosting this show yet.",
+    "becomingHost": "Becoming the host…",
+    "becomeHost": "Become the host",
+    "joining": "Joining…",
+    "join": "Join",
+    "audienceReady": "You'll be in the audience, ready the moment the host goes on air.",
+    "listenNoAccount": "Listen without an account. You will count toward the listener total but will not appear in the show; sign in to raise your hand, react, or take the stage.",
+    "connecting": "Connecting…",
+    "listen": "Listen",
+    "youAreHost": "You are the host. Joining puts you on stage, off air until you press On air.",
+    "audienceJoin": "Joining puts you in the audience (listen-only).",
+    "joinTheShow": "Join the show",
+    "statusLabel": "Status:"
+  },
+  "ReactionBar": {
+    "sendReaction": "Send a reaction",
+    "reactWith": "React with {emoji}"
+  },
+  "ActiveRoomProvider": {
+    "connectionError": "Connection error.",
+    "leaveTitle": "Leave {title}?",
+    "lastOnStageBody": "You're the last one on stage. Joining {title} will end this show.",
+    "switchBody": "Joining {title} means leaving this show. It stays open, and you can come back from your shows list.",
+    "stay": "Stay",
+    "join": "Join"
+  },
+  "PersistentShowBar": {
+    "ariaLabel": "Active show",
+    "onAir": "On air",
+    "offAir": "Off air",
+    "backToStudio": "Back to studio",
+    "returnToShow": "Return to show",
+    "leave": "Leave"
+  },
+  "AppInstallBanner": {
+    "labelIos": "Get the Rabble app for iPhone & iPad",
+    "labelAndroid": "Get the Rabble app for Android",
+    "ctaTestFlight": "Open TestFlight",
+    "ctaPlay": "Open Google Play",
+    "ctaApk": "Download APK",
+    "hide": "Hide"
+  },
+  "CreateSpaceForm": {
+    "titleLabel": "Title",
+    "titlePlaceholder": "e.g. Weekly Builders Roundup",
+    "descriptionLabel": "Description",
+    "optional": "(optional)",
+    "descriptionPlaceholder": "What is this show about?",
+    "scheduleLater": "Schedule for later",
+    "scheduleHint": "15-minute increments, up to 30 days in the future.",
+    "tagsLabel": "Tags",
+    "tagsLimit": "(pick up to {max})",
+    "tagsAriaLabel": "Category tags",
+    "tagsSelected": "{count}/{max} selected",
+    "scheduledAudienceNote": "A scheduled show is open to everyone; restricting who can join is only available when you start now.",
+    "cancel": "Cancel",
+    "moreOptionsAriaLabel": "More create options",
+    "creating": "Creating…",
+    "startNow": "Start now",
+    "schedule": "Schedule",
+    "titleRequired": "Title is required.",
+    "scheduleDateRequired": "Schedule date is required.",
+    "scheduleDateInvalid": "Schedule date is not valid.",
+    "createFailed": "Failed to create space (HTTP {status}).",
+    "unexpectedError": "Unexpected error creating space."
+  },
+  "ShowDetailsForm": {
+    "title": "Show details",
+    "titleLabel": "Title",
+    "titlePlaceholder": "What are you talking about today?",
+    "descriptionLabel": "Description",
+    "optional": "(optional)",
+    "topicsLabel": "Station topics",
+    "topicsLimit": "(up to {max})",
+    "topicsAriaLabel": "Station topics",
+    "saved": "Saved",
+    "saving": "Saving…",
+    "save": "Save",
+    "titleRequired": "Give your show a title.",
+    "saveFailed": "Save failed.",
+    "saveFailedHttp": "Save failed (HTTP {status})."
+  },
+  "HostedShowCard": {
+    "onAir": "On air",
+    "scheduled": "Scheduled",
+    "offAir": "Off air",
+    "ended": "Ended",
+    "recordingFallback": "Recording",
+    "publishedToFeed": "Published to your podcast feed",
+    "publishedToFeedAt": "Published to your podcast feed · {date}",
+    "notPublished": "Not published",
+    "processing": "Processing…",
+    "recordingFailed": "Recording failed",
+    "expired": "Expired",
+    "updateFailed": "Could not update the recording.",
+    "download": "Download",
+    "working": "Working…",
+    "unpublish": "Unpublish",
+    "publishEpisode": "Publish episode",
+    "copied": "Copied",
+    "copyLink": "Copy link",
+    "feedTitle": "Show podcast feed",
+    "feedOn": "On — a feed of just this show.",
+    "feedOff": "Give this show its own feed, separate from your account feed.",
+    "turnOff": "Turn off",
+    "turnOn": "Turn on",
+    "feedUpdateFailed": "Could not update the show feed.",
+    "noRecordings": "No recordings yet.",
+    "backToRoom": "Back to the room",
+    "showPage": "Show page",
+    "show": "show",
+    "shows": "shows",
+    "listener": "listener",
+    "listeners": "listeners",
+    "like": "like",
+    "likes": "likes",
+    "onAirTime": "{duration} on air"
+  },
+  "SpeakerCard": {
+    "speakerActions": "Speaker actions",
+    "you": "(you)",
+    "host": "Host",
+    "goToProfile": "Go to profile",
+    "mute": "Mute",
+    "unmute": "Unmute",
+    "removeFromStage": "Remove from stage",
+    "block": "Block",
+    "report": "Report",
+    "reportTitle": "Report {name}?",
+    "reportBody": "Tell us what happened. This goes to the people who run this platform.",
+    "reportPlaceholder": "What happened?",
+    "cancel": "Cancel",
+    "submitReport": "Submit report"
+  },
+  "BottomControlBar": {
+    "leaveDialog": {
+      "title": "Leave the show?",
+      "audience": "You will stop listening and leave the room.",
+      "deletesShow": "This show never went on air and you're the last one here. Leaving will delete it.",
+      "lastOnStage": "You're the last one on stage. Leaving will end the show.",
+      "staysOpen": "You will leave the studio. The show stays open and you can come back from your shows list.",
+      "stay": "Stay",
+      "confirm": "Leave"
+    },
+    "signInToSpeak": "Sign in to speak",
+    "handRaised": "Hand raised",
+    "raiseHandToSpeak": "Raise hand to speak",
+    "raiseHand": "Raise hand",
+    "leave": "Leave",
+    "working": "Working…",
+    "goOffAir": "Go off air",
+    "onAir": "On air",
+    "muteMic": "Mute mic",
+    "unmuteMic": "Unmute mic",
+    "stepDown": "Step down"
+  },
+  "MusicCard": {
+    "musicActions": "Music actions",
+    "playMusic": "Play music",
+    "music": "Music",
+    "noMusic": "No music",
+    "nowPlaying": "Now playing",
+    "nextUp": "Next up",
+    "liveHelper": "Plays for everyone in the room. It is not recorded.",
+    "preShowHelper": "Plays for everyone waiting in the room until you go on air. It is not recorded.",
+    "removeFromStage": "Remove from stage",
+    "licence": "licence",
+    "saveError": "Could not save the music mood.",
+    "moodLabel": {
+      "lounge": "Lounge",
+      "upbeat": "Upbeat",
+      "focus": "Focus",
+      "groove": "Groove"
+    }
+  },
+  "FeedbackButton": {
+    "reportProblem": "Report a problem",
+    "thanksGotIt": "Thanks, got it",
+    "feedback": "Feedback",
+    "whatWentWrong": "What went wrong? We attach your page, browser, connection, and room state so we can reproduce it. No audio is recorded.",
+    "savedMsg": "Your report was saved with the details we captured. Thanks for helping make Rabble better.",
+    "categoryLabel": "Category",
+    "detailsLabel": "Details",
+    "cancel": "Cancel",
+    "sending": "Sending…",
+    "sendReport": "Send report",
+    "close": "Close",
+    "placeholder": "What did you expect, and what happened instead?",
+    "errorTellUsFirst": "Tell us what happened first.",
+    "couldNotSendHttp": "Could not send (HTTP {status}).",
+    "couldNotSendReport": "Could not send your report.",
+    "categoryProblem": "Something is broken",
+    "categorySuggestion": "Suggestion",
+    "categoryOther": "Other"
+  },
+  "AdminUsersTable": {
+    "user": "User",
+    "actions": "Actions",
+    "hoursHosted": "Hours hosted",
+    "hoursGuested": "Hours on stage (guest)",
+    "hoursListened": "Hours listened",
+    "showsHosted": "Shows hosted",
+    "lastActiveCol": "Last active",
+    "joinedCol": "Joined",
+    "banned": "banned",
+    "never": "never",
+    "joinedDate": "joined {date}",
+    "lastActiveValue": "last active {value}",
+    "banReasonLabel": "reason: {reason}",
+    "hosted": "Hosted",
+    "onStage": "On stage",
+    "listened": "Listened"
+  },
+  "AudienceRows": {
+    "handUp": "Hand up",
+    "invited": "Invited",
+    "invite": "Invite",
+    "music": "Music",
+    "noListeners": "No listeners yet.",
+    "raisedHands": "Raised hands · {count}"
+  },
+  "TipHostButton": {
+    "tipHost": "Tip {name}",
+    "customAmountLabel": "Or a custom amount (USD)",
+    "couldNotStartTip": "Could not start the tip",
+    "couldNotStartTipPeriod": "Could not start the tip.",
+    "cancel": "Cancel",
+    "starting": "Starting…",
+    "tipAmount": "Tip ${amount}"
+  },
+  "AudienceBubbles": {
+    "handRaised": "Hand raised",
+    "onBluesky": "{name} on Bluesky",
+    "you": "YOU"
+  },
+  "HostCard": {
+    "viewOnBluesky": "View on Bluesky",
+    "onAirAudience": "On-air audience",
+    "upcomingCount": "Upcoming · {count}",
+    "noUpcoming": "No upcoming scheduled spaces."
+  },
+  "ShowListCard": {
+    "onAir": "On air",
+    "replay": "Replay",
+    "scheduled": "Scheduled",
+    "followingHost": "You follow the host",
+    "sharesTitle": "Shares",
+    "shares": "{count, plural, one {# share} other {# shares}}",
+    "listen": "Listen",
+    "join": "Join",
+    "notifyMe": "Notify me",
+    "notifyingYou": "Notifying you",
+    "startsAt": "starts {date}",
+    "audienceCount": "{count} audience",
+    "hostsCount": "{count, plural, one {# host} other {# hosts}}",
+    "inRoomOne": "{name} is in the room",
+    "inRoomMany": "{name} and {count} more you follow are in the room"
+  },
+  "AdminStatsPanel": {
+    "window7d": "Last 7 days",
+    "window30d": "Last 30 days",
+    "windowAll": "All time",
+    "hostingAndListening": "Hosting and listening",
+    "hoursHosted": "Hours hosted",
+    "signedInListening": "Signed-in listening hours",
+    "anonymousListening": "Anonymous listening hours",
+    "topHosts": "Top hosts",
+    "topListeners": "Top listeners",
+    "noOneYet": "No one yet.",
+    "banned": "banned",
+    "showsCount": "{count, plural, one {# show} other {# shows}}",
+    "noData": "No listening data yet. This LiveKit project may not have its webhook configured (src/app/api/livekit/webhook/route.ts), so this isn't necessarily zero activity."
+  },
+  "ShareEntry": {
+    "shareOnBluesky": "Share on Bluesky",
+    "copied": "Copied!",
+    "copyLink": "Copy link",
+    "shareThisShow": "Share this show",
+    "copyLinkOrShareOnBluesky": "Copy link or share on Bluesky",
+    "share": "Share"
+  },
+  "AudiencePicker": {
+    "whoCanJoin": "Who can join",
+    "everyone": "Everyone",
+    "everyoneHint": "Anyone can join",
+    "followers": "Your followers",
+    "followersHint": "People who follow you",
+    "following": "People you follow",
+    "followingHint": "People you follow",
+    "invited": "People you invite",
+    "invitedHint": "Only the people you name below",
+    "inviteSomeone": "Invite someone",
+    "searchHandle": "Search a handle",
+    "removeInvitee": "Remove {name}",
+    "nobodyInvitedYet": "Nobody invited yet — search for a handle above."
+  },
+  "AddToCalendar": {
+    "addToCalendar": "Add to calendar",
+    "googleCalendar": "Google Calendar",
+    "downloadIcs": "Download .ics"
+  },
+  "ReminderToasts": {
+    "onAir": "{title} is on air",
+    "wentLiveNotification": "{host} just went live on Rabble Radio.",
+    "wentLive": "{host} just went live.",
+    "listen": "Listen",
+    "dismiss": "Dismiss"
+  },
+  "SearchBox": {
+    "searchPlaceholder": "Search shows, topics, hosts…",
+    "searchLabel": "Search shows, topics, and hosts",
+    "clearSearch": "Clear search",
+    "searching": "Searching…",
+    "noResults": "No shows, topics, or hosts match “{query}”."
+  },
+  "AndroidBetaSignup": {
+    "emailRequired": "Enter an email address.",
+    "sendFailedHttp": "Could not send (HTTP {status}).",
+    "couldNotSend": "Could not send your request.",
+    "sent": "Thanks — we'll add your email once your request is reviewed.",
+    "emailLabel": "Email address",
+    "emailPlaceholder": "you@example.com",
+    "sending": "Sending…",
+    "requestAccess": "Request access"
+  },
+  "StationShowCard": {
+    "audienceCount": "{count} audience",
+    "hostsTitle": "Hosts",
+    "sharesTitle": "Shares",
+    "hostsCount": "{count, plural, one {# host} other {# hosts}}",
+    "sharesCount": "{count, plural, one {# share} other {# shares}}"
+  },
+  "ShowEndedFollowPopup": {
+    "title": "The show has ended",
+    "followPrompt": "Follow {host} to hear about their next show.",
+    "close": "Close"
+  },
+  "StartShowButton": {
+    "label": "Start a show",
+    "starting": "Starting…",
+    "backToStudio": "Back to studio"
+  },
+  "StationCard": {
+    "showsCount": "{count, plural, one {# show} other {# shows}}",
+    "listenersCount": "{count} listening",
+    "hostsCount": "{count, plural, one {# host} other {# hosts}}"
+  },
+  "RoomHeader": {
+    "onAir": "On air",
+    "offAir": "Off air",
+    "listenersCount": "{count} listening"
+  },
+  "StageInvitePrompt": {
+    "title": "{hostName} invited you to the stage",
+    "body": "Join as a speaker, muted until you choose to unmute.",
+    "accept": "Join stage",
+    "decline": "Not now"
+  },
+  "ShareButtons": {
+    "share": "Share",
+    "copied": "Copied!",
+    "copyLink": "Copy link"
+  },
+  "JoinedShowCard": {
+    "listened": "Listened",
+    "spokeOnStage": "Spoke on stage",
+    "onAir": "On air"
+  },
+  "ShowFollowButton": {
+    "signIn": "Sign in to follow {title}",
+    "on": "Following {title}",
+    "off": "Follow {title}",
+    "hintOn": "We''ll tell you whenever {title} goes on air. Tap again to stop.",
+    "hintOff": "Get notified whenever {title} goes on air, even with this site closed.",
+    "errorFallback": "Could not update the follow"
+  },
+  "FollowHostButton": {
+    "signIn": "Sign in to follow {name}",
+    "on": "Following {name}",
+    "off": "Follow {name}",
+    "hintOn": "We''ll tell you whenever {name} goes on air, on any show. Tap again to stop.",
+    "hintOff": "Get notified whenever {name} goes on air, even with this site closed.",
+    "errorFallback": "Could not update the follow"
+  },
+  "StationSuggestionCard": {
+    "startShow": "Start a show"
+  },
+  "SupporterBadge": {
+    "title": "Has received listener tips",
+    "label": "💛 Supporter"
+  }
+}

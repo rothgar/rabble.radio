@@ -1,4 +1,7 @@
 const { execSync } = require('node:child_process');
+const createNextIntlPlugin = require('next-intl/plugin');
+
+const withNextIntl = createNextIntlPlugin('./src/i18n/request.ts');
 
 /** Short git SHA baked into the client so feedback reports name the build. */
 function buildId() {
@@ -21,7 +24,7 @@ const nextConfig = {
   // such as the APK download.
 };
 
-module.exports = nextConfig;
+module.exports = withNextIntl(nextConfig);
 
 // Make the Cloudflare bindings (D1, R2) available to `next dev`. In the
 // deployed Worker, OpenNext provides them.

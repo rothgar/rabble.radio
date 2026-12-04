@@ -1,0 +1,694 @@
+{
+  "Common": {
+    "signIn": "サインイン",
+    "cancel": "キャンセル",
+    "close": "閉じる"
+  },
+  "LanguageSwitcher": {
+    "label": "言語",
+    "english": "English",
+    "japanese": "日本語"
+  },
+  "ThemeToggle": {
+    "system": "システム",
+    "light": "ライト",
+    "dark": "ダーク",
+    "appearance": "外観: {mode}",
+    "switchTo": "外観: {mode}。{next}に切り替える"
+  },
+  "Footer": {
+    "brand": "rabble radio",
+    "about": "このアプリについて",
+    "privacy": "プライバシー"
+  },
+  "UserMenu": {
+    "accountMenu": "アカウントメニュー",
+    "myShows": "マイ番組",
+    "getTheApp": "アプリを入手",
+    "admin": "管理",
+    "logOut": "ログアウト"
+  },
+  "SiteHeader": {
+    "signIn": "サインイン"
+  },
+  "AboutPage": {
+    "title": "概要",
+    "intro": "Rabble Radioはライブオーディオ番組のプラットフォームです。アカウントでサインインして、今まさに配信中の誰かの番組を聴きましょう。聴くだけならアカウントは不要です。",
+    "howItWorksTitle": "仕組み",
+    "howItWorks": "<strong>ホスト</strong>は<strong>ステーション</strong>を作成できるアカウントです。ステーションは番組が帰ってくる定着の地で、ラジオ局のコールサインのようなものです。<strong>番組</strong>はそのステーションの1回のライブ配信で、ホストとステージに招いた人々がライブで語り合い、それ以外の全員がリスナーとして聴くものです。",
+    "whoBehindTitle": "運営者について",
+    "whoBehindBio": "JustinはSidero LabsでField CTOを務め、ポッドキャスト「Fork Around and Find Out」のホストも務めています。「クラウドネイティブ界のスティーブン・スピルバーグ」「テック界のビル・ナイズ」とも称され、アカデミー賞受賞作品、Disney+配信プラットフォーム、Amazon EKSへの貢献など、多彩なキャリアを持っています。休日はモダンレトロPCの制作や『モアナ』の鑑賞を楽しんでいます。",
+    "justinLink": "JustinGarrison.com",
+    "kofiLink": "Ko-fiでサポートする",
+    "contactTitle": "お問い合わせ",
+    "contactLead": "ご質問やサポートは",
+    "contactTail": "まで。バグやアイデアがあれば、ここから直接送ってください。"
+  },
+  "AdminFeedbackPage": {
+    "title": "フィードバック",
+    "subtitle": "Webアプリとモバイルアプリからの問題報告（新しい順）",
+    "empty": "まだ報告はありません。",
+    "capturedState": "取得した状態",
+    "signedOut": "ログアウト中"
+  },
+  "AdminReportsPage": {
+    "title": "通報",
+    "subtitle": "ホストがスピーカーに対して提出した通報（新しい順）",
+    "empty": "まだ通報はありません。",
+    "spaceLabel": "スペース {id}",
+    "reportedLabel": "通報されたユーザー: ",
+    "reportedByLabel": "通報者: "
+  },
+  "DownloadsPage": {
+    "title": "Rabbleアプリを入手",
+    "intro": "どこでも聴いて、リアクションして、ステージに立ちましょう。両アプリはいずれも現在テストビルドで、頻繁に更新されています。",
+    "iosTitle": "iPhone & iPad",
+    "iosStep1": "App StoreからAppleの無料アプリTestFlightをインストールしてください。",
+    "iosStep2": "以下のリンクをiPhoneまたはiPadで開き、「インストール」をタップしてください。",
+    "iosStep3": "TestFlightは新しいビルドが配信されるとアプリを自動更新します。",
+    "iosCta": "TestFlightに参加する",
+    "androidTitle": "Android",
+    "playStep1": "以下のフォームからアクセスを申請し、承認されたら聴くデバイスでリンクを開いてください。",
+    "playStep2": "Google Playがアプリをインストールし、更新を続けます。",
+    "apkStep1": "以下のAPKを聴くAndroidデバイスにダウンロードしてください。",
+    "apkStep2": "開き、求められたらブラウザからのインストールを許可してください。",
+    "apkStep3": "更新するには再度ダウンロードしてください。古いビルドの上書きインストールになります。",
+    "playCta": "Google Playで参加する",
+    "apkCta": "APKをダウンロード",
+    "apkSideload": "またはAPKをサイドロード",
+    "betaTitle": "Google PlayでのAndroid版",
+    "betaPlayCopy": "Android版はGoogle Playでクローズドテスト配信中です。メールアドレスを残してください。申請が審査され次第追加します——自動登録ではありません。",
+    "betaSetupCopy": "Google Playでのクローズドベータを設定中です。メールアドレスを残してください。公開され次第追加します——自動登録ではなく、すべての申請は人が確認します。"
+  },
+  "HostsPage": {
+    "title": "トップホスト",
+    "subtitle": "エンゲージメントの高い番組のホストたち。今配信中のホストや、次に出演するホストを確認し、予定されている番組をカレンダーに追加して見逃さないようにしましょう。",
+    "empty": "まだホストがいません。",
+    "emptyHint": "誰かが番組のホストを始めるようになったら、そのプロフィールがここに表示されます。"
+  },
+  "LogoutPage": {
+    "lead": "ログアウトしています…リダイレクトされない場合は、",
+    "link": "こちらをクリック",
+    "tail": "してください。"
+  },
+  "LoginPage": {
+    "handleLabel": "ハンドル",
+    "redirecting": "リダイレクト中…",
+    "signInWithBluesky": "Blueskyでサインイン",
+    "title": "サインイン",
+    "subtitle": "続行するにはハンドルを入力してください。",
+    "noAccount": "アカウントをお持ちでないですか？",
+    "createAccount": "{provider}のアカウントを作成"
+  },
+  "PrivacyPage": {
+    "title": "プライバシーポリシー",
+    "intro": "Rabble RadioはJustin Garrisonが運営しています。このページでは、サイトおよびアプリが何を収集し、なぜ収集し、どのくらい保管するかを説明します。最終更新日：{date}",
+    "accountTitle": "あなたのアカウント",
+    "accountBody": "サインインにはアカウントプロバイダーのOAuthを使用します。生成されたセッション（AT Protocol DIDに紐付け）、ハンドル、およびアカウントプロバイダーが返す公開プロフィール情報（表示名、アバター）を保存します。パスワードは確認も保存も一切しません。サインアウトするとセッションは終了し、アカウントを削除するとそれらも削除されます。",
+    "audioTitle": "ライブ音声",
+    "audioBody": "ステージにいる間、マイク音声はLiveKitを介してルーム内の他のリスナーにライブで配信されます。ホストがその番組の録音を開始しない限り録音されません。録音は番組終了後{days}日で自動的に削除されます。聴くだけでマイクは使用されません。",
+    "feedbackTitle": "フィードバック報告",
+    "feedbackBody": "フィードバックボタンの使用は任意です。報告には、あなたのメッセージ、メールアドレス（記入した場合）、問題の修正に役立つ技術的なコンテキスト（いたページ、アプリバージョン、デバイス情報）が含まれる場合があります。報告は再発する問題を追跡できるように無期限に保管されます。削除をご希望の場合はご連絡ください。",
+    "notificationsTitle": "通知とアプリの権限",
+    "notificationsBody": "Androidアプリは、ステージで話すためにマイクへのアクセス、音声接続を管理するためにネットワーク状態、フォロー中の番組が配信中になると知らせるための通知権限を要求します。これらのいずれもアプリ外での追跡には使用されません。",
+    "crashesTitle": "クラッシュレポート",
+    "crashesBody": "アプリがクラッシュした場合、何が起きたか、デバイスとアプリのバージョン、スタックトレースをサーバーログに送信して修正に役立てます。これらはデータベースに保存されず、ホスティングプロバイダーのログ保持期間とともに消去されます。",
+    "contactTitle": "お問い合わせ",
+    "contactLead": "本ポリシーに関するご質問、またはデータの閲覧・削除のご依頼は、",
+    "contactTail": "まで。"
+  },
+  "HomePage": {
+    "liveAudioShows": "ライブ音声番組",
+    "skeletonPitch": "今配信中の誰かの番組を、アカウント不要で聴けます。配信中の番組を探しています…",
+    "onAirNow": "配信中",
+    "popularShows": "人気の番組",
+    "showsTitle": "番組",
+    "signedInSubtitle": "配信中と今後の番組。タップして参加できます。",
+    "signedOutPitch": "今配信中の誰かの番組を、アカウント不要で聴けます。サインインすればリアクション、ステージへの出演、番組の通知、自分の番組のホストができます。",
+    "listenNow": "今すぐ聴く · {title}",
+    "signIn": "サインイン",
+    "startShow": "番組を始める",
+    "getTheApp": "アプリを入手",
+    "accountNote": "番組を始めるにはアカウントが必要です。聴くだけなら不要です。",
+    "forYou": "あなたへ",
+    "forYouHint": "フォロー中のホストと、フォロー中の人が今いる番組。",
+    "onAirHint": "大きな部屋から表示。タップして聴けます。",
+    "onAirEmpty": "現在、配信中の番組はありません。{suffix}",
+    "onAirEmptySignedIn": "番組を始めましょう。最初の一人になりましょう。",
+    "onAirEmptySignedOut": "サインインして始めましょう。",
+    "popularHint": "アーカイブ、今後の番組、スタジオを、これまでのエンゲージメント順に表示。",
+    "popularHosts": "人気のホスト",
+    "allHosts": "すべてのホスト",
+    "stations": "ステーション",
+    "stationsHint": "トピック別に番組を閲覧。",
+    "allStations": "すべてのステーション",
+    "seeAll": "すべて見る"
+  },
+  "StationsPage": {
+    "title": "ステーション",
+    "subtitle": "ステーション別の配信中と今後の番組。",
+    "emptyTitle": "まだステーションはありません。",
+    "emptyBody": "ホストが番組にタグを付けるにつれてステーションが埋まっていきます。番組を作成し、最大3つのタグを選ぶとここに表示されます。",
+    "signInToStart": "サインインして番組を始める",
+    "startNewStation": "新しいステーションを始める"
+  },
+  "NewStationPage": {
+    "backToStations": "← ステーション",
+    "title": "番組を作成",
+    "description": "番組にタイトルを付け、（任意で）説明と最大3つのタグを付けると、人々がステーションで見つけやすくなります。番組が作成されたら、オーディオルームを開始できます。"
+  },
+  "MePage": {
+    "hostedTitle": "あなたがホストする番組",
+    "podcastFeedTitle": "あなたのポッドキャストフィード",
+    "podcastFeedPublished": "公開された録音はエピソードとしてここに表示されます。このURLを任意のポッドキャストアプリに追加してください。{count}件公開済み。",
+    "podcastFeedEmpty": "公開された録音はエピソードとしてここに表示されます。このURLを任意のポッドキャストアプリに追加してください。まだ公開されたエピソードはありません。",
+    "hostedEmpty": "まだホストした番組はありません。番組を始めて、人々を招待しましょう。",
+    "followingTitle": "フォロー中の番組",
+    "followingFeedTitle": "あなたのフォローフィード",
+    "followingFeedDescription": "フォロー中のホストの公開されたエピソードがすべて1つのフィードに集まります。このリンクは秘匿してください — 持っている人は誰でも読めます。",
+    "joinedTitle": "参加した番組",
+    "joinedEmpty": "あなたが聴いたり発言したりした番組がここに表示されます。"
+  },
+  "Logo": {
+    "wordmark": "rabble radio"
+  },
+  "StationPage": {
+    "backToStations": "← ステーション",
+    "stationNotFound": "ステーションが見つかりません",
+    "invalidCategory": "“{tag}” は有効なカテゴリではありません。",
+    "showsCount": "番組 {count} 本",
+    "listenersTitle": "現在視聴中の全員（アカウントをお持ちでない方を含む）",
+    "listeningCount": "視聴中 {count} 名",
+    "hostsCount": "{count, plural, one {# ホスト} other {# ホスト}}",
+    "noShowsYet": "このステーションにはまだ番組がありません。",
+    "showWhenTagged": "ホストが番組に {tag} タグを付けると、ここに表示されます。",
+    "createShow": "番組を作成",
+    "otherStations": "その他のステーション:"
+  },
+  "ShowOgImage": {
+    "wordmark": "rabble radio"
+  },
+  "AdminPage": {
+    "weekOf": "対象週",
+    "signups": "新規登録",
+    "showsColumn": "番組数",
+    "joins": "参加数",
+    "dashboardTitle": "管理ダッシュボード",
+    "runningBuild": "ビルド {buildId} を実行中。",
+    "feedback": "フィードバック",
+    "reports": "レポート",
+    "activity": "アクティビティ",
+    "activitySubtitle": "直近7日間、およびそれ以前の7日間との比較。",
+    "usersHeading": "ユーザー",
+    "noUsersYet": "ユーザーはまだいません。",
+    "weekBefore": "前週: {previous}"
+  },
+  "ShowPage": {
+    "onAir": "配信中",
+    "scheduled": "予約済み",
+    "offAir": "オフエア",
+    "ended": "終了",
+    "expired": "期限切れ",
+    "upcoming": "近日公開",
+    "backToStations": "← ステーション",
+    "loadingShow": "番組を読み込み中…",
+    "showNotFound": "番組が見つかりません",
+    "showNotFoundDesc": "そのIDの番組が見つかりませんでした。終了したか削除された可能性があります。",
+    "somethingWentWrong": "問題が発生しました",
+    "retry": "再試行",
+    "loadErrorHttp": "番組を読み込めませんでした (HTTP {status}).",
+    "loadError": "番組を読み込めませんでした。",
+    "scheduledFor": "配信予定:",
+    "noDescription": "説明なし。",
+    "shareThisShow": "この番組を共有"
+  },
+  "ReplayPlayer": {
+    "replayBadge": "アーカイブ",
+    "offAir": "この番組は放送終了しています。",
+    "listenToRecording": "{title}の録音を再生します。",
+    "browserCannotPlay": "このブラウザではこの録音を再生できません。",
+    "downloadInstead": "代わりにダウンロードします。",
+    "recordedDate": "録音日: {date}"
+  },
+  "RecordingDownload": {
+    "recordingHeader": "録音",
+    "statusStarting": "準備中",
+    "statusAvailable": "利用可能",
+    "statusFailed": "失敗",
+    "statusExpired": "期限切れ",
+    "startingMsg": "録音の準備中です。{expiresAt}まで利用可能です。",
+    "availableMsg": "録音日: {startedAt} — {size}。{expiresAt}まで利用可能です。",
+    "downloadLink": "録音をダウンロード",
+    "refreshing": "更新中…",
+    "refreshLink": "リンクを更新",
+    "expiredMsg": "この録音は削除されました（30日間の保持期間を過ぎています）。",
+    "failedMsg": "録音に失敗しました。ホストはライブを終了して再開することで再試行できます。",
+    "refreshFailed": "更新に失敗しました。",
+    "unknownSize": "サイズ不明"
+  },
+  "SpaceRoom": {
+    "you": "あなた",
+    "youAvatar": "あなた",
+    "listener": "リスナー",
+    "anonymousListeners": "+{count}人がアカウントなしで視聴中",
+    "onStage": {
+      "heading": "ステージ上",
+      "empty": "まだスピーカーはいません。"
+    },
+    "listening": "視聴中 · {count}",
+    "preShow": {
+      "host": {
+        "title": "配信中ではありません",
+        "bodyLead": "今はあなたと共同ホスト同士だけが互いの声が聞こえます。リンクを共有して人を招待し、視聴リストから共同ホストをステージに招いて、配信の準備ができたら、",
+        "onAir": "配信中",
+        "bodyTail": "を押してください。"
+      },
+      "speaker": {
+        "title": "ステージ上ですが、配信中ではありません",
+        "body": "あなたとホストは互いの声が聞こえます。番組が配信されると、リスナーにもあなたの声が聞こえます。"
+      },
+      "audience": {
+        "title": "番組はまだ始まっていません",
+        "body": "ホストが準備中です。配信が始まればすぐ音声が聞こえるので、そのままお待ちください。"
+      }
+    },
+    "hostChanged": "{name}さんがこの番組のホストになりました。",
+    "errors": {
+      "micAccessDenied": "マイクへのアクセスが拒否されました。",
+      "micError": "マイクのエラーが発生しました。",
+      "micAccessBlocked": "マイクへのアクセスがブロックされています。ブラウザの設定で許可してから、もう一度お試しください。",
+      "onAirToggleFailed": "配信中の切り替えに失敗しました。"
+    }
+  },
+  "SpacePageClient": {
+    "openingStudio": "開いています…",
+    "openStudio": "スタジオを開く",
+    "musicMoodSaveFailed": "音楽ムードを保存できませんでした (HTTP {status}).",
+    "musicMoveFailed": "音楽を移動できませんでした (HTTP {status}).",
+    "inviteFailed": "招待に失敗しました",
+    "removeFailed": "削除に失敗しました",
+    "muteFailed": "ミュートに失敗しました",
+    "kickFailed": "キックに失敗しました",
+    "blockFailed": "ブロックに失敗しました",
+    "reportFailed": "通報に失敗しました",
+    "joinFailedHttp": "番組への参加に失敗しました (HTTP {status}).",
+    "joinUnexpectedError": "番組への参加中に予期しないエラーが発生しました。",
+    "couldNotBecomeHost": "ホストになれませんでした",
+    "notStartedWithDate": "この番組はまだ始まっていません。配信予定は {date} です。",
+    "notStarted": "この番組はまだ始まっていません。",
+    "offAirJoin": "ホストは現在オフエア中です。参加しておくと、配信が始まり次第すぐ視聴者席に入れます。",
+    "offAirNotify": "ホストは現在オフエア中です。配信が始まったらすぐに通知します。",
+    "signIn": "サインイン",
+    "tipThanks": "投げ銭ありがとうございます！反映されるまで少し時間がかかる場合があります。",
+    "nobodyHosting": "まだこの番組のホストはいません。",
+    "becomingHost": "ホストになる準備中…",
+    "becomeHost": "ホストになる",
+    "joining": "参加中…",
+    "join": "参加する",
+    "audienceReady": "視聴者席に入ります。ホストが配信を始めたらすぐに対応できます。",
+    "listenNoAccount": "アカウントなしで視聴できます。リスナー数にはカウントされますが、番組内には表示されません。挙手、リアクション、ステージへの出演にはサインインしてください。",
+    "connecting": "接続中…",
+    "listen": "聴く",
+    "youAreHost": "あなたはホストです。参加するとステージ上に移動し、「配信中」を押すまでオフエアのままです。",
+    "audienceJoin": "参加すると視聴者席（聴取のみ）になります。",
+    "joinTheShow": "番組に参加する",
+    "statusLabel": "ステータス:"
+  },
+  "ReactionBar": {
+    "sendReaction": "リアクションを送る",
+    "reactWith": "{emoji}でリアクションする"
+  },
+  "ActiveRoomProvider": {
+    "connectionError": "接続エラー。",
+    "leaveTitle": "「{title}」から退出しますか？",
+    "lastOnStageBody": "あなたはステージにいる最後の一人です。「{title}」に参加すると、この番組は終了します。",
+    "switchBody": "「{title}」に参加すると、この番組から離れます。番組は終了しないので、番組一覧から戻ることができます。",
+    "stay": "残る",
+    "join": "参加する"
+  },
+  "PersistentShowBar": {
+    "ariaLabel": "配信中の番組",
+    "onAir": "配信中",
+    "offAir": "オフエア",
+    "backToStudio": "スタジオに戻る",
+    "returnToShow": "番組に戻る",
+    "leave": "退出する"
+  },
+  "AppInstallBanner": {
+    "labelIos": "iPhone & iPad用Rabbleアプリを取得",
+    "labelAndroid": "Android用Rabbleアプリを取得",
+    "ctaTestFlight": "TestFlightを開く",
+    "ctaPlay": "Google Playを開く",
+    "ctaApk": "APKをダウンロード",
+    "hide": "閉じる"
+  },
+  "CreateSpaceForm": {
+    "titleLabel": "タイトル",
+    "titlePlaceholder": "例: 毎週ビルダーズ・ラウンドアップ",
+    "descriptionLabel": "説明",
+    "optional": "(任意)",
+    "descriptionPlaceholder": "この番組の内容は?",
+    "scheduleLater": "後で予約する",
+    "scheduleHint": "15分単位、最大30日後まで指定できます。",
+    "tagsLabel": "タグ",
+    "tagsLimit": "({max} 個まで選択可)",
+    "tagsAriaLabel": "カテゴリタグ",
+    "tagsSelected": "{count}/{max} 選択中",
+    "scheduledAudienceNote": "予約した番組は誰でも参加できます。参加者を制限できるのは、今すぐ開始した場合のみです。",
+    "cancel": "キャンセル",
+    "moreOptionsAriaLabel": "その他の作成オプション",
+    "creating": "作成中…",
+    "startNow": "今すぐ開始",
+    "schedule": "予約する",
+    "titleRequired": "タイトルは必須です。",
+    "scheduleDateRequired": "予約日は必須です。",
+    "scheduleDateInvalid": "予約日は無効です。",
+    "createFailed": "スペースを作成できませんでした(HTTP {status})。",
+    "unexpectedError": "スペースの作成中に予期しないエラーが発生しました。"
+  },
+  "ShowDetailsForm": {
+    "title": "番組の詳細",
+    "titleLabel": "タイトル",
+    "titlePlaceholder": "今日は何を話しますか?",
+    "descriptionLabel": "説明",
+    "optional": "(任意)",
+    "topicsLabel": "ステーションのトピック",
+    "topicsLimit": "({max} 個まで)",
+    "topicsAriaLabel": "ステーションのトピック",
+    "saved": "保存しました",
+    "saving": "保存中…",
+    "save": "保存",
+    "titleRequired": "番組にタイトルを付けてください。",
+    "saveFailed": "保存に失敗しました。",
+    "saveFailedHttp": "保存に失敗しました(HTTP {status})。"
+  },
+  "HostedShowCard": {
+    "onAir": "配信中",
+    "scheduled": "予約済み",
+    "offAir": "オフエア",
+    "ended": "終了",
+    "recordingFallback": "録音",
+    "publishedToFeed": "ポッドキャストフィードに公開済み",
+    "publishedToFeedAt": "ポッドキャストフィードに公開済み · {date}",
+    "notPublished": "未公開",
+    "processing": "処理中…",
+    "recordingFailed": "録音に失敗しました",
+    "expired": "期限切れ",
+    "updateFailed": "録音を更新できませんでした。",
+    "download": "ダウンロード",
+    "working": "処理中…",
+    "unpublish": "公開解除",
+    "publishEpisode": "エピソードを公開",
+    "copied": "コピーしました",
+    "copyLink": "リンクをコピー",
+    "feedTitle": "番組のポッドキャストフィード",
+    "feedOn": "オン — この番組だけのフィードです。",
+    "feedOff": "この番組に、アカウントのフィードとは別のフィードを付けます。",
+    "turnOff": "オフにする",
+    "turnOn": "オンにする",
+    "feedUpdateFailed": "番組のフィードを更新できませんでした。",
+    "noRecordings": "まだ録音はありません。",
+    "backToRoom": "ルームに戻る",
+    "showPage": "番組ページ",
+    "show": "番組",
+    "shows": "番組",
+    "listener": "リスナー",
+    "listeners": "リスナー",
+    "like": "いいね",
+    "likes": "いいね",
+    "onAirTime": "配信時間 {duration}"
+  },
+  "SpeakerCard": {
+    "speakerActions": "スピーカーの操作",
+    "you": "(あなた)",
+    "host": "ホスト",
+    "goToProfile": "プロフィールへ",
+    "mute": "ミュート",
+    "unmute": "ミュート解除",
+    "removeFromStage": "ステージから除外",
+    "block": "ブロック",
+    "report": "通報",
+    "reportTitle": "{name}を通報しますか？",
+    "reportBody": "何が起きたか教えてください。運営チームに共有されます。",
+    "reportPlaceholder": "何が起きましたか？",
+    "cancel": "キャンセル",
+    "submitReport": "通報を送信"
+  },
+  "BottomControlBar": {
+    "leaveDialog": {
+      "title": "番組から退出しますか？",
+      "audience": "視聴を停止し、ルームを離れます。",
+      "deletesShow": "この番組は一度も配信されておらず、あなたはここに最後の一人です。退出すると削除されます。",
+      "lastOnStage": "ステージに残っているのはあなただけです。退出すると番組は終了します。",
+      "staysOpen": "スタジオを離れます。番組は開いたままなので、番組一覧から戻ってこれます。",
+      "stay": "残る",
+      "confirm": "退出"
+    },
+    "signInToSpeak": "発言するにはサインイン",
+    "handRaised": "挙手済み",
+    "raiseHandToSpeak": "挙手して発言",
+    "raiseHand": "挙手する",
+    "leave": "退出",
+    "working": "処理中…",
+    "goOffAir": "配信を終える",
+    "onAir": "配信中",
+    "muteMic": "ミュート",
+    "unmuteMic": "ミュート解除",
+    "stepDown": "ステージを降りる"
+  },
+  "MusicCard": {
+    "musicActions": "音楽の操作",
+    "playMusic": "音楽を再生",
+    "music": "音楽",
+    "noMusic": "音楽なし",
+    "nowPlaying": "再生中",
+    "nextUp": "次",
+    "liveHelper": "ルームにいる全員に再生されます。録音されません。",
+    "preShowHelper": "配信が始まるまで、ルームで待機している全員に再生されます。録音されません。",
+    "removeFromStage": "ステージから外す",
+    "licence": "ライセンス",
+    "saveError": "音楽のムードを保存できませんでした。",
+    "moodLabel": {
+      "lounge": "ラウンジ",
+      "upbeat": "アップビート",
+      "focus": "フォーカス",
+      "groove": "グルーヴ"
+    }
+  },
+  "FeedbackButton": {
+    "reportProblem": "問題の報告",
+    "thanksGotIt": "ありがとうございます、受け付けました",
+    "feedback": "フィードバック",
+    "whatWentWrong": "何が問題でしたか？再現できるよう、ページ、ブラウザ、接続、ルームの状態を添付します。音声は記録されません。",
+    "savedMsg": "レポートは取得した詳細とともに保存されました。Rabbleの改善にご協力いただきありがとうございます。",
+    "categoryLabel": "カテゴリ",
+    "detailsLabel": "詳細",
+    "cancel": "キャンセル",
+    "sending": "送信中…",
+    "sendReport": "レポートを送信",
+    "close": "閉じる",
+    "placeholder": "何が期待され、何が起きましたか？",
+    "errorTellUsFirst": "まず何が起きたか教えてください。",
+    "couldNotSendHttp": "送信できません (HTTP {status})。",
+    "couldNotSendReport": "レポートを送信できません。",
+    "categoryProblem": "何かが壊れています",
+    "categorySuggestion": "提案",
+    "categoryOther": "その他"
+  },
+  "AdminUsersTable": {
+    "user": "ユーザー",
+    "actions": "操作",
+    "hoursHosted": "ホスト時間",
+    "hoursGuested": "ステージ時間（ゲスト）",
+    "hoursListened": "視聴時間",
+    "showsHosted": "ホスト番組数",
+    "lastActiveCol": "最終アクティブ",
+    "joinedCol": "参加日",
+    "banned": "BAN中",
+    "never": "なし",
+    "joinedDate": "{date}に参加",
+    "lastActiveValue": "最終アクティブ: {value}",
+    "banReasonLabel": "理由: {reason}",
+    "hosted": "ホスト",
+    "onStage": "ステージ",
+    "listened": "視聴"
+  },
+  "AudienceRows": {
+    "handUp": "挙手",
+    "invited": "招待済み",
+    "invite": "招待",
+    "music": "音楽",
+    "noListeners": "まだリスナーがいません。",
+    "raisedHands": "挙手 · {count}"
+  },
+  "TipHostButton": {
+    "tipHost": "{name}に投げ銭",
+    "customAmountLabel": "またはカスタム金額（USD）",
+    "couldNotStartTip": "投げ銭を開始できませんでした",
+    "couldNotStartTipPeriod": "投げ銭を開始できませんでした。",
+    "cancel": "キャンセル",
+    "starting": "開始中…",
+    "tipAmount": "${amount} を投げ銭"
+  },
+  "AudienceBubbles": {
+    "handRaised": "挙手中",
+    "onBluesky": "Blueskyの{name}",
+    "you": "あなた"
+  },
+  "HostCard": {
+    "viewOnBluesky": "Blueskyで見る",
+    "onAirAudience": "配信中の視聴者",
+    "upcomingCount": "今後の番組 · {count}本",
+    "noUpcoming": "今後の予定番組はありません。"
+  },
+  "ShowListCard": {
+    "onAir": "配信中",
+    "replay": "アーカイブ",
+    "scheduled": "予約済み",
+    "followingHost": "ホストをフォロー中",
+    "sharesTitle": "共有",
+    "shares": "{count} 件の共有",
+    "listen": "聴く",
+    "join": "参加する",
+    "notifyMe": "通知する",
+    "notifyingYou": "通知します",
+    "startsAt": "{date} 開始",
+    "audienceCount": "視聴者 {count} 名",
+    "hostsCount": "ホスト {count} 名",
+    "inRoomOne": "{name} がルーム内にいます",
+    "inRoomMany": "{name} と、あなたがフォローしているあと {count} 人がルーム内にいます"
+  },
+  "AdminStatsPanel": {
+    "window7d": "直近7日間",
+    "window30d": "直近30日間",
+    "windowAll": "全期間",
+    "hostingAndListening": "配信と視聴",
+    "hoursHosted": "ホスト時間",
+    "signedInListening": "サインイン視聴時間",
+    "anonymousListening": "匿名視聴時間",
+    "topHosts": "トップホスト",
+    "topListeners": "トップリスナー",
+    "noOneYet": "まだいません。",
+    "banned": "BAN済み",
+    "showsCount": "{count} 番組",
+    "noData": "まだ視聴データはありません。このLiveKitプロジェクトにはウェブフックが設定されていない可能性があるため（src/app/api/livekit/webhook/route.ts）、必ずしもアクティビティがゼロとは限りません。"
+  },
+  "ShareEntry": {
+    "shareOnBluesky": "Blueskyでシェア",
+    "copied": "コピーしました！",
+    "copyLink": "リンクをコピー",
+    "shareThisShow": "この番組をシェア",
+    "copyLinkOrShareOnBluesky": "リンクをコピー、またはBlueskyでシェア",
+    "share": "シェア"
+  },
+  "AudiencePicker": {
+    "whoCanJoin": "参加できる人",
+    "everyone": "すべての人",
+    "everyoneHint": "誰でも参加できます",
+    "followers": "フォロワー",
+    "followersHint": "あなたをフォローしている人",
+    "following": "フォロー中の人",
+    "followingHint": "あなたがフォローしている人",
+    "invited": "招待した人",
+    "invitedHint": "下で指名した人のみ",
+    "inviteSomeone": "誰かを招待",
+    "searchHandle": "ハンドルを検索",
+    "removeInvitee": "{name}を削除",
+    "nobodyInvitedYet": "まだ招待された人はいません。上でハンドルを検索してください。"
+  },
+  "AddToCalendar": {
+    "addToCalendar": "カレンダーに追加",
+    "googleCalendar": "Google カレンダー",
+    "downloadIcs": ".icsファイルをダウンロード"
+  },
+  "ReminderToasts": {
+    "onAir": "{title} 配信中",
+    "wentLiveNotification": "{host} がRabble Radioで配信を始めました。",
+    "wentLive": "{host} が配信を始めました。",
+    "listen": "聴く",
+    "dismiss": "閉じる"
+  },
+  "SearchBox": {
+    "searchPlaceholder": "番組、トピック、ホストを検索…",
+    "searchLabel": "番組、トピック、ホストを検索する",
+    "clearSearch": "検索をクリア",
+    "searching": "検索中…",
+    "noResults": "「{query}」に一致する番組、トピック、ホストが見つかりません。"
+  },
+  "AndroidBetaSignup": {
+    "emailRequired": "メールアドレスを入力してください。",
+    "sendFailedHttp": "送信できません（HTTP {status}）。",
+    "couldNotSend": "リクエストを送信できませんでした。",
+    "sent": "ありがとうございます。ご要望を確認後、メールアドレスを追加します。",
+    "emailLabel": "メールアドレス",
+    "emailPlaceholder": "you@example.com",
+    "sending": "送信中…",
+    "requestAccess": "アクセスをリクエスト"
+  },
+  "StationShowCard": {
+    "audienceCount": "{count}人のリスナー",
+    "hostsTitle": "ホスト",
+    "sharesTitle": "シェア",
+    "hostsCount": "{count, plural, one {# 人のホスト} other {# 人のホスト}}",
+    "sharesCount": "{count, plural, one {# シェア} other {# シェア}}"
+  },
+  "ShowEndedFollowPopup": {
+    "title": "番組が終了しました",
+    "followPrompt": "{host} をフォローして、次の番組のお知らせを受け取ってください。",
+    "close": "閉じる"
+  },
+  "StartShowButton": {
+    "label": "番組を始める",
+    "starting": "開始中…",
+    "backToStudio": "スタジオに戻る"
+  },
+  "StationCard": {
+    "showsCount": "{count, plural, one {番組 # 本} other {番組 # 本}}",
+    "listenersCount": "視聴中 {count} 名",
+    "hostsCount": "{count, plural, one {# ホスト} other {# ホスト}}"
+  },
+  "RoomHeader": {
+    "onAir": "配信中",
+    "offAir": "オフエア",
+    "listenersCount": "視聴中 {count} 名"
+  },
+  "StageInvitePrompt": {
+    "title": "{hostName} さんがステージに招待しています",
+    "body": "スピーカーとして参加します。ミュート解除するまで、音声が送信されません。",
+    "accept": "ステージに参加",
+    "decline": "今はしない"
+  },
+  "ShareButtons": {
+    "share": "共有",
+    "copied": "コピーしました！",
+    "copyLink": "リンクをコピー"
+  },
+  "JoinedShowCard": {
+    "listened": "視聴しました",
+    "spokeOnStage": "ステージで発言しました",
+    "onAir": "配信中"
+  },
+  "ShowFollowButton": {
+    "signIn": "サインインして {title} をフォロー",
+    "on": "{title} フォロー中",
+    "off": "{title} をフォロー",
+    "hintOn": "{title} が配信を始めるとお知らせします。もう一度タップすると解除されます。",
+    "hintOff": "{title} が配信を始めると、このサイトを閉じていても通知します。",
+    "errorFallback": "フォローの更新に失敗しました"
+  },
+  "FollowHostButton": {
+    "signIn": "サインインして {name} をフォロー",
+    "on": "{name} フォロー中",
+    "off": "{name} をフォロー",
+    "hintOn": "{name} がどの番組でも配信を始めるとお知らせします。もう一度タップすると解除されます。",
+    "hintOff": "{name} が配信を始めると、このサイトを閉じていても通知します。",
+    "errorFallback": "フォローの更新に失敗しました"
+  },
+  "StationSuggestionCard": {
+    "startShow": "番組を始める"
+  },
+  "SupporterBadge": {
+    "title": "リスナーから投げ銭をもらっています",
+    "label": "💛 サポーター"
+  }
+}

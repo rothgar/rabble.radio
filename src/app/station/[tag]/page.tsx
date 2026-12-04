@@ -9,6 +9,7 @@
 import Link from 'next/link';
 import type { Metadata } from 'next';
 import type { ReactElement } from 'react';
+import { getTranslations } from 'next-intl/server';
 import {
   getSpacesForUser,
   toPublicSpace,
@@ -64,6 +65,7 @@ export default async function StationPage({
 }: {
   params: Promise<{ tag: string }>;
 }): Promise<ReactElement> {
+  const t = await getTranslations('StationPage');
   const { tag } = await params;
   const decoded = decodeTagParam(tag) ?? '';
 
@@ -76,11 +78,11 @@ export default async function StationPage({
             href="/stations"
             className="inline-flex min-h-touch items-center self-start text-sm text-[var(--color-text-secondary)] hover:text-[var(--color-text)]"
           >
-            &larr; Stations
+            {t('backToStations')}
           </Link>
-          <h1 className="text-3xl font-bold tracking-tight">Station not found</h1>
+          <h1 className="text-3xl font-bold tracking-tight">{t('stationNotFound')}</h1>
           <p className="text-sm text-[var(--color-text-secondary)]">
-            &ldquo;{decoded}&rdquo; isn&apos;t a valid category.
+            {t('invalidCategory', { tag: decoded })}
           </p>
         </PageLayout>
         <Footer />
@@ -111,7 +113,7 @@ export default async function StationPage({
         href="/stations"
         className="inline-flex min-h-touch items-center self-start text-sm text-[var(--color-text-secondary)] hover:text-[var(--color-text)]"
       >
-        &larr; Stations
+        {t('backToStations')}
       </Link>
       <header className="flex flex-col gap-3">
         <div className="flex items-center justify-between gap-3">
@@ -121,14 +123,14 @@ export default async function StationPage({
               className="rounded-full bg-[var(--color-surface-raised)] px-2 py-0.5 text-xs font-medium text-[var(--color-text-secondary)]"
               data-testid="station-count"
             >
-              {shows.length} shows
+              {t('showsCount', { count: shows.length })}
             </span>
             <span
               className="rounded-full bg-[var(--color-live-muted)] px-2 py-0.5 text-xs font-medium text-[var(--color-live-text)]"
               data-testid="station-listeners"
-              title="Everyone listening right now, including people without an account"
+              title={t('listenersTitle')}
             >
-              {listening} listening
+              {t('listeningCount', { count: listening })}
             </span>
           </div>
         </div>
@@ -159,7 +161,7 @@ export default async function StationPage({
               ))}
             </div>
             <span className="text-xs text-[var(--color-text-tertiary)]">
-              {hosts.length} {hosts.length === 1 ? 'host' : 'hosts'}
+              {t('hostsCount', { count: hosts.length })}
             </span>
           </div>
         ) : null}
@@ -170,15 +172,15 @@ export default async function StationPage({
           className="flex flex-col items-center justify-center gap-3 rounded-lg border border-dashed border-[var(--color-border-strong)] p-12 text-center"
           data-testid="station-empty"
         >
-          <p className="text-lg text-[var(--color-text)]">No shows in this station yet.</p>
+          <p className="text-lg text-[var(--color-text)]">{t('noShowsYet')}</p>
           <p className="max-w-md text-sm text-[var(--color-text-tertiary)]">
-            When a host tags a show with {decoded}, it will appear here.
+            {t('showWhenTagged', { tag: decoded })}
           </p>
           <Link
             href="/stations/new"
             className="inline-flex min-h-touch items-center rounded-md bg-[var(--color-accent)] px-3 py-2 text-sm font-medium text-white hover:bg-[var(--color-accent-hover)]"
           >
-            Create a show
+            {t('createShow')}
           </Link>
         </div>
       ) : (
@@ -194,7 +196,7 @@ export default async function StationPage({
       )}
 
       <p className="text-xs text-[var(--color-text-tertiary)]">
-        Other stations:{' '}
+        {t('otherStations')}{' '}
         {YOUTUBE_CATEGORIES.filter((c) => c !== decoded)
           .slice(0, 8)
           .map((c) => (

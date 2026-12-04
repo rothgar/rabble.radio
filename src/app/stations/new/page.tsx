@@ -6,6 +6,7 @@
 import Link from 'next/link';
 import { redirect } from 'next/navigation';
 import type { ReactElement } from 'react';
+import { getTranslations } from 'next-intl/server';
 import { CreateSpaceForm } from '@/components/CreateSpaceForm';
 import { PageLayout } from '@/components/ui';
 import { getCurrentUser } from '@/lib/session';
@@ -15,6 +16,7 @@ import { canUsePaidFeatures } from '@/lib/paid-features';
 export const dynamic = 'force-dynamic';
 
 export default async function NewShowPage(): Promise<ReactElement> {
+  const t = await getTranslations('NewStationPage');
   const user = await getCurrentUser();
   if (!user) {
     redirect(`/login?next=${encodeURIComponent('/stations/new')}`);
@@ -34,15 +36,12 @@ export default async function NewShowPage(): Promise<ReactElement> {
           href="/stations"
           className="inline-flex min-h-touch items-center self-start text-sm text-[var(--color-text-secondary)] hover:text-[var(--color-text)]"
         >
-          &larr; Stations
+          {t('backToStations')}
         </Link>
       </header>
       <div className="flex flex-col gap-2">
-        <h1 className="text-3xl font-bold tracking-tight">Start a show</h1>
-        <p className="text-sm text-[var(--color-text-secondary)]">
-          Pick up to 3 topics so people can find it in Stations. Starting now
-          opens your studio off air; you go on air when you&apos;re ready.
-        </p>
+        <h1 className="text-3xl font-bold tracking-tight">{t('title')}</h1>
+        <p className="text-sm text-[var(--color-text-secondary)]">{t('description')}</p>
       </div>
       {!eligibility.eligible ? (
         <p

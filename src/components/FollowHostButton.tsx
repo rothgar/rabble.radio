@@ -11,6 +11,7 @@
 
 import type { ReactElement } from 'react';
 import { BellSimple, BellSimpleRinging } from '@phosphor-icons/react';
+import { useTranslations } from 'next-intl';
 import { FollowToggleButton } from '@/components/FollowToggleButton';
 
 export interface FollowHostButtonProps {
@@ -33,6 +34,7 @@ export function FollowHostButton({
   loginNext,
   onChange,
 }: FollowHostButtonProps): ReactElement {
+  const t = useTranslations('FollowHostButton');
   return (
     <FollowToggleButton
       endpoint={`/api/hosts/${encodeURIComponent(hostDid)}/follow`}
@@ -45,12 +47,12 @@ export function FollowHostButton({
       icons={{ off: BellSimple, on: BellSimpleRinging }}
       testIdPrefix="follow-host"
       labels={{
-        signIn: <>Sign in to follow {hostName}</>,
-        on: `Following ${hostName}`,
-        off: `Follow ${hostName}`,
-        hintOn: `We'll tell you whenever ${hostName} goes on air, on any show. Tap again to stop.`,
-        hintOff: `Get notified whenever ${hostName} goes on air, even with this site closed.`,
-        errorFallback: 'Could not update the follow',
+        signIn: t('signIn', { name: hostName }),
+        on: t('on', { name: hostName }),
+        off: t('off', { name: hostName }),
+        hintOn: t('hintOn', { name: hostName }),
+        hintOff: t('hintOff', { name: hostName }),
+        errorFallback: t('errorFallback'),
       }}
     />
   );

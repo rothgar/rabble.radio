@@ -124,6 +124,15 @@ shot() { # shot OUT.png URL [extra chromium flags]
 shot /tmp/show.png "http://localhost:3000/show/$(pnpm exec wrangler d1 execute rabble-dev --local --json --command "select id from Space limit 1" | jq -r '.[0].results[0].id')"
 ```
 
+The box has no CJK font installed by default, so a Japanese-locale screenshot
+(`NEXT_LOCALE=ja`, issue #497) renders every kanji/kana glyph as a tofu box
+even though the app's own font-stack fallback (`globals.css`) is correct —
+`fc-list | grep -i noto` is empty until you `sudo apt-get install -y
+fonts-noto-cjk` (one-time per box, ~60MB). Do this before judging any
+Japanese-locale screenshot, or you'll flag a real page as broken glyphs when
+it's really just the box missing a font Hiragino Sans/Yu Gothic/Noto Sans JP
+real users have.
+
 Then read the PNGs (your harness shows images) and check what the issue is
 about, not just that something rendered. For desktop use `--window-size=1280,900`.
 The theme toggle stores `rabble-theme` in `localStorage`; `--force-dark-mode`

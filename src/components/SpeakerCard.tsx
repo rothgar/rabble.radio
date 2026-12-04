@@ -4,6 +4,7 @@ import { useCallback, useEffect, useRef, useState } from 'react';
 import type { ReactElement, RefObject } from 'react';
 import { createPortal } from 'react-dom';
 import { MicrophoneSlash } from '@phosphor-icons/react';
+import { useTranslations } from 'next-intl';
 import { Button } from '@/components/ui';
 
 export interface SpeakerCardProps {
@@ -45,6 +46,7 @@ export function SpeakerCard({
   onReport,
   avatarRef,
 }: SpeakerCardProps): ReactElement {
+  const t = useTranslations('SpeakerCard');
   const [menuOpen, setMenuOpen] = useState(false);
   const [avatarBroken, setAvatarBroken] = useState(false);
   const [reportOpen, setReportOpen] = useState(false);
@@ -135,7 +137,7 @@ export function SpeakerCard({
           type="button"
           onClick={toggleMenu}
           className="cursor-pointer appearance-none rounded-full focus:outline-none focus-visible:ring-2 focus-visible:ring-[var(--color-accent)]"
-          aria-label="Speaker actions"
+          aria-label={t('speakerActions')}
           aria-expanded={menuOpen}
           data-testid={`speaker-menu-trigger-${identity}`}
         >
@@ -180,7 +182,7 @@ export function SpeakerCard({
               {name}
               {isLocal ? (
                 <span className="ml-1 text-xs text-[var(--color-text-secondary)]">
-                  (you)
+                  {t('you')}
                 </span>
               ) : null}
             </span>
@@ -189,7 +191,7 @@ export function SpeakerCard({
                 className="inline-flex shrink-0 items-center rounded-full bg-[var(--color-ink)] px-2 py-0.5 text-[10px] font-semibold uppercase tracking-wide text-[var(--color-text-on-ink)]"
                 data-testid={`speaker-host-tag-${identity}`}
               >
-                Host
+                {t('host')}
               </span>
             ) : null}
           </div>
@@ -224,7 +226,7 @@ export function SpeakerCard({
               data-testid={`speaker-profile-${identity}`}
               onClick={() => setMenuOpen(false)}
             >
-              Go to profile
+              {t('goToProfile')}
             </a>
           ) : null}
           {onMuteToggle ? (
@@ -237,7 +239,7 @@ export function SpeakerCard({
               className="w-full rounded-md px-2 py-1.5 text-left text-[var(--color-text)] hover:bg-[var(--color-ink-muted)]"
               data-testid={`speaker-mute-${identity}`}
             >
-              {isMuted ? 'Unmute' : 'Mute'}
+              {isMuted ? t('unmute') : t('mute')}
             </button>
           ) : null}
           {onRemoveFromStage ? (
@@ -250,7 +252,7 @@ export function SpeakerCard({
               className="w-full rounded-md px-2 py-1.5 text-left text-[var(--color-warning-text)] hover:bg-[var(--color-ink-muted)]"
               data-testid={`speaker-remove-${identity}`}
             >
-              Remove from stage
+              {t('removeFromStage')}
             </button>
           ) : null}
           {onBlock ? (
@@ -263,7 +265,7 @@ export function SpeakerCard({
               className="w-full rounded-md px-2 py-1.5 text-left text-[var(--color-error-text)] hover:bg-[var(--color-ink-muted)]"
               data-testid={`speaker-block-${identity}`}
             >
-              Block
+              {t('block')}
             </button>
           ) : null}
           {onReport ? (
@@ -277,7 +279,7 @@ export function SpeakerCard({
               className="w-full rounded-md px-2 py-1.5 text-left text-[var(--color-warning-text)] hover:bg-[var(--color-ink-muted)]"
               data-testid={`speaker-report-${identity}`}
             >
-              Report
+              {t('report')}
             </button>
           ) : null}
         </div>
@@ -310,16 +312,16 @@ export function SpeakerCard({
                   id={`report-dialog-title-${identity}`}
                   className="text-title font-semibold text-[var(--color-text)]"
                 >
-                  Report {name}?
+                  {t('reportTitle', { name })}
                 </h2>
                 <p className="text-body text-[var(--color-text-secondary)]">
-                  Tell us what happened. This goes to the people who run this platform.
+                  {t('reportBody')}
                 </p>
                 <textarea
                   value={reportReason}
                   onChange={(e) => setReportReason(e.target.value)}
                   rows={4}
-                  placeholder="What happened?"
+                  placeholder={t('reportPlaceholder')}
                   className="w-full rounded-md border border-[var(--color-divider)] bg-[var(--color-surface)] p-2 text-sm text-[var(--color-text)] focus:outline-none focus-visible:ring-2 focus-visible:ring-[var(--color-accent)]"
                   data-testid={`report-dialog-reason-${identity}`}
                 />
@@ -331,7 +333,7 @@ export function SpeakerCard({
                     onClick={() => setReportOpen(false)}
                     data-testid={`report-dialog-cancel-${identity}`}
                   >
-                    Cancel
+                    {t('cancel')}
                   </Button>
                   <Button
                     type="button"
@@ -345,7 +347,7 @@ export function SpeakerCard({
                     }}
                     data-testid={`report-dialog-submit-${identity}`}
                   >
-                    Submit report
+                    {t('submitReport')}
                   </Button>
                 </div>
               </div>

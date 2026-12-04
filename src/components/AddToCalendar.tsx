@@ -2,6 +2,7 @@
 
 import { useCallback, useMemo, useRef, useState } from 'react';
 import type { ReactElement } from 'react';
+import { useTranslations } from 'next-intl';
 
 export interface AddToCalendarProps {
   spaceId: string;
@@ -37,6 +38,7 @@ export function AddToCalendar({
   scheduledAt,
   url,
 }: AddToCalendarProps): ReactElement {
+  const t = useTranslations('AddToCalendar');
   const [open, setOpen] = useState(false);
   const menuRef = useRef<HTMLDivElement | null>(null);
 
@@ -89,7 +91,7 @@ export function AddToCalendar({
         className="inline-flex min-h-touch min-w-touch items-center gap-1.5 rounded-md border border-[var(--color-border)] bg-[var(--color-surface-raised)] px-2.5 py-1.5 text-xs font-medium text-[var(--color-text)] hover:bg-[var(--color-ink-muted)]"
         data-testid="add-to-calendar-trigger"
       >
-        Add to calendar
+        {t('addToCalendar')}
       </button>
       {open ? (
         // Stops a mousedown on the menu from bubbling past it; not a user
@@ -109,7 +111,7 @@ export function AddToCalendar({
             className="block rounded-md px-2 py-1.5 text-[var(--color-text)] hover:bg-[var(--color-ink-muted)]"
             data-testid="calendar-google"
           >
-            Google Calendar
+            {t('googleCalendar')}
           </a>
           <button
             type="button"
@@ -120,7 +122,7 @@ export function AddToCalendar({
             className="block w-full rounded-md px-2 py-1.5 text-left text-[var(--color-text)] hover:bg-[var(--color-ink-muted)]"
             data-testid="calendar-ics"
           >
-            Download .ics
+            {t('downloadIcs')}
           </button>
         </div>
       ) : null}

@@ -12,6 +12,8 @@
 
 import { useCallback, useEffect, useState } from 'react';
 import type { ReactElement } from 'react';
+import { useTranslations, useLocale } from 'next-intl';
+import { formatLocalDateTime } from '@/lib/format';
 
 type RecordingStatus = 'starting' | 'available' | 'failed' | 'expired';
 
@@ -37,8 +39,8 @@ interface RecordingDownloadProps {
   compact?: boolean;
 }
 
-function formatBytes(bytes: number | null): string {
-  if (bytes === null || bytes === undefined) return 'Unknown size';
+function formatBytes(bytes: number | null, unknownLabel: string): string {
+  if (bytes === null || bytes === undefined) return unknownLabel;
   if (bytes < 1024) return `${bytes} B`;
   if (bytes < 1024 * 1024) return `${(bytes / 1024).toFixed(1)} KB`;
   if (bytes < 1024 * 1024 * 1024)
@@ -46,10 +48,9 @@ function formatBytes(bytes: number | null): string {
   return `${(bytes / (1024 * 1024 * 1024)).toFixed(2)} GB`;
 }
 
-function formatDate(value: string | null): string {
+function formatDate(value: string | null, locale: string): string {
   if (!value) return '—';
-  const d = new Date(value);
-  return d.toLocaleString();
+  return formatLocalDateTime(value, locale);
 }
 
 export function RecordingDownload({
@@ -57,6 +58,8 @@ export function RecordingDownload({
   initial,
   compact = false,
 }: RecordingDownloadProps): ReactElement | null {
+  const t = useTranslations('RecordingDownload');
+  const locale = useLocale();
   const [recording, setRecording] = useState<PublicRecording | null>(initial);
   const [refreshing, setRefreshing] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -111,17 +114,24 @@ export function RecordingDownload({
         );
       }
     } catch (err) {
-      setError(err instanceof Error ? err.message : 'Refresh failed.');
+      setError(err instanceof Error ? err.message : t('refreshFailed'));
     } finally {
       setRefreshing(false);
     }
-  }, [refreshing, spaceId]);
+  }, [refreshing, spaceId, t]);
 
   if (!recording) return null;
 
   const containerClass = compact
     ? 'flex flex-col gap-2 rounded-[var(--radius-md)] border border-[var(--color-divider)] bg-[var(--color-surface)] p-3 text-sm text-[var(--color-text)]'
     : 'flex flex-col gap-2 rounded-lg border border-[var(--color-border)] bg-[var(--color-surface)] p-4 text-sm text-[var(--color-text)]';
+
+  const statusLabels: Record<RecordingStatus, string> = {
+    starting: t('statusStarting'),
+    available: t('statusAvailable'),
+    failed: t('statusFailed'),
+    expired: t('statusExpired'),
+  };
 
   return (
     <section
@@ -131,28 +141,31 @@ export function RecordingDownload({
       data-compact={compact ? 'true' : 'false'}
     >
       <header className="flex items-center justify-between">
-        <h3 className="text-sm font-semibold">Recording</h3>
+        <h3 className="text-sm font-semibold">{t('recordingHeader')}</h3>
         <span
           className="rounded-full bg-[var(--color-surface-raised)] px-2 py-0.5 text-xs"
           data-testid="recording-status"
         >
-          {recording.status}
+          {statusLabels[recording.status]}
         </span>
       </header>
 
       {recording.status === 'starting' ? (
         <p className="text-xs text-[var(--color-text-secondary)]">
-          Recording is being prepared. Available until{' '}
-          {formatDate(recording.expiresAt)}.
+          {t('startingMsg', {
+            expiresAt: formatDate(recording.expiresAt, locale),
+          })}
         </p>
       ) : null}
 
       {recording.status === 'available' ? (
         <>
           <p className="text-xs text-[var(--color-text-secondary)]">
-            Recorded {formatDate(recording.startedAt)} —{' '}
-            {formatBytes(recording.sizeBytes)}. Available until{' '}
-            {formatDate(recording.expiresAt)}.
+            {t('availableMsg', {
+              startedAt: formatDate(recording.startedAt, locale),
+              size: formatBytes(recording.sizeBytes, t('unknownSize')),
+              expiresAt: formatDate(recording.expiresAt, locale),
+            })}
           </p>
           <div className="flex gap-2">
             <a
@@ -161,7 +174,7 @@ export function RecordingDownload({
               className="inline-block rounded-md bg-[var(--color-accent)] px-3 py-1.5 text-xs font-medium text-white hover:bg-[var(--color-accent-hover)]"
               data-testid="recording-download-link"
             >
-              Download recording
+              {t('downloadLink')}
             </a>
             <button
               type="button"
@@ -172,7 +185,7 @@ export function RecordingDownload({
               className="rounded-md border border-[var(--color-border)] px-3 py-1.5 text-xs font-medium text-[var(--color-text)] hover:bg-[var(--color-ink-muted)] disabled:opacity-50"
               data-testid="recording-refresh-button"
             >
-              {refreshing ? 'Refreshing…' : 'Refresh link'}
+              {refreshing ? t('refreshing') : t('refreshLink')}
             </button>
           </div>
         </>
@@ -180,13 +193,13 @@ export function RecordingDownload({
 
       {recording.status === 'expired' ? (
         <p className="text-xs text-[var(--color-text-secondary)]">
-          This recording has been deleted (past the 30-day retention window).
+          {t('expiredMsg')}
         </p>
       ) : null}
 
       {recording.status === 'failed' ? (
         <p className="text-xs text-[var(--color-text-secondary)]">
-          Recording failed. The host can try ending and starting live again.
+          {t('failedMsg')}
         </p>
       ) : null}
 

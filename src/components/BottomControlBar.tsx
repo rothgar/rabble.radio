@@ -2,6 +2,7 @@
 
 import { useEffect, useRef, useState, type ReactElement } from 'react';
 import { createPortal } from 'react-dom';
+import { useTranslations } from 'next-intl';
 import { Hand, SignOut } from '@phosphor-icons/react';
 import { ReactionBar } from '@/components/ReactionBar';
 import { SignalMark, SIGNAL_OFF_MS, type SignalMotion } from '@/components/ui/SignalMark';
@@ -73,6 +74,7 @@ export function BottomControlBar({
   lastOnStage = false,
   deletesShowOnLeave = false,
 }: BottomControlBarProps): ReactElement {
+  const t = useTranslations('BottomControlBar');
   // issue #352: the on-air toggle plays `signal-out` going on air, reversed
   // and faster going off — neither on the first render (no motion on page
   // load or while idle), only on a real on-air transition. The header logo
@@ -146,16 +148,16 @@ export function BottomControlBar({
             onClick={(e) => e.stopPropagation()}
           >
             <h2 id="leave-dialog-title" className="text-title font-semibold text-[var(--color-text)]">
-              Leave the show?
+              {t('leaveDialog.title')}
             </h2>
             <p className="text-body text-[var(--color-text-secondary)]">
               {role === 'audience'
-                ? 'You will stop listening and leave the room.'
+                ? t('leaveDialog.audience')
                 : deletesShowOnLeave
-                  ? "This show never went on air and you're the last one here. Leaving will delete it."
+                  ? t('leaveDialog.deletesShow')
                   : lastOnStage
-                    ? "You're the last one on stage. Leaving will end the show."
-                    : 'You will leave the studio. The show stays open and you can come back from your shows list.'}
+                    ? t('leaveDialog.lastOnStage')
+                    : t('leaveDialog.staysOpen')}
             </p>
             <div className="flex justify-end gap-2">
               <button
@@ -164,7 +166,7 @@ export function BottomControlBar({
                 className={`${ACTION_BTN} ${ACTION_BTN_SECONDARY} flex-none`}
                 data-testid="leave-dialog-stay"
               >
-                Stay
+                {t('leaveDialog.stay')}
               </button>
               <button
                 type="button"
@@ -175,7 +177,7 @@ export function BottomControlBar({
                 className={`${ACTION_BTN} flex-none bg-[var(--color-live)] text-white hover:opacity-90`}
                 data-testid="leave-dialog-confirm"
               >
-                Leave
+                {t('leaveDialog.confirm')}
               </button>
             </div>
           </div>
@@ -194,7 +196,7 @@ export function BottomControlBar({
               className={`${ACTION_BTN} bg-[var(--color-accent)] text-white hover:bg-[var(--color-accent-hover)]`}
               data-testid="bottom-bar-signin"
             >
-              <span className="truncate">Sign in to speak</span>
+              <span className="truncate">{t('signInToSpeak')}</span>
             </a>
           ) : (
           <button
@@ -213,11 +215,11 @@ export function BottomControlBar({
             <Hand size={16} weight="bold" />
             <span className="truncate">
               {handRaised ? (
-                'Hand raised'
+                t('handRaised')
               ) : (
                 <>
-                  <span className="hidden sm:inline">Raise hand to speak</span>
-                  <span className="sm:hidden">Raise hand</span>
+                  <span className="hidden sm:inline">{t('raiseHandToSpeak')}</span>
+                  <span className="sm:hidden">{t('raiseHand')}</span>
                 </>
               )}
             </span>
@@ -230,7 +232,7 @@ export function BottomControlBar({
             data-testid="bottom-bar-leave"
           >
             <SignOut size={16} weight="bold" />
-            <span className="truncate">Leave</span>
+            <span className="truncate">{t('leave')}</span>
           </button>
         </div>
       );
@@ -257,7 +259,7 @@ export function BottomControlBar({
           >
             <SignalMark size={16} motion={onAirAnim?.motion} playKey={onAirAnim?.key} />
             <span className="truncate">
-              {onAirBusy ? 'Working…' : onAir ? 'Go off air' : 'On air'}
+              {onAirBusy ? t('working') : onAir ? t('goOffAir') : t('onAir')}
             </span>
           </button>
         ) : null}
@@ -274,7 +276,7 @@ export function BottomControlBar({
           }
           data-testid="bottom-bar-mic-toggle"
         >
-          <span className="truncate">{micOn ? 'Mute mic' : 'Unmute mic'}</span>
+          <span className="truncate">{micOn ? t('muteMic') : t('unmuteMic')}</span>
         </button>
         {role === 'speaker' && onStepDown ? (
           <button
@@ -283,7 +285,7 @@ export function BottomControlBar({
             className={`${ACTION_BTN} ${ACTION_BTN_SECONDARY}`}
             data-testid="bottom-bar-step-down"
           >
-            <span className="truncate">Step down</span>
+            <span className="truncate">{t('stepDown')}</span>
           </button>
         ) : null}
         <button
@@ -293,7 +295,7 @@ export function BottomControlBar({
           data-testid="bottom-bar-leave"
         >
           <SignOut size={16} weight="bold" />
-          <span className="truncate">Leave</span>
+          <span className="truncate">{t('leave')}</span>
         </button>
       </div>
     );

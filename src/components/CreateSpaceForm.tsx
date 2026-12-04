@@ -21,6 +21,7 @@ import {
   type ReactElement,
 } from 'react';
 import { useRouter, useSearchParams } from 'next/navigation';
+import { useTranslations } from 'next-intl';
 import Link from 'next/link';
 import type { PublicSpace } from '@/types';
 import { isValidTag, MAX_TAGS_PER_SHOW, YOUTUBE_CATEGORIES } from '@/lib/tags';
@@ -91,20 +92,13 @@ function computeDefaultSchedule(now: Date = new Date()): string {
   return formatLocal(result);
 }
 
-export const SCHEDULE_LOCKED_MESSAGE =
-  'Scheduling a show is part of a paid plan. You can start one now.';
-
 export interface CreateSpaceFormProps {
   /** The host has a paid plan: scheduling and restricted audiences unlock. */
   paidFeatures?: boolean;
 }
 
-const MODE_OPTIONS: Array<{ value: Mode; label: string; hint: string }> = [
-  { value: 'now', label: 'Start now', hint: 'Open the studio and go on air when you’re ready' },
-  { value: 'schedule', label: 'Schedule for later', hint: 'Pick a time; followers can set a reminder' },
-];
-
 export function CreateSpaceForm({ paidFeatures = false }: CreateSpaceFormProps): ReactElement {
+  const t = useTranslations('CreateSpaceForm');
   const router = useRouter();
   const searchParams = useSearchParams();
   const { signalEcho } = useActiveRoomOptional() ?? {};
@@ -126,6 +120,11 @@ export function CreateSpaceForm({ paidFeatures = false }: CreateSpaceFormProps):
     const tag = searchParams.get('tag');
     return tag && isValidTag(tag) ? [tag] : [];
   });
+
+  const MODE_OPTIONS: Array<{ value: Mode; label: string; hint: string }> = [
+    { value: 'now', label: t('startNow'), hint: t('modeNowHint') },
+    { value: 'schedule', label: t('scheduleLater'), hint: t('modeScheduleHint') },
+  ];
 
   const chooseMode = useCallback(
     (next: Mode) => {
@@ -158,7 +157,7 @@ export function CreateSpaceForm({ paidFeatures = false }: CreateSpaceFormProps):
       if (submitting) return;
       const trimmedTitle = title.trim();
       if (!trimmedTitle && mode === 'schedule') {
-        setError('Give a scheduled show a title.');
+        setError(t('titleRequiredScheduled'));
         return;
       }
       setSubmitting(true);
@@ -196,7 +195,7 @@ export function CreateSpaceForm({ paidFeatures = false }: CreateSpaceFormProps):
         } else {
           const trimmedSchedule = scheduleInput.trim();
           if (!trimmedSchedule) {
-            setError('Schedule date is required.');
+            setError(t('scheduleDateRequired'));
             setSubmitting(false);
             return;
           }
@@ -206,7 +205,7 @@ export function CreateSpaceForm({ paidFeatures = false }: CreateSpaceFormProps):
           // wall clock.
           const parsed = new Date(trimmedSchedule);
           if (Number.isNaN(parsed.getTime())) {
-            setError('Schedule date is not valid.');
+            setError(t('scheduleDateInvalid'));
             setSubmitting(false);
             return;
           }
@@ -235,7 +234,7 @@ export function CreateSpaceForm({ paidFeatures = false }: CreateSpaceFormProps):
           setError(
             body.message ||
               body.error ||
-              `Failed to create space (HTTP ${res.status}).`
+              t('createFailed', { status: res.status })
           );
           return;
         }
@@ -282,27 +281,27 @@ export function CreateSpaceForm({ paidFeatures = false }: CreateSpaceFormProps):
         router.push('/stations');
       } catch (err) {
         setError(
-          err instanceof Error ? err.message : 'Unexpected error creating space.'
+          err instanceof Error ? err.message : t('unexpectedError')
         );
       } finally {
         setSubmitting(false);
       }
     },
-    [audience, invitees, mode, reducedMotion, router, scheduleInput, signalEcho, submitting, tags, title]
+    [audience, invitees, mode, reducedMotion, router, scheduleInput, signalEcho, submitting, t, tags, title]
   );
 
   const submitLabel = submitting
-    ? 'Creating…'
+    ? t('creating')
     : mode === 'now'
-      ? 'Start now'
-      : 'Schedule';
+      ? t('startNow')
+      : t('schedule');
 
   return (
     <form onSubmit={onSubmit} className="flex flex-col gap-4">
       <div className="flex flex-col gap-1">
         <label htmlFor="title" className="text-sm font-medium text-[var(--color-text)]">
-          Title{' '}
-          {mode === 'now' ? <span className="text-[var(--color-text-tertiary)]">(optional)</span> : null}
+          {t('titleLabel')}{' '}
+          {mode === 'now' ? <span className="text-[var(--color-text-tertiary)]">{t('optional')}</span> : null}
         </label>
         <input
           id="title"
@@ -312,7 +311,7 @@ export function CreateSpaceForm({ paidFeatures = false }: CreateSpaceFormProps):
           maxLength={200}
           value={title}
           onChange={(e) => setTitle(e.target.value)}
-          placeholder={mode === 'now' ? 'Leave blank to name it after you' : 'e.g. Weekly Builders Roundup'}
+          placeholder={mode === 'now' ? t('titlePlaceholderNow') : t('titlePlaceholder')}
           className="rounded-md border border-[var(--color-border)] bg-[var(--color-surface)] px-3 py-2 text-sm text-[var(--color-text)] placeholder-[var(--color-text-tertiary)] focus:border-[var(--color-accent-2)] focus:outline-none"
           data-testid="title-input"
         />
@@ -320,13 +319,13 @@ export function CreateSpaceForm({ paidFeatures = false }: CreateSpaceFormProps):
 
       <div className="flex flex-col gap-2">
         <span className="text-sm font-medium text-[var(--color-text)]">
-          Tags <span className="text-[var(--color-text-tertiary)]">(pick up to {MAX_TAGS_PER_SHOW})</span>
+          {t('tagsLabel')} <span className="text-[var(--color-text-tertiary)]">{t('tagsLimit', { max: MAX_TAGS_PER_SHOW })}</span>
         </span>
         <div
           className="flex flex-wrap gap-2"
           data-testid="tag-picker"
           role="group"
-          aria-label="Category tags"
+          aria-label={t('tagsAriaLabel')}
         >
           {YOUTUBE_CATEGORIES.map((tag) => {
             const selected = tags.includes(tag);
@@ -353,13 +352,13 @@ export function CreateSpaceForm({ paidFeatures = false }: CreateSpaceFormProps):
           })}
         </div>
         <p className="text-xs text-[var(--color-text-tertiary)]" data-testid="tag-count">
-          {tags.length}/{MAX_TAGS_PER_SHOW} selected
+          {t('tagsSelected', { count: tags.length, max: MAX_TAGS_PER_SHOW })}
         </p>
       </div>
 
       <div className="flex flex-col gap-2">
-        <span className="text-sm font-medium text-[var(--color-text)]">When</span>
-        <div className="flex flex-col gap-2" role="radiogroup" aria-label="When" data-testid="mode-picker">
+        <span className="text-sm font-medium text-[var(--color-text)]">{t('whenLabel')}</span>
+        <div className="flex flex-col gap-2" role="radiogroup" aria-label={t('whenLabel')} data-testid="mode-picker">
           {MODE_OPTIONS.map((opt) => {
             const selected = mode === opt.value;
             const optionLocked = opt.value === 'schedule' && !paidFeatures;
@@ -391,7 +390,7 @@ export function CreateSpaceForm({ paidFeatures = false }: CreateSpaceFormProps):
         </div>
         {scheduleLockedNote ? (
           <p role="status" className="text-xs text-[var(--color-text-secondary)]" data-testid="schedule-locked-note">
-            {SCHEDULE_LOCKED_MESSAGE}
+            {t('scheduleLockedMessage')}
           </p>
         ) : null}
       </div>
@@ -402,7 +401,7 @@ export function CreateSpaceForm({ paidFeatures = false }: CreateSpaceFormProps):
             htmlFor="scheduleInput"
             className="text-sm font-medium text-[var(--color-text)]"
           >
-            Schedule for later
+            {t('scheduleLater')}
           </label>
           <input
             id="scheduleInput"
@@ -415,7 +414,7 @@ export function CreateSpaceForm({ paidFeatures = false }: CreateSpaceFormProps):
             data-testid="schedule-input"
           />
           <p className="text-xs text-[var(--color-text-tertiary)]">
-            15-minute increments, up to 30 days in the future.
+            {t('scheduleHint')}
           </p>
         </div>
       ) : null}
@@ -431,8 +430,7 @@ export function CreateSpaceForm({ paidFeatures = false }: CreateSpaceFormProps):
         />
       ) : (
         <p className="text-xs text-[var(--color-text-tertiary)]">
-          A scheduled show is open to everyone; restricting who can join is only available
-          when you start now.
+          {t('scheduledAudienceNote')}
         </p>
       )}
 
@@ -450,7 +448,7 @@ export function CreateSpaceForm({ paidFeatures = false }: CreateSpaceFormProps):
           href="/stations"
           className="inline-flex min-h-touch items-center rounded-md border border-[var(--color-border)] px-4 text-sm hover:bg-[var(--color-ink-muted)]"
         >
-          Cancel
+          {t('cancel')}
         </Link>
         <button
           type="submit"

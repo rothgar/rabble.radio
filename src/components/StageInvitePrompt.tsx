@@ -10,6 +10,7 @@
 
 import { createPortal } from 'react-dom';
 import type { ReactElement } from 'react';
+import { useTranslations } from 'next-intl';
 import { Button } from '@/components/ui/Button';
 
 export interface StageInvitePromptProps {
@@ -23,6 +24,7 @@ export function StageInvitePrompt({
   onAccept,
   onDecline,
 }: StageInvitePromptProps): ReactElement {
+  const t = useTranslations('StageInvitePrompt');
   return createPortal(
     <div
       className="fixed inset-0 z-50 flex items-end justify-center bg-[var(--color-scrim)] p-4 sm:items-center"
@@ -38,10 +40,10 @@ export function StageInvitePrompt({
       >
         <div>
           <p id="stage-invite-title" className="text-title font-semibold text-[var(--color-text)]">
-            {hostName} invited you to the stage
+            {t('title', { hostName })}
           </p>
           <p className="mt-1 text-caption text-[var(--color-text-secondary)]">
-            Join as a speaker, muted until you choose to unmute.
+            {t('body')}
           </p>
         </div>
         <div className="flex gap-2">
@@ -51,7 +53,7 @@ export function StageInvitePrompt({
             onClick={onAccept}
             data-testid="stage-invite-accept"
           >
-            Join stage
+            {t('accept')}
           </Button>
           <Button
             variant="secondary"
@@ -59,7 +61,7 @@ export function StageInvitePrompt({
             onClick={onDecline}
             data-testid="stage-invite-decline"
           >
-            Not now
+            {t('decline')}
           </Button>
         </div>
       </div>

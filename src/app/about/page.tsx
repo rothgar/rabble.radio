@@ -8,6 +8,7 @@
 
 import type { Metadata } from 'next';
 import type { ReactElement } from 'react';
+import { useTranslations } from 'next-intl';
 import { SiteHeader } from '@/components/SiteHeaderServer';
 import { Footer } from '@/components/Footer';
 import { FeedbackButton } from '@/components/FeedbackButton';
@@ -23,41 +24,32 @@ export const metadata: Metadata = {
 };
 
 export default function AboutPage(): ReactElement {
+  const t = useTranslations('AboutPage');
   return (
     <div className="flex min-h-screen flex-col">
       <SiteHeader />
       <PageLayout className="max-w-xl">
         <header className="flex flex-col gap-2">
-          <h1 className="text-display">About</h1>
-          <p className="text-body text-[var(--color-text-secondary)]">
-            Rabble Radio is live audio shows: sign in with your account, and
-            listen to anyone on air right now — no account needed to tune in.
-          </p>
+          <h1 className="text-display">{t('title')}</h1>
+          <p className="text-body text-[var(--color-text-secondary)]">{t('intro')}</p>
         </header>
 
         <Card data-testid="about-how-it-works">
           <div className="flex flex-col gap-2">
-            <h2 className="text-heading">How it works</h2>
+            <h2 className="text-heading">{t('howItWorksTitle')}</h2>
             <p className="text-body text-[var(--color-text-secondary)]">
-              A <strong>host</strong> is an account that creates a{' '}
-              <strong>station</strong> — the durable place a show comes back
-              to, like a radio station&apos;s call sign. A <strong>show</strong>{' '}
-              is one live run of that station: the host and anyone they bring
-              on stage, talking live, with everyone else listening in.
+              {t.rich('howItWorks', {
+                strong: (chunks) => <strong>{chunks}</strong>,
+              })}
             </p>
           </div>
         </Card>
 
         <Card data-testid="about-justin">
           <div className="flex flex-col gap-2">
-            <h2 className="text-heading">Who&apos;s behind it</h2>
+            <h2 className="text-heading">{t('whoBehindTitle')}</h2>
             <p className="text-body text-[var(--color-text-secondary)]">
-              Justin serves as Field CTO at Sidero Labs and hosts the Fork
-              Around and Find Out podcast. He has been called the Steven
-              Spielberg of Cloud Native and the Bill Nye of tech. His career
-              includes contributions to Oscar-winning films, the Disney+
-              streaming platform, and Amazon EKS. In his free time, Justin
-              enjoys building modern-retro computers and watching Moana.
+              {t('whoBehindBio')}
             </p>
             <a
               href="https://justingarrison.com"
@@ -66,7 +58,7 @@ export default function AboutPage(): ReactElement {
               className="inline-flex min-h-touch w-fit items-center text-[var(--color-accent-2-700)] hover:underline"
               data-testid="about-justin-link"
             >
-              JustinGarrison.com
+              {t('justinLink')}
             </a>
             <a
               href="https://ko-fi.com/jgarr"
@@ -75,16 +67,16 @@ export default function AboutPage(): ReactElement {
               className="inline-flex min-h-touch w-fit items-center text-[var(--color-accent-2-700)] hover:underline"
               data-testid="about-kofi-link"
             >
-              Support on Ko-fi
+              {t('kofiLink')}
             </a>
           </div>
         </Card>
 
         <Card data-testid="about-contact">
           <div className="flex flex-col gap-3">
-            <h2 className="text-heading">Get in touch</h2>
+            <h2 className="text-heading">{t('contactTitle')}</h2>
             <p className="text-body text-[var(--color-text-secondary)]">
-              Questions or support: email{' '}
+              {t('contactLead')}
               <a
                 href={`mailto:${SUPPORT_EMAIL}`}
                 className="text-[var(--color-accent-2-700)] hover:underline"
@@ -92,7 +84,7 @@ export default function AboutPage(): ReactElement {
               >
                 {SUPPORT_EMAIL}
               </a>
-              . Found a bug or have an idea? Send it straight from here.
+              {t('contactTail')}
             </p>
             <FeedbackButton variant="text" className="w-fit" />
           </div>

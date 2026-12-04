@@ -10,6 +10,7 @@
 import { useCallback, useEffect, useRef, useState, type ReactElement } from 'react';
 import { createPortal } from 'react-dom';
 import { ChatCircleDots, X } from '@phosphor-icons/react';
+import { useTranslations } from 'next-intl';
 import { Button } from '@/components/ui';
 import { collectDiagnostics } from '@/lib/diagnostics';
 
@@ -21,10 +22,10 @@ export interface FeedbackButtonProps {
   className?: string;
 }
 
-const CATEGORIES: Array<{ value: 'problem' | 'idea' | 'other'; label: string }> = [
-  { value: 'problem', label: 'Something is broken' },
-  { value: 'idea', label: 'Suggestion' },
-  { value: 'other', label: 'Other' },
+const CATEGORIES: Array<{ value: 'problem' | 'idea' | 'other'; labelKey: string }> = [
+  { value: 'problem', labelKey: 'categoryProblem' },
+  { value: 'idea', labelKey: 'categorySuggestion' },
+  { value: 'other', labelKey: 'categoryOther' },
 ];
 
 export function FeedbackButton({
@@ -32,6 +33,7 @@ export function FeedbackButton({
   spaceId = null,
   className = '',
 }: FeedbackButtonProps): ReactElement {
+  const t = useTranslations('FeedbackButton');
   const [open, setOpen] = useState(false);
   const [message, setMessage] = useState('');
   const [category, setCategory] = useState<'problem' | 'idea' | 'other'>('problem');
@@ -64,7 +66,7 @@ export function FeedbackButton({
     if (busy) return;
     const trimmed = message.trim();
     if (!trimmed) {
-      setError('Tell us what happened first.');
+      setError(t('errorTellUsFirst'));
       return;
     }
     setBusy(true);
@@ -86,16 +88,16 @@ export function FeedbackButton({
       });
       if (!res.ok) {
         const body = (await res.json().catch(() => ({}))) as { message?: string; error?: string };
-        setError(body.message || body.error || `Could not send (HTTP ${res.status}).`);
+        setError(body.message || body.error || t('couldNotSendHttp', { status: res.status }));
         return;
       }
       setSent(true);
     } catch (err) {
-      setError(err instanceof Error ? err.message : 'Could not send your report.');
+      setError(err instanceof Error ? err.message : t('couldNotSendReport'));
     } finally {
       setBusy(false);
     }
-  }, [busy, category, message, spaceId]);
+  }, [busy, category, message, spaceId, t]);
 
   return (
     <>
@@ -103,8 +105,8 @@ export function FeedbackButton({
         <button
           type="button"
           onClick={() => setOpen(true)}
-          aria-label="Report a problem"
-          title="Report a problem"
+          aria-label={t('reportProblem')}
+          title={t('reportProblem')}
           className={
             'inline-flex h-11 w-11 items-center justify-center rounded-full border border-[var(--color-border-strong)] bg-[var(--color-surface)] text-[var(--color-text-secondary)] transition hover:text-[var(--color-text)] ' +
             className
@@ -122,7 +124,7 @@ export function FeedbackButton({
           onClick={() => setOpen(true)}
           data-testid="feedback-button"
         >
-          Feedback
+          {t('feedback')}
         </Button>
       )}
 
@@ -152,19 +154,18 @@ export function FeedbackButton({
                       id="feedback-title"
                       className="text-title font-semibold text-[var(--color-text)]"
                     >
-                      {sent ? 'Thanks, got it' : 'Report a problem'}
+                      {sent ? t('thanksGotIt') : t('reportProblem')}
                     </h2>
                     {!sent ? (
                       <p className="mt-1 text-caption text-[var(--color-text-secondary)]">
-                        What went wrong? We attach your page, browser, connection, and room state so
-                        we can reproduce it. No audio is recorded.
+                        {t('whatWentWrong')}
                       </p>
                     ) : null}
                   </div>
                   <button
                     type="button"
                     onClick={close}
-                    aria-label="Close"
+                    aria-label={t('close')}
                     className="inline-flex h-9 w-9 shrink-0 items-center justify-center rounded-full text-[var(--color-text-secondary)] hover:text-[var(--color-text)]"
                     data-testid="feedback-close"
                   >
@@ -177,13 +178,12 @@ export function FeedbackButton({
                     className="text-body text-[var(--color-text-secondary)]"
                     data-testid="feedback-sent"
                   >
-                    Your report was saved with the details we captured. Thanks for helping make
-                    Rabble better.
+                    {t('savedMsg')}
                   </p>
                 ) : (
                   <>
                     <label className="flex flex-col gap-1 text-caption text-[var(--color-text-secondary)]">
-                      Category
+                      {t('categoryLabel')}
                       <select
                         value={category}
                         onChange={(e) => setCategory(e.target.value as 'problem' | 'idea' | 'other')}
@@ -192,19 +192,19 @@ export function FeedbackButton({
                       >
                         {CATEGORIES.map((c) => (
                           <option key={c.value} value={c.value}>
-                            {c.label}
+                            {t(c.labelKey)}
                           </option>
                         ))}
                       </select>
                     </label>
                     <label className="flex flex-col gap-1 text-caption text-[var(--color-text-secondary)]">
-                      Details
+                      {t('detailsLabel')}
                       <textarea
                         ref={textareaRef}
                         value={message}
                         onChange={(e) => setMessage(e.target.value.slice(0, 4000))}
                         rows={5}
-                        placeholder="What did you expect, and what happened instead?"
+                        placeholder={t('placeholder')}
                         className="rounded-sm border border-[var(--color-border-strong)] bg-[var(--color-bg)] px-3 py-2 text-body text-[var(--color-text)]"
                         data-testid="feedback-message"
                       />
@@ -220,7 +220,7 @@ export function FeedbackButton({
                     ) : null}
                     <div className="flex justify-end gap-2">
                       <Button type="button" variant="ghost" size="md" onClick={close}>
-                        Cancel
+                        {t('cancel')}
                       </Button>
                       <Button
                         type="button"
@@ -231,7 +231,7 @@ export function FeedbackButton({
                         }}
                         data-testid="feedback-send"
                       >
-                        {busy ? 'Sending…' : 'Send report'}
+                        {busy ? t('sending') : t('sendReport')}
                       </Button>
                     </div>
                   </>

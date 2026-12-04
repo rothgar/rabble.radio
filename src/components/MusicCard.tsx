@@ -18,6 +18,7 @@
 // link, say) a Play control is offered on the tile instead.
 
 import { useCallback, useEffect, useMemo, useRef, useState, type ReactElement } from 'react';
+import { useTranslations } from 'next-intl';
 import { Brain, Martini, MusicNotes, Play, Sparkle, SpeakerSimpleSlash, VinylRecord } from '@phosphor-icons/react';
 import { attribution, getMood, guestName, MOODS, musicUrl, playlistFor } from '@/lib/music';
 
@@ -46,6 +47,7 @@ export interface MusicCardProps {
 }
 
 export function MusicCard({ spaceId, moodId, active, isHost, onMoodChange, isLive = false }: MusicCardProps): ReactElement {
+  const t = useTranslations('MusicCard');
   const mood = getMood(moodId);
   const playlist = useMemo(() => (mood ? playlistFor(mood, spaceId) : []), [mood, spaceId]);
   const audioRef = useRef<HTMLAudioElement | null>(null);
@@ -117,12 +119,12 @@ export function MusicCard({ spaceId, moodId, active, isHost, onMoodChange, isLiv
         await onMoodChange(id);
         setMenuOpen(false);
       } catch (err) {
-        setError(err instanceof Error ? err.message : 'Could not save the music mood.');
+        setError(err instanceof Error ? err.message : t('saveError'));
       } finally {
         setSaving(false);
       }
     },
-    [onMoodChange, saving]
+    [onMoodChange, saving, t]
   );
 
   const toggleMenu = useCallback(
@@ -153,7 +155,7 @@ export function MusicCard({ spaceId, moodId, active, isHost, onMoodChange, isLiv
           type="button"
           onClick={toggleMenu}
           className="cursor-pointer appearance-none rounded-full focus:outline-none focus-visible:ring-2 focus-visible:ring-[var(--color-accent)]"
-          aria-label="Music actions"
+          aria-label={t('musicActions')}
           aria-expanded={menuOpen}
           data-testid="music-menu-trigger"
         >
@@ -164,7 +166,7 @@ export function MusicCard({ spaceId, moodId, active, isHost, onMoodChange, isLiv
           type="button"
           onClick={resume}
           className="cursor-pointer appearance-none rounded-full focus:outline-none focus-visible:ring-2 focus-visible:ring-[var(--color-accent)]"
-          aria-label="Play music"
+          aria-label={t('playMusic')}
           data-testid="music-card-play"
         >
           {avatarInner}
@@ -207,16 +209,16 @@ export function MusicCard({ spaceId, moodId, active, isHost, onMoodChange, isLiv
         {avatar}
         <div className="flex w-full min-w-0 max-w-full flex-col text-center">
           <span className="truncate text-sm font-medium text-[var(--color-text)]" data-testid="music-name">
-            {track ? guestName(track) : 'Music'}
+            {track ? guestName(track) : t('music')}
           </span>
           <span className="truncate text-xs text-[var(--color-text-secondary)]" data-testid="music-mood-label">
-            {mood ? mood.label : 'No music'}
+            {mood ? t(`moodLabel.${mood.id}`) : t('noMusic')}
           </span>
         </div>
       </div>
       {track && mood ? (
         <p className="text-center text-caption text-[var(--color-text-tertiary)]" data-testid="music-track">
-          {playing ? 'Now playing' : 'Next up'} —{' '}
+          {playing ? t('nowPlaying') : t('nextUp')} —{' '}
           <a
             href={track.licenseUrl}
             target="_blank"
@@ -236,9 +238,7 @@ export function MusicCard({ spaceId, moodId, active, isHost, onMoodChange, isLiv
           data-testid="music-menu-panel"
         >
           <p className="px-2 pb-1 text-xs text-[var(--color-text-tertiary)]">
-            {isLive
-              ? 'Plays for everyone in the room. It is not recorded.'
-              : 'Plays for everyone waiting in the room until you go on air. It is not recorded.'}
+            {isLive ? t('liveHelper') : t('preShowHelper')}
           </p>
           {MOODS.map((m) => {
             const selected = m.id === mood?.id;
@@ -256,7 +256,7 @@ export function MusicCard({ spaceId, moodId, active, isHost, onMoodChange, isLiv
                 }
                 data-testid={`music-mood-${m.id}`}
               >
-                {m.label}
+                {t(`moodLabel.${m.id}`)}
               </button>
             );
           })}
@@ -268,7 +268,7 @@ export function MusicCard({ spaceId, moodId, active, isHost, onMoodChange, isLiv
               className="w-full rounded-md px-2 py-1.5 text-left text-[var(--color-warning-text)] hover:bg-[var(--color-ink-muted)] disabled:opacity-50"
               data-testid="music-mood-remove"
             >
-              Remove from stage
+              {t('removeFromStage')}
             </button>
           ) : null}
           {error ? (
@@ -286,7 +286,7 @@ export function MusicCard({ spaceId, moodId, active, isHost, onMoodChange, isLiv
                 onClick={(e) => e.stopPropagation()}
                 className="underline-offset-2 hover:underline"
               >
-                licence
+                {t('licence')}
               </a>
             </p>
           ) : null}

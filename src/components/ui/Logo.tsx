@@ -1,4 +1,5 @@
 import type { ReactElement } from 'react';
+import { useTranslations } from 'next-intl';
 import { MONOGRAM_LETTER_PATH, MONOGRAM_VIEW_BOX, MONOGRAM_WAVE_ARCS, MONOGRAM_WAVE_DOT } from '@/lib/brand-mark';
 import type { SignalMotion } from './SignalMark';
 
@@ -69,11 +70,12 @@ interface WordmarkProps {
 
 /** Monogram plus the lower-case "rabble radio" wordmark in the display face. */
 export function Wordmark({ className = '', compact = false, motion, playKey }: WordmarkProps): ReactElement {
+  const t = useTranslations('Logo');
   return (
     <span className={`inline-flex items-center gap-2 text-[var(--color-text)] ${className}`}>
       <Monogram className="h-10 w-10 shrink-0" motion={motion} playKey={playKey} />
       <span className={`font-display text-heading leading-none ${compact ? 'sr-only sm:not-sr-only' : ''}`}>
-        rabble radio
+        {t('wordmark')}
       </span>
     </span>
   );

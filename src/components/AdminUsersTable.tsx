@@ -2,6 +2,7 @@
 
 import { useMemo, useState } from 'react';
 import type { ReactElement } from 'react';
+import { useTranslations } from 'next-intl';
 import { Card } from '@/components/ui';
 import { AdminUserActions } from '@/components/AdminUserActions';
 import { formatUtcDateTime } from '@/lib/format';
@@ -38,13 +39,13 @@ export interface AdminUserStatsView {
 
 type SortKey = 'createdAt' | 'hoursHosted' | 'hoursGuested' | 'hoursListened' | 'showsHosted' | 'lastActiveAt';
 
-const COLUMNS: { key: SortKey; label: string }[] = [
-  { key: 'hoursHosted', label: 'Hours hosted' },
-  { key: 'hoursGuested', label: 'Hours on stage (guest)' },
-  { key: 'hoursListened', label: 'Hours listened' },
-  { key: 'showsHosted', label: 'Shows hosted' },
-  { key: 'lastActiveAt', label: 'Last active' },
-  { key: 'createdAt', label: 'Joined' },
+const COLUMNS: { key: SortKey; labelKey: string }[] = [
+  { key: 'hoursHosted', labelKey: 'hoursHosted' },
+  { key: 'hoursGuested', labelKey: 'hoursGuested' },
+  { key: 'hoursListened', labelKey: 'hoursListened' },
+  { key: 'showsHosted', labelKey: 'showsHosted' },
+  { key: 'lastActiveAt', labelKey: 'lastActiveCol' },
+  { key: 'createdAt', labelKey: 'joinedCol' },
 ];
 
 function hours(n: number): string {
@@ -68,6 +69,7 @@ export interface AdminUsersTableProps {
 }
 
 export function AdminUsersTable({ users }: AdminUsersTableProps): ReactElement {
+  const t = useTranslations('AdminUsersTable');
   const [sortKey, setSortKey] = useState<SortKey>('createdAt');
   const [sortDir, setSortDir] = useState<'asc' | 'desc'>('desc');
 
@@ -95,8 +97,8 @@ export function AdminUsersTable({ users }: AdminUsersTableProps): ReactElement {
         <table className="w-full text-left text-body" data-testid="admin-users-table">
           <thead>
             <tr className="border-b border-[var(--color-divider)] text-caption text-[var(--color-text-secondary)]">
-              <th className="py-2 pr-2 font-semibold">User</th>
-              <th className="py-2 pr-2 font-semibold">Plan</th>
+              <th className="py-2 pr-2 font-semibold">{t('user')}</th>
+              <th className="py-2 pr-2 font-semibold">{t('plan')}</th>
               {COLUMNS.map((col) => (
                 <th
                   key={col.key}
@@ -109,12 +111,12 @@ export function AdminUsersTable({ users }: AdminUsersTableProps): ReactElement {
                     onClick={() => onSort(col.key)}
                     data-testid={`admin-users-sort-${col.key}`}
                   >
-                    {col.label}
+                    {t(col.labelKey)}
                     {sortKey === col.key ? <span aria-hidden>{sortDir === 'asc' ? ' ↑' : ' ↓'}</span> : null}
                   </button>
                 </th>
               ))}
-              <th className="py-2 font-semibold">Actions</th>
+              <th className="py-2 font-semibold">{t('actions')}</th>
             </tr>
           </thead>
           <tbody>
@@ -131,7 +133,7 @@ export function AdminUsersTable({ users }: AdminUsersTableProps): ReactElement {
                     </span>
                     {u.bannedAt ? (
                       <span className="w-fit rounded-full bg-[var(--color-error-muted)] px-2 py-0.5 text-caption font-semibold text-[var(--color-error-text)]">
-                        banned
+                        {t('banned')}
                       </span>
                     ) : null}
                   </div>
@@ -143,7 +145,7 @@ export function AdminUsersTable({ users }: AdminUsersTableProps): ReactElement {
                 <td className="py-2 pr-2">{hours(u.hoursGuested)}</td>
                 <td className="py-2 pr-2">{hours(u.hoursListened)}</td>
                 <td className="py-2 pr-2">{u.showsHosted}</td>
-                <td className="py-2 pr-2">{u.lastActiveAt ? formatUtcDateTime(new Date(u.lastActiveAt)) : 'never'}</td>
+                <td className="py-2 pr-2">{u.lastActiveAt ? formatUtcDateTime(new Date(u.lastActiveAt)) : t('never')}</td>
                 <td className="py-2 pr-2">{formatUtcDateTime(new Date(u.createdAt))}</td>
                 <td className="py-2">
                   <AdminUserActions
@@ -178,7 +180,7 @@ export function AdminUsersTable({ users }: AdminUsersTableProps): ReactElement {
                   </span>
                   {u.bannedAt ? (
                     <span className="rounded-full bg-[var(--color-error-muted)] px-2 py-0.5 text-caption font-semibold text-[var(--color-error-text)]">
-                      banned
+                      {t('banned')}
                     </span>
                   ) : null}
                 </div>
@@ -187,31 +189,35 @@ export function AdminUsersTable({ users }: AdminUsersTableProps): ReactElement {
                   {planLabel(u.plan, u.planSource)}
                 </span>
                 <span className="text-caption text-[var(--color-text-secondary)]">
-                  joined {formatUtcDateTime(new Date(u.createdAt))}
+                  {t('joinedDate', { date: formatUtcDateTime(new Date(u.createdAt)) })}
                 </span>
                 {u.bannedAt && u.banReason ? (
-                  <span className="text-caption text-[var(--color-text-secondary)]">reason: {u.banReason}</span>
+                  <span className="text-caption text-[var(--color-text-secondary)]">
+                    {t('banReasonLabel', { reason: u.banReason })}
+                  </span>
                 ) : null}
                 <dl className="grid grid-cols-2 gap-x-3 gap-y-0.5 text-caption text-[var(--color-text-secondary)]">
                   <div className="flex justify-between gap-2">
-                    <dt>Hosted</dt>
+                    <dt>{t('hosted')}</dt>
                     <dd>{hours(u.hoursHosted)}</dd>
                   </div>
                   <div className="flex justify-between gap-2">
-                    <dt>On stage</dt>
+                    <dt>{t('onStage')}</dt>
                     <dd>{hours(u.hoursGuested)}</dd>
                   </div>
                   <div className="flex justify-between gap-2">
-                    <dt>Listened</dt>
+                    <dt>{t('listened')}</dt>
                     <dd>{hours(u.hoursListened)}</dd>
                   </div>
                   <div className="flex justify-between gap-2">
-                    <dt>Shows hosted</dt>
+                    <dt>{t('showsHosted')}</dt>
                     <dd>{u.showsHosted}</dd>
                   </div>
                 </dl>
                 <span className="text-caption text-[var(--color-text-tertiary)]">
-                  last active {u.lastActiveAt ? formatUtcDateTime(new Date(u.lastActiveAt)) : 'never'}
+                  {t('lastActiveValue', {
+                    value: u.lastActiveAt ? formatUtcDateTime(new Date(u.lastActiveAt)) : t('never'),
+                  })}
                 </span>
               </div>
               <AdminUserActions

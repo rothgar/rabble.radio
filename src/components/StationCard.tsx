@@ -1,4 +1,5 @@
 import type { ReactElement } from 'react';
+import { useTranslations } from 'next-intl';
 import type { PublicHost, PublicSpace } from '@/types';
 import { Card } from '@/components/ui';
 
@@ -27,6 +28,7 @@ function HostAvatar({ host }: { host: PublicHost }): ReactElement {
 }
 
 export function StationCard({ tag, shows }: StationCardProps): ReactElement {
+  const t = useTranslations('StationCard');
   const count = shows.length;
   const hosts = Array.from(
     new Map(shows.map((s) => [s.host.did, s.host])).values()
@@ -49,7 +51,7 @@ export function StationCard({ tag, shows }: StationCardProps): ReactElement {
             className="shrink-0 rounded-full bg-[var(--color-surface-raised)] px-2 py-0.5 text-label text-[var(--color-text-secondary)]"
             data-testid="station-count"
           >
-            {count} {count === 1 ? 'show' : 'shows'}
+            {t('showsCount', { count: count })}
           </span>
         </div>
         <div className="flex items-center gap-2" data-testid="station-hosts">
@@ -66,9 +68,11 @@ export function StationCard({ tag, shows }: StationCardProps): ReactElement {
           {hosts.length > 0 ? (
             <span className="ml-auto text-label text-[var(--color-text-tertiary)]">
               {listening > 0 ? (
-                <span data-testid="station-card-listeners">{listening} listening · </span>
+                <span data-testid="station-card-listeners">
+                  {t('listenersCount', { count: listening })} ·{' '}
+                </span>
               ) : null}
-              {hosts.length} {hosts.length === 1 ? 'host' : 'hosts'}
+              {t('hostsCount', { count: hosts.length })}
             </span>
           ) : null}
         </div>

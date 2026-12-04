@@ -8,7 +8,9 @@
 
 import type { ReactElement } from 'react';
 import Link from 'next/link';
+import { useLocale, useTranslations } from 'next-intl';
 import type { PublicSpace } from '@/types';
+import { formatLocalDateTime } from '@/lib/format';
 import { TagChip } from '@/components/TagChip';
 import { SupporterBadge } from '@/components/SupporterBadge';
 
@@ -49,8 +51,20 @@ export function actionFor(space: PublicSpace): { label: string; href: string; ki
 }
 
 export function ShowListCard({ space, rank }: ShowListCardProps): ReactElement {
+  const t = useTranslations('ShowListCard');
+  const locale = useLocale();
   const hostName = space.host.displayName?.trim() || `@${space.host.handle}`;
   const action = actionFor(space);
+  const actionLabel =
+    action.kind === 'listen'
+      ? t('listen')
+      : action.kind === 'replay'
+        ? t('replay')
+        : action.kind === 'join'
+          ? t('join')
+          : space.reminded
+            ? t('notifyingYou')
+            : t('notifyMe');
   const inRoom = space.followedInRoom ?? [];
   const actionClass =
     action.kind === 'listen'
@@ -86,15 +100,15 @@ export function ShowListCard({ space, rank }: ShowListCardProps): ReactElement {
           </Link>
           {space.isLive ? (
             <span className="inline-flex items-center gap-1 rounded-full bg-[var(--color-live-muted)] px-2 py-0.5 text-[10px] font-bold uppercase tracking-wide text-[var(--color-live-text)]">
-              <span className="h-1.5 w-1.5 rounded-full bg-[var(--color-live)]" aria-hidden /> On air
+              <span className="h-1.5 w-1.5 rounded-full bg-[var(--color-live)]" aria-hidden /> {t('onAir')}
             </span>
           ) : space.replay ? (
             <span className="rounded-full bg-[var(--color-highlight-muted)] px-2 py-0.5 text-[10px] font-bold uppercase tracking-wide text-[var(--color-accent-2-700)]">
-              Replay
+              {t('replay')}
             </span>
           ) : space.status === 'scheduled' ? (
             <span className="rounded-full bg-[var(--color-surface-raised)] px-2 py-0.5 text-[10px] font-bold uppercase tracking-wide text-[var(--color-text-secondary)]">
-              Scheduled
+              {t('scheduled')}
             </span>
           ) : null}
           {space.hostFollowed ? (
@@ -102,7 +116,7 @@ export function ShowListCard({ space, rank }: ShowListCardProps): ReactElement {
               className="rounded-full bg-[var(--color-surface-raised)] px-2 py-0.5 text-[10px] font-semibold text-[var(--color-text-secondary)]"
               data-testid="show-list-following"
             >
-              You follow the host
+              {t('followingHost')}
             </span>
           ) : null}
           {space.host.isSupporter ? <SupporterBadge /> : null}
@@ -110,16 +124,16 @@ export function ShowListCard({ space, rank }: ShowListCardProps): ReactElement {
         <p className="truncate text-caption text-[var(--color-text-secondary)]">
           {hostName}
           {space.status === 'scheduled' && space.scheduledAt
-            ? ` · starts ${new Date(space.scheduledAt).toLocaleString()}`
+            ? ` · ${t('startsAt', { date: formatLocalDateTime(space.scheduledAt, locale) })}`
             : (space.audienceCount ?? 0) > 0 || (space.hostsCount ?? 0) > 0
-              ? ` · ${space.audienceCount ?? 0} audience · ${space.hostsCount ?? 0} host${(space.hostsCount ?? 0) === 1 ? '' : 's'}`
+              ? ` · ${t('audienceCount', { count: space.audienceCount ?? 0 })} · ${t('hostsCount', { count: space.hostsCount ?? 0 })}`
               : ''}
         </p>
         {space.isLive && (space.tags.length > 0 || (space.shareCount ?? 0) > 0) ? (
           <div className="mt-1 flex flex-wrap items-center gap-1.5" data-testid="show-list-live-meta">
             {(space.shareCount ?? 0) > 0 ? (
-              <span className="text-caption text-[var(--color-text-secondary)]" title="Shares">
-                🔗 {space.shareCount} share{space.shareCount === 1 ? '' : 's'}
+              <span className="text-caption text-[var(--color-text-secondary)]" title={t('sharesTitle')}>
+                🔗 {t('shares', { count: space.shareCount ?? 0 })}
               </span>
             ) : null}
             {space.tags.map((t) => (
@@ -136,8 +150,11 @@ export function ShowListCard({ space, rank }: ShowListCardProps): ReactElement {
             </span>
             <span className="truncate">
               {inRoom.length === 1
-                ? `${inRoom[0].displayName ?? '@' + inRoom[0].handle} is in the room`
-                : `${inRoom[0].displayName ?? '@' + inRoom[0].handle} and ${inRoom.length - 1} more you follow are in the room`}
+                ? t('inRoomOne', { name: inRoom[0].displayName ?? '@' + inRoom[0].handle })
+                : t('inRoomMany', {
+                    name: inRoom[0].displayName ?? '@' + inRoom[0].handle,
+                    count: inRoom.length - 1,
+                  })}
             </span>
           </p>
         ) : null}
@@ -147,7 +164,7 @@ export function ShowListCard({ space, rank }: ShowListCardProps): ReactElement {
         className={`inline-flex min-h-touch shrink-0 items-center justify-center rounded-[var(--radius-md)] px-4 text-sm font-semibold ${actionClass}`}
         data-testid="show-list-action"
       >
-        {action.label}
+        {actionLabel}
       </Link>
     </article>
   );

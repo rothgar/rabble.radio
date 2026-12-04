@@ -11,6 +11,7 @@ import { useEffect, useRef, useState, type ChangeEvent, type ReactElement } from
 import { MagnifyingGlass, X } from '@phosphor-icons/react';
 import type { PublicSpace } from '@/types';
 import { ShowListCard } from '@/components/ShowListCard';
+import { useTranslations } from 'next-intl';
 
 export const SEARCH_DEBOUNCE_MS = 250;
 
@@ -19,6 +20,7 @@ interface SearchResponse {
 }
 
 export function SearchBox(): ReactElement {
+  const t = useTranslations('SearchBox');
   const [query, setQuery] = useState('');
   const [results, setResults] = useState<PublicSpace[] | null>(null);
   const [loading, setLoading] = useState(false);
@@ -75,8 +77,8 @@ export function SearchBox(): ReactElement {
           type="text"
           value={query}
           onChange={onChange}
-          placeholder="Search shows, topics, hosts…"
-          aria-label="Search shows, topics, and hosts"
+          placeholder={t('searchPlaceholder')}
+          aria-label={t('searchLabel')}
           data-testid="home-search-input"
           className="h-11 w-full rounded-sm border border-[var(--color-border-strong)] bg-[var(--color-bg)] py-2 pl-10 pr-11 text-body text-[var(--color-text)] placeholder-[var(--color-text-tertiary)] focus:border-[var(--color-accent)] focus:outline-none focus:ring-1 focus:ring-[var(--color-accent)]"
         />
@@ -84,7 +86,7 @@ export function SearchBox(): ReactElement {
           <button
             type="button"
             onClick={clear}
-            aria-label="Clear search"
+            aria-label={t('clearSearch')}
             data-testid="home-search-clear"
             className="absolute right-0 top-1/2 inline-flex min-h-touch min-w-touch -translate-y-1/2 items-center justify-center rounded-sm text-[var(--color-text-tertiary)] hover:text-[var(--color-text)] focus:outline-none focus-visible:ring-2 focus-visible:ring-[var(--color-accent)]"
           >
@@ -96,13 +98,13 @@ export function SearchBox(): ReactElement {
       {trimmed ? (
         <div className="flex flex-col gap-2" data-testid="home-search-results">
           {loading && results === null ? (
-            <p className="text-label text-[var(--color-text-secondary)]">Searching…</p>
+            <p className="text-label text-[var(--color-text-secondary)]">{t('searching')}</p>
           ) : (results ?? []).length === 0 ? (
             <p
               className="rounded-lg border border-dashed border-[var(--color-border-strong)] p-4 text-body text-[var(--color-text-secondary)]"
               data-testid="home-search-empty"
             >
-              No shows, topics, or hosts match &ldquo;{trimmed}&rdquo;.
+              {t('noResults', { query: trimmed })}
             </p>
           ) : (
             (results ?? []).map((s) => <ShowListCard key={s.id} space={s} />)

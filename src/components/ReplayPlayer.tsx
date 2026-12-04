@@ -9,7 +9,8 @@
 
 import type { ReactElement } from 'react';
 import type { PublicReplay } from '@/types';
-import { formatSize } from '@/lib/format';
+import { useTranslations, useLocale } from 'next-intl';
+import { formatSize, formatLocalDateTime } from '@/lib/format';
 
 export interface ReplayPlayerProps {
   replay: PublicReplay;
@@ -25,9 +26,14 @@ export function formatDuration(seconds: number | null): string {
 }
 
 export function ReplayPlayer({ replay, title }: ReplayPlayerProps): ReactElement {
+  const t = useTranslations('ReplayPlayer');
+  const locale = useLocale();
   const recorded = new Date(replay.startedAt);
+  const recordedLabel = Number.isNaN(recorded.getTime())
+    ? ''
+    : t('recordedDate', { date: formatLocalDateTime(replay.startedAt, locale) });
   const meta = [
-    Number.isNaN(recorded.getTime()) ? '' : `Recorded ${recorded.toLocaleString()}`,
+    recordedLabel,
     formatDuration(replay.durationSeconds),
     formatSize(replay.sizeBytes),
   ]
@@ -40,11 +46,11 @@ export function ReplayPlayer({ replay, title }: ReplayPlayerProps): ReactElement
     >
       <div className="flex items-center gap-2">
         <span className="inline-flex items-center rounded-full bg-[var(--color-highlight-muted)] px-3 py-1 text-xs font-semibold uppercase tracking-wide text-[var(--color-accent-2-700)]">
-          Replay
+          {t('replayBadge')}
         </span>
-        <span className="text-caption text-[var(--color-text-secondary)]">This show is off air.</span>
+        <span className="text-caption text-[var(--color-text-secondary)]">{t('offAir')}</span>
       </div>
-      <p className="text-body text-[var(--color-text)]">Listen to the recording of {title}.</p>
+      <p className="text-body text-[var(--color-text)]">{t('listenToRecording', { title })}</p>
       {/* eslint-disable-next-line jsx-a11y/media-has-caption */}
       <audio
         controls
@@ -53,8 +59,8 @@ export function ReplayPlayer({ replay, title }: ReplayPlayerProps): ReactElement
         className="w-full"
         data-testid="replay-audio"
       >
-        Your browser cannot play this recording.{' '}
-        <a href={replay.audioUrl}>Download it instead.</a>
+        {t('browserCannotPlay')}{' '}
+        <a href={replay.audioUrl}>{t('downloadInstead')}</a>
       </audio>
       {meta ? (
         <p className="text-caption text-[var(--color-text-tertiary)]" data-testid="replay-meta">

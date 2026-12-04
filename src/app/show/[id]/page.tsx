@@ -24,6 +24,8 @@ import Link from 'next/link';
 import { useParams } from 'next/navigation';
 import { useCallback, useEffect, useState } from 'react';
 import type { ReactElement } from 'react';
+import { useTranslations, useLocale } from 'next-intl';
+import { formatLocalDateTime } from '@/lib/format';
 import { SpacePageClient } from '@/components/SpacePageClient';
 import { ShareButtons } from '@/components/ShareButtons';
 import { SiteHeader } from '@/components/SiteHeader';
@@ -50,7 +52,7 @@ interface PublicRecording {
 }
 
 interface StatusBadgeSpec {
-  label: string;
+  labelKey: 'onAir' | 'scheduled' | 'offAir' | 'ended' | 'expired' | 'upcoming';
   className: string;
 }
 
@@ -61,37 +63,37 @@ function statusBadge(view: {
   switch (view.status) {
     case 'live':
       return {
-        label: 'On air',
+        labelKey: 'onAir',
         className: 'bg-[var(--color-live-muted)] text-[var(--color-live-text)]',
       };
     case 'scheduled':
       return {
-        label: 'Scheduled',
+        labelKey: 'scheduled',
         className: 'bg-[var(--color-accent-muted)] text-[var(--color-accent-2-700)]',
       };
     case 'active':
       return {
-        label: 'Off air',
+        labelKey: 'offAir',
         className: 'bg-[var(--color-success-muted)] text-[var(--color-success-text)]',
       };
     case 'ended':
       return {
-        label: 'Ended',
+        labelKey: 'ended',
         className: 'bg-[var(--color-surface-raised)] text-[var(--color-text-secondary)]',
       };
     case 'expired':
       return {
-        label: 'Expired',
+        labelKey: 'expired',
         className: 'bg-[var(--color-surface)] text-[var(--color-text-tertiary)]',
       };
     default:
       return view.isLive
         ? {
-            label: 'On air',
+            labelKey: 'onAir',
             className: 'bg-[var(--color-live-muted)] text-[var(--color-live-text)]',
           }
         : {
-            label: 'Upcoming',
+            labelKey: 'upcoming',
             className: 'bg-[var(--color-surface-raised)] text-[var(--color-text-secondary)]',
           };
   }
@@ -141,6 +143,8 @@ const BACK_LINK_CLASSES =
 export default function SpacePage(): ReactElement {
   const params = useParams<{ id: string }>();
   const id = typeof params?.id === 'string' ? params.id : '';
+  const t = useTranslations('ShowPage');
+  const locale = useLocale();
 
   const [state, setState] = useState<LoadState>(INITIAL_STATE);
   // True while the user is inside the live room; hides the page chrome so
@@ -185,7 +189,7 @@ export default function SpacePage(): ReactElement {
           space: null,
           user: null,
           recording: null,
-          error: `Failed to load the show (HTTP ${spaceRes.status}).`,
+          error: t('loadErrorHttp', { status: spaceRes.status }),
         });
         return;
       }
@@ -261,11 +265,10 @@ export default function SpacePage(): ReactElement {
         space: null,
         user: null,
         recording: null,
-        error:
-          err instanceof Error ? err.message : 'Failed to load the show.',
+        error: err instanceof Error ? err.message : t('loadError'),
       });
     }
-  }, []);
+  }, [t]);
 
   useEffect(() => {
     void load(id);
@@ -278,7 +281,7 @@ export default function SpacePage(): ReactElement {
         <PageLayout>
           <header className="flex items-center gap-3">
             <Link href="/stations" className={BACK_LINK_CLASSES}>
-              &larr; Stations
+              {t('backToStations')}
             </Link>
           </header>
           <section
@@ -286,7 +289,7 @@ export default function SpacePage(): ReactElement {
             data-testid="space-loading"
           >
             <p className="text-sm text-[var(--color-text-secondary)]">
-              Loading the show&hellip;
+              {t('loadingShow')}
             </p>
           </section>
         </PageLayout>
@@ -302,7 +305,7 @@ export default function SpacePage(): ReactElement {
         <PageLayout>
           <header className="flex items-center gap-3">
             <Link href="/stations" className={BACK_LINK_CLASSES}>
-              &larr; Stations
+              {t('backToStations')}
             </Link>
           </header>
           <section
@@ -310,11 +313,10 @@ export default function SpacePage(): ReactElement {
             data-testid="space-not-found"
           >
             <h1 className="text-2xl font-bold tracking-tight">
-              Show not found
+              {t('showNotFound')}
             </h1>
             <p className="text-sm text-[var(--color-text-secondary)]">
-              We couldn&apos;t find a show with that ID. It may have ended or
-              been removed.
+              {t('showNotFoundDesc')}
             </p>
           </section>
         </PageLayout>
@@ -330,7 +332,7 @@ export default function SpacePage(): ReactElement {
         <PageLayout>
           <header className="flex items-center gap-3">
             <Link href="/stations" className={BACK_LINK_CLASSES}>
-              &larr; Stations
+              {t('backToStations')}
             </Link>
           </header>
           <section
@@ -339,10 +341,10 @@ export default function SpacePage(): ReactElement {
             data-testid="space-error"
           >
             <h1 className="text-2xl font-bold tracking-tight">
-              Something went wrong
+              {t('somethingWentWrong')}
             </h1>
             <p className="text-sm text-[var(--color-live-text)]">
-              {state.error ?? 'Failed to load the show.'}
+              {state.error ?? t('loadError')}
             </p>
             <button
               type="button"
@@ -352,7 +354,7 @@ export default function SpacePage(): ReactElement {
               className="inline-flex min-h-touch items-center self-start rounded-md border border-[var(--color-border-strong)] px-3 py-1.5 text-xs font-medium text-[var(--color-text)] hover:bg-[var(--color-surface-raised)]"
               data-testid="space-retry-button"
             >
-              Retry
+              {t('retry')}
             </button>
           </section>
         </PageLayout>
@@ -371,11 +373,11 @@ export default function SpacePage(): ReactElement {
         <PageLayout>
           <header className="flex items-center gap-3">
             <Link href="/stations" className={BACK_LINK_CLASSES}>
-              &larr; Stations
+              {t('backToStations')}
             </Link>
           </header>
           <section className="rounded-lg border border-[var(--color-border)] bg-[var(--color-surface)] p-6 text-sm text-[var(--color-text-secondary)]">
-            Loading the show&hellip;
+            {t('loadingShow')}
           </section>
         </PageLayout>
         <Footer />
@@ -403,7 +405,7 @@ export default function SpacePage(): ReactElement {
         {inRoom ? null : (
           <header className="flex items-center gap-3">
             <Link href="/stations" className={BACK_LINK_CLASSES}>
-              &larr; Stations
+              {t('backToStations')}
             </Link>
           </header>
         )}
@@ -457,7 +459,7 @@ export default function SpacePage(): ReactElement {
                   className={`shrink-0 rounded-full px-2 py-0.5 text-xs font-medium ${badge.className}`}
                   data-testid="space-status-badge"
                 >
-                  {badge.label}
+                  {t(badge.labelKey)}
                 </span>
               </div>
               {view.status === 'scheduled' && view.scheduledAt ? (
@@ -465,9 +467,9 @@ export default function SpacePage(): ReactElement {
                   className="rounded-md border border-[var(--color-accent)] bg-[var(--color-accent-muted)] px-3 py-2 text-sm text-[var(--color-text-on-ink)]"
                   data-testid="scheduled-info"
                 >
-                  Scheduled for{' '}
+                  {t('scheduledFor')}{' '}
                   <span className="font-medium">
-                    {new Date(view.scheduledAt).toLocaleString()}
+                    {formatLocalDateTime(view.scheduledAt, locale)}
                   </span>
                   .
                 </p>
@@ -479,7 +481,7 @@ export default function SpacePage(): ReactElement {
               data-testid="show-share"
             >
               <p className="text-xs text-[var(--color-text-tertiary)]">
-                Share this show
+                {t('shareThisShow')}
               </p>
               <code
                 className="break-all text-xs text-[var(--color-text)]"

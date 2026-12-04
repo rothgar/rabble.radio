@@ -6,6 +6,8 @@
 
 import { notFound } from 'next/navigation';
 import type { ReactElement } from 'react';
+import { useTranslations } from 'next-intl';
+import { getTranslations } from 'next-intl/server';
 import { getCurrentUser } from '@/lib/session';
 import { isReportAdmin, listReports, type ReportRow } from '@/lib/reports';
 import { formatUtcDateTime } from '@/lib/format';
@@ -15,20 +17,21 @@ import { Card, PageLayout } from '@/components/ui';
 export const dynamic = 'force-dynamic';
 
 function ReportEntry({ row }: { row: ReportRow }): ReactElement {
+  const t = useTranslations('AdminReportsPage');
   return (
     <Card className="flex flex-col gap-3" data-testid={`report-${row.id}`}>
       <div className="flex flex-wrap items-center gap-2 text-caption text-[var(--color-text-secondary)]">
         <span>{formatUtcDateTime(row.createdAt)}</span>
-        <span>space {row.spaceId}</span>
+        <span>{t('spaceLabel', { id: row.spaceId })}</span>
       </div>
       <div className="text-caption text-[var(--color-text-secondary)]">
-        Reported:{' '}
+        {t('reportedLabel')}
         <span className="font-medium text-[var(--color-text)]">
           {row.reportedHandle ? `@${row.reportedHandle}` : row.reportedDid}
         </span>
       </div>
       <div className="text-caption text-[var(--color-text-secondary)]">
-        Reported by:{' '}
+        {t('reportedByLabel')}
         <span className="font-medium text-[var(--color-text)]">
           {row.reporterHandle ? `@${row.reporterHandle}` : row.reporterDid}
         </span>
@@ -41,6 +44,7 @@ function ReportEntry({ row }: { row: ReportRow }): ReactElement {
 }
 
 export default async function AdminReportsPage(): Promise<ReactElement> {
+  const t = await getTranslations('AdminReportsPage');
   const user = await getCurrentUser();
   if (!isReportAdmin(user)) notFound();
   const rows = await listReports(200);
@@ -49,14 +53,12 @@ export default async function AdminReportsPage(): Promise<ReactElement> {
       <SiteHeader />
       <PageLayout>
         <header>
-          <h1 className="text-display font-bold tracking-tight">Reports</h1>
-          <p className="mt-1 text-label text-[var(--color-text-secondary)]">
-            Reports hosts filed against speakers, newest first.
-          </p>
+          <h1 className="text-display font-bold tracking-tight">{t('title')}</h1>
+          <p className="mt-1 text-label text-[var(--color-text-secondary)]">{t('subtitle')}</p>
         </header>
         {rows.length === 0 ? (
           <p className="text-body text-[var(--color-text-secondary)]" data-testid="report-empty">
-            No reports yet.
+            {t('empty')}
           </p>
         ) : (
           <ul className="flex flex-col gap-4" data-testid="report-list">

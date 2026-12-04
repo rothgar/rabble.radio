@@ -3,6 +3,7 @@
 import { Suspense, useState, useSyncExternalStore, type FormEvent } from 'react';
 import type { ReactElement } from 'react';
 import { useSearchParams } from 'next/navigation';
+import { useTranslations } from 'next-intl';
 import { HandleInput } from '@/components/HandleInput';
 import { recallHandle, rememberHandle } from '@/lib/bluesky-typeahead';
 import { Button, Wordmark } from '@/components/ui';
@@ -16,6 +17,7 @@ const SIGNUP_PROVIDERS = [
 const subscribeNever = (): (() => void) => () => {};
 
 function LoginForm(): ReactElement {
+  const t = useTranslations('LoginPage');
   // Prefill from the last attempt on this browser; the server snapshot is
   // empty so hydration matches, then the client snapshot fills it in.
   const remembered = useSyncExternalStore(subscribeNever, () => recallHandle(), () => '');
@@ -41,7 +43,7 @@ function LoginForm(): ReactElement {
     <form onSubmit={onSubmit} className="flex flex-col gap-4">
       <div>
         <label htmlFor="handle" className="mb-1.5 block text-sm font-medium text-[var(--color-text-secondary)]">
-          Handle
+          {t('handleLabel')}
         </label>
         <HandleInput id="handle" value={handle} onChange={setTyped} autoFocus disabled={loading} />
       </div>
@@ -51,13 +53,14 @@ function LoginForm(): ReactElement {
         className="min-h-[44px] rounded-lg bg-[var(--color-accent)] px-4 py-2 text-sm font-medium text-white hover:bg-[var(--color-accent-hover)] disabled:opacity-50"
         data-testid="login-submit"
       >
-        {loading ? 'Redirecting…' : 'Sign in with Bluesky'}
+        {loading ? t('redirecting') : t('signInWithBluesky')}
       </button>
     </form>
   );
 }
 
 export default function LoginPage(): ReactElement {
+  const t = useTranslations('LoginPage');
   return (
     <main className="flex min-h-screen items-center justify-center bg-[var(--color-bg)] px-4">
       <div className="w-full max-w-sm rounded-lg border border-[var(--color-border)] bg-[var(--color-surface)] p-8 shadow-[var(--shadow-md)]">
@@ -65,15 +68,15 @@ export default function LoginPage(): ReactElement {
           <Wordmark />
         </div>
 
-        <h1 className="mb-1 text-xl font-semibold text-[var(--color-text)]">Sign in</h1>
-        <p className="mb-6 text-sm text-[var(--color-text-secondary)]">Enter your handle to continue.</p>
+        <h1 className="mb-1 text-xl font-semibold text-[var(--color-text)]">{t('title')}</h1>
+        <p className="mb-6 text-sm text-[var(--color-text-secondary)]">{t('subtitle')}</p>
 
         <Suspense fallback={<div className="h-24" />}>
           <LoginForm />
         </Suspense>
 
         <div className="mt-6">
-          <p className="mb-3 text-sm text-[var(--color-text-secondary)]">Don&apos;t have an account?</p>
+          <p className="mb-3 text-sm text-[var(--color-text-secondary)]">{t('noAccount')}</p>
           <ul className="flex flex-col gap-2">
             {SIGNUP_PROVIDERS.map((provider) => (
               <li key={provider.name}>
@@ -86,7 +89,7 @@ export default function LoginPage(): ReactElement {
                   fullWidth
                   data-testid={`signup-${provider.name.toLowerCase()}`}
                 >
-                  Create a {provider.name} account
+                  {t('createAccount', { provider: provider.name })}
                 </Button>
               </li>
             ))}

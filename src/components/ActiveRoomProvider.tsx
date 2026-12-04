@@ -25,6 +25,7 @@ import { createPortal } from 'react-dom';
 import { usePathname, useRouter } from 'next/navigation';
 import { RoomContext, RoomAudioRenderer } from '@livekit/components-react';
 import { Room, RoomEvent } from 'livekit-client';
+import { useTranslations } from 'next-intl';
 import type { SignalMotion } from '@/components/ui/SignalMark';
 import { Button } from '@/components/ui';
 import { readMicPreference } from '@/lib/mic-preference';
@@ -196,6 +197,7 @@ export function ActiveRoomProvider({
   // Mirrors `muted` for the visibilitychange handler below, which must not
   // re-subscribe on every mute toggle just to read the current value.
   const mutedRef = useRef(false);
+  const t = useTranslations('ActiveRoomProvider');
 
   const signalEcho = useCallback((motion: Extract<SignalMotion, 'out' | 'in' | 'off'>) => {
     echoCounter.current += 1;
@@ -273,10 +275,10 @@ export function ActiveRoomProvider({
       if (roomRef.current !== next) return;
       setConnecting(false);
       setConnectionError(
-        err instanceof Error ? err.message : 'Connection error.'
+        err instanceof Error ? err.message : t('connectionError')
       );
     });
-  }, [signalEcho]);
+  }, [signalEcho, t]);
 
   // A host already on stage elsewhere who joins a different show is about
   // to leave their own in silence — gated here, the one place every path
@@ -474,12 +476,12 @@ export function ActiveRoomProvider({
                 onClick={(e) => e.stopPropagation()}
               >
                 <h2 id="switch-show-dialog-title" className="text-title font-semibold text-[var(--color-text)]">
-                  Leave {session.title}?
+                  {t('leaveTitle', { title: session.title })}
                 </h2>
                 <p className="text-body text-[var(--color-text-secondary)]">
                   {session.lastOnStage
-                    ? `You're the last one on stage. Joining ${pendingJoin.title} will end this show.`
-                    : `Joining ${pendingJoin.title} means leaving this show. It stays open, and you can come back from your shows list.`}
+                    ? t('lastOnStageBody', { title: pendingJoin.title })
+                    : t('switchBody', { title: pendingJoin.title })}
                 </p>
                 <div className="flex justify-end gap-2">
                   <Button
@@ -489,7 +491,7 @@ export function ActiveRoomProvider({
                     onClick={cancelJoin}
                     data-testid="switch-show-stay"
                   >
-                    Stay
+                    {t('stay')}
                   </Button>
                   <Button
                     type="button"
@@ -498,7 +500,7 @@ export function ActiveRoomProvider({
                     onClick={confirmJoin}
                     data-testid="switch-show-join"
                   >
-                    Join
+                    {t('join')}
                   </Button>
                 </div>
               </div>

@@ -11,6 +11,7 @@
 // to forget.
 
 import { useCallback, useState, type ReactElement } from 'react';
+import { useTranslations } from 'next-intl';
 import { AudiencePicker, type AudienceInvitee } from '@/components/AudiencePicker';
 import type { PublicSpace } from '@/types';
 
@@ -38,6 +39,7 @@ export function ShowAudienceForm({
   scheduled = false,
   locked = false,
 }: ShowAudienceFormProps): ReactElement {
+  const t = useTranslations('ShowAudienceForm');
   // What the form shows, and what the server last accepted: a failed save
   // puts the form back to the latter so it never claims a restriction that
   // isn't in force.
@@ -69,7 +71,7 @@ export function ShowAudienceForm({
           message?: string;
         };
         if (!res.ok || !json.space) {
-          setError(json.message || json.error || `Save failed (HTTP ${res.status}).`);
+          setError(json.message || json.error || t('saveFailedHttp', { status: res.status }));
           setCurrent(saved);
           return;
         }
@@ -78,13 +80,13 @@ export function ShowAudienceForm({
         setCurrent(accepted);
         setSavedNote(true);
       } catch (err) {
-        setError(err instanceof Error ? err.message : 'Save failed.');
+        setError(err instanceof Error ? err.message : t('saveFailed'));
         setCurrent(saved);
       } finally {
         setSaving(false);
       }
     },
-    [saved, spaceId]
+    [saved, spaceId, t]
   );
 
   if (scheduled) {
@@ -93,9 +95,9 @@ export function ShowAudienceForm({
         className="flex flex-col gap-1 rounded-md border border-[var(--color-border)] bg-[var(--color-surface)] p-4"
         data-testid="show-audience-form"
       >
-        <h3 className="text-sm font-semibold text-[var(--color-text)]">Who can join</h3>
+        <h3 className="text-sm font-semibold text-[var(--color-text)]">{t('title')}</h3>
         <p className="text-label text-[var(--color-text-tertiary)]" data-testid="show-audience-scheduled">
-          A scheduled show is open to everyone. Start a show now to restrict who can join.
+          {t('scheduledNote')}
         </p>
       </div>
     );
@@ -134,7 +136,7 @@ export function ShowAudienceForm({
         data-testid="show-audience-saved"
         aria-live="polite"
       >
-        {saving ? 'Saving…' : savedNote ? 'Saved' : ''}
+        {saving ? t('saving') : savedNote ? t('saved') : ''}
       </span>
     </div>
   );

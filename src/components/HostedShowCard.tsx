@@ -7,6 +7,7 @@
 // that adds it to (or removes it from) the host's podcast feed.
 
 import { useCallback, useState, type ReactElement } from 'react';
+import { useLocale, useTranslations } from 'next-intl';
 import { Button, Card } from '@/components/ui';
 import { StartShowButton } from '@/components/StartShowButton';
 import { formatLocalDateTime, formatSize } from '@/lib/format';
@@ -36,24 +37,26 @@ export function formatHosted(seconds: number): string {
   return rest > 0 ? `${hours}h ${rest}m` : `${hours}h`;
 }
 
-function statusLabel(space: PublicSpace): { label: string; className: string } {
+function statusLabel(space: PublicSpace, t: (key: string) => string): { label: string; className: string } {
   if (space.isLive || space.status === 'live') {
-    return { label: 'On air', className: 'bg-[var(--color-live-muted)] text-[var(--color-live-text)]' };
+    return { label: t('onAir'), className: 'bg-[var(--color-live-muted)] text-[var(--color-live-text)]' };
   }
   switch (space.status) {
     case 'scheduled':
-      return { label: 'Scheduled', className: 'bg-[var(--color-accent-muted)] text-[var(--color-accent-2-700)]' };
+      return { label: t('scheduled'), className: 'bg-[var(--color-accent-muted)] text-[var(--color-accent-2-700)]' };
     case 'active':
-      return { label: 'Off air', className: 'bg-[var(--color-success-muted)] text-[var(--color-success-text)]' };
+      return { label: t('offAir'), className: 'bg-[var(--color-success-muted)] text-[var(--color-success-text)]' };
     case 'expired':
     case 'ended':
-      return { label: 'Ended', className: 'bg-[var(--color-surface-raised)] text-[var(--color-text-secondary)]' };
+      return { label: t('ended'), className: 'bg-[var(--color-surface-raised)] text-[var(--color-text-secondary)]' };
     default:
       return { label: space.status, className: 'bg-[var(--color-surface-raised)] text-[var(--color-text-secondary)]' };
   }
 }
 
 function RecordingRow({ recording: initial }: { recording: HostedRecording }): ReactElement {
+  const t = useTranslations('HostedShowCard');
+  const locale = useLocale();
   const [recording, setRecording] = useState(initial);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -79,14 +82,14 @@ function RecordingRow({ recording: initial }: { recording: HostedRecording }): R
       }
       setRecording(body.recording);
     } catch (err) {
-      setError(err instanceof Error ? err.message : 'Could not update the recording.');
+      setError(err instanceof Error ? err.message : t('updateFailed'));
     } finally {
       setBusy(false);
     }
-  }, [busy, recording.id, recording.published]);
+  }, [busy, recording.id, recording.published, t]);
 
   const playable = recording.status === 'available';
-  const meta = [formatLocalDateTime(recording.startedAt), formatSize(recording.sizeBytes)]
+  const meta = [formatLocalDateTime(recording.startedAt, locale), formatSize(recording.sizeBytes)]
     .filter(Boolean)
     .join(' · ');
 
@@ -97,17 +100,19 @@ function RecordingRow({ recording: initial }: { recording: HostedRecording }): R
       data-published={recording.published ? 'true' : 'false'}
     >
       <div className="flex min-w-0 flex-col gap-0.5">
-        <span className="truncate text-body text-[var(--color-text)]">{meta || 'Recording'}</span>
+        <span className="truncate text-body text-[var(--color-text)]">{meta || t('recordingFallback')}</span>
         <span className="text-caption text-[var(--color-text-tertiary)]">
           {recording.status === 'available'
             ? recording.published
-              ? `Published to your podcast feed${recording.publishedAt ? ` · ${formatLocalDateTime(recording.publishedAt)}` : ''}`
-              : 'Not published'
+              ? recording.publishedAt
+                ? t('publishedToFeedAt', { date: formatLocalDateTime(recording.publishedAt, locale) })
+                : t('publishedToFeed')
+              : t('notPublished')
             : recording.status === 'starting'
-              ? 'Processing…'
+              ? t('processing')
               : recording.status === 'failed'
-                ? 'Recording failed'
-                : 'Expired'}
+                ? t('recordingFailed')
+                : t('expired')}
         </span>
         {error ? (
           <span role="alert" className="text-caption text-[var(--color-live-text)]" data-testid="recording-error">
@@ -123,7 +128,7 @@ function RecordingRow({ recording: initial }: { recording: HostedRecording }): R
             size="sm"
             data-testid="recording-download"
           >
-            Download
+            {t('download')}
           </Button>
         ) : null}
         <Button
@@ -137,7 +142,7 @@ function RecordingRow({ recording: initial }: { recording: HostedRecording }): R
           aria-pressed={recording.published}
           data-testid="recording-publish-toggle"
         >
-          {busy ? 'Working…' : recording.published ? 'Unpublish' : 'Publish episode'}
+          {busy ? t('working') : recording.published ? t('unpublish') : t('publishEpisode')}
         </Button>
       </div>
     </li>
@@ -156,6 +161,7 @@ function ShareLine({
   urlTestId?: string;
   copyTestId?: string;
 }): ReactElement {
+  const t = useTranslations('HostedShowCard');
   const [copied, setCopied] = useState(false);
   const copy = useCallback(async () => {
     try {
@@ -179,7 +185,7 @@ function ShareLine({
         {url}
       </a>
       <Button type="button" variant="ghost" size="sm" onClick={() => void copy()} data-testid={copyTestId}>
-        {copied ? 'Copied' : 'Copy link'}
+        {copied ? t('copied') : t('copyLink')}
       </Button>
     </div>
   );
@@ -191,6 +197,7 @@ function PodcastFeedToggle({ spaceId, enabled: initialEnabled, feedUrl: initialF
   enabled: boolean;
   feedUrl: string | null;
 }): ReactElement {
+  const t = useTranslations('HostedShowCard');
   const [enabled, setEnabled] = useState(initialEnabled);
   const [feedUrl, setFeedUrl] = useState(initialFeedUrl);
   const [busy, setBusy] = useState(false);
@@ -218,11 +225,11 @@ function PodcastFeedToggle({ spaceId, enabled: initialEnabled, feedUrl: initialF
       setEnabled(body.space.podcastFeedEnabled);
       setFeedUrl(body.space.podcastFeedUrl);
     } catch (err) {
-      setError(err instanceof Error ? err.message : 'Could not update the show feed.');
+      setError(err instanceof Error ? err.message : t('feedUpdateFailed'));
     } finally {
       setBusy(false);
     }
-  }, [busy, enabled, spaceId]);
+  }, [busy, enabled, spaceId, t]);
 
   return (
     <div
@@ -232,9 +239,9 @@ function PodcastFeedToggle({ spaceId, enabled: initialEnabled, feedUrl: initialF
     >
       <div className="flex flex-col gap-2 sm:flex-row sm:items-center sm:justify-between">
         <div className="flex min-w-0 flex-col gap-0.5">
-          <span className="text-label font-semibold text-[var(--color-text)]">Show podcast feed</span>
+          <span className="text-label font-semibold text-[var(--color-text)]">{t('feedTitle')}</span>
           <span className="text-caption text-[var(--color-text-tertiary)]">
-            {enabled ? 'On — a feed of just this show.' : 'Give this show its own feed, separate from your account feed.'}
+            {enabled ? t('feedOn') : t('feedOff')}
           </span>
         </div>
         <Button
@@ -248,7 +255,7 @@ function PodcastFeedToggle({ spaceId, enabled: initialEnabled, feedUrl: initialF
           aria-pressed={enabled}
           data-testid="hosted-show-podcast-feed-toggle"
         >
-          {busy ? 'Working…' : enabled ? 'Turn off' : 'Turn on'}
+          {busy ? t('working') : enabled ? t('turnOff') : t('turnOn')}
         </Button>
       </div>
       {error ? (
@@ -269,12 +276,13 @@ function PodcastFeedToggle({ spaceId, enabled: initialEnabled, feedUrl: initialF
 }
 
 export function HostedShowCard({ space, recordings }: HostedShowCardProps): ReactElement {
-  const badge = statusLabel(space);
+  const t = useTranslations('HostedShowCard');
+  const badge = statusLabel(space, (key) => t(key));
   const stats = [
-    `${space.sessionCount} ${space.sessionCount === 1 ? 'show' : 'shows'}`,
-    `${space.totalListeners} ${space.totalListeners === 1 ? 'listener' : 'listeners'}`,
-    `${space.likeCount} ${space.likeCount === 1 ? 'like' : 'likes'}`,
-    `${formatHosted(space.hostedSeconds)} on air`,
+    `${space.sessionCount} ${space.sessionCount === 1 ? t('show') : t('shows')}`,
+    `${space.totalListeners} ${space.totalListeners === 1 ? t('listener') : t('listeners')}`,
+    `${space.likeCount} ${space.likeCount === 1 ? t('like') : t('likes')}`,
+    t('onAirTime', { duration: formatHosted(space.hostedSeconds) }),
   ].join(' · ');
 
   return (
@@ -304,7 +312,7 @@ export function HostedShowCard({ space, recordings }: HostedShowCardProps): Reac
           ))}
         </ul>
       ) : (
-        <p className="text-caption text-[var(--color-text-tertiary)]">No recordings yet.</p>
+        <p className="text-caption text-[var(--color-text-tertiary)]">{t('noRecordings')}</p>
       )}
 
       <ShareLine url={space.shareableUrl} />
@@ -320,7 +328,7 @@ export function HostedShowCard({ space, recordings }: HostedShowCardProps): Reac
           <StartShowButton spaceId={space.id} size="sm" />
         )}
         <Button href={`/show/${encodeURIComponent(space.id)}`} variant="secondary" size="sm" data-testid="hosted-show-open">
-          {space.isLive ? 'Back to the room' : 'Show page'}
+          {space.isLive ? t('backToRoom') : t('showPage')}
         </Button>
       </div>
     </Card>

@@ -2,6 +2,7 @@
 
 import { useCallback, useState } from 'react';
 import type { FormEvent, ReactElement } from 'react';
+import { useTranslations } from 'next-intl';
 import { Button } from '@/components/ui';
 import { DEFAULT_MAX_LISTENERS, DEFAULT_MAX_SHOW_MINUTES } from '@/lib/show-limits';
 import { GIFTABLE_PLANS, PLAN_DISPLAY_NAMES, type Plan } from '@/lib/plans';
@@ -46,6 +47,7 @@ export function AdminUserActions({
   giftPlan,
   giftPlanUntil,
 }: AdminUserActionsProps): ReactElement {
+  const t = useTranslations('AdminUserActions');
   const [pending, setPending] = useState<Action | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [giftOpen, setGiftOpen] = useState(false);
@@ -65,10 +67,10 @@ export function AdminUserActions({
   const act = useCallback(
     async (action: Action, body: Record<string, unknown> = {}) => {
       if (pending) return;
-      if (action === 'ban' && !window.confirm('Ban this account from the platform?')) {
+      if (action === 'ban' && !window.confirm(t('banConfirm'))) {
         return;
       }
-      const reason = action === 'ban' ? (window.prompt('Reason (optional):') ?? undefined) : undefined;
+      const reason = action === 'ban' ? (window.prompt(t('banReasonPrompt')) ?? undefined) : undefined;
       setPending(action);
       setError(null);
       try {
@@ -84,12 +86,12 @@ export function AdminUserActions({
         const resBody = (await res.json().catch(() => ({}))) as ActionResponse;
         setError(resBody.message || resBody.error || `HTTP ${res.status}`);
       } catch (err) {
-        setError(err instanceof Error ? err.message : 'Action failed.');
+        setError(err instanceof Error ? err.message : t('actionFailed'));
       } finally {
         setPending(null);
       }
     },
-    [did, pending]
+    [did, pending, t]
   );
 
   const submitGift = useCallback(
@@ -127,7 +129,7 @@ export function AdminUserActions({
           disabled={pending !== null}
           data-testid={`admin-kick-${did}`}
         >
-          {pending === 'kick' ? 'Kicking…' : 'Kick'}
+          {pending === 'kick' ? t('kicking') : t('kick')}
         </Button>
         {banned ? (
           <Button
@@ -138,7 +140,7 @@ export function AdminUserActions({
             disabled={pending !== null}
             data-testid={`admin-unban-${did}`}
           >
-            {pending === 'unban' ? 'Unbanning…' : 'Unban'}
+            {pending === 'unban' ? t('unbanning') : t('unban')}
           </Button>
         ) : (
           <Button
@@ -149,7 +151,7 @@ export function AdminUserActions({
             disabled={pending !== null}
             data-testid={`admin-ban-${did}`}
           >
-            {pending === 'ban' ? 'Banning…' : 'Ban'}
+            {pending === 'ban' ? t('banning') : t('ban')}
           </Button>
         )}
         <Button
@@ -159,7 +161,7 @@ export function AdminUserActions({
           onClick={() => setGiftOpen((open) => !open)}
           data-testid={`admin-gift-limits-toggle-${did}`}
         >
-          {hasOverride ? 'Edit limits' : 'Gift limits'}
+          {hasOverride ? t('editLimits') : t('giftLimitsCta')}
         </Button>
         {hasOverride ? (
           <Button
@@ -170,7 +172,7 @@ export function AdminUserActions({
             disabled={pending !== null}
             data-testid={`admin-clear-limits-${did}`}
           >
-            {pending === 'clear-limits' ? 'Clearing…' : 'Clear gift'}
+            {pending === 'clear-limits' ? t('clearing') : t('clearGift')}
           </Button>
         ) : null}
         <Button
@@ -180,7 +182,7 @@ export function AdminUserActions({
           onClick={() => setPlanOpen((open) => !open)}
           data-testid={`admin-gift-plan-toggle-${did}`}
         >
-          {hasGiftPlan ? 'Edit plan gift' : 'Gift plan'}
+          {hasGiftPlan ? t('editPlanGift') : t('giftPlanCta')}
         </Button>
         {hasGiftPlan ? (
           <Button
@@ -191,30 +193,35 @@ export function AdminUserActions({
             disabled={pending !== null}
             data-testid={`admin-clear-plan-${did}`}
           >
-            {pending === 'clear-plan' ? 'Clearing…' : 'Clear plan'}
+            {pending === 'clear-plan' ? t('clearing') : t('clearPlan')}
           </Button>
         ) : null}
       </div>
       {hasOverride ? (
         <p className="text-caption text-[var(--color-text-secondary)]" data-testid={`admin-limits-current-${did}`}>
-          Gifted: {maxListeners ?? DEFAULT_MAX_LISTENERS} listeners, {maxShowMinutes ?? DEFAULT_MAX_SHOW_MINUTES} min
-          {limitsUntil ? ` until ${limitsUntil.slice(0, 10)}` : ' (no expiry)'}
+          {t('giftedLimits', {
+            listeners: maxListeners ?? DEFAULT_MAX_LISTENERS,
+            minutes: maxShowMinutes ?? DEFAULT_MAX_SHOW_MINUTES,
+          })}{' '}
+          {limitsUntil ? t('untilDate', { date: limitsUntil.slice(0, 10) }) : t('noExpiry')}
           {belowPlanBaseline ? (
             <>
               {' — '}
               <strong>
-                enforced: {effectiveMaxListeners ?? DEFAULT_MAX_LISTENERS} listeners,{' '}
-                {effectiveMaxShowMinutes ?? DEFAULT_MAX_SHOW_MINUTES} min
+                {t('enforcedLimits', {
+                  listeners: effectiveMaxListeners ?? DEFAULT_MAX_LISTENERS,
+                  minutes: effectiveMaxShowMinutes ?? DEFAULT_MAX_SHOW_MINUTES,
+                })}
               </strong>{' '}
-              (the plan&apos;s own limit is higher than this gift)
+              {t('enforcedNote')}
             </>
           ) : null}
         </p>
       ) : null}
       {hasGiftPlan ? (
         <p className="text-caption text-[var(--color-text-secondary)]" data-testid={`admin-plan-current-${did}`}>
-          Gifted plan: {PLAN_DISPLAY_NAMES[giftPlan as Plan]}
-          {giftPlanUntil ? ` until ${giftPlanUntil.slice(0, 10)}` : ' (no expiry)'}
+          {t('giftedPlan', { plan: PLAN_DISPLAY_NAMES[giftPlan as Plan] })}{' '}
+          {giftPlanUntil ? t('untilDate', { date: giftPlanUntil.slice(0, 10) }) : t('noExpiry')}
         </p>
       ) : null}
       {giftOpen ? (
@@ -224,7 +231,7 @@ export function AdminUserActions({
           data-testid={`admin-gift-limits-form-${did}`}
         >
           <label className="flex flex-col gap-1 text-caption text-[var(--color-text-secondary)]">
-            Listeners
+            {t('listenersLabel')}
             <input
               type="number"
               min={1}
@@ -236,7 +243,7 @@ export function AdminUserActions({
             />
           </label>
           <label className="flex flex-col gap-1 text-caption text-[var(--color-text-secondary)]">
-            Minutes
+            {t('minutesLabel')}
             <input
               type="number"
               min={1}
@@ -248,7 +255,7 @@ export function AdminUserActions({
             />
           </label>
           <label className="flex flex-col gap-1 text-caption text-[var(--color-text-secondary)]">
-            Until <span className="text-[var(--color-text-tertiary)]">(optional)</span>
+            {t('untilLabel')} <span className="text-[var(--color-text-tertiary)]">{t('optional')}</span>
             <input
               type="date"
               className={INPUT_CLASSES}
@@ -258,7 +265,7 @@ export function AdminUserActions({
             />
           </label>
           <Button type="submit" variant="primary" size="sm" disabled={pending !== null} data-testid={`admin-gift-save-${did}`}>
-            {pending === 'set-limits' ? 'Saving…' : 'Save'}
+            {pending === 'set-limits' ? t('saving') : t('save')}
           </Button>
         </form>
       ) : null}
@@ -269,7 +276,7 @@ export function AdminUserActions({
           data-testid={`admin-gift-plan-form-${did}`}
         >
           <label className="flex flex-col gap-1 text-caption text-[var(--color-text-secondary)]">
-            Plan
+            {t('planLabel')}
             <select
               className={INPUT_CLASSES}
               value={planInput}
@@ -284,7 +291,7 @@ export function AdminUserActions({
             </select>
           </label>
           <label className="flex flex-col gap-1 text-caption text-[var(--color-text-secondary)]">
-            Until <span className="text-[var(--color-text-tertiary)]">(optional)</span>
+            {t('untilLabel')} <span className="text-[var(--color-text-tertiary)]">{t('optional')}</span>
             <input
               type="date"
               className={INPUT_CLASSES}
@@ -300,7 +307,7 @@ export function AdminUserActions({
             disabled={pending !== null}
             data-testid={`admin-gift-plan-save-${did}`}
           >
-            {pending === 'gift-plan' ? 'Saving…' : 'Save'}
+            {pending === 'gift-plan' ? t('saving') : t('save')}
           </Button>
         </form>
       ) : null}

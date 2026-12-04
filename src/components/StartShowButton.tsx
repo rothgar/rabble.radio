@@ -10,6 +10,7 @@
 // sessionStorage exactly like CreateSpaceForm's "Start now".
 
 import type { ReactElement } from 'react';
+import { useTranslations } from 'next-intl';
 import { Button } from '@/components/ui';
 import { SignalMark } from '@/components/ui/SignalMark';
 import { useActiveRoomOptional } from '@/components/ActiveRoomProvider';
@@ -30,9 +31,10 @@ export function StartShowButton({
   variant = 'primary',
   fullWidth = false,
   className = '',
-  label = 'Start a show',
+  label,
   spaceId,
 }: StartShowButtonProps): ReactElement {
+  const t = useTranslations('StartShowButton');
   const { busy, error, anim, start } = useStartShow();
   const { session } = useActiveRoomOptional() ?? {};
 
@@ -46,7 +48,7 @@ export function StartShowButton({
         className={className}
         data-testid="start-show-button"
       >
-        Back to studio
+        {t('backToStudio')}
       </Button>
     );
   }
@@ -61,7 +63,7 @@ export function StartShowButton({
         className={className}
         data-testid="start-show-button"
       >
-        {label}
+        {label ?? t('label')}
       </Button>
     );
   }
@@ -81,7 +83,7 @@ export function StartShowButton({
         data-testid="start-show-button"
       >
         {anim ? <SignalMark size={16} motion={anim.motion} playKey={anim.key} /> : null}
-        {busy ? 'Starting…' : label}
+        {busy ? t('starting') : (label ?? t('label'))}
       </Button>
       {error ? (
         <p

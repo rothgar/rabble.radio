@@ -3,6 +3,7 @@
 import { useEffect, useState } from 'react';
 import type { ReactElement } from 'react';
 import Link from 'next/link';
+import { useTranslations } from 'next-intl';
 import { UserMenu } from '@/components/UserMenu';
 import { StartShowButton } from '@/components/StartShowButton';
 import { FeedbackButton } from '@/components/FeedbackButton';
@@ -38,6 +39,7 @@ export interface SiteHeaderProps {
  */
 export function SiteHeader({ initialMe }: SiteHeaderProps = {}): ReactElement {
   const [me, setMe] = useState<Me | null | undefined>(initialMe);
+  const t = useTranslations('SiteHeader');
   // issue #352, the owner's addition: the header logo echoes the
   // signal-arc vocabulary the buttons use. See useHeaderLogoMotion's own
   // doc comment for why this isn't just reading `echo` straight off the
@@ -106,7 +108,7 @@ export function SiteHeader({ initialMe }: SiteHeaderProps = {}): ReactElement {
           </>
         ) : (
           <Button href="/login" size="md" data-testid="site-signin">
-            Sign in
+            {t('signIn')}
           </Button>
         )}
       </nav>

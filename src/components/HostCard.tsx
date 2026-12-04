@@ -10,8 +10,10 @@
 
 import { useState, type ReactElement } from 'react';
 import Link from 'next/link';
+import { useLocale, useTranslations } from 'next-intl';
 import { defaultPublicOrigin } from '@/lib/spaces';
 import type { TopHost } from '@/lib/hosts';
+import { formatLocalDateTime } from '@/lib/format';
 import { AddToCalendar } from '@/components/AddToCalendar';
 import { FollowHostButton } from '@/components/FollowHostButton';
 import { SupporterBadge } from '@/components/SupporterBadge';
@@ -27,16 +29,6 @@ interface HostCardProps {
   tipsEnabled: boolean;
 }
 
-function formatWhen(iso: string): string {
-  return new Date(iso).toLocaleString(undefined, {
-    weekday: 'short',
-    month: 'short',
-    day: 'numeric',
-    hour: 'numeric',
-    minute: '2-digit',
-  });
-}
-
 export function HostCard({
   host,
   rank,
@@ -44,6 +36,8 @@ export function HostCard({
   following: initialFollowing,
   tipsEnabled,
 }: HostCardProps): ReactElement {
+  const t = useTranslations('HostCard');
+  const locale = useLocale();
   const profileUrl = `https://bsky.app/profile/${encodeURIComponent(host.host.handle)}`;
   const origin = defaultPublicOrigin();
   const name = host.host.displayName?.trim() || host.host.handle;
@@ -86,12 +80,12 @@ export function HostCard({
           className="shrink-0 rounded-md border border-[var(--color-border)] px-2.5 py-1.5 text-xs font-medium text-[var(--color-accent-2-700)] hover:bg-[var(--color-ink-muted)]"
           data-testid="host-profile-link"
         >
-          View on Bluesky
+          {t('viewOnBluesky')}
         </a>
       </div>
 
       <div className="flex items-center gap-3 text-xs text-[var(--color-text-secondary)]" data-testid="host-popularity">
-        <span title="On-air audience">👂 {host.popularity}</span>
+        <span title={t('onAirAudience')}>👂 {host.popularity}</span>
       </div>
 
       <div className="flex flex-wrap items-center gap-2">
@@ -112,7 +106,7 @@ export function HostCard({
       {host.upcoming.length > 0 ? (
         <div className="flex flex-col gap-2 border-t border-[var(--color-border)] pt-3">
           <p className="text-xs font-semibold uppercase tracking-wide text-[var(--color-text-tertiary)]">
-            Upcoming · {host.upcoming.length}
+            {t('upcomingCount', { count: host.upcoming.length })}
           </p>
           {host.upcoming.map((space) => {
             const scheduledAt = space.scheduledAt
@@ -133,7 +127,7 @@ export function HostCard({
                     {space.title}
                   </Link>
                   <span className="text-xs text-[var(--color-accent-2-700)]" data-testid="upcoming-space-time">
-                    {formatWhen(scheduledAt)}
+                    {formatLocalDateTime(scheduledAt, locale)}
                   </span>
                 </div>
                 <AddToCalendar
@@ -148,7 +142,7 @@ export function HostCard({
         </div>
       ) : (
         <p className="text-xs text-[var(--color-text-tertiary)]" data-testid="host-no-upcoming">
-          No upcoming scheduled spaces.
+          {t('noUpcoming')}
         </p>
       )}
     </article>

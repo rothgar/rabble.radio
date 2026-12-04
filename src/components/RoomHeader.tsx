@@ -1,6 +1,7 @@
 'use client';
 
 import type { ReactElement, ReactNode } from 'react';
+import { useTranslations } from 'next-intl';
 
 export interface RoomHeaderHost {
   handle: string;
@@ -25,6 +26,7 @@ export function RoomHeader({
   onAir = true,
   trailing,
 }: RoomHeaderProps): ReactElement {
+  const t = useTranslations('RoomHeader');
   return (
     <header
       className="flex flex-col gap-4"
@@ -41,7 +43,7 @@ export function RoomHeader({
               aria-hidden
               className="h-2 w-2 rounded-full bg-[var(--color-live)] animate-pulse-live"
             />
-            On air
+            {t('onAir')}
           </span>
         ) : (
           <span
@@ -49,7 +51,7 @@ export function RoomHeader({
             className="inline-flex items-center gap-2 rounded-full border border-[var(--color-border-strong)] bg-[var(--color-surface)] px-3 py-1 text-xs font-semibold uppercase tracking-wide text-[var(--color-text-secondary)]"
           >
             <span aria-hidden className="h-2 w-2 rounded-full bg-[var(--color-text-tertiary)]" />
-            Off air
+            {t('offAir')}
           </span>
         )}
         {trailing ? <span className="ml-auto">{trailing}</span> : null}
@@ -67,7 +69,7 @@ export function RoomHeader({
         className="flex items-center gap-2 text-sm text-[var(--color-text-tertiary)]"
         data-testid="room-listener-count"
       >
-        {listenerCount} listening
+        {t('listenersCount', { count: listenerCount })}
       </div>
     </header>
   );

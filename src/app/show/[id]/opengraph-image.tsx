@@ -25,6 +25,7 @@
 // an off-air or not-found show (see REVIEW.md).
 
 import { ImageResponse } from 'next/og';
+import { getTranslations } from 'next-intl/server';
 import type { ReactElement } from 'react';
 import type { PublicHost, PublicSpace } from '@/types';
 import { MONOGRAM_LETTER_PATH, MONOGRAM_VIEW_BOX, MONOGRAM_WAVE_ARCS, MONOGRAM_WAVE_DOT } from '@/lib/brand-mark';
@@ -177,6 +178,7 @@ export default async function Image({
 }: {
   params: Promise<{ id: string }>;
 }): Promise<ImageResponse> {
+  const t = await getTranslations('ShowOgImage');
   const { id } = await params;
   const space = id ? await fetchShow(id) : null;
   const hosts = (space?.onStageHosts ?? []).slice(0, 4);
@@ -208,7 +210,7 @@ export default async function Image({
               <path key={d} d={d} fill="none" stroke="#E32231" strokeWidth={58.5} strokeLinecap="round" />
             ))}
           </svg>
-          <span style={{ fontFamily: 'Fraunces', fontSize: 104, color: '#073B4C' }}>rabble radio</span>
+          <span style={{ fontFamily: 'Fraunces', fontSize: 104, color: '#073B4C' }}>{t('wordmark')}</span>
         </div>
         {hosts.length > 0 ? (
           <div style={{ display: 'flex', gap: 28 }}>

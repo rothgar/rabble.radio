@@ -11,12 +11,14 @@
 import { useEffect, useState } from 'react';
 import type { ReactElement } from 'react';
 import Link from 'next/link';
+import { useTranslations } from 'next-intl';
 import { DeviceMobile, X } from '@phosphor-icons/react';
 import { ANDROID_PLAY_URL, appLinkFor, detectMobilePlatform, type MobilePlatform } from '@/lib/apps';
 
 export const APP_BANNER_DISMISSED_KEY = 'rabble-app-banner-dismissed';
 
 export function AppInstallBanner(): ReactElement | null {
+  const t = useTranslations('AppInstallBanner');
   const [platform, setPlatform] = useState<MobilePlatform | null>(null);
 
   useEffect(() => {
@@ -42,8 +44,8 @@ export function AppInstallBanner(): ReactElement | null {
     setPlatform(null);
   };
 
-  const label = platform === 'ios' ? 'Get the Rabble app for iPhone & iPad' : 'Get the Rabble app for Android';
-  const cta = platform === 'ios' ? 'Open TestFlight' : ANDROID_PLAY_URL ? 'Open Google Play' : 'Download APK';
+  const label = platform === 'ios' ? t('labelIos') : t('labelAndroid');
+  const cta = platform === 'ios' ? t('ctaTestFlight') : ANDROID_PLAY_URL ? t('ctaPlay') : t('ctaApk');
 
   return (
     <div
@@ -65,7 +67,7 @@ export function AppInstallBanner(): ReactElement | null {
       <button
         type="button"
         onClick={dismiss}
-        aria-label="Hide"
+        aria-label={t('hide')}
         className="inline-flex min-h-touch min-w-touch shrink-0 items-center justify-center rounded-sm text-[var(--color-text-secondary)] hover:text-[var(--color-text)]"
         data-testid="app-install-dismiss"
       >

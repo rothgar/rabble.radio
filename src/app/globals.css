@@ -118,9 +118,15 @@
   /* ── Typography ──────────────────────────────────────────────────────── */
   /* Display: Fraunces Black (soft optical axis) stands in for Cooper Black —
      wordmark, page/section headers, hero buttons. Body: Inter.
-     iOS: Fraunces72ptSoft-Black / Inter (bundled). Android: res/font.      */
-  --font-sans:           var(--font-inter), "Inter", system-ui, -apple-system, BlinkMacSystemFont, sans-serif;
-  --font-display:        var(--font-fraunces), "Fraunces", "Cooper Black", "Recoleta", Georgia, serif;
+     iOS: Fraunces72ptSoft-Black / Inter (bundled). Android: res/font.
+     Neither Inter nor Fraunces has Japanese glyphs (issue #497): each stack
+     names the platform's own Japanese system font before the generic
+     family, so a browser falls back to it only for the glyphs Inter/
+     Fraunces lack — Latin text is untouched in both locales, no separate
+     font load for the 10% of visitors who pick 日本語 (DESIGN.md,
+     Typography). */
+  --font-sans:           var(--font-inter), "Inter", "Hiragino Sans", "Hiragino Kaku Gothic ProN", "Yu Gothic", "Noto Sans JP", system-ui, -apple-system, BlinkMacSystemFont, sans-serif;
+  --font-display:        var(--font-fraunces), "Fraunces", "Cooper Black", "Recoleta", "Hiragino Sans", "Yu Gothic", "Noto Sans JP", Georgia, serif;
   --font-heading:        var(--font-display);
   --font-heading-weight: 900;
   --font-body:           var(--font-sans); /* compat */
@@ -421,6 +427,11 @@ html, body {
   background-color: var(--color-bg);
   color: var(--color-text);
   -webkit-text-size-adjust: 100%; /* prevent iOS auto-zoom */
+  /* `strict` avoids wrapping right after an opening bracket/counter in
+     Japanese; `auto-phrase` (unsupported browsers ignore it) breaks at
+     phrase boundaries instead of mid-word when it's available. */
+  line-break: strict;
+  word-break: auto-phrase;
 }
 
 * { box-sizing: border-box; }

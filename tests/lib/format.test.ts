@@ -12,11 +12,27 @@ describe('formatUtcDateTime', () => {
 });
 
 describe('formatLocalDateTime', () => {
-  it('matches the medium date / short time locale style', () => {
+  const dateOptions: Intl.DateTimeFormatOptions = {
+    year: 'numeric',
+    month: 'short',
+    day: 'numeric',
+    weekday: 'short',
+    hour: 'numeric',
+    minute: '2-digit',
+  };
+
+  it('defaults to the viewer locale', () => {
     const iso = '2026-11-27T01:06:07.000Z';
-    expect(formatLocalDateTime(iso)).toBe(
-      new Date(iso).toLocaleString(undefined, { dateStyle: 'medium', timeStyle: 'short' })
+    expect(formatLocalDateTime(iso)).toBe(new Intl.DateTimeFormat(undefined, dateOptions).format(new Date(iso)));
+  });
+
+  it('formats in the given locale, e.g. ja with a natural month/day/weekday order', () => {
+    const iso = '2026-12-04T12:00:00.000Z';
+    expect(formatLocalDateTime(iso, 'ja')).toBe(
+      new Intl.DateTimeFormat('ja', dateOptions).format(new Date(iso))
     );
+    // Distinct from the en-US rendering of the same instant.
+    expect(formatLocalDateTime(iso, 'ja')).not.toBe(formatLocalDateTime(iso, 'en-US'));
   });
 
   it('is empty for null, empty or invalid input', () => {

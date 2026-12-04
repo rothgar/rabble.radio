@@ -2,673 +2,3117 @@
   "sourceLanguage": "en",
   "strings": {
     "…": {
-      "extractionState": "manual"
+      "extractionState": "manual",
+      "localizations": {
+        "ja": {
+          "stringUnit": {
+            "state": "needs_review",
+            "value": "…"
+          }
+        }
+      }
     },
     "@%@": {
-      "extractionState": "manual"
+      "extractionState": "manual",
+      "localizations": {
+        "ja": {
+          "stringUnit": {
+            "state": "needs_review",
+            "value": "@%@"
+          }
+        }
+      }
     },
     "@%@ · %@": {
-      "extractionState": "manual"
+      "extractionState": "manual",
+      "localizations": {
+        "ja": {
+          "stringUnit": {
+            "state": "needs_review",
+            "value": "@%@ · %@"
+          }
+        }
+      }
     },
     "%@": {
-      "extractionState": "manual"
+      "extractionState": "manual",
+      "localizations": {
+        "ja": {
+          "stringUnit": {
+            "state": "needs_review",
+            "value": "%@"
+          }
+        }
+      }
     },
     "%@ · %@": {
-      "extractionState": "manual"
+      "extractionState": "manual",
+      "localizations": {
+        "ja": {
+          "stringUnit": {
+            "state": "needs_review",
+            "value": "%@ · %@"
+          }
+        }
+      }
     },
     "%@ · %@ · on air": {
-      "extractionState": "manual"
+      "extractionState": "manual",
+      "localizations": {
+        "ja": {
+          "stringUnit": {
+            "state": "needs_review",
+            "value": "%@ · %@ · 配信中"
+          }
+        }
+      }
     },
     "%@ %@ · %@ %@ · %@ %@": {
-      "extractionState": "manual"
+      "extractionState": "manual",
+      "localizations": {
+        "ja": {
+          "stringUnit": {
+            "state": "needs_review",
+            "value": "%@ %@ · %@ %@ · %@ %@"
+          }
+        }
+      }
     },
     "%@ and %@ more you follow are here": {
-      "extractionState": "manual"
+      "extractionState": "manual",
+      "localizations": {
+        "ja": {
+          "stringUnit": {
+            "state": "needs_review",
+            "value": "%@さんと、フォロー中の他%@人がここにいます"
+          }
+        }
+      }
     },
     "%@ invited you to the stage": {
-      "extractionState": "manual"
+      "extractionState": "manual",
+      "localizations": {
+        "ja": {
+          "stringUnit": {
+            "state": "needs_review",
+            "value": "%@さんがあなたをステージに招待しました"
+          }
+        }
+      }
     },
     "%@ is in the room": {
-      "extractionState": "manual"
+      "extractionState": "manual",
+      "localizations": {
+        "ja": {
+          "stringUnit": {
+            "state": "needs_review",
+            "value": "%@がルームにいます"
+          }
+        }
+      }
     },
     "%@ is now hosting this show.": {
-      "extractionState": "manual"
+      "extractionState": "manual",
+      "localizations": {
+        "ja": {
+          "stringUnit": {
+            "state": "needs_review",
+            "value": "%@さんがこの番組のホストになりました。"
+          }
+        }
+      }
     },
     "%@ is on air": {
-      "extractionState": "manual"
+      "extractionState": "manual",
+      "localizations": {
+        "ja": {
+          "stringUnit": {
+            "state": "needs_review",
+            "value": "%@が配信中です"
+          }
+        }
+      }
     },
     "%@ just went live on Rabble Radio.": {
-      "extractionState": "manual"
+      "extractionState": "manual",
+      "localizations": {
+        "ja": {
+          "stringUnit": {
+            "state": "needs_review",
+            "value": "%@がRabble Radioで配信を始めました。"
+          }
+        }
+      }
     },
     "%@ listening": {
-      "extractionState": "manual"
+      "extractionState": "manual",
+      "localizations": {
+        "ja": {
+          "stringUnit": {
+            "state": "needs_review",
+            "value": "視聴中 %@人"
+          }
+        }
+      }
     },
     "%@ listening without an account.": {
-      "extractionState": "manual"
+      "extractionState": "manual",
+      "localizations": {
+        "ja": {
+          "stringUnit": {
+            "state": "needs_review",
+            "value": "%@人がアカウントなしで視聴中です。"
+          }
+        }
+      }
     },
     "%@ of %@": {
-      "extractionState": "manual"
+      "extractionState": "manual",
+      "localizations": {
+        "ja": {
+          "stringUnit": {
+            "state": "needs_review",
+            "value": "%@ / %@"
+          }
+        }
+      }
     },
     "%@ on Rabble Radio": {
-      "extractionState": "manual"
+      "extractionState": "manual",
+      "localizations": {
+        "ja": {
+          "stringUnit": {
+            "state": "needs_review",
+            "value": "%@ · Rabble Radio"
+          }
+        }
+      }
     },
     "%@ on stage": {
-      "extractionState": "manual"
+      "extractionState": "manual",
+      "localizations": {
+        "ja": {
+          "stringUnit": {
+            "state": "needs_review",
+            "value": "%@（ステージ上）"
+          }
+        }
+      }
     },
     "%@ reactions": {
-      "extractionState": "manual"
+      "extractionState": "manual",
+      "localizations": {
+        "ja": {
+          "stringUnit": {
+            "state": "needs_review",
+            "value": "%@件のリアクション"
+          }
+        }
+      }
     },
     "%@ shows": {
-      "extractionState": "manual"
+      "extractionState": "manual",
+      "localizations": {
+        "ja": {
+          "stringUnit": {
+            "state": "needs_review",
+            "value": "番組 %@本"
+          }
+        }
+      }
     },
     "+%@ listening without an account": {
-      "extractionState": "manual"
+      "extractionState": "manual",
+      "localizations": {
+        "ja": {
+          "stringUnit": {
+            "state": "needs_review",
+            "value": "+%@人がアカウントなしで視聴中"
+          }
+        }
+      }
     },
     "✋ %@": {
-      "extractionState": "manual"
+      "extractionState": "manual",
+      "localizations": {
+        "ja": {
+          "stringUnit": {
+            "state": "needs_review",
+            "value": "✋ %@"
+          }
+        }
+      }
     },
     "Admin": {
-      "extractionState": "manual"
+      "extractionState": "manual",
+      "localizations": {
+        "ja": {
+          "stringUnit": {
+            "state": "needs_review",
+            "value": "管理"
+          }
+        }
+      }
     },
     "Appearance": {
-      "extractionState": "manual"
+      "extractionState": "manual",
+      "localizations": {
+        "ja": {
+          "stringUnit": {
+            "state": "needs_review",
+            "value": "外観"
+          }
+        }
+      }
     },
     "APPEARANCE": {
-      "extractionState": "manual"
+      "extractionState": "manual",
+      "localizations": {
+        "ja": {
+          "stringUnit": {
+            "state": "needs_review",
+            "value": "外観"
+          }
+        }
+      }
     },
     "Appearance: %@": {
-      "extractionState": "manual"
+      "extractionState": "manual",
+      "localizations": {
+        "ja": {
+          "stringUnit": {
+            "state": "needs_review",
+            "value": "外観: %@"
+          }
+        }
+      }
     },
     "Back": {
-      "extractionState": "manual"
+      "extractionState": "manual",
+      "localizations": {
+        "ja": {
+          "stringUnit": {
+            "state": "needs_review",
+            "value": "戻る"
+          }
+        }
+      }
     },
     "Back to the room": {
-      "extractionState": "manual"
+      "extractionState": "manual",
+      "localizations": {
+        "ja": {
+          "stringUnit": {
+            "state": "needs_review",
+            "value": "ルームに戻る"
+          }
+        }
+      }
     },
     "Ban": {
-      "extractionState": "manual"
+      "extractionState": "manual",
+      "localizations": {
+        "ja": {
+          "stringUnit": {
+            "state": "needs_review",
+            "value": "BAN"
+          }
+        }
+      }
     },
     "Ban this account from the platform?": {
-      "extractionState": "manual"
+      "extractionState": "manual",
+      "localizations": {
+        "ja": {
+          "stringUnit": {
+            "state": "needs_review",
+            "value": "このアカウントをプラットフォームからBANしますか？"
+          }
+        }
+      }
     },
     "banned": {
-      "extractionState": "manual"
+      "extractionState": "manual",
+      "localizations": {
+        "ja": {
+          "stringUnit": {
+            "state": "needs_review",
+            "value": "BAN中"
+          }
+        }
+      }
     },
     "Banned": {
-      "extractionState": "manual"
+      "extractionState": "manual",
+      "localizations": {
+        "ja": {
+          "stringUnit": {
+            "state": "needs_review",
+            "value": "BAN済み"
+          }
+        }
+      }
     },
     "Become the host": {
-      "extractionState": "manual"
+      "extractionState": "manual",
+      "localizations": {
+        "ja": {
+          "stringUnit": {
+            "state": "needs_review",
+            "value": "ホストになる"
+          }
+        }
+      }
     },
     "Becoming the host…": {
-      "extractionState": "manual"
+      "extractionState": "manual",
+      "localizations": {
+        "ja": {
+          "stringUnit": {
+            "state": "needs_review",
+            "value": "ホストになる準備中…"
+          }
+        }
+      }
     },
     "Browse shows by topic.": {
-      "extractionState": "manual"
+      "extractionState": "manual",
+      "localizations": {
+        "ja": {
+          "stringUnit": {
+            "state": "needs_review",
+            "value": "トピック別に番組を閲覧。"
+          }
+        }
+      }
     },
     "Call in": {
-      "extractionState": "manual"
+      "extractionState": "manual",
+      "localizations": {
+        "ja": {
+          "stringUnit": {
+            "state": "needs_review",
+            "value": "出演する"
+          }
+        }
+      }
     },
     "Cancel": {
-      "extractionState": "manual"
+      "extractionState": "manual",
+      "localizations": {
+        "ja": {
+          "stringUnit": {
+            "state": "needs_review",
+            "value": "キャンセル"
+          }
+        }
+      }
     },
     "Clear search": {
-      "extractionState": "manual"
+      "extractionState": "manual",
+      "localizations": {
+        "ja": {
+          "stringUnit": {
+            "state": "needs_review",
+            "value": "検索をクリア"
+          }
+        }
+      }
     },
     "Close": {
-      "extractionState": "manual"
+      "extractionState": "manual",
+      "localizations": {
+        "ja": {
+          "stringUnit": {
+            "state": "needs_review",
+            "value": "閉じる"
+          }
+        }
+      }
     },
     "Connecting…": {
-      "extractionState": "manual"
+      "extractionState": "manual",
+      "localizations": {
+        "ja": {
+          "stringUnit": {
+            "state": "needs_review",
+            "value": "接続中…"
+          }
+        }
+      }
     },
     "Copied!": {
-      "extractionState": "manual"
+      "extractionState": "manual",
+      "localizations": {
+        "ja": {
+          "stringUnit": {
+            "state": "needs_review",
+            "value": "コピーしました！"
+          }
+        }
+      }
     },
     "Copy link": {
-      "extractionState": "manual"
+      "extractionState": "manual",
+      "localizations": {
+        "ja": {
+          "stringUnit": {
+            "state": "needs_review",
+            "value": "リンクをコピー"
+          }
+        }
+      }
     },
     "Could not play the recording.": {
-      "extractionState": "manual"
+      "extractionState": "manual",
+      "localizations": {
+        "ja": {
+          "stringUnit": {
+            "state": "needs_review",
+            "value": "録音を再生できませんでした。"
+          }
+        }
+      }
     },
     "Dark": {
-      "extractionState": "manual"
+      "extractionState": "manual",
+      "localizations": {
+        "ja": {
+          "stringUnit": {
+            "state": "needs_review",
+            "value": "ダーク"
+          }
+        }
+      }
     },
     "Done": {
-      "extractionState": "manual"
+      "extractionState": "manual",
+      "localizations": {
+        "ja": {
+          "stringUnit": {
+            "state": "needs_review",
+            "value": "完了"
+          }
+        }
+      }
     },
     "Edit": {
-      "extractionState": "manual"
+      "extractionState": "manual",
+      "localizations": {
+        "ja": {
+          "stringUnit": {
+            "state": "needs_review",
+            "value": "編集"
+          }
+        }
+      }
     },
     "Ended": {
-      "extractionState": "manual"
+      "extractionState": "manual",
+      "localizations": {
+        "ja": {
+          "stringUnit": {
+            "state": "needs_review",
+            "value": "終了"
+          }
+        }
+      }
     },
     "Every published episode from a host I follow on Rabble Radio.": {
-      "extractionState": "manual"
+      "extractionState": "manual",
+      "localizations": {
+        "ja": {
+          "stringUnit": {
+            "state": "needs_review",
+            "value": "Rabble Radioでフォローしているホストの公開済みエピソードすべて。"
+          }
+        }
+      }
     },
     "Every published episode from a host you follow, in one feed. Keep this link to yourself — anyone who has it can read it.": {
-      "extractionState": "manual"
+      "extractionState": "manual",
+      "localizations": {
+        "ja": {
+          "stringUnit": {
+            "state": "needs_review",
+            "value": "フォロー中のホストの公開済みエピソードがすべて1つのフィードに集まります。このリンクは秘匿してください — 持っている人は誰でも読めます。"
+          }
+        }
+      }
     },
     "Focus": {
-      "extractionState": "manual"
+      "extractionState": "manual",
+      "localizations": {
+        "ja": {
+          "stringUnit": {
+            "state": "needs_review",
+            "value": "フォーカス"
+          }
+        }
+      }
     },
     "Follow %@": {
-      "extractionState": "manual"
+      "extractionState": "manual",
+      "localizations": {
+        "ja": {
+          "stringUnit": {
+            "state": "needs_review",
+            "value": "%@をフォロー"
+          }
+        }
+      }
     },
     "Following %@": {
-      "extractionState": "manual"
+      "extractionState": "manual",
+      "localizations": {
+        "ja": {
+          "stringUnit": {
+            "state": "needs_review",
+            "value": "%@をフォロー中"
+          }
+        }
+      }
     },
     "Following %@. Tap to unfollow.": {
-      "extractionState": "manual"
+      "extractionState": "manual",
+      "localizations": {
+        "ja": {
+          "stringUnit": {
+            "state": "needs_review",
+            "value": "%@をフォロー中。タップでフォロー解除。"
+          }
+        }
+      }
     },
     "FOR YOU": {
-      "extractionState": "manual"
+      "extractionState": "manual",
+      "localizations": {
+        "ja": {
+          "stringUnit": {
+            "state": "needs_review",
+            "value": "あなたへ"
+          }
+        }
+      }
     },
     "Get a notification when the host goes on air.": {
-      "extractionState": "manual"
+      "extractionState": "manual",
+      "localizations": {
+        "ja": {
+          "stringUnit": {
+            "state": "needs_review",
+            "value": "ホストが配信を始めたら通知を受け取ります。"
+          }
+        }
+      }
     },
     "Get notified whenever %@ goes on air, on any show, not just this one.": {
-      "extractionState": "manual"
+      "extractionState": "manual",
+      "localizations": {
+        "ja": {
+          "stringUnit": {
+            "state": "needs_review",
+            "value": "%@がどの番組でも配信を始めると通知します。"
+          }
+        }
+      }
     },
     "Get notified whenever %@ goes on air.": {
-      "extractionState": "manual"
+      "extractionState": "manual",
+      "localizations": {
+        "ja": {
+          "stringUnit": {
+            "state": "needs_review",
+            "value": "%@が配信を始めると通知します。"
+          }
+        }
+      }
     },
     "Go live from anywhere": {
-      "extractionState": "manual"
+      "extractionState": "manual",
+      "localizations": {
+        "ja": {
+          "stringUnit": {
+            "state": "needs_review",
+            "value": "どこからでも配信を始めよう"
+          }
+        }
+      }
     },
     "Go off air": {
-      "extractionState": "manual"
+      "extractionState": "manual",
+      "localizations": {
+        "ja": {
+          "stringUnit": {
+            "state": "needs_review",
+            "value": "配信を終える"
+          }
+        }
+      }
     },
     "Go on air": {
-      "extractionState": "manual"
+      "extractionState": "manual",
+      "localizations": {
+        "ja": {
+          "stringUnit": {
+            "state": "needs_review",
+            "value": "配信を始める"
+          }
+        }
+      }
     },
     "Groove": {
-      "extractionState": "manual"
+      "extractionState": "manual",
+      "localizations": {
+        "ja": {
+          "stringUnit": {
+            "state": "needs_review",
+            "value": "グルーヴ"
+          }
+        }
+      }
     },
     "Hand raised": {
-      "extractionState": "manual"
+      "extractionState": "manual",
+      "localizations": {
+        "ja": {
+          "stringUnit": {
+            "state": "needs_review",
+            "value": "挙手済み"
+          }
+        }
+      }
     },
     "Host": {
-      "extractionState": "manual"
+      "extractionState": "manual",
+      "localizations": {
+        "ja": {
+          "stringUnit": {
+            "state": "needs_review",
+            "value": "ホスト"
+          }
+        }
+      }
     },
     "Hosts you follow, and shows your follows are in.": {
-      "extractionState": "manual"
+      "extractionState": "manual",
+      "localizations": {
+        "ja": {
+          "stringUnit": {
+            "state": "needs_review",
+            "value": "フォロー中のホストと、フォロー中の人がいる番組。"
+          }
+        }
+      }
     },
     "Invite": {
-      "extractionState": "manual"
+      "extractionState": "manual",
+      "localizations": {
+        "ja": {
+          "stringUnit": {
+            "state": "needs_review",
+            "value": "招待"
+          }
+        }
+      }
     },
     "Invite music back to the stage": {
-      "extractionState": "manual"
+      "extractionState": "manual",
+      "localizations": {
+        "ja": {
+          "stringUnit": {
+            "state": "needs_review",
+            "value": "音楽をステージに戻す"
+          }
+        }
+      }
     },
     "Invited": {
-      "extractionState": "manual"
+      "extractionState": "manual",
+      "localizations": {
+        "ja": {
+          "stringUnit": {
+            "state": "needs_review",
+            "value": "招待済み"
+          }
+        }
+      }
     },
     "Join": {
-      "extractionState": "manual"
+      "extractionState": "manual",
+      "localizations": {
+        "ja": {
+          "stringUnit": {
+            "state": "needs_review",
+            "value": "参加する"
+          }
+        }
+      }
     },
     "Join as a speaker, muted until you choose to unmute.": {
-      "extractionState": "manual"
+      "extractionState": "manual",
+      "localizations": {
+        "ja": {
+          "stringUnit": {
+            "state": "needs_review",
+            "value": "スピーカーとして参加します。ミュート解除するまで、音声は送信されません。"
+          }
+        }
+      }
     },
     "Join stage": {
-      "extractionState": "manual"
+      "extractionState": "manual",
+      "localizations": {
+        "ja": {
+          "stringUnit": {
+            "state": "needs_review",
+            "value": "ステージに参加"
+          }
+        }
+      }
     },
     "Join to see who's on stage and in the audience, and to send reactions.": {
-      "extractionState": "manual"
+      "extractionState": "manual",
+      "localizations": {
+        "ja": {
+          "stringUnit": {
+            "state": "needs_review",
+            "value": "参加すると、ステージや視聴者を確認したり、リアクションを送ったりできます。"
+          }
+        }
+      }
     },
     "Join to see who's on stage.": {
-      "extractionState": "manual"
+      "extractionState": "manual",
+      "localizations": {
+        "ja": {
+          "stringUnit": {
+            "state": "needs_review",
+            "value": "参加するとステージの様子を確認できます。"
+          }
+        }
+      }
     },
     "Kick": {
-      "extractionState": "manual"
+      "extractionState": "manual",
+      "localizations": {
+        "ja": {
+          "stringUnit": {
+            "state": "needs_review",
+            "value": "退出させる"
+          }
+        }
+      }
     },
     "Leave": {
-      "extractionState": "manual"
+      "extractionState": "manual",
+      "localizations": {
+        "ja": {
+          "stringUnit": {
+            "state": "needs_review",
+            "value": "退出"
+          }
+        }
+      }
     },
     "Leave the show": {
-      "extractionState": "manual"
+      "extractionState": "manual",
+      "localizations": {
+        "ja": {
+          "stringUnit": {
+            "state": "needs_review",
+            "value": "番組を退出"
+          }
+        }
+      }
     },
     "Leave the show?": {
-      "extractionState": "manual"
+      "extractionState": "manual",
+      "localizations": {
+        "ja": {
+          "stringUnit": {
+            "state": "needs_review",
+            "value": "番組から退出しますか？"
+          }
+        }
+      }
     },
     "Light": {
-      "extractionState": "manual"
+      "extractionState": "manual",
+      "localizations": {
+        "ja": {
+          "stringUnit": {
+            "state": "needs_review",
+            "value": "ライト"
+          }
+        }
+      }
     },
     "Listen": {
-      "extractionState": "manual"
+      "extractionState": "manual",
+      "localizations": {
+        "ja": {
+          "stringUnit": {
+            "state": "needs_review",
+            "value": "聴く"
+          }
+        }
+      }
     },
     "Listen to the recording of %@.": {
-      "extractionState": "manual"
+      "extractionState": "manual",
+      "localizations": {
+        "ja": {
+          "stringUnit": {
+            "state": "needs_review",
+            "value": "%@の録音を再生します。"
+          }
+        }
+      }
     },
     "Listen without an account. You count toward the listener total but stay invisible; sign in to take the stage.": {
-      "extractionState": "manual"
+      "extractionState": "manual",
+      "localizations": {
+        "ja": {
+          "stringUnit": {
+            "state": "needs_review",
+            "value": "アカウントなしで聴けます。リスナー数にはカウントされますが、姿は見えません。ステージに立つにはサインインしてください。"
+          }
+        }
+      }
     },
     "Listener": {
-      "extractionState": "manual"
+      "extractionState": "manual",
+      "localizations": {
+        "ja": {
+          "stringUnit": {
+            "state": "needs_review",
+            "value": "リスナー"
+          }
+        }
+      }
     },
     "LISTENING · %@": {
-      "extractionState": "manual"
+      "extractionState": "manual",
+      "localizations": {
+        "ja": {
+          "stringUnit": {
+            "state": "needs_review",
+            "value": "視聴中 · %@"
+          }
+        }
+      }
     },
     "Listening anonymously": {
-      "extractionState": "manual"
+      "extractionState": "manual",
+      "localizations": {
+        "ja": {
+          "stringUnit": {
+            "state": "needs_review",
+            "value": "匿名で視聴中"
+          }
+        }
+      }
     },
     "Live now": {
-      "extractionState": "manual"
+      "extractionState": "manual",
+      "localizations": {
+        "ja": {
+          "stringUnit": {
+            "state": "needs_review",
+            "value": "現在配信中"
+          }
+        }
+      }
     },
     "Live shows run": {
-      "extractionState": "manual"
+      "extractionState": "manual",
+      "localizations": {
+        "ja": {
+          "stringUnit": {
+            "state": "needs_review",
+            "value": "実施済み配信数"
+          }
+        }
+      }
     },
     "Loading…": {
-      "extractionState": "manual"
+      "extractionState": "manual",
+      "localizations": {
+        "ja": {
+          "stringUnit": {
+            "state": "needs_review",
+            "value": "読み込み中…"
+          }
+        }
+      }
     },
     "Log out": {
-      "extractionState": "manual"
+      "extractionState": "manual",
+      "localizations": {
+        "ja": {
+          "stringUnit": {
+            "state": "needs_review",
+            "value": "ログアウト"
+          }
+        }
+      }
     },
     "Lounge": {
-      "extractionState": "manual"
+      "extractionState": "manual",
+      "localizations": {
+        "ja": {
+          "stringUnit": {
+            "state": "needs_review",
+            "value": "ラウンジ"
+          }
+        }
+      }
     },
     "Lower hand": {
-      "extractionState": "manual"
+      "extractionState": "manual",
+      "localizations": {
+        "ja": {
+          "stringUnit": {
+            "state": "needs_review",
+            "value": "挙手を下げる"
+          }
+        }
+      }
     },
     "Microphone access is off for Rabble in Settings.": {
-      "extractionState": "manual"
+      "extractionState": "manual",
+      "localizations": {
+        "ja": {
+          "stringUnit": {
+            "state": "needs_review",
+            "value": "設定でRabbleのマイクへのアクセスがオフになっています。"
+          }
+        }
+      }
     },
     "Music": {
-      "extractionState": "manual"
+      "extractionState": "manual",
+      "localizations": {
+        "ja": {
+          "stringUnit": {
+            "state": "needs_review",
+            "value": "音楽"
+          }
+        }
+      }
     },
     "Music actions": {
-      "extractionState": "manual"
+      "extractionState": "manual",
+      "localizations": {
+        "ja": {
+          "stringUnit": {
+            "state": "needs_review",
+            "value": "音楽の操作"
+          }
+        }
+      }
     },
     "Mute mic": {
-      "extractionState": "manual"
+      "extractionState": "manual",
+      "localizations": {
+        "ja": {
+          "stringUnit": {
+            "state": "needs_review",
+            "value": "ミュート"
+          }
+        }
+      }
     },
     "Muted": {
-      "extractionState": "manual"
+      "extractionState": "manual",
+      "localizations": {
+        "ja": {
+          "stringUnit": {
+            "state": "needs_review",
+            "value": "ミュート中"
+          }
+        }
+      }
     },
     "My shows": {
-      "extractionState": "manual"
+      "extractionState": "manual",
+      "localizations": {
+        "ja": {
+          "stringUnit": {
+            "state": "needs_review",
+            "value": "マイ番組"
+          }
+        }
+      }
     },
     "Next up — ": {
-      "extractionState": "manual"
+      "extractionState": "manual",
+      "localizations": {
+        "ja": {
+          "stringUnit": {
+            "state": "needs_review",
+            "value": "次 — "
+          }
+        }
+      }
     },
     "No music": {
-      "extractionState": "manual"
+      "extractionState": "manual",
+      "localizations": {
+        "ja": {
+          "stringUnit": {
+            "state": "needs_review",
+            "value": "音楽なし"
+          }
+        }
+      }
     },
     "No one on stage yet.": {
-      "extractionState": "manual"
+      "extractionState": "manual",
+      "localizations": {
+        "ja": {
+          "stringUnit": {
+            "state": "needs_review",
+            "value": "まだステージに誰もいません。"
+          }
+        }
+      }
     },
     "No shows in this station yet.": {
-      "extractionState": "manual"
+      "extractionState": "manual",
+      "localizations": {
+        "ja": {
+          "stringUnit": {
+            "state": "needs_review",
+            "value": "このステーションにはまだ番組がありません。"
+          }
+        }
+      }
     },
     "No shows yet.": {
-      "extractionState": "manual"
+      "extractionState": "manual",
+      "localizations": {
+        "ja": {
+          "stringUnit": {
+            "state": "needs_review",
+            "value": "番組はまだありません。"
+          }
+        }
+      }
     },
     "No shows, topics, or hosts match \\u{201C}%@\\u{201D}.": {
-      "extractionState": "manual"
+      "extractionState": "manual",
+      "localizations": {
+        "ja": {
+          "stringUnit": {
+            "state": "needs_review",
+            "value": "「%@」に一致する番組、トピック、ホストが見つかりません。"
+          }
+        }
+      }
     },
     "No users yet.": {
-      "extractionState": "manual"
+      "extractionState": "manual",
+      "localizations": {
+        "ja": {
+          "stringUnit": {
+            "state": "needs_review",
+            "value": "ユーザーはまだいません。"
+          }
+        }
+      }
     },
     "Nobody in the audience yet.": {
-      "extractionState": "manual"
+      "extractionState": "manual",
+      "localizations": {
+        "ja": {
+          "stringUnit": {
+            "state": "needs_review",
+            "value": "まだ視聴者がいません。"
+          }
+        }
+      }
     },
     "Nobody is hosting this show yet.": {
-      "extractionState": "manual"
+      "extractionState": "manual",
+      "localizations": {
+        "ja": {
+          "stringUnit": {
+            "state": "needs_review",
+            "value": "まだこの番組のホストはいません。"
+          }
+        }
+      }
     },
     "Not now": {
-      "extractionState": "manual"
+      "extractionState": "manual",
+      "localizations": {
+        "ja": {
+          "stringUnit": {
+            "state": "needs_review",
+            "value": "今はしない"
+          }
+        }
+      }
     },
     "Not signed in.": {
-      "extractionState": "manual"
+      "extractionState": "manual",
+      "localizations": {
+        "ja": {
+          "stringUnit": {
+            "state": "needs_review",
+            "value": "サインインしていません。"
+          }
+        }
+      }
     },
     "Notify me": {
-      "extractionState": "manual"
+      "extractionState": "manual",
+      "localizations": {
+        "ja": {
+          "stringUnit": {
+            "state": "needs_review",
+            "value": "通知する"
+          }
+        }
+      }
     },
     "Now playing — ": {
-      "extractionState": "manual"
+      "extractionState": "manual",
+      "localizations": {
+        "ja": {
+          "stringUnit": {
+            "state": "needs_review",
+            "value": "再生中 — "
+          }
+        }
+      }
     },
     "Off air": {
-      "extractionState": "manual"
+      "extractionState": "manual",
+      "localizations": {
+        "ja": {
+          "stringUnit": {
+            "state": "needs_review",
+            "value": "オフエア"
+          }
+        }
+      }
     },
     "Off air · 🔔": {
-      "extractionState": "manual"
+      "extractionState": "manual",
+      "localizations": {
+        "ja": {
+          "stringUnit": {
+            "state": "needs_review",
+            "value": "オフエア · 🔔"
+          }
+        }
+      }
     },
     "Off air: only the stage can hear each other right now.": {
-      "extractionState": "manual"
+      "extractionState": "manual",
+      "localizations": {
+        "ja": {
+          "stringUnit": {
+            "state": "needs_review",
+            "value": "現在オフエアです。ステージの出演者同士だけが聞こえます。"
+          }
+        }
+      }
     },
     "Off air: only the stage can hear each other. Invite co-hosts from the web, name the show with Edit, then go on air to broadcast and record.": {
-      "extractionState": "manual"
+      "extractionState": "manual",
+      "localizations": {
+        "ja": {
+          "stringUnit": {
+            "state": "needs_review",
+            "value": "オフエア中です。ステージの出演者同士だけが聞こえます。Webから共同ホストを招待し、「編集」で番組名を付けてから、配信を始めると放送と録音が始まります。"
+          }
+        }
+      }
     },
     "Off air: you'll hear audio as soon as the host goes on air.": {
-      "extractionState": "manual"
+      "extractionState": "manual",
+      "localizations": {
+        "ja": {
+          "stringUnit": {
+            "state": "needs_review",
+            "value": "オフエア中です。ホストが配信を始めるとすぐに音声が聞こえます。"
+          }
+        }
+      }
     },
     "Off air. The recording has stopped.": {
-      "extractionState": "manual"
+      "extractionState": "manual",
+      "localizations": {
+        "ja": {
+          "stringUnit": {
+            "state": "needs_review",
+            "value": "オフエアになりました。録音が停止しました。"
+          }
+        }
+      }
     },
     "ON AIR": {
-      "extractionState": "manual"
+      "extractionState": "manual",
+      "localizations": {
+        "ja": {
+          "stringUnit": {
+            "state": "needs_review",
+            "value": "配信中"
+          }
+        }
+      }
     },
     "ON AIR NOW": {
-      "extractionState": "manual"
+      "extractionState": "manual",
+      "localizations": {
+        "ja": {
+          "stringUnit": {
+            "state": "needs_review",
+            "value": "配信中"
+          }
+        }
+      }
     },
     "ON STAGE": {
-      "extractionState": "manual"
+      "extractionState": "manual",
+      "localizations": {
+        "ja": {
+          "stringUnit": {
+            "state": "needs_review",
+            "value": "ステージ上"
+          }
+        }
+      }
     },
     "On-air and upcoming shows.": {
-      "extractionState": "manual"
+      "extractionState": "manual",
+      "localizations": {
+        "ja": {
+          "stringUnit": {
+            "state": "needs_review",
+            "value": "配信中と今後の番組。"
+          }
+        }
+      }
     },
     "Open": {
-      "extractionState": "manual"
+      "extractionState": "manual",
+      "localizations": {
+        "ja": {
+          "stringUnit": {
+            "state": "needs_review",
+            "value": "開く"
+          }
+        }
+      }
     },
     "Open a studio, invite people to the stage, then press On air when you're ready. You can name the show once you're in.": {
-      "extractionState": "manual"
+      "extractionState": "manual",
+      "localizations": {
+        "ja": {
+          "stringUnit": {
+            "state": "needs_review",
+            "value": "スタジオを開き、人々をステージに招待して、準備ができたら「配信」を押してください。番組名は入ってから付けられます。"
+          }
+        }
+      }
     },
     "Open the studio": {
-      "extractionState": "manual"
+      "extractionState": "manual",
+      "localizations": {
+        "ja": {
+          "stringUnit": {
+            "state": "needs_review",
+            "value": "スタジオを開く"
+          }
+        }
+      }
     },
     "Opening…": {
-      "extractionState": "manual"
+      "extractionState": "manual",
+      "localizations": {
+        "ja": {
+          "stringUnit": {
+            "state": "needs_review",
+            "value": "開いています…"
+          }
+        }
+      }
     },
     "Other": {
-      "extractionState": "manual"
+      "extractionState": "manual",
+      "localizations": {
+        "ja": {
+          "stringUnit": {
+            "state": "needs_review",
+            "value": "その他"
+          }
+        }
+      }
     },
     "Pause": {
-      "extractionState": "manual"
+      "extractionState": "manual",
+      "localizations": {
+        "ja": {
+          "stringUnit": {
+            "state": "needs_review",
+            "value": "一時停止"
+          }
+        }
+      }
     },
     "Play": {
-      "extractionState": "manual"
+      "extractionState": "manual",
+      "localizations": {
+        "ja": {
+          "stringUnit": {
+            "state": "needs_review",
+            "value": "再生"
+          }
+        }
+      }
     },
     "Playback position": {
-      "extractionState": "manual"
+      "extractionState": "manual",
+      "localizations": {
+        "ja": {
+          "stringUnit": {
+            "state": "needs_review",
+            "value": "再生位置"
+          }
+        }
+      }
     },
     "Plays for everyone in the room. It is not recorded.": {
-      "extractionState": "manual"
+      "extractionState": "manual",
+      "localizations": {
+        "ja": {
+          "stringUnit": {
+            "state": "needs_review",
+            "value": "ルームにいる全員に再生されます。録音されません。"
+          }
+        }
+      }
     },
     "Plays for everyone waiting in the room until you go on air. It is not recorded.": {
-      "extractionState": "manual"
+      "extractionState": "manual",
+      "localizations": {
+        "ja": {
+          "stringUnit": {
+            "state": "needs_review",
+            "value": "配信が始まるまで、ルームで待機している全員に再生されます。録音されません。"
+          }
+        }
+      }
     },
     "POPULAR · OFF AIR & UPCOMING": {
-      "extractionState": "manual"
+      "extractionState": "manual",
+      "localizations": {
+        "ja": {
+          "stringUnit": {
+            "state": "needs_review",
+            "value": "人気 · オフエア & 今後の番組"
+          }
+        }
+      }
     },
     "POPULAR SHOWS": {
-      "extractionState": "manual"
+      "extractionState": "manual",
+      "localizations": {
+        "ja": {
+          "stringUnit": {
+            "state": "needs_review",
+            "value": "人気の番組"
+          }
+        }
+      }
     },
     "Published episodes from hosts you follow will show up here.": {
-      "extractionState": "manual"
+      "extractionState": "manual",
+      "localizations": {
+        "ja": {
+          "stringUnit": {
+            "state": "needs_review",
+            "value": "フォロー中のホストの公開済みエピソードがここに表示されます。"
+          }
+        }
+      }
     },
     "rabble radio": {
-      "extractionState": "manual"
+      "extractionState": "manual",
+      "localizations": {
+        "ja": {
+          "stringUnit": {
+            "state": "needs_review",
+            "value": "rabble radio"
+          }
+        }
+      }
     },
     "Rabble Radio": {
-      "extractionState": "manual"
+      "extractionState": "manual",
+      "localizations": {
+        "ja": {
+          "stringUnit": {
+            "state": "needs_review",
+            "value": "Rabble Radio"
+          }
+        }
+      }
     },
     "Raise hand to speak": {
-      "extractionState": "manual"
+      "extractionState": "manual",
+      "localizations": {
+        "ja": {
+          "stringUnit": {
+            "state": "needs_review",
+            "value": "挙手して発言"
+          }
+        }
+      }
     },
     "RAISED HANDS · %@": {
-      "extractionState": "manual"
+      "extractionState": "manual",
+      "localizations": {
+        "ja": {
+          "stringUnit": {
+            "state": "needs_review",
+            "value": "挙手 · %@"
+          }
+        }
+      }
     },
     "Reason (optional)": {
-      "extractionState": "manual"
+      "extractionState": "manual",
+      "localizations": {
+        "ja": {
+          "stringUnit": {
+            "state": "needs_review",
+            "value": "理由（任意）"
+          }
+        }
+      }
     },
     "reason: %@": {
-      "extractionState": "manual"
+      "extractionState": "manual",
+      "localizations": {
+        "ja": {
+          "stringUnit": {
+            "state": "needs_review",
+            "value": "理由: %@"
+          }
+        }
+      }
     },
     "Recorded %@": {
-      "extractionState": "manual"
+      "extractionState": "manual",
+      "localizations": {
+        "ja": {
+          "stringUnit": {
+            "state": "needs_review",
+            "value": "録音日: %@"
+          }
+        }
+      }
     },
     "Remove from stage": {
-      "extractionState": "manual"
+      "extractionState": "manual",
+      "localizations": {
+        "ja": {
+          "stringUnit": {
+            "state": "needs_review",
+            "value": "ステージから除外"
+          }
+        }
+      }
     },
     "Replay": {
-      "extractionState": "manual"
+      "extractionState": "manual",
+      "localizations": {
+        "ja": {
+          "stringUnit": {
+            "state": "needs_review",
+            "value": "アーカイブ"
+          }
+        }
+      }
     },
     "Report a problem": {
-      "extractionState": "manual"
+      "extractionState": "manual",
+      "localizations": {
+        "ja": {
+          "stringUnit": {
+            "state": "needs_review",
+            "value": "問題の報告"
+          }
+        }
+      }
     },
     "Retry": {
-      "extractionState": "manual"
+      "extractionState": "manual",
+      "localizations": {
+        "ja": {
+          "stringUnit": {
+            "state": "needs_review",
+            "value": "再試行"
+          }
+        }
+      }
     },
     "Running build %@.": {
-      "extractionState": "manual"
+      "extractionState": "manual",
+      "localizations": {
+        "ja": {
+          "stringUnit": {
+            "state": "needs_review",
+            "value": "ビルド %@ を実行中。"
+          }
+        }
+      }
     },
     "Save": {
-      "extractionState": "manual"
+      "extractionState": "manual",
+      "localizations": {
+        "ja": {
+          "stringUnit": {
+            "state": "needs_review",
+            "value": "保存"
+          }
+        }
+      }
     },
     "Saving…": {
-      "extractionState": "manual"
+      "extractionState": "manual",
+      "localizations": {
+        "ja": {
+          "stringUnit": {
+            "state": "needs_review",
+            "value": "保存中…"
+          }
+        }
+      }
     },
     "Scheduled": {
-      "extractionState": "manual"
+      "extractionState": "manual",
+      "localizations": {
+        "ja": {
+          "stringUnit": {
+            "state": "needs_review",
+            "value": "予約済み"
+          }
+        }
+      }
     },
     "Scheduled · 🔔": {
-      "extractionState": "manual"
+      "extractionState": "manual",
+      "localizations": {
+        "ja": {
+          "stringUnit": {
+            "state": "needs_review",
+            "value": "予約済み · 🔔"
+          }
+        }
+      }
     },
     "Search": {
-      "extractionState": "manual"
+      "extractionState": "manual",
+      "localizations": {
+        "ja": {
+          "stringUnit": {
+            "state": "needs_review",
+            "value": "検索"
+          }
+        }
+      }
     },
     "Search shows, topics, and hosts": {
-      "extractionState": "manual"
+      "extractionState": "manual",
+      "localizations": {
+        "ja": {
+          "stringUnit": {
+            "state": "needs_review",
+            "value": "番組、トピック、ホストを検索する"
+          }
+        }
+      }
     },
     "Search shows, topics, hosts…": {
-      "extractionState": "manual"
+      "extractionState": "manual",
+      "localizations": {
+        "ja": {
+          "stringUnit": {
+            "state": "needs_review",
+            "value": "番組、トピック、ホストを検索…"
+          }
+        }
+      }
     },
     "Searching…": {
-      "extractionState": "manual"
+      "extractionState": "manual",
+      "localizations": {
+        "ja": {
+          "stringUnit": {
+            "state": "needs_review",
+            "value": "検索中…"
+          }
+        }
+      }
     },
     "Send report": {
-      "extractionState": "manual"
+      "extractionState": "manual",
+      "localizations": {
+        "ja": {
+          "stringUnit": {
+            "state": "needs_review",
+            "value": "レポートを送信"
+          }
+        }
+      }
     },
     "Sending…": {
-      "extractionState": "manual"
+      "extractionState": "manual",
+      "localizations": {
+        "ja": {
+          "stringUnit": {
+            "state": "needs_review",
+            "value": "送信中…"
+          }
+        }
+      }
     },
     "Share": {
-      "extractionState": "manual"
+      "extractionState": "manual",
+      "localizations": {
+        "ja": {
+          "stringUnit": {
+            "state": "needs_review",
+            "value": "シェア"
+          }
+        }
+      }
     },
     "Share show link": {
-      "extractionState": "manual"
+      "extractionState": "manual",
+      "localizations": {
+        "ja": {
+          "stringUnit": {
+            "state": "needs_review",
+            "value": "番組のリンクを共有"
+          }
+        }
+      }
     },
     "Show": {
-      "extractionState": "manual"
+      "extractionState": "manual",
+      "localizations": {
+        "ja": {
+          "stringUnit": {
+            "state": "needs_review",
+            "value": "番組"
+          }
+        }
+      }
     },
     "Show details": {
-      "extractionState": "manual"
+      "extractionState": "manual",
+      "localizations": {
+        "ja": {
+          "stringUnit": {
+            "state": "needs_review",
+            "value": "番組の詳細"
+          }
+        }
+      }
     },
     "Show page": {
-      "extractionState": "manual"
+      "extractionState": "manual",
+      "localizations": {
+        "ja": {
+          "stringUnit": {
+            "state": "needs_review",
+            "value": "番組ページ"
+          }
+        }
+      }
     },
     "Shows": {
-      "extractionState": "manual"
+      "extractionState": "manual",
+      "localizations": {
+        "ja": {
+          "stringUnit": {
+            "state": "needs_review",
+            "value": "番組"
+          }
+        }
+      }
     },
     "SHOWS YOU FOLLOW": {
-      "extractionState": "manual"
+      "extractionState": "manual",
+      "localizations": {
+        "ja": {
+          "stringUnit": {
+            "state": "needs_review",
+            "value": "フォロー中の番組"
+          }
+        }
+      }
     },
     "SHOWS YOU HOST · %@": {
-      "extractionState": "manual"
+      "extractionState": "manual",
+      "localizations": {
+        "ja": {
+          "stringUnit": {
+            "state": "needs_review",
+            "value": "ホストした番組 · %@"
+          }
+        }
+      }
     },
     "SHOWS YOU JOINED · %@": {
-      "extractionState": "manual"
+      "extractionState": "manual",
+      "localizations": {
+        "ja": {
+          "stringUnit": {
+            "state": "needs_review",
+            "value": "参加した番組 · %@"
+          }
+        }
+      }
     },
     "Shows you listen to or speak on will show up here.": {
-      "extractionState": "manual"
+      "extractionState": "manual",
+      "localizations": {
+        "ja": {
+          "stringUnit": {
+            "state": "needs_review",
+            "value": "あなたが聴いたり発言したりした番組がここに表示されます。"
+          }
+        }
+      }
     },
     "Sign in": {
-      "extractionState": "manual"
+      "extractionState": "manual",
+      "localizations": {
+        "ja": {
+          "stringUnit": {
+            "state": "needs_review",
+            "value": "サインイン"
+          }
+        }
+      }
     },
     "Sign in to get notified": {
-      "extractionState": "manual"
+      "extractionState": "manual",
+      "localizations": {
+        "ja": {
+          "stringUnit": {
+            "state": "needs_review",
+            "value": "サインインして通知を受け取る"
+          }
+        }
+      }
     },
     "Sign in to host a show. Listening never needs an account.": {
-      "extractionState": "manual"
+      "extractionState": "manual",
+      "localizations": {
+        "ja": {
+          "stringUnit": {
+            "state": "needs_review",
+            "value": "番組をホストするにはサインインが必要です。聴くだけならアカウントは不要です。"
+          }
+        }
+      }
     },
     "Sign in to start a show": {
-      "extractionState": "manual"
+      "extractionState": "manual",
+      "localizations": {
+        "ja": {
+          "stringUnit": {
+            "state": "needs_review",
+            "value": "サインインして番組を始める"
+          }
+        }
+      }
     },
     "Sign in to start the first one.": {
-      "extractionState": "manual"
+      "extractionState": "manual",
+      "localizations": {
+        "ja": {
+          "stringUnit": {
+            "state": "needs_review",
+            "value": "サインインして最初の番組を始めましょう。"
+          }
+        }
+      }
     },
     "Sign in with Bluesky": {
-      "extractionState": "manual"
+      "extractionState": "manual",
+      "localizations": {
+        "ja": {
+          "stringUnit": {
+            "state": "needs_review",
+            "value": "Blueskyでサインイン"
+          }
+        }
+      }
     },
     "Something went wrong": {
-      "extractionState": "manual"
+      "extractionState": "manual",
+      "localizations": {
+        "ja": {
+          "stringUnit": {
+            "state": "needs_review",
+            "value": "問題が発生しました"
+          }
+        }
+      }
     },
     "Something's broken": {
-      "extractionState": "manual"
+      "extractionState": "manual",
+      "localizations": {
+        "ja": {
+          "stringUnit": {
+            "state": "needs_review",
+            "value": "何かが壊れています"
+          }
+        }
+      }
     },
     "Start a show": {
-      "extractionState": "manual"
+      "extractionState": "manual",
+      "localizations": {
+        "ja": {
+          "stringUnit": {
+            "state": "needs_review",
+            "value": "番組を始める"
+          }
+        }
+      }
     },
     "Start a show to open your studio. Sessions land in your default show unless you start one from a different show below.": {
-      "extractionState": "manual"
+      "extractionState": "manual",
+      "localizations": {
+        "ja": {
+          "stringUnit": {
+            "state": "needs_review",
+            "value": "番組を始めるとスタジオが開きます。下で別の番組を選ばない限り、デフォルトの番組が使われます。"
+          }
+        }
+      }
     },
     "Start one and invite people to the stage.": {
-      "extractionState": "manual"
+      "extractionState": "manual",
+      "localizations": {
+        "ja": {
+          "stringUnit": {
+            "state": "needs_review",
+            "value": "番組を始めて、人々をステージに招待しましょう。"
+          }
+        }
+      }
     },
     "Starting…": {
-      "extractionState": "manual"
+      "extractionState": "manual",
+      "localizations": {
+        "ja": {
+          "stringUnit": {
+            "state": "needs_review",
+            "value": "開始中…"
+          }
+        }
+      }
     },
     "STATIONS": {
-      "extractionState": "manual"
+      "extractionState": "manual",
+      "localizations": {
+        "ja": {
+          "stringUnit": {
+            "state": "needs_review",
+            "value": "ステーション"
+          }
+        }
+      }
     },
     "Stay": {
-      "extractionState": "manual"
+      "extractionState": "manual",
+      "localizations": {
+        "ja": {
+          "stringUnit": {
+            "state": "needs_review",
+            "value": "残る"
+          }
+        }
+      }
     },
     "Step down": {
-      "extractionState": "manual"
+      "extractionState": "manual",
+      "localizations": {
+        "ja": {
+          "stringUnit": {
+            "state": "needs_review",
+            "value": "ステージを降りる"
+          }
+        }
+      }
     },
     "Suggestion": {
-      "extractionState": "manual"
+      "extractionState": "manual",
+      "localizations": {
+        "ja": {
+          "stringUnit": {
+            "state": "needs_review",
+            "value": "提案"
+          }
+        }
+      }
     },
     "System": {
-      "extractionState": "manual"
+      "extractionState": "manual",
+      "localizations": {
+        "ja": {
+          "stringUnit": {
+            "state": "needs_review",
+            "value": "システム"
+          }
+        }
+      }
     },
     "Tell us what happened first.": {
-      "extractionState": "manual"
+      "extractionState": "manual",
+      "localizations": {
+        "ja": {
+          "stringUnit": {
+            "state": "needs_review",
+            "value": "まず何が起きたか教えてください。"
+          }
+        }
+      }
     },
     "Thanks, got it": {
-      "extractionState": "manual"
+      "extractionState": "manual",
+      "localizations": {
+        "ja": {
+          "stringUnit": {
+            "state": "needs_review",
+            "value": "ありがとうございます、受け付けました"
+          }
+        }
+      }
     },
     "The host": {
-      "extractionState": "manual"
+      "extractionState": "manual",
+      "localizations": {
+        "ja": {
+          "stringUnit": {
+            "state": "needs_review",
+            "value": "ホスト"
+          }
+        }
+      }
     },
     "The host is off air right now. Get notified the moment they go live.": {
-      "extractionState": "manual"
+      "extractionState": "manual",
+      "localizations": {
+        "ja": {
+          "stringUnit": {
+            "state": "needs_review",
+            "value": "ホストは現在オフエア中です。配信が始まったらすぐに通知します。"
+          }
+        }
+      }
     },
     "The host is off air right now. Join to be in the audience the moment they go live.": {
-      "extractionState": "manual"
+      "extractionState": "manual",
+      "localizations": {
+        "ja": {
+          "stringUnit": {
+            "state": "needs_review",
+            "value": "ホストは現在オフエア中です。参加しておくと、配信が始まり次第すぐ視聴者席に入れます。"
+          }
+        }
+      }
     },
     "The host is off air. You can join and wait in the studio; audio starts when they go on air.": {
-      "extractionState": "manual"
+      "extractionState": "manual",
+      "localizations": {
+        "ja": {
+          "stringUnit": {
+            "state": "needs_review",
+            "value": "ホストは現在オフエア中です。参加してスタジオで待つことができます。配信が始まると音声が流れます。"
+          }
+        }
+      }
     },
     "The host moved you back to the audience.": {
-      "extractionState": "manual"
+      "extractionState": "manual",
+      "localizations": {
+        "ja": {
+          "stringUnit": {
+            "state": "needs_review",
+            "value": "ホストがあなたを視聴者に戻しました。"
+          }
+        }
+      }
     },
     "THE ROOM": {
-      "extractionState": "manual"
+      "extractionState": "manual",
+      "localizations": {
+        "ja": {
+          "stringUnit": {
+            "state": "needs_review",
+            "value": "ルーム"
+          }
+        }
+      }
     },
     "The show is on air. Joining puts you in the audience.": {
-      "extractionState": "manual"
+      "extractionState": "manual",
+      "localizations": {
+        "ja": {
+          "stringUnit": {
+            "state": "needs_review",
+            "value": "番組は配信中です。参加すると視聴者になります。"
+          }
+        }
+      }
     },
     "This show hasn't started yet — planned for %@.": {
-      "extractionState": "manual"
+      "extractionState": "manual",
+      "localizations": {
+        "ja": {
+          "stringUnit": {
+            "state": "needs_review",
+            "value": "この番組はまだ始まっていません。配信予定: %@"
+          }
+        }
+      }
     },
     "This show hasn't started yet.": {
-      "extractionState": "manual"
+      "extractionState": "manual",
+      "localizations": {
+        "ja": {
+          "stringUnit": {
+            "state": "needs_review",
+            "value": "この番組はまだ始まっていません。"
+          }
+        }
+      }
     },
     "This show is off air.": {
-      "extractionState": "manual"
+      "extractionState": "manual",
+      "localizations": {
+        "ja": {
+          "stringUnit": {
+            "state": "needs_review",
+            "value": "この番組は放送終了しています。"
+          }
+        }
+      }
     },
     "This show never went on air and you're the last one here. Leaving will delete it.": {
-      "extractionState": "manual"
+      "extractionState": "manual",
+      "localizations": {
+        "ja": {
+          "stringUnit": {
+            "state": "needs_review",
+            "value": "この番組は一度も配信されておらず、あなたはここに最後の一人です。退出すると削除されます。"
+          }
+        }
+      }
     },
     "Title": {
-      "extractionState": "manual"
+      "extractionState": "manual",
+      "localizations": {
+        "ja": {
+          "stringUnit": {
+            "state": "needs_review",
+            "value": "タイトル"
+          }
+        }
+      }
     },
     "Topics (stations) can be set from the web for now.": {
-      "extractionState": "manual"
+      "extractionState": "manual",
+      "localizations": {
+        "ja": {
+          "stringUnit": {
+            "state": "needs_review",
+            "value": "トピック（ステーション）は今のところWebからのみ設定できます。"
+          }
+        }
+      }
     },
     "Unban": {
-      "extractionState": "manual"
+      "extractionState": "manual",
+      "localizations": {
+        "ja": {
+          "stringUnit": {
+            "state": "needs_review",
+            "value": "BAN解除"
+          }
+        }
+      }
     },
     "Unmute mic": {
-      "extractionState": "manual"
+      "extractionState": "manual",
+      "localizations": {
+        "ja": {
+          "stringUnit": {
+            "state": "needs_review",
+            "value": "ミュート解除"
+          }
+        }
+      }
     },
     "Upbeat": {
-      "extractionState": "manual"
+      "extractionState": "manual",
+      "localizations": {
+        "ja": {
+          "stringUnit": {
+            "state": "needs_review",
+            "value": "アップビート"
+          }
+        }
+      }
     },
     "Users": {
-      "extractionState": "manual"
+      "extractionState": "manual",
+      "localizations": {
+        "ja": {
+          "stringUnit": {
+            "state": "needs_review",
+            "value": "ユーザー"
+          }
+        }
+      }
     },
     "USERS · %@": {
-      "extractionState": "manual"
+      "extractionState": "manual",
+      "localizations": {
+        "ja": {
+          "stringUnit": {
+            "state": "needs_review",
+            "value": "ユーザー · %@"
+          }
+        }
+      }
     },
     "We'll notify you when the host goes on air. Tap again to cancel. Checks run when the app wakes up, about every 15 minutes.": {
-      "extractionState": "manual"
+      "extractionState": "manual",
+      "localizations": {
+        "ja": {
+          "stringUnit": {
+            "state": "needs_review",
+            "value": "ホストが配信を始めたら通知します。もう一度タップすると解除されます。確認はアプリが起動したとき、約15分ごとに行われます。"
+          }
+        }
+      }
     },
     "We'll tell you whenever %@ goes on air, on any show. Tap again to stop.": {
-      "extractionState": "manual"
+      "extractionState": "manual",
+      "localizations": {
+        "ja": {
+          "stringUnit": {
+            "state": "needs_review",
+            "value": "%@がどの番組でも配信を始めるとお知らせします。もう一度タップすると解除されます。"
+          }
+        }
+      }
     },
     "We'll tell you whenever %@ goes on air. Tap again to stop.": {
-      "extractionState": "manual"
+      "extractionState": "manual",
+      "localizations": {
+        "ja": {
+          "stringUnit": {
+            "state": "needs_review",
+            "value": "%@が配信を始めるとお知らせします。もう一度タップすると解除されます。"
+          }
+        }
+      }
     },
     "What did you expect, and what happened instead?": {
-      "extractionState": "manual"
+      "extractionState": "manual",
+      "localizations": {
+        "ja": {
+          "stringUnit": {
+            "state": "needs_review",
+            "value": "何を期待していて、実際には何が起きましたか？"
+          }
+        }
+      }
     },
     "What went wrong? We attach your screen, room state, device, display, and network details so we can reproduce it.": {
-      "extractionState": "manual"
+      "extractionState": "manual",
+      "localizations": {
+        "ja": {
+          "stringUnit": {
+            "state": "needs_review",
+            "value": "何が問題でしたか？再現できるよう、画面、ルームの状態、端末、ディスプレイ、ネットワークの情報を添付します。"
+          }
+        }
+      }
     },
     "What's the show about?": {
-      "extractionState": "manual"
+      "extractionState": "manual",
+      "localizations": {
+        "ja": {
+          "stringUnit": {
+            "state": "needs_review",
+            "value": "番組の内容は？"
+          }
+        }
+      }
     },
     "When a host tags a show with %@, it will appear here.": {
-      "extractionState": "manual"
+      "extractionState": "manual",
+      "localizations": {
+        "ja": {
+          "stringUnit": {
+            "state": "needs_review",
+            "value": "ホストが番組に%@タグを付けると、ここに表示されます。"
+          }
+        }
+      }
     },
     "Working…": {
-      "extractionState": "manual"
+      "extractionState": "manual",
+      "localizations": {
+        "ja": {
+          "stringUnit": {
+            "state": "needs_review",
+            "value": "処理中…"
+          }
+        }
+      }
     },
     "You": {
-      "extractionState": "manual"
+      "extractionState": "manual",
+      "localizations": {
+        "ja": {
+          "stringUnit": {
+            "state": "needs_review",
+            "value": "あなた"
+          }
+        }
+      }
     },
     "You follow the host": {
-      "extractionState": "manual"
+      "extractionState": "manual",
+      "localizations": {
+        "ja": {
+          "stringUnit": {
+            "state": "needs_review",
+            "value": "ホストをフォロー中"
+          }
+        }
+      }
     },
     "You haven't hosted a show yet. Start one and it gets its own page you can share.": {
-      "extractionState": "manual"
+      "extractionState": "manual",
+      "localizations": {
+        "ja": {
+          "stringUnit": {
+            "state": "needs_review",
+            "value": "まだ番組をホストしていません。始めると共有できる専用ページができます。"
+          }
+        }
+      }
     },
     "You'll be in the audience, ready the moment the host goes on air.": {
-      "extractionState": "manual"
+      "extractionState": "manual",
+      "localizations": {
+        "ja": {
+          "stringUnit": {
+            "state": "needs_review",
+            "value": "視聴者席に入ります。ホストが配信を始めたらすぐに対応できます。"
+          }
+        }
+      }
     },
     "You'll be notified": {
-      "extractionState": "manual"
+      "extractionState": "manual",
+      "localizations": {
+        "ja": {
+          "stringUnit": {
+            "state": "needs_review",
+            "value": "通知されます"
+          }
+        }
+      }
     },
     "You'll leave the studio. The show stays open and you can come back from your shows list.": {
-      "extractionState": "manual"
+      "extractionState": "manual",
+      "localizations": {
+        "ja": {
+          "stringUnit": {
+            "state": "needs_review",
+            "value": "スタジオを離れます。番組は開いたままなので、番組一覧から戻ってこれます。"
+          }
+        }
+      }
     },
     "You'll stop listening and leave the room.": {
-      "extractionState": "manual"
+      "extractionState": "manual",
+      "localizations": {
+        "ja": {
+          "stringUnit": {
+            "state": "needs_review",
+            "value": "視聴を停止し、ルームを離れます。"
+          }
+        }
+      }
     },
     "You're hosting": {
-      "extractionState": "manual"
+      "extractionState": "manual",
+      "localizations": {
+        "ja": {
+          "stringUnit": {
+            "state": "needs_review",
+            "value": "ホスト中"
+          }
+        }
+      }
     },
     "You're in the audience": {
-      "extractionState": "manual"
+      "extractionState": "manual",
+      "localizations": {
+        "ja": {
+          "stringUnit": {
+            "state": "needs_review",
+            "value": "視聴者です"
+          }
+        }
+      }
     },
     "You're on air. Listeners can hear the stage now.": {
-      "extractionState": "manual"
+      "extractionState": "manual",
+      "localizations": {
+        "ja": {
+          "stringUnit": {
+            "state": "needs_review",
+            "value": "配信中です。リスナーにステージの声が聞こえています。"
+          }
+        }
+      }
     },
     "You're on stage": {
-      "extractionState": "manual"
+      "extractionState": "manual",
+      "localizations": {
+        "ja": {
+          "stringUnit": {
+            "state": "needs_review",
+            "value": "ステージ上です"
+          }
+        }
+      }
     },
     "You're on stage.": {
-      "extractionState": "manual"
+      "extractionState": "manual",
+      "localizations": {
+        "ja": {
+          "stringUnit": {
+            "state": "needs_review",
+            "value": "ステージに上がりました。"
+          }
+        }
+      }
     },
     "You're the last one on stage. Leaving will end the show.": {
-      "extractionState": "manual"
+      "extractionState": "manual",
+      "localizations": {
+        "ja": {
+          "stringUnit": {
+            "state": "needs_review",
+            "value": "ステージに残っているのはあなただけです。退出すると番組は終了します。"
+          }
+        }
+      }
     },
     "Your following feed": {
-      "extractionState": "manual"
+      "extractionState": "manual",
+      "localizations": {
+        "ja": {
+          "stringUnit": {
+            "state": "needs_review",
+            "value": "あなたのフォローフィード"
+          }
+        }
+      }
     },
     "Your report was saved with the screen, room state, and device details we captured. No audio is recorded.": {
-      "extractionState": "manual"
+      "extractionState": "manual",
+      "localizations": {
+        "ja": {
+          "stringUnit": {
+            "state": "needs_review",
+            "value": "画面、ルームの状態、端末の情報とともにレポートを保存しました。音声は記録されません。"
+          }
+        }
+      }
+    },
+    "Toggle Microphone": {
+      "extractionState": "manual",
+      "localizations": {
+        "ja": {
+          "stringUnit": {
+            "state": "needs_review",
+            "value": "マイクの切り替え"
+          }
+        }
+      }
+    },
+    "Mute or unmute your microphone.": {
+      "extractionState": "manual",
+      "localizations": {
+        "ja": {
+          "stringUnit": {
+            "state": "needs_review",
+            "value": "マイクをミュートまたはミュート解除します。"
+          }
+        }
+      }
+    },
+    "Leave Show": {
+      "extractionState": "manual",
+      "localizations": {
+        "ja": {
+          "stringUnit": {
+            "state": "needs_review",
+            "value": "番組を退出"
+          }
+        }
+      }
+    },
+    "Leave the room.": {
+      "extractionState": "manual",
+      "localizations": {
+        "ja": {
+          "stringUnit": {
+            "state": "needs_review",
+            "value": "ルームを退出します。"
+          }
+        }
+      }
+    },
+    "Who can join": {
+      "extractionState": "manual",
+      "localizations": {
+        "ja": {
+          "stringUnit": {
+            "state": "needs_review",
+            "value": "参加できる人"
+          }
+        }
+      }
+    },
+    "A scheduled show is open to everyone. Start a show now to restrict who can join.": {
+      "extractionState": "manual",
+      "localizations": {
+        "ja": {
+          "stringUnit": {
+            "state": "needs_review",
+            "value": "予約した番組は誰でも参加できます。参加者を制限するには、今すぐ番組を開始してください。"
+          }
+        }
+      }
+    },
+    "A scheduled show is open to everyone; restricting who can join is only available when you start now.": {
+      "extractionState": "manual",
+      "localizations": {
+        "ja": {
+          "stringUnit": {
+            "state": "needs_review",
+            "value": "予約した番組は誰でも参加できます。参加者を制限できるのは、今すぐ開始した場合のみです。"
+          }
+        }
+      }
+    },
+    "Saved": {
+      "extractionState": "manual",
+      "localizations": {
+        "ja": {
+          "stringUnit": {
+            "state": "needs_review",
+            "value": "保存しました"
+          }
+        }
+      }
+    },
+    "Invite someone": {
+      "extractionState": "manual",
+      "localizations": {
+        "ja": {
+          "stringUnit": {
+            "state": "needs_review",
+            "value": "誰かを招待"
+          }
+        }
+      }
+    },
+    "Search a handle": {
+      "extractionState": "manual",
+      "localizations": {
+        "ja": {
+          "stringUnit": {
+            "state": "needs_review",
+            "value": "ハンドルを検索"
+          }
+        }
+      }
+    },
+    "Nobody invited yet — search for a handle above.": {
+      "extractionState": "manual",
+      "localizations": {
+        "ja": {
+          "stringUnit": {
+            "state": "needs_review",
+            "value": "まだ招待された人はいません。上でハンドルを検索してください。"
+          }
+        }
+      }
+    },
+    "Remove %@": {
+      "extractionState": "manual",
+      "localizations": {
+        "ja": {
+          "stringUnit": {
+            "state": "needs_review",
+            "value": "%@を削除"
+          }
+        }
+      }
+    },
+    "Choosing who can join is part of a paid plan. Your show is open to everyone.": {
+      "extractionState": "manual",
+      "localizations": {
+        "ja": {
+          "stringUnit": {
+            "state": "needs_review",
+            "value": "参加できる人を選ぶには有料プランが必要です。あなたの番組は誰でも参加できます。"
+          }
+        }
+      }
+    },
+    "Everyone": {
+      "extractionState": "manual",
+      "localizations": {
+        "ja": {
+          "stringUnit": {
+            "state": "needs_review",
+            "value": "すべての人"
+          }
+        }
+      }
+    },
+    "Anyone can join": {
+      "extractionState": "manual",
+      "localizations": {
+        "ja": {
+          "stringUnit": {
+            "state": "needs_review",
+            "value": "誰でも参加できます"
+          }
+        }
+      }
+    },
+    "Your followers": {
+      "extractionState": "manual",
+      "localizations": {
+        "ja": {
+          "stringUnit": {
+            "state": "needs_review",
+            "value": "フォロワー"
+          }
+        }
+      }
+    },
+    "People who follow you": {
+      "extractionState": "manual",
+      "localizations": {
+        "ja": {
+          "stringUnit": {
+            "state": "needs_review",
+            "value": "あなたをフォローしている人"
+          }
+        }
+      }
+    },
+    "People you follow": {
+      "extractionState": "manual",
+      "localizations": {
+        "ja": {
+          "stringUnit": {
+            "state": "needs_review",
+            "value": "フォロー中の人"
+          }
+        }
+      }
+    },
+    "People you invite": {
+      "extractionState": "manual",
+      "localizations": {
+        "ja": {
+          "stringUnit": {
+            "state": "needs_review",
+            "value": "招待した人"
+          }
+        }
+      }
+    },
+    "Only the people you name below": {
+      "extractionState": "manual",
+      "localizations": {
+        "ja": {
+          "stringUnit": {
+            "state": "needs_review",
+            "value": "下で指名した人のみ"
+          }
+        }
+      }
+    },
+    "(optional)": {
+      "extractionState": "manual",
+      "localizations": {
+        "ja": {
+          "stringUnit": {
+            "state": "needs_review",
+            "value": "(任意)"
+          }
+        }
+      }
+    },
+    "Leave blank to name it after you": {
+      "extractionState": "manual",
+      "localizations": {
+        "ja": {
+          "stringUnit": {
+            "state": "needs_review",
+            "value": "空欄にするとホスト名で作成されます"
+          }
+        }
+      }
+    },
+    "e.g. Weekly Builders Roundup": {
+      "extractionState": "manual",
+      "localizations": {
+        "ja": {
+          "stringUnit": {
+            "state": "needs_review",
+            "value": "例: 毎週ビルダーズ・ラウンドアップ"
+          }
+        }
+      }
+    },
+    "Tags": {
+      "extractionState": "manual",
+      "localizations": {
+        "ja": {
+          "stringUnit": {
+            "state": "needs_review",
+            "value": "タグ"
+          }
+        }
+      }
+    },
+    "(pick up to 3)": {
+      "extractionState": "manual",
+      "localizations": {
+        "ja": {
+          "stringUnit": {
+            "state": "needs_review",
+            "value": "(3 個まで選択可)"
+          }
+        }
+      }
+    },
+    "%@/3 selected": {
+      "extractionState": "manual",
+      "localizations": {
+        "ja": {
+          "stringUnit": {
+            "state": "needs_review",
+            "value": "%@/3 選択中"
+          }
+        }
+      }
+    },
+    "When": {
+      "extractionState": "manual",
+      "localizations": {
+        "ja": {
+          "stringUnit": {
+            "state": "needs_review",
+            "value": "開始時刻"
+          }
+        }
+      }
+    },
+    "Scheduling a show is part of a paid plan. You can start one now.": {
+      "extractionState": "manual",
+      "localizations": {
+        "ja": {
+          "stringUnit": {
+            "state": "needs_review",
+            "value": "番組の予約は有料プランの機能です。今すぐ開始することはできます。"
+          }
+        }
+      }
+    },
+    "Start now": {
+      "extractionState": "manual",
+      "localizations": {
+        "ja": {
+          "stringUnit": {
+            "state": "needs_review",
+            "value": "今すぐ開始"
+          }
+        }
+      }
+    },
+    "Schedule": {
+      "extractionState": "manual",
+      "localizations": {
+        "ja": {
+          "stringUnit": {
+            "state": "needs_review",
+            "value": "予約する"
+          }
+        }
+      }
+    },
+    "Creating…": {
+      "extractionState": "manual",
+      "localizations": {
+        "ja": {
+          "stringUnit": {
+            "state": "needs_review",
+            "value": "作成中…"
+          }
+        }
+      }
+    },
+    "Schedule for later": {
+      "extractionState": "manual",
+      "localizations": {
+        "ja": {
+          "stringUnit": {
+            "state": "needs_review",
+            "value": "後で予約する"
+          }
+        }
+      }
+    },
+    "Open the studio and go on air when you're ready": {
+      "extractionState": "manual",
+      "localizations": {
+        "ja": {
+          "stringUnit": {
+            "state": "needs_review",
+            "value": "スタジオを開き、準備ができたら配信を開始します"
+          }
+        }
+      }
+    },
+    "Pick a time; followers can set a reminder": {
+      "extractionState": "manual",
+      "localizations": {
+        "ja": {
+          "stringUnit": {
+            "state": "needs_review",
+            "value": "日時を選択すると、フォロワーはリマインダーを設定できます"
+          }
+        }
+      }
+    },
+    "15-minute increments, up to 30 days in the future.": {
+      "extractionState": "manual",
+      "localizations": {
+        "ja": {
+          "stringUnit": {
+            "state": "needs_review",
+            "value": "15分単位、最大30日後まで指定できます。"
+          }
+        }
+      }
+    },
+    "Give a scheduled show a title.": {
+      "extractionState": "manual",
+      "localizations": {
+        "ja": {
+          "stringUnit": {
+            "state": "needs_review",
+            "value": "予約する番組にはタイトルが必要です。"
+          }
+        }
+      }
+    },
+    "About": {
+      "extractionState": "manual",
+      "localizations": {
+        "ja": {
+          "stringUnit": {
+            "state": "needs_review",
+            "value": "概要"
+          }
+        }
+      }
+    },
+    "Support Rabble on Ko-fi": {
+      "extractionState": "manual",
+      "localizations": {
+        "ja": {
+          "stringUnit": {
+            "state": "needs_review",
+            "value": "Ko-fiでRabbleをサポート"
+          }
+        }
+      }
+    },
+    "Version %@": {
+      "extractionState": "manual",
+      "localizations": {
+        "ja": {
+          "stringUnit": {
+            "state": "needs_review",
+            "value": "バージョン %@"
+          }
+        }
+      }
+    },
+    "Paid": {
+      "extractionState": "manual",
+      "localizations": {
+        "ja": {
+          "stringUnit": {
+            "state": "needs_review",
+            "value": "有料"
+          }
+        }
+      }
+    },
+    "%@ audience": {
+      "extractionState": "manual",
+      "localizations": {
+        "ja": {
+          "stringUnit": {
+            "state": "needs_review",
+            "value": "視聴者 %@人"
+          }
+        }
+      }
+    },
+    "host": {
+      "extractionState": "manual",
+      "localizations": {
+        "ja": {
+          "stringUnit": {
+            "state": "needs_review",
+            "value": "ホスト"
+          }
+        }
+      }
+    },
+    "hosts": {
+      "extractionState": "manual",
+      "localizations": {
+        "ja": {
+          "stringUnit": {
+            "state": "needs_review",
+            "value": "ホスト"
+          }
+        }
+      }
+    },
+    "share": {
+      "extractionState": "manual",
+      "localizations": {
+        "ja": {
+          "stringUnit": {
+            "state": "needs_review",
+            "value": "共有"
+          }
+        }
+      }
+    },
+    "shares": {
+      "extractionState": "manual",
+      "localizations": {
+        "ja": {
+          "stringUnit": {
+            "state": "needs_review",
+            "value": "共有"
+          }
+        }
+      }
+    },
+    "session": {
+      "extractionState": "manual",
+      "localizations": {
+        "ja": {
+          "stringUnit": {
+            "state": "needs_review",
+            "value": "セッション"
+          }
+        }
+      }
+    },
+    "sessions": {
+      "extractionState": "manual",
+      "localizations": {
+        "ja": {
+          "stringUnit": {
+            "state": "needs_review",
+            "value": "セッション"
+          }
+        }
+      }
+    },
+    "listener": {
+      "extractionState": "manual",
+      "localizations": {
+        "ja": {
+          "stringUnit": {
+            "state": "needs_review",
+            "value": "リスナー"
+          }
+        }
+      }
+    },
+    "listeners": {
+      "extractionState": "manual",
+      "localizations": {
+        "ja": {
+          "stringUnit": {
+            "state": "needs_review",
+            "value": "リスナー"
+          }
+        }
+      }
+    },
+    "like": {
+      "extractionState": "manual",
+      "localizations": {
+        "ja": {
+          "stringUnit": {
+            "state": "needs_review",
+            "value": "いいね"
+          }
+        }
+      }
+    },
+    "likes": {
+      "extractionState": "manual",
+      "localizations": {
+        "ja": {
+          "stringUnit": {
+            "state": "needs_review",
+            "value": "いいね"
+          }
+        }
+      }
+    },
+    "listened": {
+      "extractionState": "manual",
+      "localizations": {
+        "ja": {
+          "stringUnit": {
+            "state": "needs_review",
+            "value": "視聴しました"
+          }
+        }
+      }
+    },
+    "on stage": {
+      "extractionState": "manual",
+      "localizations": {
+        "ja": {
+          "stringUnit": {
+            "state": "needs_review",
+            "value": "ステージ上"
+          }
+        }
+      }
+    },
+    "This show ends in %@": {
+      "extractionState": "manual",
+      "localizations": {
+        "ja": {
+          "stringUnit": {
+            "state": "needs_review",
+            "value": "この番組はあと%@で終了します。"
+          }
+        }
+      }
+    },
+    "This show has reached its time limit.": {
+      "extractionState": "manual",
+      "localizations": {
+        "ja": {
+          "stringUnit": {
+            "state": "needs_review",
+            "value": "この番組は時間の上限に達しました。"
+          }
+        }
+      }
+    },
+    "Your show reached its %@-minute limit.": {
+      "extractionState": "manual",
+      "localizations": {
+        "ja": {
+          "stringUnit": {
+            "state": "needs_review",
+            "value": "番組は%@分の上限に達しました。"
+          }
+        }
+      }
+    },
+    "✋": {
+      "extractionState": "manual",
+      "localizations": {
+        "ja": {
+          "stringUnit": {
+            "state": "needs_review",
+            "value": "✋"
+          }
+        }
+      }
+    },
+    "👤": {
+      "extractionState": "manual",
+      "localizations": {
+        "ja": {
+          "stringUnit": {
+            "state": "needs_review",
+            "value": "👤"
+          }
+        }
+      }
+    },
+    "🔇": {
+      "extractionState": "manual",
+      "localizations": {
+        "ja": {
+          "stringUnit": {
+            "state": "needs_review",
+            "value": "🔇"
+          }
+        }
+      }
+    },
+    "%@ %@": {
+      "extractionState": "manual",
+      "localizations": {
+        "ja": {
+          "stringUnit": {
+            "state": "needs_review",
+            "value": "%@ %@"
+          }
+        }
+      }
     }
   },
   "version": "1.0"

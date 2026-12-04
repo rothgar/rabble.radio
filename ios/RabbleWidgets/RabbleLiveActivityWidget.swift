@@ -56,9 +56,9 @@ private struct RabbleOnAirBadge: View {
     var body: some View {
         VStack(alignment: .trailing, spacing: 2) {
             if onAir {
-                Text("ON AIR").font(.caption2).bold().foregroundStyle(RabbleColors.live)
+                Text("ON AIR", tableName: "RabbleShared").font(.caption2).bold().foregroundStyle(RabbleColors.live)
             }
-            Text("\(listening) listening").font(.caption2).foregroundStyle(RabbleColors.textSecondary)
+            Text("\(listening) listening", tableName: "RabbleShared").font(.caption2).foregroundStyle(RabbleColors.textSecondary)
         }
     }
 }
@@ -106,12 +106,20 @@ private struct RabbleLiveActivityControls: View {
         HStack(spacing: 8) {
             if state.onStage {
                 Button(intent: ToggleMicIntent(showId: showId)) {
-                    Label(state.micOn ? "Mute" : "Unmute", systemImage: state.micOn ? "mic.fill" : "mic.slash.fill")
+                    Label {
+                        Text(state.micOn ? "Mute" : "Unmute", tableName: "RabbleShared")
+                    } icon: {
+                        Image(systemName: state.micOn ? "mic.fill" : "mic.slash.fill")
+                    }
                 }
                 .tint(RabbleColors.ink)
             }
             Button(intent: LeaveShowIntent(showId: showId)) {
-                Label("Leave", systemImage: "xmark")
+                Label {
+                    Text("Leave", tableName: "RabbleShared")
+                } icon: {
+                    Image(systemName: "xmark")
+                }
             }
             .tint(RabbleColors.accent)
         }

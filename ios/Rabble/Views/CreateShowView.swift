@@ -31,7 +31,7 @@ struct CreateShowView: View {
 
     private var paidFeatures: Bool { me?.paidFeatures ?? false }
 
-    private var submitLabel: String {
+    private var submitLabel: LocalizedStringKey {
         if submitting { return "Creating…" }
         return mode == .now ? "Start now" : "Schedule"
     }
@@ -211,7 +211,7 @@ struct CreateShowView: View {
         if submitting { return }
         let trimmedTitle = title.trimmingCharacters(in: .whitespacesAndNewlines)
         if mode == .schedule && trimmedTitle.isEmpty {
-            error = "Give a scheduled show a title."
+            error = String(localized: "Give a scheduled show a title.")
             return
         }
         submitting = true
@@ -247,7 +247,7 @@ struct CreateShowView: View {
 
     // MARK: - Mode options
 
-    private func modeOption(_ mode: Mode, label: String, hint: String) -> some View {
+    private func modeOption(_ mode: Mode, label: LocalizedStringKey, hint: LocalizedStringKey) -> some View {
         let selected = self.mode == mode
         let locked = (mode == .schedule) && !paidFeatures
         return Button {

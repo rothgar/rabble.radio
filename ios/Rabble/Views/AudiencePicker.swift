@@ -187,8 +187,8 @@ struct AudiencePicker: View {
 /// The four audience options, in display order (mirrors the web's OPTIONS).
 private struct AudienceOption: Identifiable {
     let value: String
-    let label: String
-    let hint: String
+    let label: LocalizedStringKey
+    let hint: LocalizedStringKey
     var id: String { value }
 
     static let allCases: [AudienceOption] = [
@@ -200,4 +200,4 @@ private struct AudienceOption: Identifiable {
 }
 
 /// Shown when a host without a paid plan taps a restricted option.
-let AUDIENCE_LOCKED_MESSAGE = "Choosing who can join is part of a paid plan. Your show is open to everyone."
+let AUDIENCE_LOCKED_MESSAGE: LocalizedStringKey = "Choosing who can join is part of a paid plan. Your show is open to everyone."

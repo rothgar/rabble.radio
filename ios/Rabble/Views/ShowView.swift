@@ -278,7 +278,7 @@ private struct ShowHeader: View {
                 if onAir {
                     LiveBadge().accessibilityIdentifier("show-on-air-badge")
                 } else {
-                    Pill(text: show.status == "active" || show.status == "live" ? Text("Off air") : Text(verbatim: show.status.capitalized))
+                    Pill(text: statusPill(show.status))
                 }
                 Spacer()
                 Text("\(room?.listening ?? show.listenerCount) listening").font(RabbleFont.style(.caption)).foregroundStyle(RabbleColors.textSecondary)
@@ -343,6 +343,18 @@ private struct ShowHeader: View {
             }
         }
         .card()
+    }
+}
+
+/// The off-air status badge: the known values map to their own catalog
+/// entry so they translate; `.capitalized` only covers a status the server
+/// adds later and the catalog hasn't caught up to yet.
+private func statusPill(_ status: String) -> Text {
+    switch status {
+    case "active", "live": return Text("Off air")
+    case "scheduled": return Text("Scheduled")
+    case "ended": return Text("Ended")
+    default: return Text(verbatim: status.capitalized)
     }
 }
 

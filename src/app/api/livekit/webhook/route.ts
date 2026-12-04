@@ -12,8 +12,7 @@
 // when the LiveKit room is created or torn down. The exception, reached only
 // from participant_left: once the stage is empty — no host or co-host left
 // with publish rights — a show expires right away instead of waiting for the
-// cron sweep's TTL (issue #462), same as the host pressing "Close station" or
-// "End show":
+// cron sweep's TTL (issue #462), same as the host pressing "End show":
 //   - on air: the live session ends the same way POST .../live does
 //     (recording and replay handled as today), then the show expires;
 //   - off air, aired before: the show expires, replay intact;

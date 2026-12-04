@@ -52,6 +52,7 @@ import {
   setShowInvites,
   SPACE_AUDIENCE,
 } from '@/lib/audience';
+import { canUsePaidFeatures, PAID_FEATURE_MESSAGES, PLAN_REQUIRED } from '@/lib/paid-features';
 
 export const dynamic = 'force-dynamic';
 export const runtime = 'nodejs';
@@ -71,7 +72,7 @@ export async function GET(
   }
 
   const origin = originFromRequest(request);
-  let viewer: { did: string } | null = null;
+  let viewer: { did: string; handle: string } | null = null;
   try {
     viewer = (await getCurrentUser()) ?? null;
   } catch {
@@ -96,6 +97,12 @@ export async function GET(
     [toPublicSpace(space, origin, { inviteDids })],
     viewer?.did ?? null
   );
+  // The studio's "Who can join" card locks its restricted options without
+  // a paid plan; only the host ever sees that card, so only they get this.
+  if (isHost && viewer) {
+    const hostPaidFeatures = await canUsePaidFeatures(viewer).catch(() => false);
+    return NextResponse.json({ space: { ...decorated, hostPaidFeatures } }, { status: 200 });
+  }
   return NextResponse.json({ space: decorated }, { status: 200 });
 }
 
@@ -252,6 +259,15 @@ export async function PATCH(
     resolved.space.status === SPACE_STATUS.SCHEDULED
   ) {
     return jsonError(400, 'validation_error', 'A scheduled show cannot be made restricted.');
+  }
+  // Restricting who can join needs a paid plan (src/lib/paid-features.ts);
+  // opening a show back up to everyone never does.
+  if (
+    patch.audience !== undefined &&
+    isRestrictedAudience(patch.audience) &&
+    !(await canUsePaidFeatures(user))
+  ) {
+    return jsonError(403, PLAN_REQUIRED, PAID_FEATURE_MESSAGES.audience);
   }
 
   try {

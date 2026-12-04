@@ -1,17 +1,27 @@
 // tests/app/stations-new-page.test.tsx
 //
 // Renders the /stations/new server component with mocked session and host
-// eligibility (issue #475): signed out or an eligible host sees the create
-// form; a signed-in account below the thresholds sees the requirement
-// instead.
+// eligibility (issue #475): an eligible host sees the create form; a
+// signed-in account below the thresholds sees the requirement instead; a
+// signed-out visitor goes to login and back. The form learns whether the
+// host's paid features (scheduling, who can join) are unlocked.
 
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 import { render, screen } from '@testing-library/react';
 
-const { mockGetCurrentUser, mockCheckHostEligibility } = vi.hoisted(() => ({
-  mockGetCurrentUser: vi.fn(),
-  mockCheckHostEligibility: vi.fn(),
-}));
+const { mockGetCurrentUser, mockCheckHostEligibility, mockCanUsePaidFeatures, mockRedirect } = vi.hoisted(
+  () => ({
+    mockGetCurrentUser: vi.fn(),
+    mockCheckHostEligibility: vi.fn(),
+    mockCanUsePaidFeatures: vi.fn(async () => false),
+    mockRedirect: vi.fn((url: string) => {
+      throw new Error(`NEXT_REDIRECT ${url}`);
+    }),
+  })
+);
+
+vi.mock('next/navigation', () => ({ redirect: mockRedirect }));
+vi.mock('@/lib/paid-features', () => ({ canUsePaidFeatures: mockCanUsePaidFeatures }));
 
 vi.mock('@/lib/session', () => ({ getCurrentUser: mockGetCurrentUser }));
 vi.mock('@/lib/host-eligibility', () => ({
@@ -23,7 +33,9 @@ vi.mock('@/lib/host-eligibility', () => ({
 // CreateSpaceForm needs the app router and search params; stand it in with a
 // plain marker so this test stays about the page's own gating.
 vi.mock('@/components/CreateSpaceForm', () => ({
-  CreateSpaceForm: () => <div data-testid="create-space-form" />,
+  CreateSpaceForm: ({ paidFeatures }: { paidFeatures?: boolean }) => (
+    <div data-testid="create-space-form" data-paid={String(Boolean(paidFeatures))} />
+  ),
 }));
 
 import NewShowPage from '@/app/stations/new/page';
@@ -33,11 +45,19 @@ beforeEach(() => {
 });
 
 describe('/stations/new', () => {
-  it('shows the form to a signed-out visitor', async () => {
+  it('sends a signed-out visitor to login and back', async () => {
     mockGetCurrentUser.mockResolvedValue(null);
-    render(await NewShowPage());
-    expect(screen.getByTestId('create-space-form')).toBeInTheDocument();
+    await expect(NewShowPage()).rejects.toThrow('NEXT_REDIRECT');
+    expect(mockRedirect).toHaveBeenCalledWith('/login?next=%2Fstations%2Fnew');
     expect(mockCheckHostEligibility).not.toHaveBeenCalled();
+  });
+
+  it('tells the form whether paid features are unlocked', async () => {
+    mockGetCurrentUser.mockResolvedValue({ did: 'did:plc:me', handle: 'me.bsky.social' });
+    mockCheckHostEligibility.mockResolvedValue({ eligible: true, followers: 500, follows: 500 });
+    mockCanUsePaidFeatures.mockResolvedValueOnce(true);
+    render(await NewShowPage());
+    expect(screen.getByTestId('create-space-form')).toHaveAttribute('data-paid', 'true');
   });
 
   it('shows the form to an eligible host', async () => {

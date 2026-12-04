@@ -1,7 +1,9 @@
 // tests/components/start-show-button.test.tsx
 //
-// One tap creates an off-air show, hands the host token to the show page
-// through sessionStorage, and navigates there.
+// A new show starts on the Start a show form (/stations/new). Reopening a
+// show the host already has (spaceId) is still one tap: it reopens the
+// show off air, hands the host token to the show page through
+// sessionStorage, and navigates there.
 
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 import { act, fireEvent, render, screen, waitFor } from '@testing-library/react';
@@ -67,11 +69,28 @@ function startResponse() {
 }
 
 describe('<StartShowButton />', () => {
-  it('creates a show with startNow and jumps into the room', async () => {
+  it('opens the Start a show form for a new show, without creating anything', () => {
+    global.fetch = vi.fn() as unknown as typeof fetch;
+    render(<StartShowButton />);
+    const link = screen.getByTestId('start-show-button');
+    expect(link.tagName).toBe('A');
+    expect(link).toHaveAttribute('href', '/stations/new');
+    fireEvent.click(link);
+    expect(global.fetch).not.toHaveBeenCalled();
+  });
+
+  it('is a 44px touch target', () => {
+    render(<StartShowButton />);
+    expect(screen.getByTestId('start-show-button').className).toContain('min-h-touch');
+  });
+});
+
+describe('<StartShowButton spaceId /> one-tap reopen', () => {
+  it('reopens the show with startNow and jumps into the room', async () => {
     vi.useFakeTimers();
     global.fetch = vi.fn().mockResolvedValue(startResponse()) as unknown as typeof fetch;
 
-    render(<StartShowButton />);
+    render(<StartShowButton spaceId="sp-new" />);
     fireEvent.click(screen.getByTestId('start-show-button'));
     await act(async () => {
       await vi.advanceTimersByTimeAsync(SIGNAL_OUT_MS);
@@ -80,7 +99,7 @@ describe('<StartShowButton />', () => {
     expect(pushMock).toHaveBeenCalledWith('/show/sp-new');
     const [url, init] = (global.fetch as unknown as ReturnType<typeof vi.fn>).mock.calls[0];
     expect(url).toBe('/api/spaces');
-    expect(JSON.parse((init as RequestInit).body as string)).toEqual({ startNow: true });
+    expect(JSON.parse((init as RequestInit).body as string)).toEqual({ startNow: true, spaceId: 'sp-new' });
     const stored = JSON.parse(sessionStorage.getItem('rabble_join_sp-new') ?? '{}');
     expect(stored.token).toBe('jwt');
     expect(stored.role).toBe('host');
@@ -92,7 +111,7 @@ describe('<StartShowButton />', () => {
     vi.useFakeTimers();
     global.fetch = vi.fn().mockResolvedValue(startResponse()) as unknown as typeof fetch;
 
-    render(<StartShowButton />);
+    render(<StartShowButton spaceId="sp-new" />);
     fireEvent.click(screen.getByTestId('start-show-button'));
 
     // The arc plays from the instant of press, not once the request resolves.
@@ -116,7 +135,7 @@ describe('<StartShowButton />', () => {
     stubMatchMedia(true);
     global.fetch = vi.fn().mockResolvedValue(startResponse()) as unknown as typeof fetch;
 
-    render(<StartShowButton />);
+    render(<StartShowButton spaceId="sp-new" />);
     fireEvent.click(screen.getByTestId('start-show-button'));
 
     expect(
@@ -132,7 +151,7 @@ describe('<StartShowButton />', () => {
       json: async () => ({ error: 'token_failed', message: 'LiveKit is down' }),
     }) as unknown as typeof fetch;
 
-    render(<StartShowButton />);
+    render(<StartShowButton spaceId="sp-new" />);
     fireEvent.click(screen.getByTestId('start-show-button'));
     await waitFor(() =>
       expect(screen.getByTestId('start-show-error')).toHaveTextContent('LiveKit is down')
@@ -148,7 +167,7 @@ describe('<StartShowButton />', () => {
       json: async () => ({ error: 'token_failed', message: 'LiveKit is down' }),
     }) as unknown as typeof fetch;
 
-    render(<StartShowButton />);
+    render(<StartShowButton spaceId="sp-new" />);
     const button = screen.getByTestId('start-show-button');
     fireEvent.click(button);
     await waitFor(() =>
@@ -169,7 +188,7 @@ describe('<StartShowButton />', () => {
       json: async () => ({ message: 'no space came back' }),
     }) as unknown as typeof fetch;
 
-    render(<StartShowButton />);
+    render(<StartShowButton spaceId="sp-new" />);
     fireEvent.click(screen.getByTestId('start-show-button'));
     await waitFor(() =>
       expect(screen.getByTestId('start-show-error')).toHaveTextContent('no space came back')
@@ -186,13 +205,13 @@ describe('<StartShowButton />', () => {
       json: async () => ({ error: 'unauthorized' }),
     }) as unknown as typeof fetch;
 
-    render(<StartShowButton />);
+    render(<StartShowButton spaceId="sp-new" />);
     fireEvent.click(screen.getByTestId('start-show-button'));
     await waitFor(() => expect(pushMock).toHaveBeenCalledWith('/login?next=%2Fme'));
   });
 
   it('is a 44px touch target', () => {
-    render(<StartShowButton />);
+    render(<StartShowButton spaceId="sp-new" />);
     expect(screen.getByTestId('start-show-button').className).toContain('min-h-touch');
   });
 });

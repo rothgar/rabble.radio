@@ -59,9 +59,9 @@ export async function generateMetadata({
   // src/app/layout.tsx (title, description, og:image) unchanged.
   if (!space) return {};
 
-  const description =
-    space.description?.trim() ||
-    `A live show hosted by ${space.host.displayName || space.host.handle}.`;
+  // Shows no longer carry a description in the UI, so an old row's text
+  // doesn't resurface in link previews either.
+  const description = `A live show hosted by ${space.host.displayName || space.host.handle}.`;
 
   return {
     title: space.title,

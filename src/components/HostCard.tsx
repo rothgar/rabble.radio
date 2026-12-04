@@ -139,7 +139,6 @@ export function HostCard({
                 <AddToCalendar
                   spaceId={space.id}
                   title={space.title}
-                  description={space.description}
                   scheduledAt={scheduledAt}
                   url={`${origin}/show/${space.id}`}
                 />

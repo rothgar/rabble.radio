@@ -420,8 +420,10 @@ export default function SpacePage(): ReactElement {
             view.lastLiveAt === null && view.sessionCount === 0 && view.status !== 'scheduled'
           }
           title={view.title}
-          description={view.description}
           tags={view.tags}
+          audience={view.audience}
+          inviteDids={view.inviteDids}
+          hostPaidFeatures={view.hostPaidFeatures ?? false}
           host={{
             did: view.host.did,
             handle: view.host.handle,
@@ -470,15 +472,6 @@ export default function SpacePage(): ReactElement {
                   .
                 </p>
               ) : null}
-              {view.description ? (
-                <p className="whitespace-pre-wrap text-sm text-[var(--color-text)]">
-                  {view.description}
-                </p>
-              ) : (
-                <p className="text-sm italic text-[var(--color-text-tertiary)]">
-                  No description.
-                </p>
-              )}
             </section>
 
             <section

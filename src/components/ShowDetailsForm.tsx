@@ -2,8 +2,10 @@
 
 // src/components/ShowDetailsForm.tsx
 //
-// Host-only card inside the live room for naming the show and picking its
-// station topics after an instant "Start a show". PATCHes
+// Host-only card inside the live room for renaming the show and changing
+// its station topics before going on air. Shows have no description to
+// edit any more (the field was dropped from the UI; the column stays for
+// old rows and the apps). PATCHes
 // /api/spaces/[id] and reports the saved values back to the room so the
 // header updates in place.
 
@@ -24,7 +26,6 @@ export interface ShowDetails {
 export interface ShowDetailsFormProps {
   spaceId: string;
   title: string;
-  description?: string | null;
   tags?: string[];
   onSaved?: (details: ShowDetails) => void;
 }
@@ -35,12 +36,10 @@ const INPUT_CLASSES =
 export function ShowDetailsForm({
   spaceId,
   title: initialTitle,
-  description: initialDescription,
   tags: initialTags,
   onSaved,
 }: ShowDetailsFormProps): ReactElement {
   const [title, setTitle] = useState(initialTitle);
-  const [description, setDescription] = useState(initialDescription ?? '');
   const [tags, setTags] = useState<string[]>(initialTags ?? []);
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -62,34 +61,32 @@ export function ShowDetailsForm({
   }, []);
 
   const dirty =
-    title.trim() !== initialTitle ||
-    description.trim() !== (initialDescription ?? '') ||
-    tags.join('|') !== (initialTags ?? []).join('|');
+    title.trim() !== initialTitle || tags.join('|') !== (initialTags ?? []).join('|');
 
   // The host-only form unmounts the moment the show goes live (issue #53).
   // Flush an unsaved edit on unmount instead of discarding it silently; this
   // effect only ever reads refs, so it has nothing to do until unmount.
   //
-  // RoomSidebar keys this component on title|description|tags, so a
+  // RoomSidebar keys this component on title|tags, so a
   // *successful* save also unmounts this instance (in favour of a fresh one
   // keyed on the new values) — without justSavedRef, that remount would
   // read `dirty` as still true (initialTitle etc. are this instance's own,
   // frozen-at-mount props) and flush the same save a second time.
   const justSavedRef = useRef(false);
-  const unmountFlushRef = useRef({ spaceId, title, description, tags, dirty, onSaved });
+  const unmountFlushRef = useRef({ spaceId, title, tags, dirty, onSaved });
   useEffect(() => {
-    unmountFlushRef.current = { spaceId, title, description, tags, dirty, onSaved };
+    unmountFlushRef.current = { spaceId, title, tags, dirty, onSaved };
   });
   useEffect(() => {
     return () => {
       if (justSavedRef.current) return;
-      const { spaceId, title, description, tags, dirty, onSaved } = unmountFlushRef.current;
+      const { spaceId, title, tags, dirty, onSaved } = unmountFlushRef.current;
       const trimmedTitle = title.trim();
       if (!dirty || !trimmedTitle) return;
       void fetch(`/api/spaces/${encodeURIComponent(spaceId)}`, {
         method: 'PATCH',
         headers: { 'content-type': 'application/json' },
-        body: JSON.stringify({ title: trimmedTitle, description: description.trim() || null, tags }),
+        body: JSON.stringify({ title: trimmedTitle, tags }),
         keepalive: true,
       })
         .then((res) => res.json())
@@ -121,11 +118,7 @@ export function ShowDetailsForm({
         const res = await fetch(`/api/spaces/${encodeURIComponent(spaceId)}`, {
           method: 'PATCH',
           headers: { 'content-type': 'application/json' },
-          body: JSON.stringify({
-            title: trimmedTitle,
-            description: description.trim() || null,
-            tags,
-          }),
+          body: JSON.stringify({ title: trimmedTitle, tags }),
         });
         const body = (await res.json().catch(() => ({}))) as {
           space?: PublicSpace;
@@ -149,7 +142,7 @@ export function ShowDetailsForm({
         setSaving(false);
       }
     },
-    [description, onSaved, saving, spaceId, tags, title]
+    [onSaved, saving, spaceId, tags, title]
   );
 
   return (
@@ -173,20 +166,6 @@ export function ShowDetailsForm({
           placeholder="What are you talking about today?"
           className={INPUT_CLASSES}
           data-testid="show-title-input"
-        />
-      </div>
-      <div className="flex flex-col gap-1">
-        <label htmlFor="show-description" className="text-label text-[var(--color-text-secondary)]">
-          Description <span className="text-[var(--color-text-tertiary)]">(optional)</span>
-        </label>
-        <textarea
-          id="show-description"
-          rows={2}
-          maxLength={2000}
-          value={description}
-          onChange={(e) => setDescription(e.target.value)}
-          className={INPUT_CLASSES}
-          data-testid="show-description-input"
         />
       </div>
       <div className="flex flex-col gap-2">

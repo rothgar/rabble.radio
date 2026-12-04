@@ -32,6 +32,7 @@ import {
   setCalendarEvent,
   SPACE_STATUS,
   toPublicSpace,
+  updateSpace,
 } from '@/lib/spaces';
 import {
   CALENDAR_EVENT_STATUS,
@@ -61,6 +62,7 @@ import { jsonError, readJson, requireUser } from '@/lib/api';
 import { decoratePublicSpaces } from '@/lib/space-extras';
 import { normalizeTags } from '@/lib/tags';
 import { prisma } from '@/lib/db';
+import { canUsePaidFeatures, PAID_FEATURE_MESSAGES, PLAN_REQUIRED } from '@/lib/paid-features';
 import { logger } from '@/lib/logger';
 import { check, ValidationError, validationErrorResponse } from '@/lib/validation';
 
@@ -267,6 +269,19 @@ export async function POST(request: NextRequest): Promise<NextResponse> {
     }
   }
 
+  // ---- Paid features: scheduling and a restricted audience need a paid
+  // plan, any tier (src/lib/paid-features.ts). Checked before anything is
+  // created or reopened, so a refused request changes nothing.
+  const wantsSchedule = !startNow && scheduledAt !== null;
+  const wantsRestricted = isRestrictedAudience(audience);
+  if ((wantsSchedule || wantsRestricted) && !(await canUsePaidFeatures(user))) {
+    return jsonError(
+      403,
+      PLAN_REQUIRED,
+      wantsSchedule ? PAID_FEATURE_MESSAGES.schedule : PAID_FEATURE_MESSAGES.audience
+    );
+  }
+
   // ---- Host eligibility (issue #475): at least MIN_FOLLOWERS followers and
   // MIN_FOLLOWS follows on Bluesky, admins exempt. Fails closed: a lookup
   // failure with no cache to fall back on refuses the create, since a show
@@ -315,6 +330,20 @@ export async function POST(request: NextRequest): Promise<NextResponse> {
           ? await reopenSpace(existing.id, undefined, refreshedTitle)
           : await reopenSpace(existing.id);
         reopened = true;
+        // A reopened show keeps its own audience and topics unless the
+        // request names them: otherwise "Start now" from the create form
+        // with no title (which reuses the host's default show) would drop
+        // the topics picked and go out to whoever that show was last open
+        // to.
+        const reopenPatch: { audience?: string; tags?: string[] } = {};
+        if (body.audience !== undefined && space.audience !== audience) reopenPatch.audience = audience;
+        if (tags.length > 0) reopenPatch.tags = tags;
+        if (Object.keys(reopenPatch).length > 0) {
+          space = await updateSpace(space.id, reopenPatch);
+        }
+        if (body.audience !== undefined && audience === SPACE_AUDIENCE.INVITED) {
+          await setShowInvites(space.id, inviteDids);
+        }
       } catch (err) {
         logger.error('spaces.reopen_failed', { err, spaceId: existing.id });
         return jsonError(500, 'create_failed', 'Failed to reopen show.');

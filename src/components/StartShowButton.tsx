@@ -2,11 +2,12 @@
 
 // src/components/StartShowButton.tsx
 //
-// The signed-in call to action. One tap creates a show (default title, no
-// topics yet), mints the host token and drops the host straight into the
-// room, off air. The join payload is handed to the show page through
-// sessionStorage exactly like CreateSpaceForm's "Start now" so the page
-// auto-joins without a second click.
+// The signed-in call to action. A new show starts on the Start a show form
+// (/stations/new: title, topics, when, who can join), which then opens the
+// studio. With `spaceId` (reopening a show the viewer already hosts) one tap
+// still reopens it, mints the host token and drops the host straight into
+// the room, off air: the join payload goes to the show page through
+// sessionStorage exactly like CreateSpaceForm's "Start now".
 
 import type { ReactElement } from 'react';
 import { Button } from '@/components/ui';
@@ -46,6 +47,21 @@ export function StartShowButton({
         data-testid="start-show-button"
       >
         Back to studio
+      </Button>
+    );
+  }
+
+  if (!spaceId) {
+    return (
+      <Button
+        href="/stations/new"
+        size={size}
+        variant={variant}
+        fullWidth={fullWidth}
+        className={className}
+        data-testid="start-show-button"
+      >
+        {label}
       </Button>
     );
   }

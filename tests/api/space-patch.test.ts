@@ -20,6 +20,17 @@ const m = vi.hoisted(() => ({
   listParticipants: vi.fn(async () => [] as Array<{ identity: string }>),
   canJoinRestrictedSpace: vi.fn(async (_space: unknown, _identity: string) => false),
   kickFromSpace: vi.fn(async () => ({ ok: true as const })),
+  // Paid by default; the plan gate has its own tests below.
+  canUsePaidFeatures: vi.fn(async () => true),
+}));
+
+vi.mock('@/lib/paid-features', () => ({
+  canUsePaidFeatures: m.canUsePaidFeatures,
+  PAID_FEATURE_MESSAGES: {
+    schedule: 'Scheduling a show is part of a paid plan.',
+    audience: 'Choosing who can join is part of a paid plan.',
+  },
+  PLAN_REQUIRED: 'plan_required',
 }));
 
 vi.mock('@/lib/session', () => ({ getCurrentUser: m.getCurrentUser }));
@@ -300,6 +311,25 @@ describe('PATCH /api/spaces/[id]', () => {
       const res = await PATCH(patch({ audience: 'invited' }), ctx);
       expect(res.status).toBe(400);
       expect(m.updateSpace).not.toHaveBeenCalled();
+    });
+
+    it('refuses to restrict a show for a host without a paid plan', async () => {
+      m.canUsePaidFeatures.mockResolvedValueOnce(false);
+      const { PATCH } = await import('@/app/api/spaces/[id]/route');
+      const res = await PATCH(patch({ audience: 'following' }), ctx);
+      expect(res.status).toBe(403);
+      expect(((await res.json()) as { error: string }).error).toBe('plan_required');
+      expect(m.updateSpace).not.toHaveBeenCalled();
+    });
+
+    it('lets a host without a paid plan open a show back up to everyone', async () => {
+      m.canUsePaidFeatures.mockResolvedValue(false);
+      m.updateSpace.mockResolvedValueOnce(space({ audience: 'public' }));
+      const { PATCH } = await import('@/app/api/spaces/[id]/route');
+      const res = await PATCH(patch({ audience: 'public' }), ctx);
+      m.canUsePaidFeatures.mockResolvedValue(true);
+      expect(res.status).toBe(200);
+      expect(m.updateSpace).toHaveBeenCalledWith('sp1', expect.objectContaining({ audience: 'public' }));
     });
 
     it('saves the invite allowlist alongside the audience change', async () => {

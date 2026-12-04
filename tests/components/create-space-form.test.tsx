@@ -1,15 +1,19 @@
 // tests/components/create-space-form.test.tsx
 //
-// Exercises the CreateSpaceForm UI:
-// - Default mode is "Start now" with no schedule input visible.
-// - The caret button opens a dropdown exposing "Schedule for later", which
-//   switches the form into schedule mode and reveals the datetime input.
+// Exercises the Start a show form:
+// - Default mode is "Start now" with no schedule input visible, and no
+//   description field at all.
+// - "Schedule for later" sits beside "Start now"; it reveals the datetime
+//   input for a paid host, and for a free host stays on "Start now" and
+//   explains it's part of a paid plan. The restricted audiences work the
+//   same way.
 // - Default schedule value is the next local 15-minute boundary.
-// - Submitting in now mode POSTs { title, description, startNow: true } and
-//   stores the join payload in sessionStorage under
-//   `rabble_join_<spaceId>` before navigating to /space/<id>.
-// - Submitting in schedule mode POSTs { title, description, scheduledAt }
-//   and navigates to /spaces.
+// - Submitting in now mode POSTs { title?, startNow: true, tags, audience }
+//   and stores the join payload in sessionStorage under
+//   `rabble_join_<spaceId>` before navigating to /show/<id>; a blank title
+//   is left out so the server names the show after the host.
+// - Submitting in schedule mode POSTs { title, scheduledAt } and navigates
+//   to /stations.
 
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 import { act, fireEvent, render, screen, waitFor } from '@testing-library/react';
@@ -118,12 +122,6 @@ function setTitle(value: string) {
   });
 }
 
-function setDescription(value: string) {
-  fireEvent.change(screen.getByTestId('description-input'), {
-    target: { value },
-  });
-}
-
 function submit() {
   fireEvent.click(screen.getByTestId('submit-button'));
 }
@@ -136,32 +134,44 @@ describe('<CreateSpaceForm />', () => {
     expect(screen.queryByTestId('schedule-input')).not.toBeInTheDocument();
   });
 
-  it('opens the dropdown and switches to schedule mode', () => {
-    render(<CreateSpaceForm />);
-    fireEvent.click(screen.getByTestId('caret-button'));
-    const menu = screen.getByTestId('schedule-menu');
-    expect(menu).toBeInTheDocument();
-    fireEvent.click(screen.getByTestId('schedule-menu-item'));
-    expect(screen.getByTestId('schedule-input')).toBeInTheDocument();
-    // Closing the dropdown on outside click.
-    fireEvent.click(screen.getByTestId('caret-button'));
-    expect(screen.getByTestId('schedule-menu')).toBeInTheDocument();
-    fireEvent.mouseDown(document.body);
-    expect(screen.queryByTestId('schedule-menu')).not.toBeInTheDocument();
+  it('has no description field', () => {
+    render(<CreateSpaceForm paidFeatures />);
+    expect(screen.queryByTestId('description-input')).not.toBeInTheDocument();
+    expect(screen.queryByText(/Description/)).not.toBeInTheDocument();
   });
 
-  it('closes the dropdown when Escape is pressed', () => {
+  it('switches to schedule mode for a paid host', () => {
+    render(<CreateSpaceForm paidFeatures />);
+    expect(screen.queryByTestId('paid-tag')).not.toBeInTheDocument();
+    fireEvent.click(screen.getByTestId('mode-option-schedule'));
+    expect(screen.getByTestId('mode-option-schedule')).toHaveAttribute('aria-checked', 'true');
+    expect(screen.getByTestId('schedule-input')).toBeInTheDocument();
+    expect(screen.getByTestId('submit-button')).toHaveTextContent('Schedule');
+    fireEvent.click(screen.getByTestId('mode-option-now'));
+    expect(screen.queryByTestId('schedule-input')).not.toBeInTheDocument();
+  });
+
+  it('shows scheduling to a free host as a paid option that stays on Start now', () => {
     render(<CreateSpaceForm />);
-    fireEvent.click(screen.getByTestId('caret-button'));
-    expect(screen.getByTestId('schedule-menu')).toBeInTheDocument();
-    fireEvent.keyDown(document, { key: 'Escape' });
-    expect(screen.queryByTestId('schedule-menu')).not.toBeInTheDocument();
+    const schedule = screen.getByTestId('mode-option-schedule');
+    expect(schedule).toHaveAttribute('aria-disabled', 'true');
+    expect(schedule).toHaveTextContent('Paid');
+    fireEvent.click(schedule);
+    expect(screen.queryByTestId('schedule-input')).not.toBeInTheDocument();
+    expect(screen.getByTestId('mode-option-now')).toHaveAttribute('aria-checked', 'true');
+    expect(screen.getByTestId('schedule-locked-note')).toHaveTextContent('paid plan');
+  });
+
+  it('keeps the When options at a 44px touch target', () => {
+    render(<CreateSpaceForm />);
+    for (const id of ['mode-option-now', 'mode-option-schedule']) {
+      expect(screen.getByTestId(id).className).toContain('min-h-touch');
+    }
   });
 
   it('uses a 15-minute boundary as the default schedule value', () => {
-    render(<CreateSpaceForm />);
-    fireEvent.click(screen.getByTestId('caret-button'));
-    fireEvent.click(screen.getByTestId('schedule-menu-item'));
+    render(<CreateSpaceForm paidFeatures />);
+    fireEvent.click(screen.getByTestId('mode-option-schedule'));
     const input = screen.getByTestId(
       'schedule-input'
     ) as HTMLInputElement;
@@ -201,7 +211,6 @@ describe('<CreateSpaceForm />', () => {
 
     render(<CreateSpaceForm />);
     setTitle('My space');
-    setDescription('A description');
     submit();
 
     await act(async () => {
@@ -213,9 +222,9 @@ describe('<CreateSpaceForm />', () => {
     expect(init?.method).toBe('POST');
     expect(JSON.parse(String(init?.body))).toEqual({
       title: 'My space',
-      description: 'A description',
       startNow: true,
       tags: [],
+      audience: 'public',
     });
     const stored = sessionStorage.getItem(`rabble_join_${SPACE_ID}`);
     expect(stored).not.toBeNull();
@@ -273,15 +282,36 @@ describe('<CreateSpaceForm />', () => {
     await waitFor(() => expect(pushMock).toHaveBeenCalledWith(`/show/${SPACE_ID}`));
   });
 
-  it('POSTs scheduledAt in schedule mode and navigates to /spaces', async () => {
+  it('leaves a blank title out so the server names the show after the host', async () => {
+    const calls = mockFetchSequence([
+      { ok: true, status: 200, body: { space: NOW_SPACE, startNow: true, token: 'jwt', wsUrl: 'wss://x', role: 'host', roomName: 'r', identity: 'did:plc:abc', handle: 'host.bsky.social' } },
+    ]);
+    stubMatchMedia(true);
+    render(<CreateSpaceForm />);
+    submit();
+    await waitFor(() => expect(pushMock).toHaveBeenCalledWith(`/show/${SPACE_ID}`));
+    const body = JSON.parse(String(calls[0].init?.body));
+    expect(body.title).toBeUndefined();
+    expect(body.startNow).toBe(true);
+  });
+
+  it('still needs a title to schedule a show', () => {
+    mockFetchSequence([{ ok: true, status: 201, body: { space: SCHEDULED_SPACE } }]);
+    render(<CreateSpaceForm paidFeatures />);
+    fireEvent.click(screen.getByTestId('mode-option-schedule'));
+    fireEvent.submit(screen.getByTestId('submit-button').closest('form')!);
+    expect(screen.getByTestId('form-error')).toHaveTextContent('title');
+    expect(global.fetch).not.toHaveBeenCalled();
+  });
+
+  it('POSTs scheduledAt in schedule mode and navigates to /stations', async () => {
     const calls = mockFetchSequence([
       { ok: true, status: 201, body: { space: SCHEDULED_SPACE } },
     ]);
 
-    render(<CreateSpaceForm />);
+    render(<CreateSpaceForm paidFeatures />);
     setTitle('Scheduled space');
-    fireEvent.click(screen.getByTestId('caret-button'));
-    fireEvent.click(screen.getByTestId('schedule-menu-item'));
+    fireEvent.click(screen.getByTestId('mode-option-schedule'));
     const input = screen.getByTestId(
       'schedule-input'
     ) as HTMLInputElement;
@@ -307,8 +337,21 @@ describe('<CreateSpaceForm />', () => {
   });
 
   describe('audience (issue #331)', () => {
-    it('keeps the audience options and the invitee remove button at a 44px touch target', async () => {
+    it('shows the restricted audiences to a free host as paid options that stay on Everyone', () => {
       render(<CreateSpaceForm />);
+      for (const value of ['followers', 'following', 'invited']) {
+        const option = screen.getByTestId(`audience-option-${value}`);
+        expect(option).toHaveAttribute('aria-disabled', 'true');
+        expect(option).toHaveTextContent('Paid');
+      }
+      expect(screen.getByTestId('audience-option-public')).not.toHaveAttribute('aria-disabled');
+      fireEvent.click(screen.getByTestId('audience-option-followers'));
+      expect(screen.getByTestId('audience-option-public')).toHaveAttribute('aria-checked', 'true');
+      expect(screen.getByTestId('audience-locked-note')).toHaveTextContent('paid plan');
+    });
+
+    it('keeps the audience options and the invitee remove button at a 44px touch target', async () => {
+      render(<CreateSpaceForm paidFeatures />);
       const optionClassName = screen.getByTestId('audience-option-followers').className;
       expect(optionClassName).toContain('min-h-touch');
       expect(optionClassName).toContain('min-w-touch');
@@ -323,10 +366,9 @@ describe('<CreateSpaceForm />', () => {
     });
 
     it('hides the audience picker in schedule mode', () => {
-      render(<CreateSpaceForm />);
+      render(<CreateSpaceForm paidFeatures />);
       expect(screen.getByTestId('audience-picker')).toBeInTheDocument();
-      fireEvent.click(screen.getByTestId('caret-button'));
-      fireEvent.click(screen.getByTestId('schedule-menu-item'));
+      fireEvent.click(screen.getByTestId('mode-option-schedule'));
       expect(screen.queryByTestId('audience-picker')).not.toBeInTheDocument();
     });
 
@@ -338,7 +380,7 @@ describe('<CreateSpaceForm />', () => {
           body: { space: NOW_SPACE, startNow: true, token: 'jwt', wsUrl: 'wss://x', role: 'host', roomName: 'r', identity: 'did:plc:abc', handle: 'host.bsky.social' },
         },
       ]);
-      render(<CreateSpaceForm />);
+      render(<CreateSpaceForm paidFeatures />);
       setTitle('Followers only');
       fireEvent.click(screen.getByTestId('audience-option-followers'));
       submit();
@@ -356,7 +398,7 @@ describe('<CreateSpaceForm />', () => {
           body: { space: NOW_SPACE, startNow: true, token: 'jwt', wsUrl: 'wss://x', role: 'host', roomName: 'r', identity: 'did:plc:abc', handle: 'host.bsky.social' },
         },
       ]);
-      render(<CreateSpaceForm />);
+      render(<CreateSpaceForm paidFeatures />);
       setTitle('Invite only');
       fireEvent.click(screen.getByTestId('audience-option-invited'));
       fireEvent.change(screen.getByTestId('handle-input'), { target: { value: 'friend' } });
@@ -372,7 +414,7 @@ describe('<CreateSpaceForm />', () => {
     });
 
     it('removes an invitee from the list', async () => {
-      render(<CreateSpaceForm />);
+      render(<CreateSpaceForm paidFeatures />);
       fireEvent.click(screen.getByTestId('audience-option-invited'));
       fireEvent.change(screen.getByTestId('handle-input'), { target: { value: 'friend' } });
       await waitFor(() => expect(screen.getByTestId('handle-suggestion')).toBeInTheDocument());

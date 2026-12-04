@@ -39,6 +39,8 @@ const {
   mockListShowInvites,
   mockCanJoinRestrictedSpace,
   mockCheckHostEligibility,
+  mockCanUsePaidFeatures,
+  mockUpdateSpace,
 } = vi.hoisted(() => ({
   mockCreateSpace: vi.fn(),
   mockGetSpaces: vi.fn(),
@@ -78,6 +80,19 @@ const {
   mockListShowInvites: vi.fn(async (): Promise<Array<{ did: string; handle: string | null }>> => []),
   mockCanJoinRestrictedSpace: vi.fn(async () => false),
   mockCheckHostEligibility: vi.fn(),
+  // Paid by default: the tests below that schedule or restrict a show are
+  // about those features, not the plan gate (tested on its own further down).
+  mockCanUsePaidFeatures: vi.fn(async () => true),
+  mockUpdateSpace: vi.fn(),
+}));
+
+vi.mock('@/lib/paid-features', () => ({
+  canUsePaidFeatures: mockCanUsePaidFeatures,
+  PAID_FEATURE_MESSAGES: {
+    schedule: 'Scheduling a show is part of a paid plan.',
+    audience: 'Choosing who can join is part of a paid plan.',
+  },
+  PLAN_REQUIRED: 'plan_required',
 }));
 
 vi.mock('@/lib/audience', () => ({
@@ -110,6 +125,7 @@ vi.mock('@/lib/spaces', () => ({
   reopenSpace: mockReopenSpace,
   resolveSpaceForUser: mockResolveSpaceForUser,
   setCalendarEvent: mockSetCalendarEvent,
+  updateSpace: mockUpdateSpace,
   SPACE_STATUS: { SCHEDULED: 'scheduled', ACTIVE: 'active', LIVE: 'live', ENDED: 'ended', EXPIRED: 'expired' },
 }));
 
@@ -1065,6 +1081,73 @@ describe('POST /api/spaces', () => {
     expect(mockCreateSpace).toHaveBeenCalledTimes(1);
     expect(mockSetSpaceLive).not.toHaveBeenCalled();
     expect(mockPublishLiveStatus).not.toHaveBeenCalled();
+  });
+
+  describe('paid features (scheduling and who can join)', () => {
+    const host = { did: 'did:plc:host123', handle: 'alice.bsky.social' };
+    function post(body: unknown) {
+      return new NextRequest('http://localhost/api/spaces', {
+        method: 'POST',
+        headers: { 'content-type': 'application/json' },
+        body: JSON.stringify(body),
+      });
+    }
+
+    it('refuses to schedule a show for a host without a paid plan', async () => {
+      mockGetCurrentUser.mockResolvedValueOnce(host);
+      mockCanUsePaidFeatures.mockResolvedValueOnce(false);
+      const scheduled = new Date(Date.now() + 24 * 60 * 60 * 1000);
+      scheduled.setUTCMinutes(0, 0, 0);
+      const { POST } = await import('@/app/api/spaces/route');
+      const res = await POST(post({ title: 'Later', scheduledAt: scheduled.toISOString() }));
+      expect(res.status).toBe(403);
+      const body = (await res.json()) as { error: string; message: string };
+      expect(body.error).toBe('plan_required');
+      expect(body.message).toMatch(/Scheduling/);
+      expect(mockCreateSpace).not.toHaveBeenCalled();
+      expect(mockPublishCalendarEvent).not.toHaveBeenCalled();
+    });
+
+    it('refuses a restricted audience for a host without a paid plan', async () => {
+      mockGetCurrentUser.mockResolvedValueOnce(host);
+      mockCanUsePaidFeatures.mockResolvedValueOnce(false);
+      const { POST } = await import('@/app/api/spaces/route');
+      const res = await POST(post({ title: 'Hi', startNow: true, audience: 'followers' }));
+      expect(res.status).toBe(403);
+      expect(((await res.json()) as { error: string }).error).toBe('plan_required');
+      expect(mockCreateSpace).not.toHaveBeenCalled();
+      expect(mockReopenSpace).not.toHaveBeenCalled();
+    });
+
+    it('lets a free host start a public show now without asking about the plan', async () => {
+      mockGetCurrentUser.mockResolvedValueOnce(host);
+      mockCreateSpace.mockResolvedValueOnce(makeSpaceRow({}));
+      const { POST } = await import('@/app/api/spaces/route');
+      const res = await POST(post({ title: 'Hi', startNow: true, audience: 'public' }));
+      expect(res.status).toBe(201);
+      expect(mockCanUsePaidFeatures).not.toHaveBeenCalled();
+    });
+
+    it('applies the requested audience and topics when an untitled start reuses the default show', async () => {
+      mockGetCurrentUser.mockResolvedValueOnce(host);
+      mockFindDefaultHostedSpace.mockResolvedValueOnce(makeSpaceRow({ audience: 'public' }));
+      mockReopenSpace.mockResolvedValueOnce(makeSpaceRow({ audience: 'public' }));
+      mockUpdateSpace.mockResolvedValueOnce(makeSpaceRow({ audience: 'invited' }));
+      const { POST } = await import('@/app/api/spaces/route');
+      const res = await POST(
+        post({
+          startNow: true,
+          tags: ['Music'],
+          audience: 'invited',
+          inviteDids: [{ did: 'did:plc:friend', handle: 'friend.bsky.social' }],
+        })
+      );
+      expect(res.status).toBeLessThan(300);
+      expect(mockUpdateSpace).toHaveBeenCalledWith('sp1', { audience: 'invited', tags: ['Music'] });
+      expect(mockSetShowInvites).toHaveBeenCalledWith('sp1', [
+        { did: 'did:plc:friend', handle: 'friend.bsky.social' },
+      ]);
+    });
   });
 
   describe('hostless placeholder shows (issue #265)', () => {

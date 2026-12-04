@@ -133,6 +133,8 @@ export interface PublicSpace {
   audience?: string;
   /** Host-only: the named allowlist for an "invited" show. */
   inviteDids?: ShowInviteEntry[];
+  /** Host-only: the host has a paid plan, so restricting who can join is unlocked (src/lib/paid-features.ts). */
+  hostPaidFeatures?: boolean;
   /** Distinct identities who ever reached speaker/host, cumulative for the life of the show, including the host. Attached by decoratePublicSpaces. */
   hostsCount?: number;
   /** Distinct identities other than the host who were ever in the room, cumulative for the life of the show. Attached by decoratePublicSpaces. */

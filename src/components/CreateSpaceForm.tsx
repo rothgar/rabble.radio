@@ -2,15 +2,19 @@
 
 // src/components/CreateSpaceForm.tsx
 //
-// Controlled form for creating a new audio space. POSTs JSON to /api/spaces
-// and, on success, either navigates to the new space (start-now mode) or
-// back to the spaces list (schedule mode). The primary action is "Start
-// now"; a caret button beside it opens a dropdown exposing "Schedule for
-// later".
+// The "Start a show" form: every Start a show button opens it. Title
+// (optional when starting now: the server names the show after the host),
+// up to three topics, when (now, or scheduled), and who can join. POSTs
+// JSON to /api/spaces and, on success, either opens the studio (start now)
+// or goes back to the stations list (scheduled).
+//
+// Scheduling and restricting who can join need a paid plan
+// (src/lib/paid-features.ts). Without `paidFeatures` both stay on screen,
+// tagged "Paid"; picking one explains that instead of selecting it. The
+// API refuses them on its own either way.
 
 import {
   useCallback,
-  useEffect,
   useRef,
   useState,
   type FormEvent,
@@ -21,6 +25,7 @@ import Link from 'next/link';
 import type { PublicSpace } from '@/types';
 import { isValidTag, MAX_TAGS_PER_SHOW, YOUTUBE_CATEGORIES } from '@/lib/tags';
 import { AudiencePicker, type AudienceInvitee } from '@/components/AudiencePicker';
+import { PaidTag } from '@/components/PaidTag';
 import { useActiveRoomOptional } from '@/components/ActiveRoomProvider';
 import { usePrefersReducedMotion } from '@/components/usePrefersReducedMotion';
 import { SIGNAL_OUT_MS, SignalMark, type SignalMotion } from '@/components/ui/SignalMark';
@@ -86,7 +91,20 @@ function computeDefaultSchedule(now: Date = new Date()): string {
   return formatLocal(result);
 }
 
-export function CreateSpaceForm(): ReactElement {
+export const SCHEDULE_LOCKED_MESSAGE =
+  'Scheduling a show is part of a paid plan. You can start one now.';
+
+export interface CreateSpaceFormProps {
+  /** The host has a paid plan: scheduling and restricted audiences unlock. */
+  paidFeatures?: boolean;
+}
+
+const MODE_OPTIONS: Array<{ value: Mode; label: string; hint: string }> = [
+  { value: 'now', label: 'Start now', hint: 'Open the studio and go on air when you’re ready' },
+  { value: 'schedule', label: 'Schedule for later', hint: 'Pick a time; followers can set a reminder' },
+];
+
+export function CreateSpaceForm({ paidFeatures = false }: CreateSpaceFormProps): ReactElement {
   const router = useRouter();
   const searchParams = useSearchParams();
   const { signalEcho } = useActiveRoomOptional() ?? {};
@@ -94,12 +112,11 @@ export function CreateSpaceForm(): ReactElement {
   const pressedAt = useRef(0);
   const [submitAnim, setSubmitAnim] = useState<{ motion: Extract<SignalMotion, 'out'>; key: number } | null>(null);
   const [title, setTitle] = useState('');
-  const [description, setDescription] = useState('');
   const [mode, setMode] = useState<Mode>('now');
   const [scheduleInput, setScheduleInput] = useState<string>(() =>
     computeDefaultSchedule()
   );
-  const [menuOpen, setMenuOpen] = useState(false);
+  const [scheduleLockedNote, setScheduleLockedNote] = useState(false);
   const [submitting, setSubmitting] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [audience, setAudience] = useState('public');
@@ -110,40 +127,22 @@ export function CreateSpaceForm(): ReactElement {
     return tag && isValidTag(tag) ? [tag] : [];
   });
 
-  const menuRef = useRef<HTMLDivElement | null>(null);
-
-  // Close the dropdown on outside click or Escape. The handler only runs
-  // while the menu is open; it is detached as soon as the menu closes.
-  useEffect(() => {
-    if (!menuOpen) return;
-    const handleMouseDown = (event: MouseEvent) => {
-      const target = event.target as Node | null;
-      if (
-        menuRef.current &&
-        target &&
-        !menuRef.current.contains(target)
-      ) {
-        setMenuOpen(false);
+  const chooseMode = useCallback(
+    (next: Mode) => {
+      if (next === 'schedule' && !paidFeatures) {
+        setScheduleLockedNote(true);
+        return;
       }
-    };
-    const handleKey = (event: KeyboardEvent) => {
-      if (event.key === 'Escape') setMenuOpen(false);
-    };
-    document.addEventListener('mousedown', handleMouseDown);
-    document.addEventListener('keydown', handleKey);
-    return () => {
-      document.removeEventListener('mousedown', handleMouseDown);
-      document.removeEventListener('keydown', handleKey);
-    };
-  }, [menuOpen]);
-
-  const chooseSchedule = useCallback(() => {
-    setMode('schedule');
-    setScheduleInput((current) =>
-      current && current.length > 0 ? current : computeDefaultSchedule()
-    );
-    setMenuOpen(false);
-  }, []);
+      setScheduleLockedNote(false);
+      setMode(next);
+      if (next === 'schedule') {
+        setScheduleInput((current) =>
+          current && current.length > 0 ? current : computeDefaultSchedule()
+        );
+      }
+    },
+    [paidFeatures]
+  );
 
   const toggleTag = useCallback((tag: string) => {
     setTags((prev) => {
@@ -158,8 +157,8 @@ export function CreateSpaceForm(): ReactElement {
       event.preventDefault();
       if (submitting) return;
       const trimmedTitle = title.trim();
-      if (!trimmedTitle) {
-        setError('Title is required.');
+      if (!trimmedTitle && mode === 'schedule') {
+        setError('Give a scheduled show a title.');
         return;
       }
       setSubmitting(true);
@@ -172,30 +171,27 @@ export function CreateSpaceForm(): ReactElement {
         setSubmitAnim((prev) => ({ motion: 'out', key: (prev?.key ?? 0) + 1 }));
       }
       try {
-        const trimmedDescription = description.trim();
         const payload: {
-          title: string;
-          description?: string;
+          title?: string;
           startNow?: true;
           scheduledAt?: string;
           tags: string[];
           audience?: string;
           inviteDids?: Array<{ did: string; handle?: string | null }>;
-        } = { title: trimmedTitle, tags };
-        if (trimmedDescription) {
-          payload.description = trimmedDescription;
+        } = { tags };
+        if (trimmedTitle) {
+          payload.title = trimmedTitle;
         }
         if (mode === 'now') {
           payload.startNow = true;
           // A restricted audience (issue #331) can only apply to a show
           // starting right now: scheduling one is rejected server-side, so
-          // the picker is hidden (and audience left "public") while
-          // scheduling below.
-          if (audience !== 'public') {
-            payload.audience = audience;
-            if (audience === 'invited') {
-              payload.inviteDids = invitees.map((i) => ({ did: i.did, handle: i.handle }));
-            }
+          // the picker is hidden while scheduling below. Always sent, even
+          // "public": an untitled start reuses the host's default show,
+          // which keeps whatever audience it had unless told otherwise.
+          payload.audience = audience;
+          if (audience === 'invited') {
+            payload.inviteDids = invitees.map((i) => ({ did: i.did, handle: i.handle }));
           }
         } else {
           const trimmedSchedule = scheduleInput.trim();
@@ -292,7 +288,7 @@ export function CreateSpaceForm(): ReactElement {
         setSubmitting(false);
       }
     },
-    [audience, description, invitees, mode, reducedMotion, router, scheduleInput, signalEcho, submitting, tags, title]
+    [audience, invitees, mode, reducedMotion, router, scheduleInput, signalEcho, submitting, tags, title]
   );
 
   const submitLabel = submitting
@@ -305,63 +301,22 @@ export function CreateSpaceForm(): ReactElement {
     <form onSubmit={onSubmit} className="flex flex-col gap-4">
       <div className="flex flex-col gap-1">
         <label htmlFor="title" className="text-sm font-medium text-[var(--color-text)]">
-          Title
+          Title{' '}
+          {mode === 'now' ? <span className="text-[var(--color-text-tertiary)]">(optional)</span> : null}
         </label>
         <input
           id="title"
           name="title"
           type="text"
-          required
+          required={mode === 'schedule'}
           maxLength={200}
           value={title}
           onChange={(e) => setTitle(e.target.value)}
-          placeholder="e.g. Weekly Builders Roundup"
+          placeholder={mode === 'now' ? 'Leave blank to name it after you' : 'e.g. Weekly Builders Roundup'}
           className="rounded-md border border-[var(--color-border)] bg-[var(--color-surface)] px-3 py-2 text-sm text-[var(--color-text)] placeholder-[var(--color-text-tertiary)] focus:border-[var(--color-accent-2)] focus:outline-none"
           data-testid="title-input"
         />
       </div>
-      <div className="flex flex-col gap-1">
-        <label
-          htmlFor="description"
-          className="text-sm font-medium text-[var(--color-text)]"
-        >
-          Description <span className="text-[var(--color-text-tertiary)]">(optional)</span>
-        </label>
-        <textarea
-          id="description"
-          name="description"
-          rows={4}
-          maxLength={2000}
-          value={description}
-          onChange={(e) => setDescription(e.target.value)}
-          placeholder="What is this show about?"
-          className="rounded-md border border-[var(--color-border)] bg-[var(--color-surface)] px-3 py-2 text-sm text-[var(--color-text)] placeholder-[var(--color-text-tertiary)] focus:border-[var(--color-accent-2)] focus:outline-none"
-          data-testid="description-input"
-        />
-      </div>
-      {mode === 'schedule' ? (
-        <div className="flex flex-col gap-1">
-          <label
-            htmlFor="scheduleInput"
-            className="text-sm font-medium text-[var(--color-text)]"
-          >
-            Schedule for later
-          </label>
-          <input
-            id="scheduleInput"
-            name="scheduleInput"
-            type="datetime-local"
-            step={900}
-            value={scheduleInput}
-            onChange={(e) => setScheduleInput(e.target.value)}
-            className="rounded-md border border-[var(--color-border)] bg-[var(--color-surface)] px-3 py-2 text-sm text-[var(--color-text)] placeholder-[var(--color-text-tertiary)] focus:border-[var(--color-accent-2)] focus:outline-none"
-            data-testid="schedule-input"
-          />
-          <p className="text-xs text-[var(--color-text-tertiary)]">
-            15-minute increments, up to 30 days in the future.
-          </p>
-        </div>
-      ) : null}
 
       <div className="flex flex-col gap-2">
         <span className="text-sm font-medium text-[var(--color-text)]">
@@ -402,6 +357,69 @@ export function CreateSpaceForm(): ReactElement {
         </p>
       </div>
 
+      <div className="flex flex-col gap-2">
+        <span className="text-sm font-medium text-[var(--color-text)]">When</span>
+        <div className="flex flex-col gap-2" role="radiogroup" aria-label="When" data-testid="mode-picker">
+          {MODE_OPTIONS.map((opt) => {
+            const selected = mode === opt.value;
+            const optionLocked = opt.value === 'schedule' && !paidFeatures;
+            return (
+              <button
+                key={opt.value}
+                type="button"
+                role="radio"
+                aria-checked={selected}
+                aria-disabled={optionLocked || undefined}
+                disabled={submitting}
+                onClick={() => chooseMode(opt.value)}
+                className={
+                  'flex min-h-touch min-w-touch flex-col items-start rounded-md border px-3 py-2 text-left transition-colors focus:outline-none focus-visible:ring-2 focus-visible:ring-[var(--color-accent)] disabled:opacity-40 ' +
+                  (selected
+                    ? 'border-[var(--color-accent)] bg-[var(--color-accent-muted)]'
+                    : 'border-[var(--color-border)] bg-[var(--color-surface)] hover:bg-[var(--color-ink-muted)]')
+                }
+                data-testid={`mode-option-${opt.value}`}
+              >
+                <span className="flex items-center gap-2 text-sm font-medium text-[var(--color-text)]">
+                  {opt.label}
+                  {optionLocked ? <PaidTag /> : null}
+                </span>
+                <span className="text-xs text-[var(--color-text-tertiary)]">{opt.hint}</span>
+              </button>
+            );
+          })}
+        </div>
+        {scheduleLockedNote ? (
+          <p role="status" className="text-xs text-[var(--color-text-secondary)]" data-testid="schedule-locked-note">
+            {SCHEDULE_LOCKED_MESSAGE}
+          </p>
+        ) : null}
+      </div>
+
+      {mode === 'schedule' ? (
+        <div className="flex flex-col gap-1">
+          <label
+            htmlFor="scheduleInput"
+            className="text-sm font-medium text-[var(--color-text)]"
+          >
+            Schedule for later
+          </label>
+          <input
+            id="scheduleInput"
+            name="scheduleInput"
+            type="datetime-local"
+            step={900}
+            value={scheduleInput}
+            onChange={(e) => setScheduleInput(e.target.value)}
+            className="rounded-md border border-[var(--color-border)] bg-[var(--color-surface)] px-3 py-2 text-sm text-[var(--color-text)] placeholder-[var(--color-text-tertiary)] focus:border-[var(--color-accent-2)] focus:outline-none"
+            data-testid="schedule-input"
+          />
+          <p className="text-xs text-[var(--color-text-tertiary)]">
+            15-minute increments, up to 30 days in the future.
+          </p>
+        </div>
+      ) : null}
+
       {mode === 'now' ? (
         <AudiencePicker
           audience={audience}
@@ -409,6 +427,7 @@ export function CreateSpaceForm(): ReactElement {
           invitees={invitees}
           onInviteesChange={setInvitees}
           disabled={submitting}
+          locked={!paidFeatures}
         />
       ) : (
         <p className="text-xs text-[var(--color-text-tertiary)]">
@@ -429,50 +448,19 @@ export function CreateSpaceForm(): ReactElement {
       <div className="flex items-center justify-end gap-2">
         <Link
           href="/stations"
-          className="rounded-md border border-[var(--color-border)] px-4 py-2 text-sm hover:bg-[var(--color-ink-muted)]"
+          className="inline-flex min-h-touch items-center rounded-md border border-[var(--color-border)] px-4 text-sm hover:bg-[var(--color-ink-muted)]"
         >
           Cancel
         </Link>
-        <div className="relative inline-flex" ref={menuRef}>
-          <button
-            type="submit"
-            disabled={submitting}
-            className="inline-flex items-center gap-1.5 rounded-l-md bg-[var(--color-accent)] px-4 py-2 text-sm font-medium text-white pressable hover:bg-[var(--color-accent-hover)] disabled:opacity-50"
-            data-testid="submit-button"
-          >
-            {submitAnim ? <SignalMark size={16} motion={submitAnim.motion} playKey={submitAnim.key} /> : null}
-            {submitLabel}
-          </button>
-          <button
-            type="button"
-            onClick={() => setMenuOpen((open) => !open)}
-            disabled={submitting}
-            aria-haspopup="menu"
-            aria-expanded={menuOpen}
-            aria-label="More create options"
-            className="rounded-r-md border-l border-[var(--color-accent)] bg-[var(--color-accent)] px-2 text-sm font-medium text-white hover:bg-[var(--color-accent-hover)] disabled:opacity-50"
-            data-testid="caret-button"
-          >
-            <span aria-hidden="true">▾</span>
-          </button>
-          {menuOpen ? (
-            <div
-              role="menu"
-              className="absolute right-0 top-full z-10 mt-1 min-w-[12rem] max-w-[calc(100vw-1rem)] rounded-md border border-[var(--color-border)] bg-[var(--color-surface)] py-1 text-sm shadow-lg"
-              data-testid="schedule-menu"
-            >
-              <button
-                type="button"
-                role="menuitem"
-                onClick={chooseSchedule}
-                className="block w-full px-3 py-2 text-left text-[var(--color-text)] hover:bg-[var(--color-ink-muted)]"
-                data-testid="schedule-menu-item"
-              >
-                Schedule for later
-              </button>
-            </div>
-          ) : null}
-        </div>
+        <button
+          type="submit"
+          disabled={submitting}
+          className="inline-flex min-h-touch items-center gap-1.5 rounded-md bg-[var(--color-accent)] px-4 text-sm font-medium text-white pressable hover:bg-[var(--color-accent-hover)] disabled:opacity-50"
+          data-testid="submit-button"
+        >
+          {submitAnim ? <SignalMark size={16} motion={submitAnim.motion} playKey={submitAnim.key} /> : null}
+          {submitLabel}
+        </button>
       </div>
     </form>
   );

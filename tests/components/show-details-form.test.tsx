@@ -1,6 +1,7 @@
 // tests/components/show-details-form.test.tsx
 //
-// In-room editing of the show's title, description and station topics.
+// In-room editing of the show's title and station topics. There is no
+// description field: shows don't have one in the UI any more.
 
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 import { fireEvent, render, screen, waitFor } from '@testing-library/react';
@@ -19,6 +20,11 @@ beforeEach(() => {
 });
 
 describe('<ShowDetailsForm />', () => {
+  it('has no description field', () => {
+    render(<ShowDetailsForm spaceId="sp1" title="My show" />);
+    expect(screen.queryByTestId('show-description-input')).not.toBeInTheDocument();
+  });
+
   it('keeps Save disabled until something changes', () => {
     render(<ShowDetailsForm spaceId="sp1" title="My show" tags={['Music']} />);
     expect(screen.getByTestId('show-details-save')).toBeDisabled();
@@ -46,13 +52,12 @@ describe('<ShowDetailsForm />', () => {
       ok: true,
       status: 200,
       json: async () => ({
-        space: { title: 'Renamed', description: 'About it', tags: ['Music', 'Comedy'] },
+        space: { title: 'Renamed', description: null, tags: ['Music', 'Comedy'] },
       }),
     }) as unknown as typeof fetch;
 
     render(<ShowDetailsForm spaceId="sp1" title="My show" tags={['Music']} onSaved={onSaved} />);
     fireEvent.change(screen.getByTestId('show-title-input'), { target: { value: ' Renamed ' } });
-    fireEvent.change(screen.getByTestId('show-description-input'), { target: { value: 'About it' } });
     fireEvent.click(screen.getByTestId('show-tag-Comedy'));
     fireEvent.submit(screen.getByTestId('show-details-form'));
 
@@ -62,12 +67,11 @@ describe('<ShowDetailsForm />', () => {
     expect((init as RequestInit).method).toBe('PATCH');
     expect(JSON.parse((init as RequestInit).body as string)).toEqual({
       title: 'Renamed',
-      description: 'About it',
       tags: ['Music', 'Comedy'],
     });
     expect(onSaved).toHaveBeenCalledWith({
       title: 'Renamed',
-      description: 'About it',
+      description: null,
       tags: ['Music', 'Comedy'],
     });
     expect(screen.getByTestId('show-details-saved')).toHaveTextContent('Saved');
@@ -95,7 +99,6 @@ describe('<ShowDetailsForm />', () => {
     expect(url).toBe('/api/spaces/sp1');
     expect(JSON.parse((init as RequestInit).body as string)).toEqual({
       title: 'Mid-edit title',
-      description: null,
       tags: ['Music'],
     });
     expect(onSaved).toHaveBeenCalledWith({ title: 'Mid-edit title', description: null, tags: ['Music'] });
@@ -118,7 +121,7 @@ describe('<ShowDetailsForm />', () => {
     fireEvent.submit(screen.getByTestId('show-details-form'));
     await waitFor(() => expect(onSaved).toHaveBeenCalledTimes(1));
 
-    // RoomSidebar keys ShowDetailsForm on title|description|tags, so a
+    // RoomSidebar keys ShowDetailsForm on title|tags, so a
     // successful save (which changes those props) remounts a fresh
     // instance and unmounts this one, exactly like this.
     unmount();

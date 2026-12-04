@@ -14,7 +14,7 @@ import { SpaceRoom, type SpaceRole } from '@/components/SpaceRoom';
 import { useActiveRoom } from '@/components/ActiveRoomProvider';
 import type { ShowDetails } from '@/components/ShowDetailsForm';
 import type { PublicRecording } from '@/components/RoomSidebar';
-import type { PublicHost, PublicReplay } from '@/types';
+import type { PublicHost, PublicReplay, ShowInviteEntry } from '@/types';
 import { Button } from '@/components/ui';
 import { SignalMark } from '@/components/ui/SignalMark';
 import { NotifyMeButton } from '@/components/NotifyMeButton';
@@ -41,8 +41,12 @@ export interface SpacePageClientProps {
    */
   neverWentLive?: boolean;
   title: string;
-  description?: string | null;
   tags?: string[];
+  /** Who may join (issue #331); host-only `inviteDids` is the "invited" allowlist. */
+  audience?: string;
+  inviteDids?: ShowInviteEntry[];
+  /** Host-only: restricting who can join is unlocked (a paid plan). */
+  hostPaidFeatures?: boolean;
   host: {
     did?: string;
     handle: string;
@@ -106,8 +110,10 @@ export function SpacePageClient({
   scheduledAt,
   neverWentLive = false,
   title,
-  description = null,
   tags = [],
+  audience,
+  inviteDids,
+  hostPaidFeatures = false,
   host: hostProp,
   shareableUrl,
   recording,
@@ -158,7 +164,9 @@ export function SpacePageClient({
   // or picks topics), so they live in state seeded from the page props.
   const [details, setDetails] = useState<ShowDetails>({
     title,
-    description,
+    // Shows have no description in the UI any more; kept in the shape for
+    // the room's space_updated messages, which still carry the column.
+    description: null,
     tags,
     musicMood: musicMood ?? null,
     musicOnStage,
@@ -458,8 +466,10 @@ export function SpacePageClient({
         anonymous={session.anonymous}
         hostActions={hostActions}
         title={details.title}
-        description={details.description}
         tags={details.tags}
+        audience={audience}
+        inviteDids={inviteDids}
+        hostPaidFeatures={hostPaidFeatures}
         onSpaceUpdated={mergeDetails}
         musicMood={details.musicMood ?? null}
         onMusicMoodChange={isHost ? changeMusicMood : undefined}
@@ -596,7 +606,6 @@ export function SpacePageClient({
             <AddToCalendar
               spaceId={spaceId}
               title={title}
-              description={description}
               scheduledAt={scheduledAt}
               url={shareableUrl}
             />

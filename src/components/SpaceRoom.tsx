@@ -52,7 +52,7 @@ import { ShowEndedFollowPopup } from '@/components/ShowEndedFollowPopup';
 import { StageInvitePrompt } from '@/components/StageInvitePrompt';
 import type { ShowDetails } from '@/components/ShowDetailsForm';
 import { isAnonymousIdentity } from '@/lib/anonymous';
-import type { PublicHost } from '@/types';
+import type { PublicHost, ShowInviteEntry } from '@/types';
 
 export type { SpaceRole };
 export type BottomRole = 'host' | 'speaker' | 'audience';
@@ -94,9 +94,14 @@ export interface SpaceRoomProps {
   stageSlot?: ReactNode;
   /** Title shown in the room header. */
   title: string;
-  /** Description and station topics; editable by the host from the sidebar. */
-  description?: string | null;
+  /** Station topics; editable by the host from the sidebar. */
   tags?: string[];
+  /** Who may join (issue #331); the host changes it from the sidebar before going on air. */
+  audience?: string;
+  /** Host-only: the allowlist of an "invited" show. */
+  inviteDids?: ShowInviteEntry[];
+  /** Host-only: restricting who can join is unlocked (a paid plan). */
+  hostPaidFeatures?: boolean;
   /** Called when the host saves new details, or another client broadcasts them. */
   onSpaceUpdated?: (details: ShowDetails) => void;
   /** Host metadata shown in the header. */
@@ -515,8 +520,10 @@ interface InnerProps {
   onShowEndedForDurationLimit: () => void;
   neverWentLive: boolean;
   scheduled: boolean;
-  description: string | null;
   tags: string[];
+  audience?: string;
+  inviteDids?: ShowInviteEntry[];
+  hostPaidFeatures: boolean;
   onSpaceUpdated?: (details: ShowDetails) => void;
   onHostChanged?: (host: PublicHost) => void;
   onAirBusy: boolean;
@@ -559,8 +566,11 @@ function Inner({
   onShowEndedForDurationLimit,
   neverWentLive,
   scheduled,
-  description,
   tags,
+  // Who may join, not the listener list `audience` below.
+  audience: showAudience,
+  inviteDids,
+  hostPaidFeatures,
   onSpaceUpdated,
   onHostChanged,
   onAirBusy,
@@ -1159,10 +1169,13 @@ function Inner({
             isHost={isHost}
             isLive={isLive}
             title={title}
-            description={description}
             tags={tags}
             onSpaceUpdated={onSpaceUpdated}
             recording={recording}
+            audience={showAudience}
+            inviteDids={inviteDids}
+            hostPaidFeatures={hostPaidFeatures}
+            scheduled={scheduled}
           />
         }
         bottomBar={
@@ -1238,8 +1251,10 @@ export function SpaceRoom({
   onEndsAtChange,
   neverWentLive = false,
   scheduled = false,
-  description = null,
   tags = [],
+  audience,
+  inviteDids,
+  hostPaidFeatures = false,
   onSpaceUpdated,
   onHostChanged,
   spaceId,
@@ -1546,8 +1561,10 @@ export function SpaceRoom({
         onShowEndedForDurationLimit={handleShowEndedForDurationLimit}
         neverWentLive={neverWentLive}
         scheduled={scheduled}
-        description={description}
         tags={tags}
+        audience={audience}
+        inviteDids={inviteDids}
+        hostPaidFeatures={hostPaidFeatures}
         onSpaceUpdated={onSpaceUpdated}
         onHostChanged={handleHostChanged}
         onAirBusy={onAirBusy}

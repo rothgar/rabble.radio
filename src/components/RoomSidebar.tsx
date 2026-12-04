@@ -1,8 +1,9 @@
 'use client';
 
 import type { ReactElement } from 'react';
-import { DeleteSpaceButton } from '@/components/DeleteSpaceButton';
 import { ShowDetailsForm, type ShowDetails } from '@/components/ShowDetailsForm';
+import { ShowAudienceForm } from '@/components/ShowAudienceForm';
+import type { ShowInviteEntry } from '@/types';
 import { RecordingDownload } from '@/components/RecordingDownload';
 
 export interface PublicRecording {
@@ -24,10 +25,15 @@ export interface RoomSidebarProps {
   isHost: boolean;
   isLive: boolean;
   title: string;
-  description?: string | null;
   tags?: string[];
   onSpaceUpdated?: (details: ShowDetails) => void;
   recording: PublicRecording | null;
+  /** Who may join (issue #331) and, for an "invited" show, the allowlist. */
+  audience?: string;
+  inviteDids?: ShowInviteEntry[];
+  /** Restricting who can join is unlocked (a paid plan). */
+  hostPaidFeatures?: boolean;
+  scheduled?: boolean;
 }
 
 export function RoomSidebar({
@@ -35,27 +41,38 @@ export function RoomSidebar({
   isHost,
   isLive,
   title,
-  description,
   tags,
   onSpaceUpdated,
   recording,
+  audience,
+  inviteDids,
+  hostPaidFeatures = false,
+  scheduled = false,
 }: RoomSidebarProps): ReactElement {
   return (
     <div className="flex flex-col gap-4" data-testid="room-sidebar">
       {isHost && !isLive ? (
         <ShowDetailsForm
-          key={`${title}|${description ?? ''}|${(tags ?? []).join(',')}`}
+          key={`${title}|${(tags ?? []).join(',')}`}
           spaceId={spaceId}
           title={title}
-          description={description}
           tags={tags}
           onSaved={onSpaceUpdated}
         />
       ) : null}
 
       {isHost && !isLive ? (
-        <DeleteSpaceButton spaceId={spaceId} />
+        <ShowAudienceForm
+          spaceId={spaceId}
+          audience={audience}
+          inviteDids={inviteDids}
+          locked={!hostPaidFeatures}
+          scheduled={scheduled}
+        />
       ) : null}
+
+      {/* No "Close station" here: the bottom bar's Leave already ends a
+          show that never aired (and says so), the same thing it did. */}
 
       {isHost && recording ? (
         <RecordingDownload spaceId={spaceId} initial={recording} compact />

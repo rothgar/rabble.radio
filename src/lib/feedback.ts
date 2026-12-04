@@ -5,7 +5,7 @@
 // or screen, room state (show, role, connection, on-air, mic), recent
 // errors, and environment (device, OS, browser, app version).
 //
-// Reading reports is limited to the DIDs or handles listed in the
+// Reading reports is limited to the DIDs listed in the
 // FEEDBACK_ADMIN_DIDS environment variable (comma separated).
 
 import { prisma } from '@/lib/db';
@@ -169,7 +169,7 @@ export async function listFeedback(limit = 100): Promise<FeedbackRow[]> {
   return rows.map((r) => rowToFeedback(r as unknown as Record<string, unknown>));
 }
 
-/** Parse FEEDBACK_ADMIN_DIDS (DIDs or handles, comma separated). */
+/** Parse FEEDBACK_ADMIN_DIDS (DIDs only, comma separated). */
 export function feedbackAdmins(env: Record<string, string | undefined> = process.env): Set<string> {
   return didAllowlist(env.FEEDBACK_ADMIN_DIDS);
 }

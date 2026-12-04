@@ -1,6 +1,6 @@
 // src/app/admin/page.tsx
 //
-// Platform overview and user moderation. Only the DIDs/handles in
+// Platform overview and user moderation. Only the DIDs in
 // ADMIN_DIDS can see it; everyone else gets a 404 so the page's existence is
 // not leaked.
 

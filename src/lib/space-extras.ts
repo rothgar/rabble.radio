@@ -8,6 +8,8 @@
 //   - `showFollowed`: whether the viewer follows this exact named show.
 //   - `onStageHosts`: the host plus up to 3 current on-stage speakers, for
 //     live shows; just the host otherwise.
+//   - `hostsCount`/`audienceCount`: cumulative for the life of the show,
+//     live or not (issue #458); see getCumulativeCounts.
 // Kept out of `toPublicSpace` so that stays a pure mapper.
 
 import type { PublicHost, PublicReplay, PublicSpace } from '@/types';
@@ -16,7 +18,7 @@ import { getRemindedSpaceIds } from '@/lib/reminders';
 import { getFollowedHostDids } from '@/lib/host-follows';
 import { getFollowedSpaceIds } from '@/lib/show-follows';
 import { getFollowedDids, getPresentIdentities } from '@/lib/follows';
-import { getTunedInCounts } from '@/lib/metrics';
+import { getCumulativeCounts, getTunedInCounts } from '@/lib/metrics';
 import { getUsersByDid } from '@/lib/users';
 import { listActiveSpeakersForSpaces } from '@/lib/stage';
 
@@ -41,7 +43,7 @@ export async function decoratePublicSpaces(
   const offAirIds = spaces.filter((s) => !s.isLive).map((s) => s.id);
   const liveIds = spaces.filter((s) => s.isLive).map((s) => s.id);
   // Every lookup is a decoration: if one fails the listing still renders.
-  const [replays, reminded, subscribed, showFollowed, followed, present, tunedIn, speakers] = await Promise.all([
+  const [replays, reminded, subscribed, showFollowed, followed, present, tunedIn, speakers, cumulative] = await Promise.all([
     Promise.resolve()
       .then(() => getLatestAvailableRecordings(offAirIds))
       .catch(() => new Map<string, RecordingRow>()),
@@ -66,6 +68,9 @@ export async function decoratePublicSpaces(
     Promise.resolve()
       .then(() => (liveIds.length > 0 ? listActiveSpeakersForSpaces(liveIds) : new Map<string, string[]>()))
       .catch(() => new Map<string, string[]>()),
+    Promise.resolve()
+      .then(() => getCumulativeCounts(spaces.map((s) => ({ id: s.id, hostDid: s.host.did }))))
+      .catch(() => new Map<string, { hostsCount: number; audienceCount: number }>()),
   ]);
 
   // Profiles for followed people in rooms and on-stage speakers, one lookup
@@ -120,6 +125,8 @@ export async function decoratePublicSpaces(
       hostSubscribed: subscribed.has(s.host.did),
       showFollowed: showFollowed.has(s.id),
       tunedInCount: tunedIn.get(s.id) ?? s.tunedInCount,
+      hostsCount: cumulative.get(s.id)?.hostsCount ?? 0,
+      audienceCount: cumulative.get(s.id)?.audienceCount ?? 0,
       ...(viewerDid
         ? { hostFollowed: followed.has(s.host.did), followedInRoom: inRoom }
         : {}),

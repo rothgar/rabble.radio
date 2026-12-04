@@ -10,6 +10,7 @@ export interface AudienceRowsProps {
   audience: AudienceMember[];
   invitedSet: Set<string>;
   onInvite: (identity: string) => void;
+  spaceId: string;
   shareableUrl: string;
   title: string;
   /** Music removed from stage while live (issue #111); null when there is none to invite back. */
@@ -133,11 +134,12 @@ export function AudienceRows({
   audience,
   invitedSet,
   onInvite,
+  spaceId,
   shareableUrl,
   title,
   musicGuest = null,
 }: AudienceRowsProps): ReactElement {
-  const shareEntry = <ShareEntry variant="row" shareableUrl={shareableUrl} title={title} />;
+  const shareEntry = <ShareEntry variant="row" spaceId={spaceId} shareableUrl={shareableUrl} title={title} />;
   const musicRow = musicGuest ? <MusicRow onInvite={musicGuest.onInvite} /> : null;
   if (audience.length === 0) {
     return (

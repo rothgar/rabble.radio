@@ -17,6 +17,7 @@ const m = vi.hoisted(() => {
     partCreate: marker('showParticipation.create'),
     partUpdate: marker('showParticipation.update'),
     partFindMany: vi.fn(),
+    partGroupBy: vi.fn(),
     partCount: vi.fn(),
     reactionCreate: marker('showReaction.create'),
     likeCreate: vi.fn(),
@@ -54,6 +55,7 @@ vi.mock('@/lib/db', () => ({
       create: m.partCreate,
       update: m.partUpdate,
       findMany: m.partFindMany,
+      groupBy: m.partGroupBy,
       count: m.partCount,
     },
     showReaction: { create: m.reactionCreate },
@@ -85,6 +87,7 @@ vi.mock('@/lib/logger', () => ({
 import {
   ALL_TOPICS,
   endShowSession,
+  getCumulativeCounts,
   getHostLeaderboard,
   getTunedInCounts,
   likeShow,
@@ -264,6 +267,54 @@ describe('getTunedInCounts', () => {
       where: { sessionId: 'sess1', NOT: { identity: 'did:plc:host' } },
     });
     expect(out.get('sp1')).toBe(3);
+  });
+});
+
+describe('getCumulativeCounts', () => {
+  it('returns an empty map without querying for an empty list', async () => {
+    expect(await getCumulativeCounts([])).toEqual(new Map());
+    expect(m.partGroupBy).not.toHaveBeenCalled();
+  });
+
+  it('groups by identity in the database instead of pulling every row into memory', async () => {
+    // Bob and Carol, not the host: audience is 2. Bob reached the stage: hosts is 1.
+    m.partGroupBy
+      .mockResolvedValueOnce([{ identity: 'did:plc:bob' }, { identity: 'did:plc:carol' }])
+      .mockResolvedValueOnce([{ identity: 'did:plc:bob' }]);
+    const out = await getCumulativeCounts([{ id: 'sp1', hostDid: 'did:plc:host' }]);
+    expect(m.partGroupBy).toHaveBeenCalledWith({
+      by: ['identity'],
+      where: { spaceId: 'sp1', NOT: { identity: 'did:plc:host' } },
+    });
+    expect(m.partGroupBy).toHaveBeenCalledWith({
+      by: ['identity'],
+      where: { spaceId: 'sp1', role: { in: ['speaker', 'host'] } },
+    });
+    expect(out.get('sp1')).toEqual({ hostsCount: 1, audienceCount: 2 });
+  });
+
+  it('counts a listener as a host once they ever reached the stage in any session', async () => {
+    // Bob only reached speaker in one of two sessions; groupBy still returns
+    // him once for the hosts query since the filter matches at least one row.
+    m.partGroupBy
+      .mockResolvedValueOnce([{ identity: 'did:plc:bob' }])
+      .mockResolvedValueOnce([{ identity: 'did:plc:host' }, { identity: 'did:plc:bob' }]);
+    const out = await getCumulativeCounts([{ id: 'sp1', hostDid: 'did:plc:host' }]);
+    expect(out.get('sp1')).toEqual({ hostsCount: 2, audienceCount: 1 });
+  });
+
+  it('queries each space independently', async () => {
+    m.partGroupBy
+      .mockResolvedValueOnce([{ identity: 'did:plc:bob' }])
+      .mockResolvedValueOnce([])
+      .mockResolvedValueOnce([])
+      .mockResolvedValueOnce([]);
+    const out = await getCumulativeCounts([
+      { id: 'sp1', hostDid: 'did:plc:host1' },
+      { id: 'sp2', hostDid: 'did:plc:host2' },
+    ]);
+    expect(out.get('sp1')).toEqual({ hostsCount: 0, audienceCount: 1 });
+    expect(out.get('sp2')).toEqual({ hostsCount: 0, audienceCount: 0 });
   });
 });
 

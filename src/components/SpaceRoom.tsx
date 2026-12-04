@@ -971,6 +971,7 @@ function Inner({
           handRaised: handFor(p),
         }))}
         musicGuest={musicInAudience ? { onInvite: inviteMusicToStage } : null}
+        spaceId={spaceId}
         shareableUrl={shareableUrl}
         title={title}
         invitedSet={invitedSet}
@@ -1009,6 +1010,7 @@ function Inner({
         localHandle={localHandle}
         localAvatarUrl={localAvatar ?? null}
         localAvatarRef={localAvatarRef}
+        spaceId={spaceId}
         shareableUrl={shareableUrl}
         title={title}
         audience={audience.map<AudienceMember>((p) => ({

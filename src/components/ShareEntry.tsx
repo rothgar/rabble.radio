@@ -3,9 +3,10 @@
 import { useEffect, useRef, useState } from 'react';
 import type { ReactElement } from 'react';
 import { ShareNetwork } from '@phosphor-icons/react';
-import { buildBlueskyShareHref } from '@/lib/share';
+import { beaconShare, buildBlueskyShareHref } from '@/lib/share';
 
 export interface ShareEntryProps {
+  spaceId: string;
   shareableUrl: string;
   title: string;
   variant: 'bubble' | 'row';
@@ -17,6 +18,7 @@ export interface ShareEntryProps {
  * popover to copy the room link or share it on Bluesky.
  */
 export function ShareEntry({
+  spaceId,
   shareableUrl,
   title,
   variant,
@@ -62,7 +64,10 @@ export function ShareEntry({
         target="_blank"
         rel="noreferrer noopener"
         role="menuitem"
-        onClick={() => setOpen(false)}
+        onClick={() => {
+          setOpen(false);
+          beaconShare(spaceId, 'intent');
+        }}
         className="block rounded-md px-2 py-1.5 text-[var(--color-text)] hover:bg-[var(--color-ink-muted)]"
         data-testid="share-entry-bluesky"
       >
@@ -73,6 +78,7 @@ export function ShareEntry({
         role="menuitem"
         onClick={() => {
           void onCopy();
+          beaconShare(spaceId, 'copy_link');
         }}
         className="block w-full rounded-md px-2 py-1.5 text-left text-[var(--color-text)] hover:bg-[var(--color-ink-muted)]"
         data-testid="share-entry-copy"

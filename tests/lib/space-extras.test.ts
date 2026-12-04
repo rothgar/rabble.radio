@@ -11,6 +11,7 @@ const m = vi.hoisted(() => ({
   getFollowedDids: vi.fn(),
   getPresentIdentities: vi.fn(),
   getTunedInCounts: vi.fn(),
+  getCumulativeCounts: vi.fn(),
   getUsersByDid: vi.fn(),
   listActiveSpeakersForSpaces: vi.fn(),
 }));
@@ -23,7 +24,7 @@ vi.mock('@/lib/reminders', () => ({ getRemindedSpaceIds: m.getRemindedSpaceIds }
 vi.mock('@/lib/host-follows', () => ({ getFollowedHostDids: m.getFollowedHostDids }));
 vi.mock('@/lib/show-follows', () => ({ getFollowedSpaceIds: m.getFollowedSpaceIds }));
 vi.mock('@/lib/follows', () => ({ getFollowedDids: m.getFollowedDids, getPresentIdentities: m.getPresentIdentities }));
-vi.mock('@/lib/metrics', () => ({ getTunedInCounts: m.getTunedInCounts }));
+vi.mock('@/lib/metrics', () => ({ getTunedInCounts: m.getTunedInCounts, getCumulativeCounts: m.getCumulativeCounts }));
 vi.mock('@/lib/users', () => ({ getUsersByDid: m.getUsersByDid }));
 vi.mock('@/lib/stage', () => ({ listActiveSpeakersForSpaces: m.listActiveSpeakersForSpaces }));
 vi.mock('@/lib/db', () => ({ prisma: {} }));
@@ -66,6 +67,7 @@ beforeEach(() => {
   m.getFollowedDids.mockResolvedValue(new Set());
   m.getPresentIdentities.mockResolvedValue(new Map());
   m.getTunedInCounts.mockResolvedValue(new Map());
+  m.getCumulativeCounts.mockResolvedValue(new Map());
   m.getUsersByDid.mockResolvedValue([]);
   m.listActiveSpeakersForSpaces.mockResolvedValue(new Map());
 });
@@ -183,6 +185,33 @@ describe('decoratePublicSpaces', () => {
   it('skips the tuned-in lookup when nothing is live', async () => {
     await decoratePublicSpaces([space({ id: 'sp1' })], null);
     expect(m.getTunedInCounts).not.toHaveBeenCalled();
+  });
+
+  it('attaches cumulative hosts/audience for every show, live or not (issue #458)', async () => {
+    m.getCumulativeCounts.mockResolvedValue(
+      new Map([
+        ['sp1', { hostsCount: 2, audienceCount: 9 }],
+        ['sp2', { hostsCount: 1, audienceCount: 0 }],
+      ])
+    );
+    const out = await decoratePublicSpaces(
+      [space({ id: 'sp1' }), space({ id: 'sp2', isLive: true, status: 'live' })],
+      null
+    );
+    expect(m.getCumulativeCounts).toHaveBeenCalledWith([
+      { id: 'sp1', hostDid: 'did:h' },
+      { id: 'sp2', hostDid: 'did:h' },
+    ]);
+    expect(out[0]).toMatchObject({ hostsCount: 2, audienceCount: 9 });
+    expect(out[1]).toMatchObject({ hostsCount: 1, audienceCount: 0 });
+  });
+
+  it('defaults hosts/audience to zero when the lookup throws or omits a show', async () => {
+    m.getCumulativeCounts.mockImplementation(() => {
+      throw new Error('boom');
+    });
+    const out = await decoratePublicSpaces([space({ id: 'sp1' })], null);
+    expect(out[0]).toMatchObject({ hostsCount: 0, audienceCount: 0 });
   });
 
   it('is just the host when a show is off air, even with stale stage rows', async () => {

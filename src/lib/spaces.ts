@@ -29,6 +29,8 @@ export interface SpaceModel {
   listenerCount: number;
   speakerCount: number;
   reactionCount: number;
+  /** Running count of share taps, cumulative for the life of the show (issue #458). */
+  shareCount: number;
   likeCount: number;
   sessionCount: number;
   totalListeners: number;
@@ -1093,6 +1095,7 @@ export function toPublicSpace(
     listenerCount: space.listenerCount,
     speakerCount: space.speakerCount,
     reactionCount: space.reactionCount,
+    shareCount: space.shareCount,
     tunedInCount: space.listenerCount,
     likeCount: space.likeCount,
     sessionCount: space.sessionCount,

@@ -13,6 +13,7 @@ describe('AudienceBubbles', () => {
         audience={[{ identity: 'did:plc:a', name: 'Ada', handle: 'ada.test', avatarUrl: null }]}
         localIdentity="did:plc:me"
         localName="Me"
+        spaceId="sp1"
         shareableUrl="https://rabble.example/space/sp1"
         title="My Space"
       />
@@ -29,6 +30,7 @@ describe('AudienceBubbles', () => {
         audience={[]}
         localIdentity="did:plc:me"
         localName="Me"
+        spaceId="sp1"
         shareableUrl="https://rabble.example/space/sp1"
         title="My Space"
         musicGuest
@@ -44,6 +46,7 @@ describe('AudienceBubbles', () => {
         audience={[]}
         localIdentity="did:plc:me"
         localName="Me"
+        spaceId="sp1"
         shareableUrl="https://rabble.example/space/sp1"
         title="My Space"
       />

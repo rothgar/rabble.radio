@@ -859,6 +859,25 @@ to edge.
   security review. Any future pass removing a leaked-message pattern from
   this codebase should also check success-response fields set inside a
   catch block, not just the client-facing error envelopes.
+
+## src/app/api/spaces/[id]/live/route.ts (pre-show listeners never backfilled into recordJoin)
+
+- Issue #480's weekly listen limit went live with a gap a security audit
+  caught: `recordJoin()` (`src/lib/metrics.ts`) no-ops when `getOpenSession`
+  finds no open `ShowSession` (see also the deploy.yml note above, same
+  mechanic), and a listener who joins during the pre-show hold — the join
+  page itself offers this, before the audience's subscribe grant opens —
+  hits exactly that no-op: no `ShowParticipation` row, no metering, and the
+  `*/5` cron backstop sees zero usage for them. `action: 'start'` now calls
+  `getRoomListenerIdentities(roomName)` right after `startShowSession` opens
+  the session and backfills `recordJoin` for everyone it returns. Counting
+  their listened time from `now` (go-live), not their original join time, is
+  correct and not a shortcut: the pre-show hold keeps their subscribe grant
+  off, so they hear nothing until this moment. Any future path that can add
+  a participant to a room before a `ShowSession` is open (another kind of
+  hold, a waiting room) needs the same backfill when the session opens, or
+  it reopens this gap.
+
 ## src/components/SiteHeader.tsx and src/components/NocturneShell.tsx (brand link touch target)
 
 - A fix that adds `min-h-touch` to a tappable element without `min-w-touch`

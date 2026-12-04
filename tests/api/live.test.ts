@@ -29,7 +29,7 @@ vi.mock('@/lib/weekly-show-limit', () => ({
 }));
 
 import { NextRequest } from 'next/server';
-import { startShowSession } from '@/lib/metrics';
+import { recordJoin, startShowSession } from '@/lib/metrics';
 import { showLimitsFor as mockShowLimitsFor } from '@/lib/show-limits';
 
 const {
@@ -51,6 +51,7 @@ const {
   mockGetOpenSession,
   mockWeeklyShowUsage,
   mockClaimWeeklyShowSlot,
+  mockGetRoomListenerIdentities,
 } = vi.hoisted(() => ({
   mockGetCurrentUser: vi.fn(),
   mockResolveSpaceForUser: vi.fn(),
@@ -71,6 +72,7 @@ const {
   mockGetOpenSession: vi.fn(),
   mockWeeklyShowUsage: vi.fn(),
   mockClaimWeeklyShowSlot: vi.fn(),
+  mockGetRoomListenerIdentities: vi.fn(async () => [] as string[]),
 }));
 
 vi.mock('@/lib/paid-features', () => ({
@@ -94,6 +96,7 @@ vi.mock('@/lib/livekit', () => ({
   stopRecording: vi.fn(async () => false),
   setAudienceSubscriptions: mockSetAudienceSubscriptions,
   broadcastRoomData: mockBroadcastRoomData,
+  getRoomListenerIdentities: mockGetRoomListenerIdentities,
 }));
 
 vi.mock('@/lib/recording', () => ({
@@ -291,6 +294,29 @@ describe('POST /api/spaces/[id]/live', () => {
       { id: 'sp1', title: 'My room', host: { handle: 'alice.bsky.social', displayName: null } },
       'https://rabble.invalid'
     );
+  });
+
+  it('start: backfills recordJoin for listeners already in the room from the pre-show hold (issue #480 security audit)', async () => {
+    mockGetCurrentUser.mockResolvedValueOnce({
+      did: 'did:plc:host123',
+      handle: 'alice.bsky.social',
+    });
+    mockResolveSpaceForUser.mockResolvedValueOnce({
+      space: makeSpace({ isLive: false }),
+      isHost: true,
+    });
+    mockSetSpaceLive.mockResolvedValueOnce(makeSpace({ isLive: true }));
+    mockPublishLiveStatus.mockResolvedValueOnce({ ok: true, uri: 'at://x', record: {} });
+    mockGetRoomListenerIdentities.mockResolvedValueOnce(['did:plc:early1', 'anon:early2']);
+
+    const { POST } = await import('@/app/api/spaces/[id]/live/route');
+    const res = await POST(makeRequest({ action: 'start' }), {
+      params: Promise.resolve({ id: 'sp1' }),
+    });
+    expect(res.status).toBe(200);
+    expect(mockGetRoomListenerIdentities).toHaveBeenCalledWith('space-sp1');
+    expect(recordJoin).toHaveBeenCalledWith({ spaceId: 'sp1', identity: 'did:plc:early1', role: 'listener' });
+    expect(recordJoin).toHaveBeenCalledWith({ spaceId: 'sp1', identity: 'anon:early2', role: 'listener' });
   });
 
   it('start: on-air broadcast carries the fresh endsAt so staying listeners refresh their countdown (issue #503)', async () => {

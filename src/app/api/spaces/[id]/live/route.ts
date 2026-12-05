@@ -69,7 +69,13 @@ import {
   startRecording,
 } from '@/lib/livekit';
 import { logger } from '@/lib/logger';
-import { endShowSession, getOpenSession, recordJoin, startShowSession } from '@/lib/metrics';
+import {
+  discardShowSession,
+  endShowSession,
+  getOpenSession,
+  recordJoin,
+  startShowSession,
+} from '@/lib/metrics';
 import { pushHostFollowersOnAir, pushRemindersOnAir, pushShowFollowersOnAir } from '@/lib/push';
 import { endLiveShow } from '@/lib/live';
 import { isRestrictedAudience, SPACE_AUDIENCE } from '@/lib/audience';
@@ -174,14 +180,62 @@ export async function POST(
       // Weekly show allowance (issue #479): only a fresh show costs it —
       // re-going live in a session that's still open isn't a new show
       // (startShowSession below is idempotent and would simply return it).
-      // The claim itself (issue #531) is one atomic conditional write, not
-      // a count read followed by an insert: concurrent "start" requests for
-      // different shows of this host must never both pass a count taken
-      // before either wrote its row.
-      const alreadyOpen = await getOpenSession(space.id);
-      if (!alreadyOpen) {
+      // This early read is only a fast path that skips the claim in the
+      // common case; it must never be what the claim decision itself relies
+      // on (issue #541) — a concurrent "end" can close the session between
+      // this read and startShowSession's own write, in which case this
+      // request is the one that actually opens a fresh session further
+      // down, and that has to cost a slot regardless of what this read saw.
+      const alreadyOpenHint = await getOpenSession(space.id);
+      let claimedUpfront = false;
+      if (!alreadyOpenHint) {
+        // The claim itself (issue #531) is one atomic conditional write,
+        // not a count read followed by an insert: concurrent "start"
+        // requests for different shows of this host must never both pass a
+        // count taken before either wrote its row.
         const claimed = await claimWeeklyShowSlot(user.did, space.id);
         if (!claimed) {
+          const usage = await weeklyShowUsage(user.did);
+          return jsonError(403, 'weekly_show_limit', weeklyShowLimitMessage(usage), {
+            ok: false,
+            limit: usage.limit,
+            used: usage.used,
+            resetsAt: usage.resetsAt,
+          });
+        }
+        claimedUpfront = true;
+      }
+
+      let { session: openSession, created } = await startShowSession({
+        spaceId: space.id,
+        hostDid: user.did,
+        tags: space.tags,
+      });
+      // The authoritative freshness check (issue #541): whatever the hint
+      // above said, a session this call actually created must have a claimed
+      // slot before anyone considers the show live. A session this request
+      // opened and could not pay for is deleted outright, and this request
+      // never touches `isLive` at all — the flag is written below, only once
+      // the start is committed to airing. Writing it here and rolling it back
+      // on a refusal was the shape the #541 audit caught: a second,
+      // concurrent "start" whose own claim won marks the Space live for the
+      // show it is airing, and this rollback landing after that write leaves
+      // `isLive` false over an open, audible session — which stops the
+      // duration-cap and listen-limit sweeps, both gated on `isLive`, from
+      // enforcing that show at all.
+      if (created && !claimedUpfront) {
+        let claimed: boolean;
+        try {
+          claimed = await claimWeeklyShowSlot(user.did, space.id);
+        } catch (err) {
+          // A failed write is not a claim. Undo the session rather than leave
+          // it open and uncounted for the next "start" to reuse as free air
+          // time, and let the 500 stand, as a failing upfront claim does.
+          if (openSession) await discardShowSession(openSession.id);
+          throw err;
+        }
+        if (!claimed) {
+          if (openSession) await discardShowSession(openSession.id);
           const usage = await weeklyShowUsage(user.did);
           return jsonError(403, 'weekly_show_limit', weeklyShowLimitMessage(usage), {
             ok: false,
@@ -193,11 +247,63 @@ export async function POST(
       }
 
       const updated = await setSpaceLive(space.id, true);
-      const openSession = await startShowSession({
-        spaceId: space.id,
-        hostDid: user.did,
-        tags: space.tags,
-      });
+
+      // A second #541 window (caught by a follow-up audit): `created` was
+      // `false` above because `startShowSession`'s own read found a session
+      // already open -- but that read happened before this request's own
+      // `isLive` write, not after it. A concurrent "end" can close that
+      // session in between (or, with another "start" in the mix, a
+      // refused one can delete the fresh session it made) and this request
+      // would otherwise sail on believing it is airing something that no
+      // longer exists: `isLive` true, nothing open, no claim behind it. Only
+      // this `created === false` path is at risk — a session this request
+      // created itself already has its own settled claim above, and its
+      // disappearing afterward is just a legitimate concurrent "end", not
+      // this bug.
+      if (!created) {
+        const confirmed = await getOpenSession(space.id);
+        if (confirmed) {
+          // Someone else's session is the one genuinely open now (another
+          // concurrent "start" for this same host, racing a tab or a
+          // flaky client). Converge onto it rather than keep operating on
+          // our own possibly-stale reference.
+          openSession = confirmed;
+        } else {
+          // Nothing is open at all: whatever we thought we were
+          // continuing is gone, and nothing has replaced it. This is a
+          // fresh show from here, whatever the earlier hint skipped.
+          if (!claimedUpfront) {
+            const claimed = await claimWeeklyShowSlot(user.did, space.id);
+            if (!claimed) {
+              // A refused start writes `isLive` in no direction at all
+              // (028ed31's rule, which a fresh audit found this branch had
+              // quietly broken): a "nothing open right now, so it's safe
+              // to clear" check is itself a check-then-write race against
+              // a concurrent start's own session create, and clearing here
+              // can still land after a winner's `isLive=true`, taking its
+              // paid, audible show off the duration-cap and listen-limit
+              // sweeps. `endOverlongShows` (src/lib/live.ts) is what cleans
+              // up a Space left `isLive=true` with nothing open; this
+              // request's job is only to refuse.
+              const usage = await weeklyShowUsage(user.did);
+              return jsonError(403, 'weekly_show_limit', weeklyShowLimitMessage(usage), {
+                ok: false,
+                limit: usage.limit,
+                used: usage.used,
+                resetsAt: usage.resetsAt,
+              });
+            }
+          }
+          const fresh = await startShowSession({
+            spaceId: space.id,
+            hostDid: user.did,
+            tags: space.tags,
+          });
+          openSession = fresh.session;
+          created = fresh.created;
+        }
+      }
+
       // Duration cap (issue #476): when this host's show is capped, tell
       // the client when it will end so it can count down and end the show
       // itself; the five-minute cron sweep is the backstop if it doesn't.

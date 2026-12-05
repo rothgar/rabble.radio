@@ -12,6 +12,7 @@ const m = vi.hoisted(() => {
     sessionFindFirst: vi.fn(),
     sessionCreate: marker('showSession.create'),
     sessionUpdate: marker('showSession.update'),
+    sessionDelete: vi.fn(async () => undefined),
     sessionFindMany: vi.fn(),
     partFindUnique: vi.fn(),
     partCreate: marker('showParticipation.create'),
@@ -48,6 +49,7 @@ vi.mock('@/lib/db', () => ({
       findFirst: m.sessionFindFirst,
       create: m.sessionCreate,
       update: m.sessionUpdate,
+      delete: m.sessionDelete,
       findMany: m.sessionFindMany,
     },
     showParticipation: {
@@ -86,6 +88,7 @@ vi.mock('@/lib/logger', () => ({
 
 import {
   ALL_TOPICS,
+  discardShowSession,
   endShowSession,
   getCumulativeCounts,
   getHostLeaderboard,
@@ -146,16 +149,27 @@ beforeEach(() => {
 });
 
 describe('startShowSession', () => {
-  it('returns the already-open session instead of opening another', async () => {
+  it('returns the already-open session instead of opening another, and reports it was not created', async () => {
     m.sessionFindFirst.mockResolvedValueOnce(session());
-    const s = await startShowSession({ spaceId: 'sp1', hostDid: 'did:plc:host', tags: ['Music'] });
+    const { session: s, created } = await startShowSession({
+      spaceId: 'sp1',
+      hostDid: 'did:plc:host',
+      tags: ['Music'],
+    });
     expect(s?.id).toBe('sess1');
+    expect(created).toBe(false);
     expect(m.sessionCreate).not.toHaveBeenCalled();
   });
 
-  it('creates a session with a snapshot of the tags', async () => {
+  it('creates a session with a snapshot of the tags, and reports it was created', async () => {
     m.sessionFindFirst.mockResolvedValueOnce(null);
-    await startShowSession({ spaceId: 'sp1', hostDid: 'did:plc:host', tags: ['Music'], now: T0 });
+    const { created } = await startShowSession({
+      spaceId: 'sp1',
+      hostDid: 'did:plc:host',
+      tags: ['Music'],
+      now: T0,
+    });
+    expect(created).toBe(true);
     expect(m.sessionCreate).toHaveBeenCalledWith({
       data: {
         spaceId: 'sp1',
@@ -167,12 +181,25 @@ describe('startShowSession', () => {
     });
   });
 
-  it('never throws when the database is down', async () => {
+  it('never throws when the database is down, and reports it was not created', async () => {
     m.sessionFindFirst.mockRejectedValueOnce(new Error('db down'));
     await expect(
       startShowSession({ spaceId: 'sp1', hostDid: 'did:plc:host', tags: [] })
-    ).resolves.toBeUndefined();
+    ).resolves.toEqual({ session: undefined, created: false });
     expect(m.warn).toHaveBeenCalledWith('metrics.session.start_failed', expect.anything());
+  });
+});
+
+describe('discardShowSession', () => {
+  it('deletes the session row', async () => {
+    await discardShowSession('sess1');
+    expect(m.sessionDelete).toHaveBeenCalledWith({ where: { id: 'sess1' } });
+  });
+
+  it('never throws when the database is down', async () => {
+    m.sessionDelete.mockRejectedValueOnce(new Error('db down'));
+    await expect(discardShowSession('sess1')).resolves.toBeUndefined();
+    expect(m.warn).toHaveBeenCalledWith('metrics.session.discard_failed', expect.anything());
   });
 });
 

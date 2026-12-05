@@ -100,6 +100,22 @@ describe('GET /api/me', () => {
     await expect(res.json()).resolves.toMatchObject({ isAdmin: false });
   });
 
+  it('tells a moderator that they are one (issue #459)', async () => {
+    m.getSession.mockResolvedValue({ bluesky: { did: 'did:plc:mod' } });
+    m.findUnique.mockResolvedValue({ ...row, did: 'did:plc:mod', handle: 'mod.test' });
+    process.env.MODERATOR_DIDS = 'did:plc:mod';
+    const res = await GET(req());
+    expect(res.status).toBe(200);
+    await expect(res.json()).resolves.toMatchObject({ isAdmin: false, isModerator: true });
+    delete process.env.MODERATOR_DIDS;
+  });
+
+  it('says a non-moderator is not one', async () => {
+    const res = await GET(req());
+    expect(res.status).toBe(200);
+    await expect(res.json()).resolves.toMatchObject({ isModerator: false });
+  });
+
   it('carries the listener\'s following-feed URL', async () => {
     const res = await GET(req());
     expect(res.status).toBe(200);

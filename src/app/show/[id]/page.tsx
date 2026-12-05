@@ -235,6 +235,7 @@ export default function SpacePage(): ReactElement {
               displayName: userBody.displayName ?? null,
               avatarUrl: userBody.avatarUrl ?? null,
               isAdmin: userBody.isAdmin ?? false,
+              isModerator: userBody.isModerator ?? false,
             };
           }
         }

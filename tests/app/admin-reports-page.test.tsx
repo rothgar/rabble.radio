@@ -3,10 +3,11 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { cleanup, render, screen } from '@testing-library/react';
 
-const { mockGetCurrentUser, mockListReports, mockIsAdmin, mockNotFound } = vi.hoisted(() => ({
+const { mockGetCurrentUser, mockListReports, mockIsAdmin, mockCanModerate, mockNotFound } = vi.hoisted(() => ({
   mockGetCurrentUser: vi.fn(),
   mockListReports: vi.fn(),
   mockIsAdmin: vi.fn(),
+  mockCanModerate: vi.fn(),
   mockNotFound: vi.fn(() => {
     throw new Error('NEXT_NOT_FOUND');
   }),
@@ -14,6 +15,7 @@ const { mockGetCurrentUser, mockListReports, mockIsAdmin, mockNotFound } = vi.ho
 
 vi.mock('@/lib/session', () => ({ getCurrentUser: mockGetCurrentUser }));
 vi.mock('@/lib/reports', () => ({ listReports: mockListReports, isReportAdmin: mockIsAdmin }));
+vi.mock('@/lib/admin', () => ({ canModerate: mockCanModerate }));
 vi.mock('next/navigation', () => ({ notFound: mockNotFound }));
 vi.mock('@/components/SiteHeaderServer', () => ({ SiteHeader: () => <header data-testid="site-header" /> }));
 
@@ -23,13 +25,22 @@ beforeEach(() => {
   vi.clearAllMocks();
   cleanup();
   mockGetCurrentUser.mockResolvedValue({ did: 'did:plc:admin', handle: 'admin.test' });
+  mockCanModerate.mockReturnValue(false);
 });
 
 describe('/admin/reports', () => {
-  it('404s for non-admins', async () => {
+  it('404s someone who is neither a report admin, a platform admin nor a moderator', async () => {
     mockIsAdmin.mockReturnValue(false);
     await expect(AdminReportsPage()).rejects.toThrow('NEXT_NOT_FOUND');
     expect(mockListReports).not.toHaveBeenCalled();
+  });
+
+  it('renders for a moderator who is not in REPORT_ADMIN_DIDS (issue #459)', async () => {
+    mockIsAdmin.mockReturnValue(false);
+    mockCanModerate.mockReturnValue(true);
+    mockListReports.mockResolvedValue([]);
+    render(await AdminReportsPage());
+    expect(screen.getByTestId('report-empty')).toBeTruthy();
   });
 
   it('renders reports with reason and reporter/reported identities', async () => {

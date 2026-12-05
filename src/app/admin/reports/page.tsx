@@ -1,14 +1,16 @@
 // src/app/admin/reports/page.tsx
 //
-// Reports filed by hosts against speakers, newest first. Only the
-// DIDs in REPORT_ADMIN_DIDS can see it; everyone else gets a 404 so
-// the page's existence is not leaked.
+// Reports filed by hosts against speakers, newest first. The DIDs in
+// REPORT_ADMIN_DIDS can see it, and so can any admin or moderator (issue
+// #459: a moderator needs the reports queue to judge a ban) — everyone
+// else gets a 404 so the page's existence is not leaked.
 
 import { notFound } from 'next/navigation';
 import type { ReactElement } from 'react';
 import { useTranslations } from 'next-intl';
 import { getTranslations } from 'next-intl/server';
 import { getCurrentUser } from '@/lib/session';
+import { canModerate } from '@/lib/admin';
 import { isReportAdmin, listReports, type ReportRow } from '@/lib/reports';
 import { formatUtcDateTime } from '@/lib/format';
 import { SiteHeader } from '@/components/SiteHeaderServer';
@@ -46,7 +48,7 @@ function ReportEntry({ row }: { row: ReportRow }): ReactElement {
 export default async function AdminReportsPage(): Promise<ReactElement> {
   const t = await getTranslations('AdminReportsPage');
   const user = await getCurrentUser();
-  if (!isReportAdmin(user)) notFound();
+  if (!isReportAdmin(user) && !canModerate(user)) notFound();
   const rows = await listReports(200);
   return (
     <>

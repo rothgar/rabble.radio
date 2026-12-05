@@ -298,8 +298,8 @@ dry run. Before the first real deploy:
 6. **First deploy.** Push a tag or run the workflow. The Worker is deployed
    first, then the smoke test waits for `/api/health`; the custom domain
    needs the zone Active, otherwise `wrangler deploy` fails on the route.
-7. **Admins** are the same DIDs as development (`ADMIN_DIDS` and friends in
-   `env.production.vars`); edit them there.
+7. **Admins** are the same DIDs as development (`ADMIN_DIDS` and friends,
+   including `MODERATOR_DIDS`, in `env.production.vars`); edit them there.
 
 Production starts with an empty database: no demo shows, no seeded data.
 Nothing is copied from rabble.rodeo.

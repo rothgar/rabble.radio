@@ -6,6 +6,8 @@ import { NextRequest } from 'next/server';
 const {
   mockGetCurrentUser,
   mockIsAdmin,
+  mockCanModerate,
+  mockIsProtectedTarget,
   mockBanUser,
   mockUnbanUser,
   mockKickFromPlatform,
@@ -16,6 +18,8 @@ const {
 } = vi.hoisted(() => ({
   mockGetCurrentUser: vi.fn(),
   mockIsAdmin: vi.fn(),
+  mockCanModerate: vi.fn(),
+  mockIsProtectedTarget: vi.fn(),
   mockBanUser: vi.fn(),
   mockUnbanUser: vi.fn(),
   mockKickFromPlatform: vi.fn(),
@@ -31,6 +35,8 @@ vi.mock('@/lib/admin', async () => {
   return {
     ...actual,
     isAdmin: mockIsAdmin,
+    canModerate: mockCanModerate,
+    isProtectedTarget: mockIsProtectedTarget,
     banUser: mockBanUser,
     unbanUser: mockUnbanUser,
     kickFromPlatform: mockKickFromPlatform,
@@ -57,18 +63,29 @@ function post(body: unknown): Promise<Response> {
 // parseExpiry now rejects past dates: compute "a year from now" instead.
 const aYearFromNow = (): string => new Date(Date.now() + 365 * 24 * 60 * 60 * 1000).toISOString();
 
+const ADMIN_USER = { did: 'did:plc:admin', handle: 'admin.test' };
+
 beforeEach(() => {
   vi.clearAllMocks();
-  mockGetCurrentUser.mockResolvedValue({ did: 'did:plc:admin', handle: 'admin.test' });
+  mockGetCurrentUser.mockResolvedValue(ADMIN_USER);
   mockIsAdmin.mockReturnValue(true);
+  mockCanModerate.mockReturnValue(true);
+  mockIsProtectedTarget.mockReturnValue(false);
 });
 
 describe('POST /api/admin/users', () => {
-  it('403s for non-admins', async () => {
+  it('403s for non-admins/moderators', async () => {
     mockIsAdmin.mockReturnValue(false);
+    mockCanModerate.mockReturnValue(false);
     const res = await post({ did: 'did:plc:a', action: 'ban' });
     expect(res.status).toBe(403);
     expect(mockBanUser).not.toHaveBeenCalled();
+  });
+
+  it('403s when signed out', async () => {
+    mockGetCurrentUser.mockResolvedValue(null);
+    const res = await post({ did: 'did:plc:a', action: 'ban' });
+    expect(res.status).toBe(403);
   });
 
   it('bans a user', async () => {
@@ -82,7 +99,7 @@ describe('POST /api/admin/users', () => {
     });
     const res = await post({ did: 'did:plc:a', action: 'ban', reason: 'spam' });
     expect(res.status).toBe(200);
-    expect(mockBanUser).toHaveBeenCalledWith('did:plc:a', 'spam');
+    expect(mockBanUser).toHaveBeenCalledWith('did:plc:a', 'spam', ADMIN_USER);
     const body = await res.json();
     expect(body.ok).toBe(true);
     expect(body.user.did).toBe('did:plc:a');
@@ -105,7 +122,7 @@ describe('POST /api/admin/users', () => {
     });
     const res = await post({ did: 'did:plc:a', action: 'unban' });
     expect(res.status).toBe(200);
-    expect(mockUnbanUser).toHaveBeenCalledWith('did:plc:a');
+    expect(mockUnbanUser).toHaveBeenCalledWith('did:plc:a', ADMIN_USER);
   });
 
   it('kicks a user without banning them', async () => {
@@ -115,6 +132,78 @@ describe('POST /api/admin/users', () => {
     const body = await res.json();
     expect(body).toEqual({ ok: true, kicked: 2 });
     expect(mockBanUser).not.toHaveBeenCalled();
+    expect(mockKickFromPlatform).toHaveBeenCalledWith('did:plc:a', ADMIN_USER);
+  });
+
+  describe('moderator (issue #459)', () => {
+    beforeEach(() => {
+      mockIsAdmin.mockReturnValue(false);
+      mockCanModerate.mockReturnValue(true);
+      mockGetCurrentUser.mockResolvedValue({ did: 'did:plc:mod', handle: 'mod.test' });
+    });
+
+    it('may ban, unban and kick', async () => {
+      mockKickFromPlatform.mockResolvedValueOnce(1);
+      const res = await post({ did: 'did:plc:a', action: 'kick' });
+      expect(res.status).toBe(200);
+      expect(mockKickFromPlatform).toHaveBeenCalledWith('did:plc:a', { did: 'did:plc:mod', handle: 'mod.test' });
+    });
+
+    it("withholds a target's gift plan and show-limit overrides from a ban/unban response", async () => {
+      const row = {
+        did: 'did:plc:a',
+        handle: 'alice.test',
+        displayName: null,
+        createdAt: new Date('2026-11-01T00:00:00Z'),
+        bannedAt: new Date('2026-11-19T00:00:00Z'),
+        banReason: null,
+        maxListeners: 777,
+        maxShowMinutes: 555,
+        limitsUntil: new Date('2027-01-01T00:00:00Z'),
+        giftPlan: 'pro',
+        giftPlanUntil: new Date('2027-03-01T00:00:00Z'),
+      };
+      mockBanUser.mockResolvedValueOnce(row);
+      mockUnbanUser.mockResolvedValueOnce(row);
+      for (const action of ['ban', 'unban'] as const) {
+        const res = await post({ did: 'did:plc:a', action });
+        expect(res.status).toBe(200);
+        const body = await res.json();
+        expect(body.user.maxListeners).toBeNull();
+        expect(body.user.maxShowMinutes).toBeNull();
+        expect(body.user.limitsUntil).toBeNull();
+        expect(body.user.giftPlan).toBeNull();
+        expect(body.user.giftPlanUntil).toBeNull();
+      }
+    });
+
+    it('403s on the four commerce actions', async () => {
+      for (const action of ['set-limits', 'clear-limits', 'gift-plan', 'clear-plan']) {
+        const res = await post({ did: 'did:plc:a', action });
+        expect(res.status).toBe(403);
+      }
+      expect(mockSetShowLimits).not.toHaveBeenCalled();
+      expect(mockSetGiftPlan).not.toHaveBeenCalled();
+    });
+
+    it('403s banning, unbanning or kicking a protected target (an admin or another moderator)', async () => {
+      mockIsProtectedTarget.mockReturnValue(true);
+      for (const action of ['ban', 'unban', 'kick']) {
+        const res = await post({ did: 'did:plc:other-admin', action });
+        expect(res.status).toBe(403);
+      }
+      expect(mockBanUser).not.toHaveBeenCalled();
+      expect(mockUnbanUser).not.toHaveBeenCalled();
+      expect(mockKickFromPlatform).not.toHaveBeenCalled();
+    });
+
+    it('does not 403 a protected target for an admin', async () => {
+      mockIsAdmin.mockReturnValue(true);
+      mockIsProtectedTarget.mockReturnValue(true);
+      mockKickFromPlatform.mockResolvedValueOnce(0);
+      const res = await post({ did: 'did:plc:other-admin', action: 'kick' });
+      expect(res.status).toBe(200);
+    });
   });
 
   it('validates did and action', async () => {

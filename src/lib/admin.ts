@@ -11,6 +11,16 @@
 // start a new session for one. Banning also disconnects the user from any
 // room they are currently in; kicking alone does the disconnect without the
 // persistent ban.
+//
+// Moderator (issue #459): MODERATOR_DIDS, a second allowlist, may ban, unban
+// and kick, and read /admin's user list, moderation log and reports queue —
+// nothing else. `isAdmin` keeps its current meaning everywhere and gains no
+// new callers: a moderator is a separate predicate (`canModerate`) that
+// never reaches the four other places `isAdmin` grants power outside
+// /admin — the admin plan tier (src/lib/plans.ts), the host-eligibility
+// bypass (src/lib/host-eligibility.ts) and the hostless-show/rate-limit
+// bypasses (src/app/api/spaces/route.ts). Widening `isAdmin` itself, or
+// making moderators a subset of it, would hand every moderator those too.
 
 import { prisma, toSqliteIso } from '@/lib/db';
 import { removeParticipant, roomNameForSpace, ROOM_MAX_PARTICIPANTS } from '@/lib/livekit';
@@ -30,6 +40,37 @@ export function isAdmin(
   env: Record<string, string | undefined> = process.env
 ): boolean {
   return isAllowlisted(user, adminDids(env));
+}
+
+/** Parse MODERATOR_DIDS (DIDs, comma separated). */
+export function moderatorDids(env: Record<string, string | undefined> = process.env): Set<string> {
+  return didAllowlist(env.MODERATOR_DIDS);
+}
+
+export function isModerator(
+  user: { did: string; handle: string } | null | undefined,
+  env: Record<string, string | undefined> = process.env
+): boolean {
+  return isAllowlisted(user, moderatorDids(env));
+}
+
+/** May read /admin and act on POST /api/admin/users: an admin or a moderator. */
+export function canModerate(
+  user: { did: string; handle: string } | null | undefined,
+  env: Record<string, string | undefined> = process.env
+): boolean {
+  return isAdmin(user, env) || isModerator(user, env);
+}
+
+/**
+ * A DID in either allowlist — a moderator may not ban, unban or kick one of
+ * these unless they are themselves an admin (src/app/api/admin/users/route.ts).
+ * A DID in both lists is an admin: `isAdmin` wins wherever the two differ,
+ * so this only widens who counts as protected, never who may act.
+ */
+export function isProtectedTarget(did: string, env: Record<string, string | undefined> = process.env): boolean {
+  const target = { did };
+  return isAllowlisted(target, adminDids(env)) || isAllowlisted(target, moderatorDids(env));
 }
 
 export interface PlatformOverview {
@@ -590,13 +631,67 @@ export class AdminActionError extends Error {
   }
 }
 
+/** Who performed a ban, unban or kick — written into its ModerationAction row. */
+export interface ModerationActor {
+  did: string;
+  handle: string;
+}
+
+export type ModerationActionType = 'ban' | 'unban' | 'kick';
+
+export interface ModerationActionRow {
+  id: string;
+  actorDid: string;
+  actorHandle: string | null;
+  action: ModerationActionType;
+  targetDid: string;
+  targetHandle: string | null;
+  reason: string | null;
+  createdAt: Date;
+}
+
+/**
+ * Writes the audit row before the action it describes is applied: D1 has no
+ * real transactions (src/lib/db.ts), so of "logged but failed" and
+ * "succeeded but unlogged", the first is the safe failure for an audit
+ * trail (issue #459).
+ */
+async function recordModerationAction(
+  actor: ModerationActor,
+  action: ModerationActionType,
+  target: { did: string; handle: string | null },
+  reason: string | null = null
+): Promise<void> {
+  await prisma.moderationAction.create({
+    data: {
+      actorDid: actor.did,
+      actorHandle: actor.handle,
+      action,
+      targetDid: target.did,
+      targetHandle: target.handle,
+      reason,
+    },
+  });
+}
+
+/** Newest first, for /admin's moderation log (issue #459). */
+export async function listModerationActions(limit = 100): Promise<ModerationActionRow[]> {
+  const rows = await prisma.moderationAction.findMany({
+    orderBy: { createdAt: 'desc' },
+    take: Math.max(1, Math.min(limit, 500)),
+  });
+  return rows as unknown as ModerationActionRow[];
+}
+
 /**
  * Disconnects `did` from every room they currently hold an open presence in,
  * and ends any show they currently host live (src/lib/live.ts) — otherwise a
  * kicked or banned host's Space would stay isLive forever, since the normal
- * "end show" route requires the host's own, no-longer-usable session.
+ * "end show" route requires the host's own, no-longer-usable session. Not
+ * recorded itself: `banUser` calls this directly so a ban writes one `ban`
+ * row, never also the kick it performs internally.
  */
-export async function kickFromPlatform(did: string): Promise<number> {
+async function disconnectFromPlatform(did: string): Promise<number> {
   const active = await prisma.showParticipation.findMany({
     where: { identity: did, leftAt: null },
     select: { spaceId: true },
@@ -623,23 +718,32 @@ export async function kickFromPlatform(did: string): Promise<number> {
   return kicked;
 }
 
-export async function banUser(did: string, reason: string | null): Promise<AdminUserRow> {
+export async function kickFromPlatform(did: string, actor: ModerationActor): Promise<number> {
+  const target = await prisma.user.findUnique({ where: { did }, select: { handle: true } });
+  await recordModerationAction(actor, 'kick', { did, handle: target?.handle ?? null });
+  return disconnectFromPlatform(did);
+}
+
+export async function banUser(did: string, reason: string | null, actor: ModerationActor): Promise<AdminUserRow> {
   if (!did) throw new AdminActionError('did is required.');
-  const existing = await prisma.user.findUnique({ where: { did }, select: { did: true } });
+  const existing = await prisma.user.findUnique({ where: { did }, select: { did: true, handle: true } });
   if (!existing) throw new AdminActionError('user_not_found');
+  const normalizedReason = reason?.trim() || null;
+  await recordModerationAction(actor, 'ban', existing, normalizedReason);
   const row = await prisma.user.update({
     where: { did },
-    data: { bannedAt: new Date(), banReason: reason?.trim() || null },
+    data: { bannedAt: new Date(), banReason: normalizedReason },
     select: userSelect,
   });
-  await kickFromPlatform(did);
+  await disconnectFromPlatform(did);
   return row;
 }
 
-export async function unbanUser(did: string): Promise<AdminUserRow> {
+export async function unbanUser(did: string, actor: ModerationActor): Promise<AdminUserRow> {
   if (!did) throw new AdminActionError('did is required.');
-  const existing = await prisma.user.findUnique({ where: { did }, select: { did: true } });
+  const existing = await prisma.user.findUnique({ where: { did }, select: { did: true, handle: true } });
   if (!existing) throw new AdminActionError('user_not_found');
+  await recordModerationAction(actor, 'unban', existing);
   return prisma.user.update({
     where: { did },
     data: { bannedAt: null, banReason: null },

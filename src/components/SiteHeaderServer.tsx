@@ -12,7 +12,7 @@
 
 import type { ReactElement } from 'react';
 import { getCurrentUser } from '@/lib/session';
-import { isAdmin } from '@/lib/admin';
+import { isAdmin, isModerator } from '@/lib/admin';
 import { SiteHeader as SiteHeaderClient } from '@/components/SiteHeader';
 
 export async function SiteHeader(): Promise<ReactElement> {
@@ -32,6 +32,7 @@ export async function SiteHeader(): Promise<ReactElement> {
               displayName: user.displayName,
               avatarUrl: null,
               isAdmin: isAdmin(user),
+              isModerator: isModerator(user),
             }
           : null
       }

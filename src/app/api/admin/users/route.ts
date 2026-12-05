@@ -1,7 +1,9 @@
 // src/app/api/admin/users/route.ts
 //
 // POST /api/admin/users -> ban, unban, kick a user, gift/clear their show
-// limits, or gift/clear their plan. ADMIN_DIDS only.
+// limits, or gift/clear their plan. ADMIN_DIDS or MODERATOR_DIDS (issue
+// #459); the four commerce actions (set-limits, clear-limits, gift-plan,
+// clear-plan) and acting on an admin or a moderator stay ADMIN_DIDS only.
 //   Body: { did, action: 'ban' | 'unban' | 'kick' | 'set-limits' | 'clear-limits'
 //                       | 'gift-plan' | 'clear-plan',
 //           reason?, maxListeners?, maxShowMinutes?, limitsUntil?,
@@ -15,9 +17,11 @@ import { jsonError, readJson } from '@/lib/api';
 import {
   AdminActionError,
   banUser,
+  canModerate,
   clearGiftPlan,
   clearShowLimits,
   isAdmin,
+  isProtectedTarget,
   kickFromPlatform,
   setGiftPlan,
   setShowLimits,
@@ -58,23 +62,32 @@ const parseExpiry = (v: unknown): ExpiryResult => {
   return { ok: true, value: parsed };
 };
 
-function serializeUser(row: AdminUserRow) {
+// Gift/limits are commerce data withheld from a moderator (issue #459) —
+// the page already holds them back (src/app/admin/page.tsx), so a
+// moderator's ban/unban/kick response must not hand them out either.
+function serializeUser(row: AdminUserRow, admin: boolean) {
   return {
     ...row,
     createdAt: row.createdAt.toISOString(),
-    limitsUntil: row.limitsUntil ? row.limitsUntil.toISOString() : null,
-    giftPlanUntil: row.giftPlanUntil ? row.giftPlanUntil.toISOString() : null,
+    maxListeners: admin ? row.maxListeners : null,
+    maxShowMinutes: admin ? row.maxShowMinutes : null,
+    limitsUntil: admin && row.limitsUntil ? row.limitsUntil.toISOString() : null,
+    giftPlan: admin ? row.giftPlan : null,
+    giftPlanUntil: admin && row.giftPlanUntil ? row.giftPlanUntil.toISOString() : null,
   };
 }
 
 const ACTIONS = ['ban', 'unban', 'kick', 'set-limits', 'clear-limits', 'gift-plan', 'clear-plan'] as const;
 type Action = (typeof ACTIONS)[number];
+const COMMERCE_ACTIONS: readonly Action[] = ['set-limits', 'clear-limits', 'gift-plan', 'clear-plan'];
+const MODERATION_ACTIONS: readonly Action[] = ['ban', 'unban', 'kick'];
 
 export async function POST(request: NextRequest): Promise<NextResponse> {
   const user = await getCurrentUser();
-  if (!isAdmin(user)) {
+  if (!user || !canModerate(user)) {
     return jsonError(403, 'forbidden');
   }
+  const admin = isAdmin(user);
 
   const body = await readJson<AdminUsersBody>(request);
   if (body instanceof NextResponse) return body;
@@ -88,13 +101,25 @@ export async function POST(request: NextRequest): Promise<NextResponse> {
       "did is required and action must be 'ban', 'unban', 'kick', 'set-limits', 'clear-limits', 'gift-plan' or 'clear-plan'."
     );
   }
-  if (action === 'ban' && did === user?.did) {
+  // The four commerce actions are admin-only: a moderator gifts no limits
+  // and no plan (issue #459's design, point 3).
+  if (!admin && COMMERCE_ACTIONS.includes(action)) {
+    return jsonError(403, 'forbidden');
+  }
+  if (action === 'ban' && did === user.did) {
     return jsonError(400, 'validation_error', 'You cannot ban yourself.');
   }
+  // A moderator may not ban, unban or kick an admin or another moderator —
+  // enforced here, not only by hiding the buttons (issue #459's design,
+  // point 3). An admin is unchanged: they may act on anyone.
+  if (!admin && MODERATION_ACTIONS.includes(action) && isProtectedTarget(did)) {
+    return jsonError(403, 'forbidden', 'You cannot act on an admin or a moderator.');
+  }
+  const actor = { did: user.did, handle: user.handle };
 
   try {
     if (action === 'kick') {
-      const kicked = await kickFromPlatform(did);
+      const kicked = await kickFromPlatform(did, actor);
       return NextResponse.json({ ok: true, kicked }, { status: 200 });
     }
     if (action === 'set-limits' || action === 'clear-limits') {
@@ -114,8 +139,8 @@ export async function POST(request: NextRequest): Promise<NextResponse> {
               maxShowMinutes: num(body.maxShowMinutes),
               limitsUntil,
             });
-      logger.info('admin.user_action', { adminDid: user?.did, did, action });
-      return NextResponse.json({ ok: true, user: serializeUser(row) }, { status: 200 });
+      logger.info('admin.user_action', { adminDid: user.did, did, action });
+      return NextResponse.json({ ok: true, user: serializeUser(row, admin) }, { status: 200 });
     }
     if (action === 'gift-plan' || action === 'clear-plan') {
       let giftPlanUntil: Date | null = null;
@@ -137,12 +162,13 @@ export async function POST(request: NextRequest): Promise<NextResponse> {
               plan: str(body.plan) as Plan,
               giftPlanUntil,
             });
-      logger.info('admin.user_action', { adminDid: user?.did, did, action });
-      return NextResponse.json({ ok: true, user: serializeUser(row) }, { status: 200 });
+      logger.info('admin.user_action', { adminDid: user.did, did, action });
+      return NextResponse.json({ ok: true, user: serializeUser(row, admin) }, { status: 200 });
     }
-    const row = action === 'ban' ? await banUser(did, str(body.reason) ?? null) : await unbanUser(did);
-    logger.info('admin.user_action', { adminDid: user?.did, did, action });
-    return NextResponse.json({ ok: true, user: serializeUser(row) }, { status: 200 });
+    const row =
+      action === 'ban' ? await banUser(did, str(body.reason) ?? null, actor) : await unbanUser(did, actor);
+    logger.info('admin.user_action', { adminDid: user.did, did, action });
+    return NextResponse.json({ ok: true, user: serializeUser(row, admin) }, { status: 200 });
   } catch (err) {
     if (err instanceof AdminActionError && err.message === 'user_not_found') {
       return jsonError(404, 'not_found');

@@ -258,7 +258,18 @@
     "localeHeading": "Language",
     "localeColumn": "Language",
     "localeUsersColumn": "Users",
-    "localeHoursColumn": "Listening hours"
+    "localeHoursColumn": "Listening hours",
+    "moderationLogHeading": "Moderation log",
+    "moderationLogEmpty": "No moderation actions yet.",
+    "modLogTimeCol": "Time",
+    "modLogActorCol": "Moderator",
+    "modLogActionCol": "Action",
+    "modLogTargetCol": "Account",
+    "modLogReasonCol": "Reason",
+    "modActionBan": "Banned",
+    "modActionUnban": "Unbanned",
+    "modActionKick": "Kicked",
+    "modLogNoReason": "(no reason given)"
   },
   "ShowPage": {
     "onAir": "On air",

@@ -559,6 +559,27 @@ model Report {
   @@index([reportedDid])
 }
 
+/// A ban, unban or kick, written by src/lib/admin.ts before the effect it
+/// records is applied — D1 has no real transactions, and for an audit trail
+/// a log entry for an action that then failed is safer than a successful
+/// action that goes unrecorded. Every actor is recorded, admin or moderator
+/// (issue #459); rows are kept indefinitely.
+model ModerationAction {
+  id           String   @id @default(cuid())
+  actorDid     String
+  actorHandle  String?
+  /// 'ban' | 'unban' | 'kick'
+  action       String
+  targetDid    String
+  targetHandle String?
+  reason       String?
+  createdAt    DateTime @default(now())
+
+  @@index([createdAt])
+  @@index([targetDid])
+  @@index([actorDid])
+}
+
 /// "Notify me" on a scheduled show. `notifiedAt` is set once the viewer has
 /// been told the show went on air (the clients poll for due reminders).
 model ShowReminder {

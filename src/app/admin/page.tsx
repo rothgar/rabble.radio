@@ -1,8 +1,11 @@
 // src/app/admin/page.tsx
 //
-// Platform overview and user moderation. Only the DIDs in
-// ADMIN_DIDS can see it; everyone else gets a 404 so the page's existence is
-// not leaked.
+// Platform overview and user moderation. Admins (ADMIN_DIDS) and moderators
+// (MODERATOR_DIDS, issue #459) can see it; everyone else gets a 404 so the
+// page's existence is not leaked. A moderator sees the user list, the
+// moderation log and the Reports link only — the platform counts, activity,
+// leaderboards, locale stats and build SHA are admin-only, same as the
+// Feedback link.
 
 import { notFound } from 'next/navigation';
 import type { ReactElement } from 'react';
@@ -10,6 +13,7 @@ import { useTranslations } from 'next-intl';
 import { getTranslations } from 'next-intl/server';
 import { getCurrentUser } from '@/lib/session';
 import {
+  canModerate,
   getHostingLeaderboard,
   getListeningLeaderboard,
   getLocaleStats,
@@ -18,16 +22,20 @@ import {
   getPlatformStatsTotals,
   getUserStatsForAdmin,
   isAdmin,
+  isProtectedTarget,
+  listModerationActions,
   listUsersForAdmin,
   STATS_WINDOWS,
   type LocaleStatsRow,
+  type ModerationActionRow,
   type PlatformActivity,
   type StatsWindow,
 } from '@/lib/admin';
 import { isFeedbackAdmin } from '@/lib/feedback';
 import { isReportAdmin } from '@/lib/reports';
-import { resolvePlan, subscriptionPlanFor } from '@/lib/plans';
+import { resolvePlan, subscriptionPlanFor, type EffectivePlan, type PlanSource } from '@/lib/plans';
 import { effectiveShowLimits } from '@/lib/show-limits';
+import { formatUtcDateTime } from '@/lib/format';
 import { SiteHeader } from '@/components/SiteHeaderServer';
 import { AdminStatsPanel, type WindowedStats } from '@/components/AdminStatsPanel';
 import { AdminUsersTable, type AdminUserStatsView } from '@/components/AdminUsersTable';
@@ -130,54 +138,141 @@ function LocaleStatsTable({ rows }: { rows: LocaleStatsRow[] }): ReactElement {
   );
 }
 
+function ModerationLogTable({ rows }: { rows: ModerationActionRow[] }): ReactElement {
+  const t = useTranslations('AdminPage');
+  const actionLabel = (action: string): string => {
+    if (action === 'ban') return t('modActionBan');
+    if (action === 'unban') return t('modActionUnban');
+    if (action === 'kick') return t('modActionKick');
+    return action;
+  };
+  if (rows.length === 0) {
+    return (
+      <p className="text-body text-[var(--color-text-secondary)]" data-testid="admin-moderation-log-empty">
+        {t('moderationLogEmpty')}
+      </p>
+    );
+  }
+  return (
+    <Card className="overflow-x-auto" data-testid="admin-moderation-log">
+      <table className="w-full text-left text-body">
+        <thead>
+          <tr className="border-b border-[var(--color-divider)] text-caption text-[var(--color-text-secondary)]">
+            <th className="py-2 pr-2 font-semibold">{t('modLogTimeCol')}</th>
+            <th className="py-2 pr-2 font-semibold">{t('modLogActorCol')}</th>
+            <th className="py-2 pr-2 font-semibold">{t('modLogActionCol')}</th>
+            <th className="py-2 pr-2 font-semibold">{t('modLogTargetCol')}</th>
+            <th className="py-2 font-semibold">{t('modLogReasonCol')}</th>
+          </tr>
+        </thead>
+        <tbody>
+          {rows.map((row) => (
+            <tr
+              key={row.id}
+              className="border-b border-[var(--color-divider)] last:border-0"
+              data-testid={`admin-moderation-row-${row.id}`}
+            >
+              <td className="py-2 pr-2 text-[var(--color-text-secondary)]">{formatUtcDateTime(row.createdAt)}</td>
+              <td className="py-2 pr-2">{row.actorHandle ? `@${row.actorHandle}` : row.actorDid}</td>
+              <td className="py-2 pr-2">{actionLabel(row.action)}</td>
+              <td className="py-2 pr-2">{row.targetHandle ? `@${row.targetHandle}` : row.targetDid}</td>
+              <td className="py-2">{row.reason ?? t('modLogNoReason')}</td>
+            </tr>
+          ))}
+        </tbody>
+      </table>
+    </Card>
+  );
+}
+
 export default async function AdminPage(): Promise<ReactElement> {
   const t = await getTranslations('AdminPage');
   const user = await getCurrentUser();
-  if (!isAdmin(user)) notFound();
+  if (!canModerate(user)) notFound();
+  const admin = isAdmin(user);
   const now = new Date();
+
   const userStatsByDidPromise = getUserStatsForAdmin(now);
-  const [overview, activity, users, windowStats, userStatsByDid, localeStats] = await Promise.all([
-    getPlatformOverview(),
-    getPlatformActivity(),
-    listUsersForAdmin(100),
-    Promise.all(
-      STATS_WINDOWS.map(async (w) => {
-        const [hosting, listening, totals] = await Promise.all([
-          getHostingLeaderboard(w, now),
-          getListeningLeaderboard(w, now),
-          getPlatformStatsTotals(w, now),
-        ]);
-        return [w, { hosting, listening, totals }] as const;
-      })
-    ),
+  const usersPromise = listUsersForAdmin(100);
+  const moderationLogPromise = listModerationActions(100);
+  const adminDataPromise = admin
+    ? Promise.all([
+        getPlatformOverview(),
+        getPlatformActivity(),
+        Promise.all(
+          STATS_WINDOWS.map(async (w) => {
+            const [hosting, listening, totals] = await Promise.all([
+              getHostingLeaderboard(w, now),
+              getListeningLeaderboard(w, now),
+              getPlatformStatsTotals(w, now),
+            ]);
+            return [w, { hosting, listening, totals }] as const;
+          })
+        ),
+        userStatsByDidPromise.then((statsByDid) => getLocaleStats(statsByDid)),
+      ])
+    : Promise.resolve(null);
+
+  const [users, userStatsByDid, moderationLog, adminData] = await Promise.all([
+    usersPromise,
     userStatsByDidPromise,
-    userStatsByDidPromise.then((statsByDid) => getLocaleStats(statsByDid)),
+    moderationLogPromise,
+    adminDataPromise,
   ]);
-  const statsByWindow = Object.fromEntries(
-    windowStats.map(([w, stats]) => [
-      w,
-      {
-        hosting: stats.hosting.map((r) => ({ ...r, bannedAt: r.bannedAt ? r.bannedAt.toISOString() : null })),
-        listening: stats.listening.map((r) => ({ ...r, bannedAt: r.bannedAt ? r.bannedAt.toISOString() : null })),
-        totals: stats.totals,
-      },
-    ])
-  ) as unknown as Record<StatsWindow, WindowedStats>;
+  const [overview, activity, windowStats, localeStats] = adminData ?? [null, null, null, null];
+  const statsByWindow = windowStats
+    ? (Object.fromEntries(
+        windowStats.map(([w, stats]) => [
+          w,
+          {
+            hosting: stats.hosting.map((r) => ({ ...r, bannedAt: r.bannedAt ? r.bannedAt.toISOString() : null })),
+            listening: stats.listening.map((r) => ({ ...r, bannedAt: r.bannedAt ? r.bannedAt.toISOString() : null })),
+            totals: stats.totals,
+          },
+        ])
+      ) as unknown as Record<StatsWindow, WindowedStats>)
+    : null;
+
   const userStatsRows: AdminUserStatsView[] = await Promise.all(
     users.map(async (row) => {
       const stats = userStatsByDid.get(row.did);
-      const subscriptionPlan = await subscriptionPlanFor(row.did);
-      const resolved = resolvePlan(
-        row.did,
-        { handle: row.handle, giftPlan: row.giftPlan, giftPlanUntil: row.giftPlanUntil },
-        subscriptionPlan,
-        now
-      );
-      const effective = effectiveShowLimits(
-        resolved.plan,
-        { maxListeners: row.maxListeners, maxShowMinutes: row.maxShowMinutes, limitsUntil: row.limitsUntil },
-        now
-      );
+      let plan: EffectivePlan = 'free';
+      let planSource: PlanSource = 'free';
+      // Gift/limits are commerce data withheld from a moderator (issue #459)
+      // — these stay null in that render rather than reaching the browser.
+      let maxListeners: number | null = null;
+      let maxShowMinutes: number | null = null;
+      let limitsUntil: string | null = null;
+      let giftPlan: string | null = null;
+      let giftPlanUntil: string | null = null;
+      let effectiveMaxListeners: number | null = null;
+      let effectiveMaxShowMinutes: number | null = null;
+      // Plan resolution is admin-only data (it drives the gift/limits
+      // controls below) — skip the subscription lookup for a moderator's
+      // render rather than pay for it on every row with nothing to show.
+      if (admin) {
+        maxListeners = row.maxListeners;
+        maxShowMinutes = row.maxShowMinutes;
+        limitsUntil = row.limitsUntil ? row.limitsUntil.toISOString() : null;
+        giftPlan = row.giftPlan;
+        giftPlanUntil = row.giftPlanUntil ? row.giftPlanUntil.toISOString() : null;
+        const subscriptionPlan = await subscriptionPlanFor(row.did);
+        const resolved = resolvePlan(
+          row.did,
+          { handle: row.handle, giftPlan: row.giftPlan, giftPlanUntil: row.giftPlanUntil },
+          subscriptionPlan,
+          now
+        );
+        plan = resolved.plan;
+        planSource = resolved.source;
+        const effective = effectiveShowLimits(
+          resolved.plan,
+          { maxListeners: row.maxListeners, maxShowMinutes: row.maxShowMinutes, limitsUntil: row.limitsUntil },
+          now
+        );
+        effectiveMaxListeners = effective.maxListeners;
+        effectiveMaxShowMinutes = effective.maxShowMinutes;
+      }
       return {
         did: row.did,
         handle: row.handle,
@@ -190,15 +285,18 @@ export default async function AdminPage(): Promise<ReactElement> {
         hoursListened: stats?.hoursListened ?? 0,
         showsHosted: stats?.showsHosted ?? 0,
         lastActiveAt: stats?.lastActiveAt ? stats.lastActiveAt.toISOString() : null,
-        maxListeners: row.maxListeners,
-        maxShowMinutes: row.maxShowMinutes,
-        limitsUntil: row.limitsUntil ? row.limitsUntil.toISOString() : null,
-        giftPlan: row.giftPlan,
-        giftPlanUntil: row.giftPlanUntil ? row.giftPlanUntil.toISOString() : null,
-        plan: resolved.plan,
-        planSource: resolved.source,
-        effectiveMaxListeners: effective.maxListeners,
-        effectiveMaxShowMinutes: effective.maxShowMinutes,
+        maxListeners,
+        maxShowMinutes,
+        limitsUntil,
+        giftPlan,
+        giftPlanUntil,
+        plan,
+        planSource,
+        effectiveMaxListeners,
+        effectiveMaxShowMinutes,
+        // A moderator cannot act on an admin or another moderator — the
+        // route enforces this independently (src/app/api/admin/users/route.ts).
+        canAct: admin || !isProtectedTarget(row.did),
       };
     })
   );
@@ -206,8 +304,11 @@ export default async function AdminPage(): Promise<ReactElement> {
   // allowlists (docs/DEPLOY.md says they're kept in sync, but nothing
   // enforces it) — link only to what this admin can actually open, so a
   // platform admin without feedback/report access never hits a 404.
-  const canSeeFeedback = isFeedbackAdmin(user);
-  const canSeeReports = isReportAdmin(user);
+  // Feedback is admin-only regardless (issue #459): it carries emails and
+  // free-text written to the owner, not to a moderator. Reports widen to
+  // any admin or moderator, since a moderator needs the queue to judge a ban.
+  const canSeeFeedback = admin && isFeedbackAdmin(user);
+  const canSeeReports = isReportAdmin(user) || canModerate(user);
 
   return (
     <>
@@ -215,9 +316,11 @@ export default async function AdminPage(): Promise<ReactElement> {
       <PageLayout>
         <header>
           <h1 className="text-display font-bold tracking-tight">{t('dashboardTitle')}</h1>
-          <p className="mt-1 text-label text-[var(--color-text-secondary)]">
-            {t('runningBuild', { buildId: overview.buildId ?? 'unknown' })}
-          </p>
+          {overview ? (
+            <p className="mt-1 text-label text-[var(--color-text-secondary)]">
+              {t('runningBuild', { buildId: overview.buildId ?? 'unknown' })}
+            </p>
+          ) : null}
           {canSeeFeedback || canSeeReports ? (
             <nav className="mt-3 flex gap-3" data-testid="admin-nav">
               {canSeeFeedback ? (
@@ -233,70 +336,76 @@ export default async function AdminPage(): Promise<ReactElement> {
             </nav>
           ) : null}
         </header>
-        <div className="grid grid-cols-2 gap-3 sm:grid-cols-3 lg:grid-cols-5" data-testid="admin-overview">
-          <OverviewStat id="users" label={t('statUsers')} value={overview.totalUsers} />
-          <OverviewStat id="banned" label={t('statBanned')} value={overview.bannedUsers} />
-          <OverviewStat id="shows" label={t('statShows')} value={overview.totalShows} />
-          <OverviewStat id="live-now" label={t('statLiveNow')} value={overview.liveNow} />
-          <OverviewStat id="live-shows-run" label={t('statLiveShowsRun')} value={overview.totalSessions} />
-        </div>
-        <section className="flex flex-col gap-3">
-          <h2 className="text-title font-display font-bold">{t('activity')}</h2>
-          <p className="text-caption text-[var(--color-text-secondary)]">
-            {t('activitySubtitle')}
-          </p>
-          <div className="grid grid-cols-2 gap-3 sm:grid-cols-3 lg:grid-cols-4" data-testid="admin-activity-overview">
-            <ActivityStat
-              id="new-sign-ups"
-              label={t('statNewSignUps')}
-              current={activity.signUps.current}
-              previous={activity.signUps.previous}
-            />
-            <ActivityStat
-              id="shows-hosted"
-              label={t('statShowsHosted')}
-              current={activity.showsHosted.current}
-              previous={activity.showsHosted.previous}
-            />
-            <ActivityStat
-              id="hours-hosted"
-              label={t('statHoursHosted')}
-              current={activity.hoursHosted.current}
-              previous={activity.hoursHosted.previous}
-            />
-            <ActivityStat
-              id="listener-joins"
-              label={t('statListenerJoins')}
-              current={activity.listenerJoins.current}
-              previous={activity.listenerJoins.previous}
-            />
-            <ActivityStat
-              id="signed-in-listeners"
-              label={t('statSignedInListeners')}
-              current={activity.distinctListeners.current}
-              previous={activity.distinctListeners.previous}
-            />
-            <ActivityStat
-              id="peak-concurrent-listeners"
-              label={t('statPeakConcurrentListeners')}
-              current={activity.peakConcurrentListeners.current}
-              previous={activity.peakConcurrentListeners.previous}
-            />
-            <ActivityStat
-              id="reactions"
-              label={t('statReactions')}
-              current={activity.reactions.current}
-              previous={activity.reactions.previous}
-            />
-            <ActivityStat id="likes" label={t('statLikes')} current={activity.likes.current} previous={activity.likes.previous} />
+        {overview ? (
+          <div className="grid grid-cols-2 gap-3 sm:grid-cols-3 lg:grid-cols-5" data-testid="admin-overview">
+            <OverviewStat id="users" label={t('statUsers')} value={overview.totalUsers} />
+            <OverviewStat id="banned" label={t('statBanned')} value={overview.bannedUsers} />
+            <OverviewStat id="shows" label={t('statShows')} value={overview.totalShows} />
+            <OverviewStat id="live-now" label={t('statLiveNow')} value={overview.liveNow} />
+            <OverviewStat id="live-shows-run" label={t('statLiveShowsRun')} value={overview.totalSessions} />
           </div>
-          <WeeklyActivityTable series={activity.weeklySeries} />
-        </section>
-        <AdminStatsPanel windows={statsByWindow} />
-        <section className="flex flex-col gap-3">
-          <h2 className="text-title font-display font-bold">{t('localeHeading')}</h2>
-          <LocaleStatsTable rows={localeStats} />
-        </section>
+        ) : null}
+        {activity ? (
+          <section className="flex flex-col gap-3">
+            <h2 className="text-title font-display font-bold">{t('activity')}</h2>
+            <p className="text-caption text-[var(--color-text-secondary)]">
+              {t('activitySubtitle')}
+            </p>
+            <div className="grid grid-cols-2 gap-3 sm:grid-cols-3 lg:grid-cols-4" data-testid="admin-activity-overview">
+              <ActivityStat
+                id="new-sign-ups"
+                label={t('statNewSignUps')}
+                current={activity.signUps.current}
+                previous={activity.signUps.previous}
+              />
+              <ActivityStat
+                id="shows-hosted"
+                label={t('statShowsHosted')}
+                current={activity.showsHosted.current}
+                previous={activity.showsHosted.previous}
+              />
+              <ActivityStat
+                id="hours-hosted"
+                label={t('statHoursHosted')}
+                current={activity.hoursHosted.current}
+                previous={activity.hoursHosted.previous}
+              />
+              <ActivityStat
+                id="listener-joins"
+                label={t('statListenerJoins')}
+                current={activity.listenerJoins.current}
+                previous={activity.listenerJoins.previous}
+              />
+              <ActivityStat
+                id="signed-in-listeners"
+                label={t('statSignedInListeners')}
+                current={activity.distinctListeners.current}
+                previous={activity.distinctListeners.previous}
+              />
+              <ActivityStat
+                id="peak-concurrent-listeners"
+                label={t('statPeakConcurrentListeners')}
+                current={activity.peakConcurrentListeners.current}
+                previous={activity.peakConcurrentListeners.previous}
+              />
+              <ActivityStat
+                id="reactions"
+                label={t('statReactions')}
+                current={activity.reactions.current}
+                previous={activity.reactions.previous}
+              />
+              <ActivityStat id="likes" label={t('statLikes')} current={activity.likes.current} previous={activity.likes.previous} />
+            </div>
+            <WeeklyActivityTable series={activity.weeklySeries} />
+          </section>
+        ) : null}
+        {statsByWindow ? <AdminStatsPanel windows={statsByWindow} /> : null}
+        {localeStats ? (
+          <section className="flex flex-col gap-3">
+            <h2 className="text-title font-display font-bold">{t('localeHeading')}</h2>
+            <LocaleStatsTable rows={localeStats} />
+          </section>
+        ) : null}
         <section className="flex flex-col gap-3">
           <h2 className="text-title font-display font-bold">{t('usersHeading')}</h2>
           {users.length === 0 ? (
@@ -304,8 +413,12 @@ export default async function AdminPage(): Promise<ReactElement> {
               {t('noUsersYet')}
             </p>
           ) : (
-            <AdminUsersTable users={userStatsRows} />
+            <AdminUsersTable users={userStatsRows} isAdminView={admin} />
           )}
+        </section>
+        <section className="flex flex-col gap-3">
+          <h2 className="text-title font-display font-bold">{t('moderationLogHeading')}</h2>
+          <ModerationLogTable rows={moderationLog} />
         </section>
       </PageLayout>
     </>

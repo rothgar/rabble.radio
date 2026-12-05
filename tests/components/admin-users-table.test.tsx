@@ -31,6 +31,7 @@ function user(overrides: Partial<AdminUserStatsView> = {}): AdminUserStatsView {
     giftPlanUntil: null,
     plan: 'free',
     planSource: 'free',
+    canAct: true,
     ...overrides,
   };
 }
@@ -90,5 +91,18 @@ describe('AdminUsersTable', () => {
   it('shows a bare label for Free and Admin, with no source', () => {
     render(<AdminUsersTable users={[user({ plan: 'admin', planSource: 'free' })]} />);
     expect(screen.getAllByTestId('admin-user-plan-did:plc:a')[0]).toHaveTextContent('Admin');
+  });
+
+  describe('moderator view (issue #459)', () => {
+    it('hides the Plan column and header for a moderator viewer', () => {
+      render(<AdminUsersTable users={[user()]} isAdminView={false} />);
+      expect(screen.queryByTestId('admin-user-plan-did:plc:a')).toBeNull();
+      expect(screen.queryByText('Plan')).toBeNull();
+    });
+
+    it('still shows the Plan column for an admin viewer (the default)', () => {
+      render(<AdminUsersTable users={[user()]} />);
+      expect(screen.getAllByTestId('admin-user-plan-did:plc:a')[0]).toBeTruthy();
+    });
   });
 });

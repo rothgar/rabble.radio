@@ -45,6 +45,10 @@
     "REPORT_ADMIN_DIDS": "did:plc:p7uix7mresfq4nfzxp3klgfa,did:plc:pu72ebuazc53cwafmuhll5t3",
     // Who can read /admin and act on POST /api/admin/users (DIDs only; handles are reassignable).
     "ADMIN_DIDS": "did:plc:p7uix7mresfq4nfzxp3klgfa,did:plc:pu72ebuazc53cwafmuhll5t3",
+    // Moderators (issue #459): may ban, unban and kick, and read /admin's
+    // user list, moderation log and reports queue, but none of ADMIN_DIDS's
+    // other powers. Empty by default — nothing changes until the owner sets it.
+    "MODERATOR_DIDS": "",
     // Shown to a banned user who tries to log in.
     "SUPPORT_EMAIL": "justin.garrison@siderolabs.com",
     // Web Push (VAPID). The private key is the VAPID_PRIVATE_KEY secret.
@@ -97,6 +101,7 @@
         "FEEDBACK_ADMIN_DIDS": "did:plc:p7uix7mresfq4nfzxp3klgfa,did:plc:pu72ebuazc53cwafmuhll5t3",
         "REPORT_ADMIN_DIDS": "did:plc:p7uix7mresfq4nfzxp3klgfa,did:plc:pu72ebuazc53cwafmuhll5t3",
         "ADMIN_DIDS": "did:plc:p7uix7mresfq4nfzxp3klgfa,did:plc:pu72ebuazc53cwafmuhll5t3",
+        "MODERATOR_DIDS": "",
         "SUPPORT_EMAIL": "justin.garrison@siderolabs.com",
         "VAPID_SUBJECT": "mailto:justin.garrison@siderolabs.com",
         // Web Push (VAPID) public key for production; the private key is the

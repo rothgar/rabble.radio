@@ -16,6 +16,9 @@ export interface PublicUser {
   avatarUrl: string | null;
   /** Whether this DID is in the ADMIN_DIDS allowlist (src/lib/admin.ts). */
   isAdmin: boolean;
+  /** Whether this DID is in the MODERATOR_DIDS allowlist (src/lib/admin.ts,
+   *  issue #459) — may ban, unban and kick, but not an admin's other powers. */
+  isModerator: boolean;
 }
 
 /** A published episode in a listener's "shows I follow" feed (issue #268). */

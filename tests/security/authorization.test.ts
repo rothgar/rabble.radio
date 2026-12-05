@@ -51,7 +51,10 @@ const {
 // This file's routes are all imported dynamically inside each test, so
 // (unlike tests/api/reactions.test.ts) this vi.mock factory runs lazily at
 // test time and can call the tests/helpers/mocks builder directly.
-const prisma = prismaStub({ user: ['upsert'] });
+const prisma = prismaStub({
+  user: ['upsert'],
+  profileCountCache: ['findUnique', 'upsert'],
+});
 
 // @/lib/session uses cookies() + iron-session, which are mocked below. Mock
 // getCurrentUser (which the auth helper inspects) but preserve the real
@@ -348,5 +351,83 @@ describe('GET /api/auth/bluesky/callback — state mismatch', () => {
     // rejects an unknown state inside callback(); the route maps any
     // callback failure (including a missing session) to a 400.
     expect(body.error).toBe('oauth_callback_failed');
+  });
+});
+
+// ---------------------------------------------------------------------------
+// Moderator (issue #459) never reaches isAdmin's other powers
+// ---------------------------------------------------------------------------
+//
+// isAdmin (src/lib/admin.ts) grants four things besides /admin itself: the
+// admin plan tier (src/lib/plans.ts), the host-eligibility bypass
+// (src/lib/host-eligibility.ts), and the hostless-show/create-rate-limit
+// bypasses (src/app/api/spaces/route.ts, both gated on a bare `isAdmin(user)`
+// with no env override). All four share one proof: isAdmin never consults
+// MODERATOR_DIDS, so a DID that is only a moderator is never `isAdmin`,
+// whatever else is true. The two tests below exercise that through
+// `resolvePlan` and `checkHostEligibility` directly, since those are the
+// call sites a regression could plausibly widen to `canModerate`.
+
+describe('A moderator never reaches isAdmin\'s other powers (issue #459)', () => {
+  const MODERATOR = { did: 'did:plc:mod', handle: 'mod.test' };
+  const MOD_ONLY_ENV = { MODERATOR_DIDS: MODERATOR.did };
+
+  it('isAdmin never matches a MODERATOR_DIDS-only DID — the single predicate every other bypass is gated on', async () => {
+    const { isAdmin, isModerator, canModerate } = await import('@/lib/admin');
+    expect(isAdmin(MODERATOR, MOD_ONLY_ENV)).toBe(false);
+    expect(isModerator(MODERATOR, MOD_ONLY_ENV)).toBe(true);
+    expect(canModerate(MODERATOR, MOD_ONLY_ENV)).toBe(true);
+  });
+
+  it('resolvePlan resolves a moderator to Free, never the admin tier (src/lib/plans.ts)', async () => {
+    const { resolvePlan } = await import('@/lib/plans');
+    const now = new Date('2026-12-05T00:00:00Z');
+    const resolved = resolvePlan(
+      MODERATOR.did,
+      { handle: MODERATOR.handle, giftPlan: null, giftPlanUntil: null },
+      null,
+      now,
+      MOD_ONLY_ENV
+    );
+    expect(resolved).toEqual({ plan: 'free', source: 'free' });
+  });
+
+  it('checkHostEligibility does not bypass for a moderator: it still checks real follower/follow counts', async () => {
+    const prevAdmin = process.env.ADMIN_DIDS;
+    const prevMod = process.env.MODERATOR_DIDS;
+    process.env.ADMIN_DIDS = '';
+    process.env.MODERATOR_DIDS = MODERATOR.did;
+    try {
+      prisma.profileCountCache.findUnique.mockResolvedValue({
+        followersCount: 5,
+        followsCount: 2,
+        fetchedAt: new Date(),
+      });
+      const { checkHostEligibility, MIN_FOLLOWERS, MIN_FOLLOWS } = await import('@/lib/host-eligibility');
+      const result = await checkHostEligibility(MODERATOR, { failOpen: false });
+      // An admin would short-circuit to { eligible: true, followers: 0,
+      // follows: 0 } without ever reading the cache; a moderator falls
+      // through to the real counts and the real thresholds, same as anyone.
+      expect(prisma.profileCountCache.findUnique).toHaveBeenCalled();
+      expect(result).toEqual({ eligible: false, followers: 5, follows: 2 });
+      expect(5).toBeLessThan(MIN_FOLLOWERS);
+      expect(2).toBeLessThan(MIN_FOLLOWS);
+    } finally {
+      process.env.ADMIN_DIDS = prevAdmin;
+      process.env.MODERATOR_DIDS = prevMod;
+    }
+  });
+
+  it('GET /api/admin/overview still 404s a moderator — admin-only, unwidened by canModerate', async () => {
+    mockGetCurrentUser.mockResolvedValueOnce(MODERATOR);
+    const prevMod = process.env.MODERATOR_DIDS;
+    process.env.MODERATOR_DIDS = MODERATOR.did;
+    try {
+      const { GET } = await import('@/app/api/admin/overview/route');
+      const res = await GET();
+      expect(res.status).toBe(404);
+    } finally {
+      process.env.MODERATOR_DIDS = prevMod;
+    }
   });
 });

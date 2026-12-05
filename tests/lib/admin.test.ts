@@ -1,6 +1,7 @@
 // tests/lib/admin.test.ts
 
 import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { REPORT_REASON_MAX } from '@/lib/reports';
 
 const {
   mockCount,
@@ -287,6 +288,22 @@ describe('banUser', () => {
     expect(mockUpdate).not.toHaveBeenCalled();
     expect(mockModerationActionCreate).not.toHaveBeenCalled();
   });
+
+  it('never stores a ban reason longer than REPORT_REASON_MAX (issue #591)', async () => {
+    const overlong = 'x'.repeat(REPORT_REASON_MAX + 1000);
+    mockFindUnique.mockResolvedValueOnce({ did: 'did:plc:a', handle: 'alice.test' });
+    mockUpdate.mockResolvedValueOnce(userRow());
+    mockParticipationFindMany.mockResolvedValueOnce([]);
+    await banUser('did:plc:a', overlong, ACTOR).catch(() => {});
+    const stored = [
+      ...mockModerationActionCreate.mock.calls.map((c) => c[0]?.data?.reason),
+      ...mockUpdate.mock.calls.map((c) => c[0]?.data?.banReason),
+    ].filter((r): r is string => typeof r === 'string');
+    expect(stored.length).toBeGreaterThan(0);
+    for (const reason of stored) {
+      expect(reason.length).toBeLessThanOrEqual(REPORT_REASON_MAX);
+    }
+  });
 });
 
 describe('unbanUser', () => {
@@ -432,7 +449,9 @@ describe('clearGiftPlan', () => {
 
 describe('kickFromPlatform', () => {
   it('removes the identity from every room it currently holds presence in', async () => {
-    mockParticipationFindMany.mockResolvedValueOnce([{ spaceId: 'sp1' }, { spaceId: 'sp2' }]);
+    mockParticipationFindMany
+      .mockResolvedValueOnce([{ id: 'p0' }]) // existence check
+      .mockResolvedValueOnce([{ spaceId: 'sp1' }, { spaceId: 'sp2' }]);
     mockRemoveParticipant.mockResolvedValueOnce(true).mockResolvedValueOnce(false);
     const kicked = await kickFromPlatform('did:plc:a', ACTOR);
     expect(kicked).toBe(1);
@@ -458,13 +477,13 @@ describe('kickFromPlatform', () => {
   });
 
   it('is a no-op when the user holds no active presence', async () => {
-    mockParticipationFindMany.mockResolvedValueOnce([]);
+    mockParticipationFindMany.mockResolvedValueOnce([{ id: 'p0' }]).mockResolvedValueOnce([]);
     expect(await kickFromPlatform('did:plc:a', ACTOR)).toBe(0);
     expect(mockRemoveParticipant).not.toHaveBeenCalled();
   });
 
   it('ends any show the identity currently hosts live', async () => {
-    mockParticipationFindMany.mockResolvedValueOnce([]);
+    mockParticipationFindMany.mockResolvedValueOnce([{ id: 'p0' }]).mockResolvedValueOnce([]);
     mockSpaceFindMany.mockResolvedValueOnce([{ id: 'sp1' }, { id: 'sp2' }]);
     mockEndLiveShow.mockResolvedValue({ space: {}, atproto: { ok: true } });
     await kickFromPlatform('did:plc:host', ACTOR);
@@ -477,7 +496,7 @@ describe('kickFromPlatform', () => {
   });
 
   it('does not let one hosted show failing to end stop the others', async () => {
-    mockParticipationFindMany.mockResolvedValueOnce([]);
+    mockParticipationFindMany.mockResolvedValueOnce([{ id: 'p0' }]).mockResolvedValueOnce([]);
     mockSpaceFindMany.mockResolvedValueOnce([{ id: 'sp1' }, { id: 'sp2' }]);
     mockEndLiveShow.mockRejectedValueOnce(new Error('egress down')).mockResolvedValueOnce({
       space: {},
@@ -485,6 +504,14 @@ describe('kickFromPlatform', () => {
     });
     await expect(kickFromPlatform('did:plc:host', ACTOR)).resolves.toBeDefined();
     expect(mockEndLiveShow).toHaveBeenCalledTimes(2);
+  });
+
+  it('rejects and records no row for a target that is neither a user nor a present identity (issue #591)', async () => {
+    mockFindUnique.mockResolvedValueOnce(null);
+    mockParticipationFindMany.mockResolvedValueOnce([]);
+    await expect(kickFromPlatform('not-a-did <b>x</b>', ACTOR)).rejects.toThrow('user_not_found');
+    expect(mockModerationActionCreate).not.toHaveBeenCalled();
+    expect(mockRemoveParticipant).not.toHaveBeenCalled();
   });
 });
 

@@ -285,6 +285,13 @@ describe('POST /api/admin/users', () => {
     expect(res.status).toBe(404);
   });
 
+  it('returns 404 kicking a made-up target, writing no row (issue #591)', async () => {
+    const { AdminActionError } = await import('@/lib/admin');
+    mockKickFromPlatform.mockRejectedValueOnce(new AdminActionError('user_not_found'));
+    const res = await post({ did: 'not-a-did', action: 'kick' });
+    expect(res.status).toBe(404);
+  });
+
   it('rejects a non-JSON body', async () => {
     const res = await post('not json');
     expect(res.status).toBe(400);

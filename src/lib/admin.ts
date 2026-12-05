@@ -29,6 +29,7 @@ import { endLiveShow } from '@/lib/live';
 import { logger } from '@/lib/logger';
 import { didAllowlist, isAllowlisted } from '@/lib/did-allowlist';
 import { GIFTABLE_PLANS, type Plan } from '@/lib/plans';
+import { REPORT_REASON_MAX } from '@/lib/reports';
 
 /** Parse ADMIN_DIDS (DIDs, comma separated). */
 export function adminDids(env: Record<string, string | undefined> = process.env): Set<string> {
@@ -754,8 +755,26 @@ async function disconnectFromPlatform(did: string): Promise<number> {
   return kicked;
 }
 
+/** Clamps a moderation reason to REPORT_REASON_MAX, the same cap `createReport`
+ * enforces (src/lib/reports.ts) — truncated, not rejected: a ban or kick the
+ * caller already approved should never fail just because its reason ran long. */
+function clampReason(reason: string | null | undefined): string | null {
+  const trimmed = reason?.trim();
+  if (!trimmed) return null;
+  return trimmed.length > REPORT_REASON_MAX ? trimmed.slice(0, REPORT_REASON_MAX) : trimmed;
+}
+
+/**
+ * A kick's target must be a plausible identity — a known `User`, or one with
+ * a `ShowParticipation` row (how an anonymous `anon:` listener is kicked) —
+ * or the audit log would accept a kick of any made-up string (issue #591).
+ */
 export async function kickFromPlatform(did: string, actor: ModerationActor): Promise<number> {
   const target = await prisma.user.findUnique({ where: { did }, select: { handle: true } });
+  if (!target) {
+    const known = await prisma.showParticipation.findMany({ where: { identity: did }, select: { id: true }, take: 1 });
+    if (known.length === 0) throw new AdminActionError('user_not_found');
+  }
   await recordModerationAction(actor, 'kick', { did, handle: target?.handle ?? null });
   return disconnectFromPlatform(did);
 }
@@ -764,7 +783,7 @@ export async function banUser(did: string, reason: string | null, actor: Moderat
   if (!did) throw new AdminActionError('did is required.');
   const existing = await prisma.user.findUnique({ where: { did }, select: { did: true, handle: true } });
   if (!existing) throw new AdminActionError('user_not_found');
-  const normalizedReason = reason?.trim() || null;
+  const normalizedReason = clampReason(reason);
   await recordModerationAction(actor, 'ban', existing, normalizedReason);
   const row = await prisma.user.update({
     where: { did },

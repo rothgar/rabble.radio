@@ -488,8 +488,15 @@ struct JoinResponse: Decodable {
     var maxStageSize: Int?
     /// Host only: the plan behind `maxStageSize`, for the Free-only upgrade hint.
     var hostPlan: String?
+    /// Seconds left before the caller's weekly listen limit (issue #480), or
+    /// nil when their plan is unlimited or they are not audience (host or
+    /// stage speaker, never checked). Drives the room's countdown and disconnect.
+    var listenSecondsLeft: Int?
+    /// ISO string of when some of this window's usage ages out, for the
+    /// disconnect message; nil along with `listenSecondsLeft`.
+    var listenLimitResetsAt: String?
 
-    enum CodingKeys: String, CodingKey { case token, wsUrl, role, roomName, identity, handle, displayName, avatarUrl, anonymous, iceServers, endsAt, maxShowMinutes, maxStageSize, hostPlan }
+    enum CodingKeys: String, CodingKey { case token, wsUrl, role, roomName, identity, handle, displayName, avatarUrl, anonymous, iceServers, endsAt, maxShowMinutes, maxStageSize, hostPlan, listenSecondsLeft, listenLimitResetsAt }
 
     init(from decoder: Decoder) throws {
         let c = try decoder.container(keyedBy: CodingKeys.self)
@@ -507,6 +514,8 @@ struct JoinResponse: Decodable {
         maxShowMinutes = c.optional(.maxShowMinutes)
         maxStageSize = c.optional(.maxStageSize)
         hostPlan = c.optional(.hostPlan)
+        listenSecondsLeft = c.optional(.listenSecondsLeft)
+        listenLimitResetsAt = c.optional(.listenLimitResetsAt)
     }
 
     /// Whether the person this token was minted for can publish audio.

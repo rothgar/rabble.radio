@@ -538,6 +538,9 @@ private struct RoomPanel: View {
         if room.onAir, let endsAt = room.endsAt {
             ShowDurationBanner(endsAt: endsAt, onLimitReached: room.isHost ? { model.endShowForDurationLimit() } : nil)
         }
+        if !room.onStage, let listenLimitAt = room.listenLimitAt {
+            ListenLimitBanner(limitAt: listenLimitAt, onLimitReached: { model.disconnectForListenLimit() })
+        }
         if !room.onAir {
             if room.isHost, let limitReachedMinutes = room.limitReachedMinutes {
                 Text("Your show reached its \(limitReachedMinutes)-minute limit.")
@@ -601,7 +604,7 @@ private struct ShowDurationBanner: View {
         Group {
             if remaining <= Self.countdown {
                 let warning = remaining <= Self.warning
-                Text(remaining > 0 ? "This show ends in \(formatRemaining(remaining))" : "This show has reached its time limit.")
+                Text(remaining > 0 ? "This show ends in \(formatCountdown(remaining))" : "This show has reached its time limit.")
                     .font(RabbleFont.style(.caption))
                     .fontWeight(warning ? .semibold : .regular)
                     .foregroundStyle(warning ? RabbleColors.liveText : RabbleColors.textSecondary)
@@ -615,11 +618,48 @@ private struct ShowDurationBanner: View {
             }
         }
     }
+}
 
-    private func formatRemaining(_ seconds: TimeInterval) -> String {
-        let total = max(0, Int(seconds.rounded(.up)))
-        return String(format: "%d:%02d", total / 60, total % 60)
+/// Weekly listen limit countdown (issue #480/#520): renders nothing more
+/// than 10 minutes before `limitAt`, a plain status inside that window, a
+/// warning inside the last 5 minutes — mirrors ListenLimitBanner.tsx and
+/// ShowDurationBanner above. `onLimitReached` fires once, the moment it
+/// reaches zero, disconnecting the listener (ShowModel.disconnectForListenLimit).
+private struct ListenLimitBanner: View {
+    let limitAt: Date
+    let onLimitReached: () -> Void
+
+    @State private var now = Date()
+    @State private var fired = false
+
+    private static let countdown: TimeInterval = 10 * 60
+    private static let warning: TimeInterval = 5 * 60
+
+    var body: some View {
+        let remaining = limitAt.timeIntervalSince(now)
+        Group {
+            if remaining <= Self.countdown {
+                let warning = remaining <= Self.warning
+                Text(remaining > 0 ? "You have \(formatCountdown(remaining)) of listening time left this week" : "You've used your listening time this week.")
+                    .font(RabbleFont.style(.caption))
+                    .fontWeight(warning ? .semibold : .regular)
+                    .foregroundStyle(warning ? RabbleColors.liveText : RabbleColors.textSecondary)
+            }
+        }
+        .onReceive(Timer.publish(every: 1, on: .main, in: .common).autoconnect()) { date in
+            now = date
+            if !fired, limitAt <= date {
+                fired = true
+                onLimitReached()
+            }
+        }
     }
+}
+
+/// `m:ss` countdown, shared by `ShowDurationBanner` and `ListenLimitBanner`.
+private func formatCountdown(_ seconds: TimeInterval) -> String {
+    let total = max(0, Int(seconds.rounded(.up)))
+    return String(format: "%d:%02d", total / 60, total % 60)
 }
 
 private struct AudiencePanel: View {

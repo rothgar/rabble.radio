@@ -35,6 +35,20 @@
                ReferencedContainer = "container:Rabble.xcodeproj">
             </BuildableReference>
          </BuildActionEntry>
+         <BuildActionEntry
+            buildForTesting = "YES"
+            buildForRunning = "NO"
+            buildForProfiling = "NO"
+            buildForArchiving = "NO"
+            buildForAnalyzing = "NO">
+            <BuildableReference
+               BuildableIdentifier = "primary"
+               BlueprintIdentifier = "A30000000000000000000030"
+               BuildableName = "RabbleTests.xctest"
+               BlueprintName = "RabbleTests"
+               ReferencedContainer = "container:Rabble.xcodeproj">
+            </BuildableReference>
+         </BuildActionEntry>
       </BuildActionEntries>
    </BuildAction>
    <TestAction
@@ -50,6 +64,16 @@
                BlueprintIdentifier = "A10000000000000000000031"
                BuildableName = "RabbleUITests.xctest"
                BlueprintName = "RabbleUITests"
+               ReferencedContainer = "container:Rabble.xcodeproj">
+            </BuildableReference>
+         </TestableReference>
+         <TestableReference
+            skipped = "NO">
+            <BuildableReference
+               BuildableIdentifier = "primary"
+               BlueprintIdentifier = "A30000000000000000000030"
+               BuildableName = "RabbleTests.xctest"
+               BlueprintName = "RabbleTests"
                ReferencedContainer = "container:Rabble.xcodeproj">
             </BuildableReference>
          </TestableReference>

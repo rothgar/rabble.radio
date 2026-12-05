@@ -332,6 +332,8 @@ data class Me(
     val avatarUrl: String? = null,
     /** Whether this DID is in the platform's ADMIN_DIDS allowlist. */
     val isAdmin: Boolean = false,
+    /** Whether this DID is in the platform's MODERATOR_DIDS allowlist (issue #590). */
+    val isModerator: Boolean = false,
     /** The listener's "shows I follow" podcast feed URL, for import into a podcatcher. */
     val followingFeedUrl: String = "",
     /** Published episodes from hosts this listener follows, newest first. */
@@ -353,6 +355,7 @@ data class Me(
             displayName = o.optNullableString("displayName"),
             avatarUrl = o.optNullableString("avatarUrl"),
             isAdmin = o.optBoolean("isAdmin", false),
+            isModerator = o.optBoolean("isModerator", false),
             followingFeedUrl = o.optString("followingFeedUrl", ""),
             episodes = o.optJSONArray("episodes")?.let { FollowingFeedEpisode.listFromJson(it) } ?: emptyList(),
             hostEligibility = HostEligibility.fromJson(o.optJSONObject("hostEligibility")),
@@ -391,6 +394,10 @@ data class AdminUser(
     val createdAt: String = "",
     val bannedAt: String? = null,
     val banReason: String? = null,
+    /** False when the viewer is a moderator and this row is an admin or
+     * another moderator (issue #590) — hides the kick/ban/unban buttons;
+     * the route enforces the same rule independently. */
+    val canAct: Boolean = true,
 ) {
     companion object {
         fun fromJson(o: JSONObject) = AdminUser(
@@ -400,15 +407,20 @@ data class AdminUser(
             createdAt = o.optString("createdAt", ""),
             bannedAt = o.optNullableString("bannedAt"),
             banReason = o.optNullableString("banReason"),
+            canAct = o.optBoolean("canAct", true),
         )
     }
 }
 
-/** Mirror of the GET /api/admin/overview response. */
-data class AdminOverviewResponse(val overview: AdminOverview, val users: List<AdminUser>) {
+/**
+ * Mirror of the GET /api/admin/overview response. `overview` is null for a
+ * moderator (issue #590) — the platform counts stay admin-only, same as the
+ * web page withholding them from a moderator's render.
+ */
+data class AdminOverviewResponse(val overview: AdminOverview?, val users: List<AdminUser>) {
     companion object {
         fun fromJson(o: JSONObject) = AdminOverviewResponse(
-            overview = AdminOverview.fromJson(o.getJSONObject("overview")),
+            overview = o.optJSONObject("overview")?.let { AdminOverview.fromJson(it) },
             users = o.optJSONArray("users")?.let { arr ->
                 (0 until arr.length()).map { AdminUser.fromJson(arr.getJSONObject(it)) }
             } ?: emptyList(),

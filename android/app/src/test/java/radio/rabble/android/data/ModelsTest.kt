@@ -462,7 +462,7 @@ class ModelsTest {
 
     // Me
 
-    private val fullMeJson = """{"id":"user-1","did":"did:plc:abc","handle":"alice.bsky.social","displayName":"Alice","avatarUrl":"https://example.com/a.png","isAdmin":true,"paidFeatures":true,
+    private val fullMeJson = """{"id":"user-1","did":"did:plc:abc","handle":"alice.bsky.social","displayName":"Alice","avatarUrl":"https://example.com/a.png","isAdmin":true,"isModerator":true,"paidFeatures":true,
         "followingFeedUrl":"https://rabble.radio/podcast/following/tok123/feed.xml",
         "episodes":[{"replay":{"recordingId":"rec-1","audioUrl":"/replays/rec-1.m4a"},"showId":"space-1","showTitle":"The Daily Show"}],
         "hostEligibility":{"eligible":false,"followers":42,"follows":18,"minFollowers":100,"minFollows":20},
@@ -477,6 +477,7 @@ class ModelsTest {
         assertEquals("Alice", me.displayName)
         assertEquals("https://example.com/a.png", me.avatarUrl)
         assertEquals(true, me.isAdmin)
+        assertEquals(true, me.isModerator)
         assertEquals(true, me.paidFeatures)
         assertEquals("https://rabble.radio/podcast/following/tok123/feed.xml", me.followingFeedUrl)
         assertEquals(1, me.episodes.size)
@@ -527,6 +528,12 @@ class ModelsTest {
     fun `Me defaults a missing isAdmin to false`() {
         val o = JSONObject(fullMeJson).apply { remove("isAdmin") }
         assertEquals(false, Me.fromJson(o).isAdmin)
+    }
+
+    @Test
+    fun `Me defaults a missing isModerator to false`() {
+        val o = JSONObject(fullMeJson).apply { remove("isModerator") }
+        assertEquals(false, Me.fromJson(o).isModerator)
     }
 
     @Test
@@ -965,7 +972,7 @@ class ModelsTest {
     }
 
     private val fullAdminUserJson =
-        """{"did":"did:plc:a","handle":"alice.bsky.social","displayName":"Alice","createdAt":"2026-11-01T00:00:00.000Z","bannedAt":"2026-11-19T00:00:00.000Z","banReason":"spam"}"""
+        """{"did":"did:plc:a","handle":"alice.bsky.social","displayName":"Alice","createdAt":"2026-11-01T00:00:00.000Z","bannedAt":"2026-11-19T00:00:00.000Z","banReason":"spam","canAct":false}"""
 
     @Test
     fun `AdminUser parses a full payload`() {
@@ -976,6 +983,13 @@ class ModelsTest {
         assertEquals("2026-11-01T00:00:00.000Z", user.createdAt)
         assertEquals("2026-11-19T00:00:00.000Z", user.bannedAt)
         assertEquals("spam", user.banReason)
+        assertEquals(false, user.canAct)
+    }
+
+    @Test
+    fun `AdminUser defaults a missing canAct to true`() {
+        val o = JSONObject(fullAdminUserJson).apply { remove("canAct") }
+        assertEquals(true, AdminUser.fromJson(o).canAct)
     }
 
     @Test
@@ -1000,7 +1014,7 @@ class ModelsTest {
     fun `AdminOverviewResponse parses overview and users`() {
         val json = """{"overview":$fullAdminOverviewJson,"users":[$fullAdminUserJson]}"""
         val response = AdminOverviewResponse.fromJson(JSONObject(json))
-        assertEquals(10, response.overview.totalUsers)
+        assertEquals(10, response.overview?.totalUsers)
         assertEquals(1, response.users.size)
         assertEquals("did:plc:a", response.users[0].did)
     }
@@ -1009,5 +1023,17 @@ class ModelsTest {
     fun `AdminOverviewResponse defaults missing users to an empty list`() {
         val json = """{"overview":$fullAdminOverviewJson}"""
         assertEquals(emptyList<AdminUser>(), AdminOverviewResponse.fromJson(JSONObject(json)).users)
+    }
+
+    @Test
+    fun `AdminOverviewResponse defaults a null overview to null, for a moderator`() {
+        val json = """{"overview":null,"users":[$fullAdminUserJson]}"""
+        assertNull(AdminOverviewResponse.fromJson(JSONObject(json)).overview)
+    }
+
+    @Test
+    fun `AdminOverviewResponse defaults a missing overview to null`() {
+        val json = """{"users":[$fullAdminUserJson]}"""
+        assertNull(AdminOverviewResponse.fromJson(JSONObject(json)).overview)
     }
 }

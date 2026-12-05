@@ -289,6 +289,15 @@ class RabbleApi(
     suspend fun adminOverview(): AdminOverviewResponse =
         AdminOverviewResponse.fromJson(request(get("/api/admin/overview")))
 
+    /**
+     * The Admin screen's user list for a moderator (issue #590): GET
+     * /api/admin/overview 404s a moderator (its platform counts stay
+     * admin-only), so AdminScreen/AdminView call this instead when that
+     * happens, and render with no overview section.
+     */
+    suspend fun adminUsers(): AdminOverviewResponse =
+        AdminOverviewResponse.fromJson(request(get("/api/admin/users")))
+
     /** Admin only: ban, unban or kick a user from the platform. */
     suspend fun adminAction(did: String, action: String, reason: String? = null) {
         val body = JSONObject().put("did", did).put("action", action)

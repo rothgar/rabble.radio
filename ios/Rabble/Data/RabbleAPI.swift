@@ -233,6 +233,15 @@ final class RabbleAPI {
         try await request(AdminOverviewResponse.self, path: "/api/admin/overview")
     }
 
+    /// The Admin screen's user list for a moderator (issue #590):
+    /// `adminOverview()` 404s a moderator (its platform counts stay
+    /// admin-only), so `AdminView` calls this instead when that happens,
+    /// and renders with no overview section. `overview` in the decoded
+    /// response is always nil here.
+    func adminUsers() async throws -> AdminOverviewResponse {
+        try await request(AdminOverviewResponse.self, path: "/api/admin/users")
+    }
+
     /// Admin only: ban, unban or kick a user from the platform.
     func adminAction(did: String, action: String, reason: String? = nil) async throws {
         var body: [String: Any] = ["did": did, "action": action]

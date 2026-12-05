@@ -129,7 +129,7 @@ struct MeView: View {
                 }
                 .pickerStyle(.segmented)
                 .card()
-                if me.isAdmin {
+                if me.isAdmin || me.isModerator {
                     Button("Admin") { nav.push(.admin) }
                         .buttonStyle(.bordered)
                         .wideButton()

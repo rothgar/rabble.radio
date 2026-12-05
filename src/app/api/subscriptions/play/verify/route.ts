@@ -1,0 +1,78 @@
+// src/app/api/subscriptions/play/verify/route.ts
+//
+// POST /api/subscriptions/play/verify
+//   body { purchaseToken } -> { ok: true, plan }
+// The Android app calls this right after Play Billing hands it a purchase
+// (new or changed) for Plus or Pro (issue #484). Verifies the token against
+// the Android Publisher API, checks it actually belongs to the signed-in
+// user (Play's own `obfuscatedExternalAccountId`, set at purchase time to
+// this user's playAccountId — see RabbleApi.kt's launchBillingFlow), writes
+// the shared Subscription table, and acknowledges the purchase only once
+// that write has succeeded: an acknowledged-but-unsynced purchase would
+// leave Play happy and the user still on Free (security review note, same
+// spirit as issue #482's charge-before-plan-change ordering).
+//
+// The paired POST /api/subscriptions/play/rtdn keeps the row in sync after
+// this: renewals, cancellations, grace period, on hold, revoked.
+
+import { NextResponse, type NextRequest } from 'next/server';
+import { jsonError, readJson, requireUser } from '@/lib/api';
+import { getSubscriptionV2, acknowledgeSubscription, playConfigured, planForProductId, GooglePlayConfigError } from '@/lib/google-play';
+import { syncPlaySubscription, getOrCreatePlayAccountId } from '@/lib/subscriptions';
+import { createLogger, correlationIdFromRequest } from '@/lib/logger';
+
+export const dynamic = 'force-dynamic';
+export const runtime = 'nodejs';
+
+export async function POST(request: NextRequest): Promise<NextResponse> {
+  const log = createLogger({ correlationId: correlationIdFromRequest(request) });
+  if (!playConfigured()) {
+    return jsonError(503, 'play_disabled', 'Google Play subscriptions are not set up yet.');
+  }
+
+  const user = await requireUser();
+  if (user instanceof NextResponse) return user;
+
+  const body = await readJson<{ purchaseToken?: unknown }>(request, 'Body must be JSON.');
+  if (body instanceof NextResponse) return body;
+  if (typeof body.purchaseToken !== 'string' || body.purchaseToken.length === 0) {
+    return jsonError(400, 'validation_error', 'purchaseToken is required.');
+  }
+  const purchaseToken = body.purchaseToken;
+
+  let subscription;
+  try {
+    subscription = await getSubscriptionV2(purchaseToken);
+  } catch (err) {
+    if (err instanceof GooglePlayConfigError) {
+      return jsonError(503, 'play_disabled', 'Google Play subscriptions are not set up yet.');
+    }
+    log.warn('subscriptions.play.verify_failed', { error: err instanceof Error ? err.message : String(err) });
+    return jsonError(502, 'play_verification_failed', 'Could not verify this purchase with Google Play.');
+  }
+
+  // The only thing tying this purchase token to a did: Play echoes back the
+  // obfuscatedAccountId the app set at purchase time. A mismatch (or a
+  // purchase made with none set at all) means this token doesn't provably
+  // belong to the signed-in user, so it's never synced onto their account
+  // (security review, issue #484 — otherwise anyone who obtained someone
+  // else's purchase token could attach it to their own plan).
+  const accountId = await getOrCreatePlayAccountId(user.did);
+  if (subscription.externalAccountIdentifiers?.obfuscatedExternalAccountId !== accountId) {
+    return jsonError(403, 'purchase_account_mismatch', 'This purchase does not belong to your account.');
+  }
+
+  const item = subscription.lineItems[0];
+  const plan = item?.productId ? planForProductId(item.productId) : null;
+  if (!plan) {
+    return jsonError(400, 'unknown_product', 'This purchase is not for a known plan.');
+  }
+
+  await syncPlaySubscription(user.did, purchaseToken, subscription, new Date());
+
+  if (subscription.acknowledgementState !== 'ACKNOWLEDGEMENT_STATE_ACKNOWLEDGED') {
+    await acknowledgeSubscription(purchaseToken, item.productId, process.env);
+  }
+
+  return NextResponse.json({ ok: true, plan }, { status: 200 });
+}

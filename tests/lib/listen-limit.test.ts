@@ -8,6 +8,7 @@ const {
   mockSpaceFindMany,
   mockGetRoomListenerIdentities,
   mockRemoveParticipant,
+  mockIsSpeaker,
   mockError,
 } = vi.hoisted(() => ({
   mockLimitsFor: vi.fn(),
@@ -15,6 +16,7 @@ const {
   mockSpaceFindMany: vi.fn(async (): Promise<{ id: string }[]> => []),
   mockGetRoomListenerIdentities: vi.fn(async (): Promise<string[] | null> => []),
   mockRemoveParticipant: vi.fn(async () => true),
+  mockIsSpeaker: vi.fn(async () => false),
   mockError: vi.fn(),
 }));
 
@@ -26,6 +28,7 @@ vi.mock('@/lib/livekit', () => ({
   removeParticipant: mockRemoveParticipant,
   roomNameForSpace: (id: string) => `space-${id}`,
 }));
+vi.mock('@/lib/stage', () => ({ isSpeaker: mockIsSpeaker }));
 vi.mock('@/lib/logger', () => ({ logger: { error: mockError, warn: vi.fn(), info: vi.fn(), debug: vi.fn() } }));
 
 import {
@@ -42,6 +45,7 @@ beforeEach(() => {
   mockSpaceFindMany.mockResolvedValue([]);
   mockGetRoomListenerIdentities.mockResolvedValue([]);
   mockRemoveParticipant.mockResolvedValue(true);
+  mockIsSpeaker.mockResolvedValue(false);
 });
 
 afterEach(() => {
@@ -150,12 +154,28 @@ describe('removeListenLimitedListeners', () => {
     expect(mockLimitsFor).not.toHaveBeenCalled();
   });
 
-  it('never checks a speaker or host: getRoomListenerIdentities already excludes stage', async () => {
+  it('never checks limits when a room has no listener identities', async () => {
     mockSpaceFindMany.mockResolvedValueOnce([{ id: 'sp1' }]);
     mockGetRoomListenerIdentities.mockResolvedValueOnce([]);
     const removed = await removeListenLimitedListeners(NOW);
     expect(removed).toBe(0);
     expect(mockLimitsFor).not.toHaveBeenCalled();
+  });
+
+  it('does not remove a stage speaker who is over the limit, even when muted by the host', async () => {
+    mockSpaceFindMany.mockResolvedValueOnce([{ id: 'sp1' }]);
+    // A muted speaker still shows up as a no-publish participant, so
+    // getRoomListenerIdentities reports them.
+    mockGetRoomListenerIdentities.mockResolvedValueOnce(['did:plc:muted-speaker']);
+    mockLimitsFor.mockResolvedValueOnce({ maxListenSecondsPerWeek: 4 * 3600 });
+    mockGetListenWindowUsage.mockResolvedValueOnce({
+      secondsUsed: 4 * 3600 + BACKSTOP_GRACE_SECONDS + 1,
+      oldestJoinedAt: NOW,
+    });
+    mockIsSpeaker.mockResolvedValueOnce(true);
+    const removed = await removeListenLimitedListeners(NOW);
+    expect(removed).toBe(0);
+    expect(mockRemoveParticipant).not.toHaveBeenCalled();
   });
 
   it('does not let one failing room stop the sweep over the rest', async () => {

@@ -21,6 +21,7 @@ import { prisma } from '@/lib/db';
 import { getListenWindowUsage } from '@/lib/metrics';
 import { limitsFor } from '@/lib/plans';
 import { getRoomListenerIdentities, removeParticipant, roomNameForSpace } from '@/lib/livekit';
+import { isSpeaker } from '@/lib/stage';
 import { logger } from '@/lib/logger';
 
 /** The rolling window the weekly cap counts over. */
@@ -92,6 +93,10 @@ export async function listenLimitStatusFor(
  * notice disconnects them right at the limit, well before this runs again,
  * so this only bites when that didn't happen. One room failing to read or
  * one identity failing to remove does not stop the rest of the sweep.
+ *
+ * `getRoomListenerIdentities` classifies by `canPublish`, which a muted
+ * stage speaker also lacks, so a stage identity isn't excluded there: it's
+ * excluded here instead, by its `StageSpeaker` row, before the limit check.
  */
 export async function removeListenLimitedListeners(now: Date = new Date()): Promise<number> {
   const liveSpaces = await prisma.space.findMany({
@@ -107,6 +112,7 @@ export async function removeListenLimitedListeners(now: Date = new Date()): Prom
       if (!identities) continue;
       for (const identity of identities) {
         try {
+          if (await isSpeaker(spaceId, identity)) continue;
           const status = await listenLimitStatusFor(identity, now);
           if (status.overBySeconds <= BACKSTOP_GRACE_SECONDS) continue;
           if (await removeParticipant(roomName, identity)) removed += 1;

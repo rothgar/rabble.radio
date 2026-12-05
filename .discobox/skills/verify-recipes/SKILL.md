@@ -89,6 +89,30 @@ are empty: joining shows an empty stage. Model names are in
 `prisma/schema.prisma` (`Space` is a show, `ShowSession`, `ShowReaction`,
 `StageInvite`, ...).
 
+The seed's "live" demo spaces (`isLive=1`, e.g. `demo_space_1`) have **no
+open `ShowSession`**: every row the seed gave them already has `endedAt`
+set. Anything keyed off an open session (`getOpenSession`,
+`removeListenLimitedListeners` → `getListenWindowUsage` via
+`ShowParticipation`, the webhook's `recordJoin`/`recordLeave`) silently
+no-ops against them. Going live for real through `POST .../live` needs a
+genuine Bluesky `app.bsky.actor.status` publish, which this box can't
+reach (`atproto_failed`), so open one directly instead, the shape
+`live.ts`'s `start` would have:
+`insert into ShowSession (id, spaceId, hostDid, startedAt, updatedAt)
+values (...)` (both timestamps required — `updatedAt` has no default in
+raw SQL despite `@updatedAt` in the schema). Delete it afterwards along
+with anything written into it; it's not seed data.
+
+Joining a room through the UI/API only mints a LiveKit token and connects
+the real browser participant — it does **not** write `ShowParticipation`.
+That only happens in `src/app/api/livekit/webhook/route.ts`'s
+`participant_joined` handler, and the box's local LiveKit dev server never
+calls it (no real event delivery). After joining for real, hand-sign that
+webhook yourself (same recipe as "Driving the LiveKit webhook route"
+below) with `{ event: 'participant_joined', room: { name: roomName },
+participant: { identity } }` to get the row created, before trying to
+read or mutate listen-limit/metrics state for that identity.
+
 ## Pages worth driving
 
 | URL | Shows |

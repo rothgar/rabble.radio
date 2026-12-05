@@ -149,6 +149,34 @@ describe('POST /api/admin/users', () => {
       expect(mockKickFromPlatform).toHaveBeenCalledWith('did:plc:a', { did: 'did:plc:mod', handle: 'mod.test' });
     });
 
+    it("withholds a target's gift plan and show-limit overrides from a ban/unban response", async () => {
+      const row = {
+        did: 'did:plc:a',
+        handle: 'alice.test',
+        displayName: null,
+        createdAt: new Date('2026-11-01T00:00:00Z'),
+        bannedAt: new Date('2026-11-19T00:00:00Z'),
+        banReason: null,
+        maxListeners: 777,
+        maxShowMinutes: 555,
+        limitsUntil: new Date('2027-01-01T00:00:00Z'),
+        giftPlan: 'pro',
+        giftPlanUntil: new Date('2027-03-01T00:00:00Z'),
+      };
+      mockBanUser.mockResolvedValueOnce(row);
+      mockUnbanUser.mockResolvedValueOnce(row);
+      for (const action of ['ban', 'unban'] as const) {
+        const res = await post({ did: 'did:plc:a', action });
+        expect(res.status).toBe(200);
+        const body = await res.json();
+        expect(body.user.maxListeners).toBeNull();
+        expect(body.user.maxShowMinutes).toBeNull();
+        expect(body.user.limitsUntil).toBeNull();
+        expect(body.user.giftPlan).toBeNull();
+        expect(body.user.giftPlanUntil).toBeNull();
+      }
+    });
+
     it('403s on the four commerce actions', async () => {
       for (const action of ['set-limits', 'clear-limits', 'gift-plan', 'clear-plan']) {
         const res = await post({ did: 'did:plc:a', action });

@@ -62,12 +62,18 @@ const parseExpiry = (v: unknown): ExpiryResult => {
   return { ok: true, value: parsed };
 };
 
-function serializeUser(row: AdminUserRow) {
+// Gift/limits are commerce data withheld from a moderator (issue #459) —
+// the page already holds them back (src/app/admin/page.tsx), so a
+// moderator's ban/unban/kick response must not hand them out either.
+function serializeUser(row: AdminUserRow, admin: boolean) {
   return {
     ...row,
     createdAt: row.createdAt.toISOString(),
-    limitsUntil: row.limitsUntil ? row.limitsUntil.toISOString() : null,
-    giftPlanUntil: row.giftPlanUntil ? row.giftPlanUntil.toISOString() : null,
+    maxListeners: admin ? row.maxListeners : null,
+    maxShowMinutes: admin ? row.maxShowMinutes : null,
+    limitsUntil: admin && row.limitsUntil ? row.limitsUntil.toISOString() : null,
+    giftPlan: admin ? row.giftPlan : null,
+    giftPlanUntil: admin && row.giftPlanUntil ? row.giftPlanUntil.toISOString() : null,
   };
 }
 
@@ -134,7 +140,7 @@ export async function POST(request: NextRequest): Promise<NextResponse> {
               limitsUntil,
             });
       logger.info('admin.user_action', { adminDid: user.did, did, action });
-      return NextResponse.json({ ok: true, user: serializeUser(row) }, { status: 200 });
+      return NextResponse.json({ ok: true, user: serializeUser(row, admin) }, { status: 200 });
     }
     if (action === 'gift-plan' || action === 'clear-plan') {
       let giftPlanUntil: Date | null = null;
@@ -157,12 +163,12 @@ export async function POST(request: NextRequest): Promise<NextResponse> {
               giftPlanUntil,
             });
       logger.info('admin.user_action', { adminDid: user.did, did, action });
-      return NextResponse.json({ ok: true, user: serializeUser(row) }, { status: 200 });
+      return NextResponse.json({ ok: true, user: serializeUser(row, admin) }, { status: 200 });
     }
     const row =
       action === 'ban' ? await banUser(did, str(body.reason) ?? null, actor) : await unbanUser(did, actor);
     logger.info('admin.user_action', { adminDid: user.did, did, action });
-    return NextResponse.json({ ok: true, user: serializeUser(row) }, { status: 200 });
+    return NextResponse.json({ ok: true, user: serializeUser(row, admin) }, { status: 200 });
   } catch (err) {
     if (err instanceof AdminActionError && err.message === 'user_not_found') {
       return jsonError(404, 'not_found');

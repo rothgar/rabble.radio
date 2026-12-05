@@ -11,6 +11,7 @@ export interface UserMenuProps {
   displayName?: string | null;
   avatarUrl?: string | null;
   isAdmin?: boolean;
+  isModerator?: boolean;
 }
 
 export function UserMenu({
@@ -18,6 +19,7 @@ export function UserMenu({
   displayName,
   avatarUrl,
   isAdmin,
+  isModerator,
 }: UserMenuProps): ReactElement {
   const [open, setOpen] = useState(false);
   const menuRef = useRef<HTMLDivElement | null>(null);
@@ -82,7 +84,7 @@ export function UserMenu({
           >
             {t('getTheApp')}
           </Link>
-          {isAdmin ? (
+          {isAdmin || isModerator ? (
             <Link
               href="/admin"
               role="menuitem"

@@ -258,7 +258,18 @@
     "localeHeading": "言語",
     "localeColumn": "言語",
     "localeUsersColumn": "ユーザー数",
-    "localeHoursColumn": "視聴時間"
+    "localeHoursColumn": "視聴時間",
+    "moderationLogHeading": "モデレーションログ",
+    "moderationLogEmpty": "モデレーション操作はまだありません。",
+    "modLogTimeCol": "日時",
+    "modLogActorCol": "モデレーター",
+    "modLogActionCol": "操作",
+    "modLogTargetCol": "アカウント",
+    "modLogReasonCol": "理由",
+    "modActionBan": "BAN",
+    "modActionUnban": "BAN解除",
+    "modActionKick": "退出",
+    "modLogNoReason": "(理由なし)"
   },
   "ShowPage": {
     "onAir": "配信中",

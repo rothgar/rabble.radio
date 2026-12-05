@@ -146,6 +146,32 @@ it('shows an Admin item linking to /admin for a signed-in admin', async () => {
   expect(admin.getAttribute('href')).toBe('/admin');
 });
 
+it('shows an Admin item linking to /admin for a signed-in moderator (issue #459)', async () => {
+  fetchMock.mockImplementation((url: string) => {
+    if (url === '/api/me') {
+      return Promise.resolve({
+        ok: true, status: 200,
+        json: async () => ({
+          did: 'did:m',
+          handle: 'mod.test',
+          displayName: null,
+          avatarUrl: null,
+          isAdmin: false,
+          isModerator: true,
+        }),
+      });
+    }
+    throw new Error(`unexpected fetch: ${url}`);
+  });
+
+  render(<SiteHeader />);
+  await waitFor(() => expect(screen.getByTestId('user-menu-trigger')).toBeTruthy());
+  fireEvent.click(screen.getByTestId('user-menu-trigger'));
+
+  const admin = screen.getByTestId('user-menu-admin');
+  expect(admin.getAttribute('href')).toBe('/admin');
+});
+
 it('offers no recent-shows picker beside "Start a show" for a signed-in host', async () => {
   fetchMock.mockImplementation((url: string) => {
     if (url === '/api/me') {

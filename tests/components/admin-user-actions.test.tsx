@@ -239,4 +239,35 @@ describe('AdminUserActions', () => {
       );
     });
   });
+
+  describe('moderator view (issue #459)', () => {
+    it('hides show-limit and plan gifting for isAdminView=false', () => {
+      render(
+        <AdminUserActions
+          {...baseProps({
+            isAdminView: false,
+            maxListeners: 1000,
+            giftPlan: 'pro',
+            giftPlanUntil: null,
+          })}
+        />
+      );
+      expect(screen.queryByTestId('admin-gift-limits-toggle-did:plc:a')).toBeNull();
+      expect(screen.queryByTestId('admin-gift-plan-toggle-did:plc:a')).toBeNull();
+      expect(screen.queryByTestId('admin-limits-current-did:plc:a')).toBeNull();
+      expect(screen.queryByTestId('admin-plan-current-did:plc:a')).toBeNull();
+      // Kick/ban still show: a moderator may still moderate.
+      expect(screen.getByTestId('admin-kick-did:plc:a')).toBeTruthy();
+      expect(screen.getByTestId('admin-ban-did:plc:a')).toBeTruthy();
+    });
+
+    it('hides kick/ban/unban for canAct=false (a protected target)', () => {
+      render(<AdminUserActions {...baseProps({ canAct: false })} />);
+      expect(screen.queryByTestId('admin-kick-did:plc:a')).toBeNull();
+      expect(screen.queryByTestId('admin-ban-did:plc:a')).toBeNull();
+      expect(screen.queryByTestId('admin-unban-did:plc:a')).toBeNull();
+      // Gifting (an admin-only action anyway) is unaffected by canAct.
+      expect(screen.getByTestId('admin-gift-limits-toggle-did:plc:a')).toBeTruthy();
+    });
+  });
 });

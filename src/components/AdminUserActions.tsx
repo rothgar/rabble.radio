@@ -23,6 +23,15 @@ export interface AdminUserActionsProps {
   /** Gifted plan (issue #478). Null means no gift. */
   giftPlan: string | null;
   giftPlanUntil: string | null;
+  /** True for an admin viewer; false for a moderator (issue #459), who gets
+   * no show-limit or plan gifting — commerce, not moderation. Defaults to
+   * true so every existing (admin-only) caller is unaffected. */
+  isAdminView?: boolean;
+  /** False when the viewer is a moderator and this row is an admin or
+   * another moderator: the route itself enforces this (issue #459's
+   * design), so this only hides the buttons rather than being the only
+   * guard. Defaults to true. */
+  canAct?: boolean;
 }
 
 interface ActionResponse {
@@ -46,6 +55,8 @@ export function AdminUserActions({
   effectiveMaxShowMinutes,
   giftPlan,
   giftPlanUntil,
+  isAdminView = true,
+  canAct = true,
 }: AdminUserActionsProps): ReactElement {
   const t = useTranslations('AdminUserActions');
   const [pending, setPending] = useState<Action | null>(null);
@@ -121,83 +132,91 @@ export function AdminUserActions({
   return (
     <div className="flex flex-col gap-2" data-testid={`admin-user-actions-${did}`}>
       <div className="flex flex-wrap gap-2">
-        <Button
-          type="button"
-          variant="secondary"
-          size="sm"
-          onClick={() => void act('kick')}
-          disabled={pending !== null}
-          data-testid={`admin-kick-${did}`}
-        >
-          {pending === 'kick' ? t('kicking') : t('kick')}
-        </Button>
-        {banned ? (
-          <Button
-            type="button"
-            variant="secondary"
-            size="sm"
-            onClick={() => void act('unban')}
-            disabled={pending !== null}
-            data-testid={`admin-unban-${did}`}
-          >
-            {pending === 'unban' ? t('unbanning') : t('unban')}
-          </Button>
-        ) : (
-          <Button
-            type="button"
-            variant="danger"
-            size="sm"
-            onClick={() => void act('ban')}
-            disabled={pending !== null}
-            data-testid={`admin-ban-${did}`}
-          >
-            {pending === 'ban' ? t('banning') : t('ban')}
-          </Button>
-        )}
-        <Button
-          type="button"
-          variant="secondary"
-          size="sm"
-          onClick={() => setGiftOpen((open) => !open)}
-          data-testid={`admin-gift-limits-toggle-${did}`}
-        >
-          {hasOverride ? t('editLimits') : t('giftLimitsCta')}
-        </Button>
-        {hasOverride ? (
-          <Button
-            type="button"
-            variant="secondary"
-            size="sm"
-            onClick={() => void act('clear-limits')}
-            disabled={pending !== null}
-            data-testid={`admin-clear-limits-${did}`}
-          >
-            {pending === 'clear-limits' ? t('clearing') : t('clearGift')}
-          </Button>
+        {canAct ? (
+          <>
+            <Button
+              type="button"
+              variant="secondary"
+              size="sm"
+              onClick={() => void act('kick')}
+              disabled={pending !== null}
+              data-testid={`admin-kick-${did}`}
+            >
+              {pending === 'kick' ? t('kicking') : t('kick')}
+            </Button>
+            {banned ? (
+              <Button
+                type="button"
+                variant="secondary"
+                size="sm"
+                onClick={() => void act('unban')}
+                disabled={pending !== null}
+                data-testid={`admin-unban-${did}`}
+              >
+                {pending === 'unban' ? t('unbanning') : t('unban')}
+              </Button>
+            ) : (
+              <Button
+                type="button"
+                variant="danger"
+                size="sm"
+                onClick={() => void act('ban')}
+                disabled={pending !== null}
+                data-testid={`admin-ban-${did}`}
+              >
+                {pending === 'ban' ? t('banning') : t('ban')}
+              </Button>
+            )}
+          </>
         ) : null}
-        <Button
-          type="button"
-          variant="secondary"
-          size="sm"
-          onClick={() => setPlanOpen((open) => !open)}
-          data-testid={`admin-gift-plan-toggle-${did}`}
-        >
-          {hasGiftPlan ? t('editPlanGift') : t('giftPlanCta')}
-        </Button>
-        {hasGiftPlan ? (
-          <Button
-            type="button"
-            variant="secondary"
-            size="sm"
-            onClick={() => void act('clear-plan')}
-            disabled={pending !== null}
-            data-testid={`admin-clear-plan-${did}`}
-          >
-            {pending === 'clear-plan' ? t('clearing') : t('clearPlan')}
-          </Button>
+        {isAdminView ? (
+          <>
+            <Button
+              type="button"
+              variant="secondary"
+              size="sm"
+              onClick={() => setGiftOpen((open) => !open)}
+              data-testid={`admin-gift-limits-toggle-${did}`}
+            >
+              {hasOverride ? t('editLimits') : t('giftLimitsCta')}
+            </Button>
+            {hasOverride ? (
+              <Button
+                type="button"
+                variant="secondary"
+                size="sm"
+                onClick={() => void act('clear-limits')}
+                disabled={pending !== null}
+                data-testid={`admin-clear-limits-${did}`}
+              >
+                {pending === 'clear-limits' ? t('clearing') : t('clearGift')}
+              </Button>
+            ) : null}
+            <Button
+              type="button"
+              variant="secondary"
+              size="sm"
+              onClick={() => setPlanOpen((open) => !open)}
+              data-testid={`admin-gift-plan-toggle-${did}`}
+            >
+              {hasGiftPlan ? t('editPlanGift') : t('giftPlanCta')}
+            </Button>
+            {hasGiftPlan ? (
+              <Button
+                type="button"
+                variant="secondary"
+                size="sm"
+                onClick={() => void act('clear-plan')}
+                disabled={pending !== null}
+                data-testid={`admin-clear-plan-${did}`}
+              >
+                {pending === 'clear-plan' ? t('clearing') : t('clearPlan')}
+              </Button>
+            ) : null}
+          </>
         ) : null}
       </div>
-      {hasOverride ? (
+      {isAdminView && hasOverride ? (
         <p className="text-caption text-[var(--color-text-secondary)]" data-testid={`admin-limits-current-${did}`}>
           {t('giftedLimits', {
             listeners: maxListeners ?? DEFAULT_MAX_LISTENERS,
@@ -218,7 +237,7 @@ export function AdminUserActions({
           ) : null}
         </p>
       ) : null}
-      {hasGiftPlan ? (
+      {isAdminView && hasGiftPlan ? (
         <p className="text-caption text-[var(--color-text-secondary)]" data-testid={`admin-plan-current-${did}`}>
           {t('giftedPlan', { plan: PLAN_DISPLAY_NAMES[giftPlan as Plan] })}{' '}
           {giftPlanUntil ? t('untilDate', { date: giftPlanUntil.slice(0, 10) }) : t('noExpiry')}

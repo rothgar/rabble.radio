@@ -18,6 +18,7 @@ export interface Me {
   displayName?: string | null;
   avatarUrl?: string | null;
   isAdmin?: boolean;
+  isModerator?: boolean;
 }
 
 export interface SiteHeaderProps {
@@ -104,6 +105,7 @@ export function SiteHeader({ initialMe }: SiteHeaderProps = {}): ReactElement {
               displayName={me.displayName ?? null}
               avatarUrl={me.avatarUrl ?? null}
               isAdmin={me.isAdmin}
+              isModerator={me.isModerator}
             />
           </>
         ) : (

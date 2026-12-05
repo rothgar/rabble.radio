@@ -35,6 +35,10 @@ export interface AdminUserStatsView {
    * above when the override is below the plan's own baseline. */
   effectiveMaxListeners: number | null;
   effectiveMaxShowMinutes: number | null;
+  /** False when the viewer is a moderator and this row is an admin or
+   * another moderator (issue #459) — hides the kick/ban/unban buttons; the
+   * route enforces the same rule independently. */
+  canAct: boolean;
 }
 
 type SortKey = 'createdAt' | 'hoursHosted' | 'hoursGuested' | 'hoursListened' | 'showsHosted' | 'lastActiveAt';
@@ -66,9 +70,12 @@ function sortValue(u: AdminUserStatsView, key: SortKey): number {
 
 export interface AdminUsersTableProps {
   users: AdminUserStatsView[];
+  /** True for an admin viewer; false for a moderator (issue #459), who sees
+   * no Plan column and no show-limit/plan gifting. Defaults to true. */
+  isAdminView?: boolean;
 }
 
-export function AdminUsersTable({ users }: AdminUsersTableProps): ReactElement {
+export function AdminUsersTable({ users, isAdminView = true }: AdminUsersTableProps): ReactElement {
   const t = useTranslations('AdminUsersTable');
   const [sortKey, setSortKey] = useState<SortKey>('createdAt');
   const [sortDir, setSortDir] = useState<'asc' | 'desc'>('desc');
@@ -98,7 +105,7 @@ export function AdminUsersTable({ users }: AdminUsersTableProps): ReactElement {
           <thead>
             <tr className="border-b border-[var(--color-divider)] text-caption text-[var(--color-text-secondary)]">
               <th className="py-2 pr-2 font-semibold">{t('user')}</th>
-              <th className="py-2 pr-2 font-semibold">{t('plan')}</th>
+              {isAdminView ? <th className="py-2 pr-2 font-semibold">{t('plan')}</th> : null}
               {COLUMNS.map((col) => (
                 <th
                   key={col.key}
@@ -138,9 +145,11 @@ export function AdminUsersTable({ users }: AdminUsersTableProps): ReactElement {
                     ) : null}
                   </div>
                 </td>
-                <td className="py-2 pr-2" data-testid={`admin-user-plan-${u.did}`}>
-                  {planLabel(u.plan, u.planSource)}
-                </td>
+                {isAdminView ? (
+                  <td className="py-2 pr-2" data-testid={`admin-user-plan-${u.did}`}>
+                    {planLabel(u.plan, u.planSource)}
+                  </td>
+                ) : null}
                 <td className="py-2 pr-2">{hours(u.hoursHosted)}</td>
                 <td className="py-2 pr-2">{hours(u.hoursGuested)}</td>
                 <td className="py-2 pr-2">{hours(u.hoursListened)}</td>
@@ -158,6 +167,8 @@ export function AdminUsersTable({ users }: AdminUsersTableProps): ReactElement {
                     effectiveMaxShowMinutes={u.effectiveMaxShowMinutes}
                     giftPlan={u.giftPlan}
                     giftPlanUntil={u.giftPlanUntil}
+                    isAdminView={isAdminView}
+                    canAct={u.canAct}
                   />
                 </td>
               </tr>
@@ -185,9 +196,11 @@ export function AdminUsersTable({ users }: AdminUsersTableProps): ReactElement {
                   ) : null}
                 </div>
                 <span className="break-all text-caption text-[var(--color-text-tertiary)]">{u.did}</span>
-                <span className="text-caption text-[var(--color-text-secondary)]" data-testid={`admin-user-plan-${u.did}`}>
-                  {planLabel(u.plan, u.planSource)}
-                </span>
+                {isAdminView ? (
+                  <span className="text-caption text-[var(--color-text-secondary)]" data-testid={`admin-user-plan-${u.did}`}>
+                    {planLabel(u.plan, u.planSource)}
+                  </span>
+                ) : null}
                 <span className="text-caption text-[var(--color-text-secondary)]">
                   {t('joinedDate', { date: formatUtcDateTime(new Date(u.createdAt)) })}
                 </span>
@@ -230,6 +243,8 @@ export function AdminUsersTable({ users }: AdminUsersTableProps): ReactElement {
                 effectiveMaxShowMinutes={u.effectiveMaxShowMinutes}
                 giftPlan={u.giftPlan}
                 giftPlanUntil={u.giftPlanUntil}
+                isAdminView={isAdminView}
+                canAct={u.canAct}
               />
             </Card>
           </li>

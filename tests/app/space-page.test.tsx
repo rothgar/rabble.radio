@@ -107,6 +107,7 @@ function makeUser(overrides: Partial<PublicUser> = {}): PublicUser {
     displayName: 'Viewer',
     avatarUrl: null,
     isAdmin: false,
+    isModerator: false,
     ...overrides,
   };
 }

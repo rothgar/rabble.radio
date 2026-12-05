@@ -31,6 +31,7 @@ until someone fluent signs off on it.
 | remind me | リマインドする | りまいんどする | Short, button-sized loanword; a literal "知らせてください" reads as a full sentence, too long for a toggle label. |
 | follow | フォローする | ふぉろーする | Same word Bluesky/X already uses; rabble is a Bluesky-integrated app, so this is what the audience already types. |
 | Plus / Pro | Plus / Pro | — | Product/plan names, kept in Latin script and untranslated, the same way the "Rabble" brand name is — not yet shipped in the web app as of this issue, but reserved here so Android/iOS/future billing work doesn't invent a second name. |
+| moderator | モデレーター | もでれーたー | Standard loanword for the role across moderated platforms; reserved here (issue #459) so the Android/iOS follow-up issues don't invent a second name. |
 
 ## Conventions beyond single terms
 

@@ -9,14 +9,17 @@ import { beforeEach, describe, expect, it, vi } from 'vitest';
 
 const mockGetCurrentUser = vi.fn();
 const mockIsAdmin = vi.fn();
+const mockIsModerator = vi.fn();
 
 vi.mock('@/lib/session', () => ({ getCurrentUser: mockGetCurrentUser }));
-vi.mock('@/lib/admin', () => ({ isAdmin: mockIsAdmin }));
+vi.mock('@/lib/admin', () => ({ isAdmin: mockIsAdmin, isModerator: mockIsModerator }));
 
 beforeEach(() => {
   mockGetCurrentUser.mockReset();
   mockIsAdmin.mockReset();
+  mockIsModerator.mockReset();
   mockIsAdmin.mockReturnValue(false);
+  mockIsModerator.mockReturnValue(false);
 });
 
 describe('SiteHeader (server)', () => {
@@ -36,6 +39,7 @@ describe('SiteHeader (server)', () => {
       displayName: 'Host',
       avatarUrl: null,
       isAdmin: false,
+      isModerator: false,
     });
   });
 
@@ -51,6 +55,20 @@ describe('SiteHeader (server)', () => {
     const el = (await SiteHeader()) as ReactElement<{ initialMe: { isAdmin: boolean } }>;
 
     expect(el.props.initialMe.isAdmin).toBe(true);
+  });
+
+  it('seeds isModerator true for a DID in MODERATOR_DIDS (issue #459)', async () => {
+    mockGetCurrentUser.mockResolvedValue({
+      did: 'did:mod',
+      handle: 'mod.test',
+      displayName: null,
+    });
+    mockIsModerator.mockReturnValue(true);
+    const { SiteHeader } = await import('@/components/SiteHeaderServer');
+
+    const el = (await SiteHeader()) as ReactElement<{ initialMe: { isModerator: boolean } }>;
+
+    expect(el.props.initialMe.isModerator).toBe(true);
   });
 
   it('seeds a confirmed anonymous visitor as null, not undefined', async () => {

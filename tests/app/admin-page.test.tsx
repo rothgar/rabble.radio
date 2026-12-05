@@ -13,7 +13,10 @@ const {
   mockGetPlatformStatsTotals,
   mockGetUserStatsForAdmin,
   mockGetLocaleStats,
+  mockListModerationActions,
   mockIsAdmin,
+  mockCanModerate,
+  mockIsProtectedTarget,
   mockIsFeedbackAdmin,
   mockIsReportAdmin,
   mockNotFound,
@@ -27,7 +30,10 @@ const {
   mockGetPlatformStatsTotals: vi.fn(),
   mockGetUserStatsForAdmin: vi.fn(),
   mockGetLocaleStats: vi.fn(),
+  mockListModerationActions: vi.fn(),
   mockIsAdmin: vi.fn(),
+  mockCanModerate: vi.fn(),
+  mockIsProtectedTarget: vi.fn(),
   mockIsFeedbackAdmin: vi.fn(),
   mockIsReportAdmin: vi.fn(),
   mockNotFound: vi.fn(() => {
@@ -45,7 +51,10 @@ vi.mock('@/lib/admin', () => ({
   getPlatformStatsTotals: mockGetPlatformStatsTotals,
   getUserStatsForAdmin: mockGetUserStatsForAdmin,
   getLocaleStats: mockGetLocaleStats,
+  listModerationActions: mockListModerationActions,
   isAdmin: mockIsAdmin,
+  canModerate: mockCanModerate,
+  isProtectedTarget: mockIsProtectedTarget,
   STATS_WINDOWS: ['7d', '30d', 'all'],
 }));
 vi.mock('@/lib/feedback', () => ({ isFeedbackAdmin: mockIsFeedbackAdmin }));
@@ -68,6 +77,13 @@ beforeEach(() => {
   mockGetCurrentUser.mockResolvedValue({ did: 'did:plc:admin', handle: 'admin.test' });
   mockIsFeedbackAdmin.mockReturnValue(true);
   mockIsReportAdmin.mockReturnValue(true);
+  mockIsProtectedTarget.mockReturnValue(false);
+  mockListModerationActions.mockResolvedValue([]);
+  // Most tests below exercise the admin view: canModerate tracks isAdmin by
+  // default so existing `mockIsAdmin.mockReturnValue(...)` calls still gate
+  // the page the same way they did before moderators existed (issue #459).
+  // The moderator-only tests override mockCanModerate directly.
+  mockCanModerate.mockImplementation(() => mockIsAdmin());
   mockGetPlatformOverview.mockResolvedValue({
     totalUsers: 5,
     bannedUsers: 1,
@@ -245,21 +261,102 @@ describe('/admin', () => {
     expect(screen.getByTestId('admin-nav-reports')).toBeTruthy();
   });
 
-  it('hides the Reports link for a platform admin who is not a report admin', async () => {
+  it('still shows Reports to a platform admin who is not a report admin (issue #459: canModerate widens the gate)', async () => {
     mockIsAdmin.mockReturnValue(true);
     mockIsReportAdmin.mockReturnValue(false);
     mockListUsersForAdmin.mockResolvedValue([]);
     render(await AdminPage());
-    expect(screen.queryByTestId('admin-nav-reports')).toBeNull();
+    expect(screen.getByTestId('admin-nav-reports')).toBeTruthy();
     expect(screen.getByTestId('admin-nav-feedback')).toBeTruthy();
   });
 
-  it('renders no admin-nav at all when neither sub-allowlist includes this admin', async () => {
+  it('still shows Reports (but never Feedback) when neither sub-allowlist includes this admin', async () => {
     mockIsAdmin.mockReturnValue(true);
     mockIsFeedbackAdmin.mockReturnValue(false);
     mockIsReportAdmin.mockReturnValue(false);
     mockListUsersForAdmin.mockResolvedValue([]);
     render(await AdminPage());
-    expect(screen.queryByTestId('admin-nav')).toBeNull();
+    expect(screen.queryByTestId('admin-nav-feedback')).toBeNull();
+    expect(screen.getByTestId('admin-nav-reports')).toBeTruthy();
+  });
+
+  describe('moderator view (issue #459)', () => {
+    beforeEach(() => {
+      mockIsAdmin.mockReturnValue(false);
+      mockCanModerate.mockReturnValue(true);
+      mockGetCurrentUser.mockResolvedValue({ did: 'did:plc:mod', handle: 'mod.test' });
+    });
+
+    it('404s someone who is neither an admin nor a moderator', async () => {
+      mockCanModerate.mockReturnValue(false);
+      await expect(AdminPage()).rejects.toThrow('NEXT_NOT_FOUND');
+    });
+
+    it('renders for a moderator', async () => {
+      mockListUsersForAdmin.mockResolvedValue([]);
+      await expect(AdminPage()).resolves.toBeTruthy();
+    });
+
+    it('fetches the user list and moderation log, but no admin-only data', async () => {
+      mockListUsersForAdmin.mockResolvedValue([]);
+      render(await AdminPage());
+      expect(mockListUsersForAdmin).toHaveBeenCalled();
+      expect(mockListModerationActions).toHaveBeenCalled();
+      expect(mockGetPlatformOverview).not.toHaveBeenCalled();
+      expect(mockGetPlatformActivity).not.toHaveBeenCalled();
+      expect(mockGetHostingLeaderboard).not.toHaveBeenCalled();
+      expect(mockGetLocaleStats).not.toHaveBeenCalled();
+    });
+
+    it('shows neither the overview, activity, leaderboards, locale stats nor Feedback', async () => {
+      mockListUsersForAdmin.mockResolvedValue([]);
+      render(await AdminPage());
+      expect(screen.queryByTestId('admin-overview')).toBeNull();
+      expect(screen.queryByTestId('admin-activity-overview')).toBeNull();
+      expect(screen.queryByTestId('admin-locale-stats')).toBeNull();
+      expect(screen.queryByTestId('admin-nav-feedback')).toBeNull();
+      expect(screen.getByTestId('admin-nav-reports')).toBeTruthy();
+    });
+
+    it('shows the user list without the Plan column, and the moderation log', async () => {
+      mockListUsersForAdmin.mockResolvedValue([
+        {
+          did: 'did:plc:a',
+          handle: 'alice.test',
+          displayName: 'Alice',
+          createdAt: new Date('2026-11-01T00:00:00Z'),
+          bannedAt: null,
+          banReason: null,
+          maxListeners: null,
+          maxShowMinutes: null,
+          limitsUntil: null,
+          giftPlan: null,
+          giftPlanUntil: null,
+        },
+      ]);
+      mockListModerationActions.mockResolvedValue([
+        {
+          id: 'm1',
+          actorDid: 'did:plc:mod',
+          actorHandle: 'mod.test',
+          action: 'kick',
+          targetDid: 'did:plc:a',
+          targetHandle: 'alice.test',
+          reason: null,
+          createdAt: new Date('2026-11-20T00:00:00Z'),
+        },
+      ]);
+      render(await AdminPage());
+      expect(screen.queryByTestId('admin-user-plan-did:plc:a')).toBeNull();
+      const log = screen.getByTestId('admin-moderation-log');
+      expect(log.textContent).toContain('mod.test');
+      expect(log.textContent).toContain('alice.test');
+    });
+
+    it('shows an empty state for the moderation log when there are no actions yet', async () => {
+      mockListUsersForAdmin.mockResolvedValue([]);
+      render(await AdminPage());
+      expect(screen.getByTestId('admin-moderation-log-empty')).toBeTruthy();
+    });
   });
 });

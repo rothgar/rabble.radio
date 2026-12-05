@@ -206,23 +206,36 @@ export async function POST(
         claimedUpfront = true;
       }
 
-      const updated = await setSpaceLive(space.id, true);
       const { session: openSession, created } = await startShowSession({
         spaceId: space.id,
         hostDid: user.did,
         tags: space.tags,
       });
       // The authoritative freshness check (issue #541): whatever the hint
-      // above said, a session this call actually created must have a
-      // claimed slot before anyone considers the show live. A created
-      // session whose claim fails is refused outright — isLive and the
-      // session it never should have opened both roll back, the same as
-      // the atproto-publish rollback below.
+      // above said, a session this call actually created must have a claimed
+      // slot before anyone considers the show live. A session this request
+      // opened and could not pay for is deleted outright, and this request
+      // never touches `isLive` at all — the flag is written below, only once
+      // the start is committed to airing. Writing it here and rolling it back
+      // on a refusal was the shape the #541 audit caught: a second,
+      // concurrent "start" whose own claim won marks the Space live for the
+      // show it is airing, and this rollback landing after that write leaves
+      // `isLive` false over an open, audible session — which stops the
+      // duration-cap and listen-limit sweeps, both gated on `isLive`, from
+      // enforcing that show at all.
       if (created && !claimedUpfront) {
-        const claimed = await claimWeeklyShowSlot(user.did, space.id);
+        let claimed: boolean;
+        try {
+          claimed = await claimWeeklyShowSlot(user.did, space.id);
+        } catch (err) {
+          // A failed write is not a claim. Undo the session rather than leave
+          // it open and uncounted for the next "start" to reuse as free air
+          // time, and let the 500 stand, as a failing upfront claim does.
+          if (openSession) await discardShowSession(openSession.id);
+          throw err;
+        }
         if (!claimed) {
           if (openSession) await discardShowSession(openSession.id);
-          await setSpaceLive(space.id, false).catch(() => undefined);
           const usage = await weeklyShowUsage(user.did);
           return jsonError(403, 'weekly_show_limit', weeklyShowLimitMessage(usage), {
             ok: false,
@@ -232,6 +245,8 @@ export async function POST(
           });
         }
       }
+
+      const updated = await setSpaceLive(space.id, true);
 
       // Duration cap (issue #476): when this host's show is capped, tell
       // the client when it will end so it can count down and end the show

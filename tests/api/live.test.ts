@@ -494,7 +494,7 @@ describe('POST /api/spaces/[id]/live', () => {
     expect(mockPublishLiveStatus).not.toHaveBeenCalled();
   });
 
-  it('start: refuses with 403 weekly_show_limit, and rolls back isLive and the session, when a concurrent "end" raced the open-session hint (issue #541)', async () => {
+  it('start: refuses with 403 weekly_show_limit and deletes the session it opened, without ever writing isLive, when a concurrent "end" raced the open-session hint (issue #541)', async () => {
     mockGetCurrentUser.mockResolvedValueOnce({
       did: 'did:plc:host123',
       handle: 'alice.bsky.social',
@@ -528,8 +528,78 @@ describe('POST /api/spaces/[id]/live', () => {
     expect(body.error).toBe('weekly_show_limit');
     expect(mockClaimWeeklyShowSlot).toHaveBeenCalledTimes(1);
     expect(mockDiscardShowSession).toHaveBeenCalledWith('sess-fresh');
-    expect(mockSetSpaceLive).toHaveBeenNthCalledWith(1, 'sp1', true);
-    expect(mockSetSpaceLive).toHaveBeenNthCalledWith(2, 'sp1', false);
+    expect(mockPublishLiveStatus).not.toHaveBeenCalled();
+  });
+
+  // The #541 audit's blocking finding: the refused start used to set isLive
+  // before opening its session and clear it again on the refusal. A second,
+  // concurrent "start" whose own claim had won marks the Space live for the
+  // show it is airing, and this clear landing after that write left isLive
+  // false over an open, audible session — out of reach of the duration-cap
+  // and listen-limit sweeps, both gated on isLive. A refused start now owns
+  // no write to that flag at all, so whatever the other request decided
+  // stands.
+  it('start: a start refused by the weekly cap writes no live flag in either direction, so a concurrent start that won its claim keeps the Space on air (issue #541 audit)', async () => {
+    mockGetCurrentUser.mockResolvedValueOnce({
+      did: 'did:plc:host123',
+      handle: 'alice.bsky.social',
+    });
+    mockResolveSpaceForUser.mockResolvedValueOnce({
+      space: makeSpace({ isLive: false }),
+      isHost: true,
+    });
+    // The other start in flight: it claimed the last slot and its session is
+    // the one now airing.
+    mockGetOpenSession
+      .mockResolvedValueOnce({ id: 'stale', startedAt: new Date() })
+      .mockResolvedValueOnce({ id: 'sess-winner', startedAt: new Date() });
+    vi.mocked(startShowSession).mockResolvedValueOnce({
+      session: { id: 'sess-fresh', startedAt: new Date('2026-12-04T00:00:00Z') } as never,
+      created: true,
+    });
+    mockClaimWeeklyShowSlot.mockResolvedValueOnce(false);
+    mockWeeklyShowUsage.mockResolvedValueOnce({
+      limit: 1,
+      used: 1,
+      resetsAt: '2026-12-05T00:00:00.000Z',
+    });
+
+    const { POST } = await import('@/app/api/spaces/[id]/live/route');
+    const res = await POST(makeRequest({ action: 'start' }), {
+      params: Promise.resolve({ id: 'sp1' }),
+    });
+    expect(res.status).toBe(403);
+    expect(await res.json()).toMatchObject({ error: 'weekly_show_limit' });
+    expect(mockDiscardShowSession).toHaveBeenCalledWith('sess-fresh');
+    expect(mockSetSpaceLive).not.toHaveBeenCalledWith('sp1', true);
+    expect(mockSetSpaceLive).not.toHaveBeenCalledWith('sp1', false);
+    expect(mockSetSpaceLive).not.toHaveBeenCalled();
+  });
+
+  it('start: deletes the session it opened when the weekly-slot claim itself fails, rather than leaving it open and uncounted (issue #541)', async () => {
+    mockGetCurrentUser.mockResolvedValueOnce({
+      did: 'did:plc:host123',
+      handle: 'alice.bsky.social',
+    });
+    mockResolveSpaceForUser.mockResolvedValueOnce({
+      space: makeSpace({ isLive: false }),
+      isHost: true,
+    });
+    mockGetOpenSession.mockResolvedValueOnce({ id: 'stale', startedAt: new Date() });
+    vi.mocked(startShowSession).mockResolvedValueOnce({
+      session: { id: 'sess-fresh', startedAt: new Date('2026-12-04T00:00:00Z') } as never,
+      created: true,
+    });
+    mockClaimWeeklyShowSlot.mockRejectedValueOnce(new Error('D1 transient failure'));
+
+    const { POST } = await import('@/app/api/spaces/[id]/live/route');
+    const res = await POST(makeRequest({ action: 'start' }), {
+      params: Promise.resolve({ id: 'sp1' }),
+    });
+    expect(res.status).toBe(500);
+    expect(await res.json()).toMatchObject({ ok: false, error: 'live_failed' });
+    expect(mockDiscardShowSession).toHaveBeenCalledWith('sess-fresh');
+    expect(mockSetSpaceLive).not.toHaveBeenCalled();
     expect(mockPublishLiveStatus).not.toHaveBeenCalled();
   });
 

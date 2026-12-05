@@ -13,6 +13,8 @@ const {
   mockRecordLeave,
   mockEndLiveShow,
   mockQueryRaw,
+  mockModerationActionCreate,
+  mockModerationActionFindMany,
 } = vi.hoisted(() => ({
   mockCount: vi.fn(),
   mockFindMany: vi.fn(),
@@ -24,6 +26,8 @@ const {
   mockRecordLeave: vi.fn(),
   mockEndLiveShow: vi.fn(),
   mockQueryRaw: vi.fn(),
+  mockModerationActionCreate: vi.fn(),
+  mockModerationActionFindMany: vi.fn(),
 }));
 
 vi.mock('@/lib/db', () => ({
@@ -32,6 +36,7 @@ vi.mock('@/lib/db', () => ({
     space: { count: mockCount, findMany: mockSpaceFindMany },
     showSession: { count: mockCount },
     showParticipation: { findMany: mockParticipationFindMany },
+    moderationAction: { create: mockModerationActionCreate, findMany: mockModerationActionFindMany },
     $queryRaw: mockQueryRaw,
   },
   toSqliteIso: (d: Date) => d.toISOString().replace('Z', '+00:00'),
@@ -61,11 +66,14 @@ import {
   getUserStatsForAdmin,
   isAdmin,
   kickFromPlatform,
+  listModerationActions,
   listUsersForAdmin,
   setGiftPlan,
   setShowLimits,
   unbanUser,
 } from '@/lib/admin';
+
+const ACTOR = { did: 'did:plc:mod', handle: 'mod.test' };
 
 function userRow(overrides: Record<string, unknown> = {}) {
   return {
@@ -87,6 +95,7 @@ function userRow(overrides: Record<string, unknown> = {}) {
 beforeEach(() => {
   vi.clearAllMocks();
   mockSpaceFindMany.mockResolvedValue([]);
+  mockModerationActionCreate.mockResolvedValue({});
 });
 
 describe('isAdmin', () => {
@@ -136,12 +145,12 @@ describe('listUsersForAdmin', () => {
 
 describe('banUser', () => {
   it('sets bannedAt/banReason and kicks the user from any active rooms', async () => {
-    mockFindUnique.mockResolvedValueOnce({ did: 'did:plc:a' });
+    mockFindUnique.mockResolvedValueOnce({ did: 'did:plc:a', handle: 'alice.test' });
     mockUpdate.mockResolvedValueOnce(userRow({ bannedAt: new Date('2026-11-19T00:00:00Z'), banReason: 'spam' }));
     mockParticipationFindMany.mockResolvedValueOnce([{ spaceId: 'sp1' }]);
     mockRemoveParticipant.mockResolvedValueOnce(true);
 
-    const out = await banUser('did:plc:a', ' spam ');
+    const out = await banUser('did:plc:a', ' spam ', ACTOR);
 
     expect(mockUpdate).toHaveBeenCalledWith(
       expect.objectContaining({
@@ -154,34 +163,74 @@ describe('banUser', () => {
     expect(out.banReason).toBe('spam');
   });
 
-  it('rejects an empty did', async () => {
-    await expect(banUser('', null)).rejects.toBeInstanceOf(AdminActionError);
-    expect(mockUpdate).not.toHaveBeenCalled();
+  it('records one ban row before applying the ban, not also the kick it performs internally (issue #459)', async () => {
+    mockFindUnique.mockResolvedValueOnce({ did: 'did:plc:a', handle: 'alice.test' });
+    mockUpdate.mockResolvedValueOnce(userRow());
+    mockParticipationFindMany.mockResolvedValueOnce([{ spaceId: 'sp1' }]);
+    mockRemoveParticipant.mockResolvedValueOnce(true);
+
+    await banUser('did:plc:a', ' spam ', ACTOR);
+
+    expect(mockModerationActionCreate).toHaveBeenCalledTimes(1);
+    expect(mockModerationActionCreate).toHaveBeenCalledWith({
+      data: {
+        actorDid: ACTOR.did,
+        actorHandle: ACTOR.handle,
+        action: 'ban',
+        targetDid: 'did:plc:a',
+        targetHandle: 'alice.test',
+        reason: 'spam',
+      },
+    });
+    // Written before the update that applies the ban (D1 has no real
+    // transactions): an audit row for an action that then fails is safer
+    // than a successful action nothing recorded.
+    const createOrder = mockModerationActionCreate.mock.invocationCallOrder[0];
+    const updateOrder = mockUpdate.mock.invocationCallOrder[0];
+    expect(createOrder).toBeLessThan(updateOrder);
   });
 
-  it('throws user_not_found for an unknown did', async () => {
-    mockFindUnique.mockResolvedValueOnce(null);
-    await expect(banUser('did:plc:ghost', null)).rejects.toThrow('user_not_found');
+  it('rejects an empty did', async () => {
+    await expect(banUser('', null, ACTOR)).rejects.toBeInstanceOf(AdminActionError);
     expect(mockUpdate).not.toHaveBeenCalled();
+    expect(mockModerationActionCreate).not.toHaveBeenCalled();
+  });
+
+  it('throws user_not_found for an unknown did, recording nothing', async () => {
+    mockFindUnique.mockResolvedValueOnce(null);
+    await expect(banUser('did:plc:ghost', null, ACTOR)).rejects.toThrow('user_not_found');
+    expect(mockUpdate).not.toHaveBeenCalled();
+    expect(mockModerationActionCreate).not.toHaveBeenCalled();
   });
 });
 
 describe('unbanUser', () => {
   it('clears bannedAt and banReason', async () => {
-    mockFindUnique.mockResolvedValueOnce({ did: 'did:plc:a' });
+    mockFindUnique.mockResolvedValueOnce({ did: 'did:plc:a', handle: 'alice.test' });
     mockUpdate.mockResolvedValueOnce(userRow());
-    await unbanUser('did:plc:a');
+    await unbanUser('did:plc:a', ACTOR);
     expect(mockUpdate).toHaveBeenCalledWith(
       expect.objectContaining({
         where: { did: 'did:plc:a' },
         data: { bannedAt: null, banReason: null },
       })
     );
+    expect(mockModerationActionCreate).toHaveBeenCalledWith({
+      data: {
+        actorDid: ACTOR.did,
+        actorHandle: ACTOR.handle,
+        action: 'unban',
+        targetDid: 'did:plc:a',
+        targetHandle: 'alice.test',
+        reason: null,
+      },
+    });
   });
 
   it('throws user_not_found for an unknown did', async () => {
     mockFindUnique.mockResolvedValueOnce(null);
-    await expect(unbanUser('did:plc:ghost')).rejects.toThrow('user_not_found');
+    await expect(unbanUser('did:plc:ghost', ACTOR)).rejects.toThrow('user_not_found');
+    expect(mockModerationActionCreate).not.toHaveBeenCalled();
   });
 });
 
@@ -300,16 +349,32 @@ describe('kickFromPlatform', () => {
   it('removes the identity from every room it currently holds presence in', async () => {
     mockParticipationFindMany.mockResolvedValueOnce([{ spaceId: 'sp1' }, { spaceId: 'sp2' }]);
     mockRemoveParticipant.mockResolvedValueOnce(true).mockResolvedValueOnce(false);
-    const kicked = await kickFromPlatform('did:plc:a');
+    const kicked = await kickFromPlatform('did:plc:a', ACTOR);
     expect(kicked).toBe(1);
     expect(mockRemoveParticipant).toHaveBeenCalledWith('space-sp1', 'did:plc:a');
     expect(mockRemoveParticipant).toHaveBeenCalledWith('space-sp2', 'did:plc:a');
     expect(mockRecordLeave).toHaveBeenCalledTimes(2);
   });
 
+  it('records a kick row, naming the actor and target', async () => {
+    mockFindUnique.mockResolvedValueOnce({ handle: 'alice.test' });
+    mockParticipationFindMany.mockResolvedValueOnce([]);
+    await kickFromPlatform('did:plc:a', ACTOR);
+    expect(mockModerationActionCreate).toHaveBeenCalledWith({
+      data: {
+        actorDid: ACTOR.did,
+        actorHandle: ACTOR.handle,
+        action: 'kick',
+        targetDid: 'did:plc:a',
+        targetHandle: 'alice.test',
+        reason: null,
+      },
+    });
+  });
+
   it('is a no-op when the user holds no active presence', async () => {
     mockParticipationFindMany.mockResolvedValueOnce([]);
-    expect(await kickFromPlatform('did:plc:a')).toBe(0);
+    expect(await kickFromPlatform('did:plc:a', ACTOR)).toBe(0);
     expect(mockRemoveParticipant).not.toHaveBeenCalled();
   });
 
@@ -317,7 +382,7 @@ describe('kickFromPlatform', () => {
     mockParticipationFindMany.mockResolvedValueOnce([]);
     mockSpaceFindMany.mockResolvedValueOnce([{ id: 'sp1' }, { id: 'sp2' }]);
     mockEndLiveShow.mockResolvedValue({ space: {}, atproto: { ok: true } });
-    await kickFromPlatform('did:plc:host');
+    await kickFromPlatform('did:plc:host', ACTOR);
     expect(mockSpaceFindMany).toHaveBeenCalledWith({
       where: { hostId: 'did:plc:host', isLive: true },
       select: { id: true },
@@ -333,8 +398,45 @@ describe('kickFromPlatform', () => {
       space: {},
       atproto: { ok: true },
     });
-    await expect(kickFromPlatform('did:plc:host')).resolves.toBeDefined();
+    await expect(kickFromPlatform('did:plc:host', ACTOR)).resolves.toBeDefined();
     expect(mockEndLiveShow).toHaveBeenCalledTimes(2);
+  });
+});
+
+describe('listModerationActions', () => {
+  it('returns newest first and clamps the limit', async () => {
+    mockModerationActionFindMany.mockResolvedValueOnce([]);
+    await listModerationActions(10000);
+    expect(mockModerationActionFindMany).toHaveBeenCalledWith({
+      orderBy: { createdAt: 'desc' },
+      take: 500,
+    });
+  });
+});
+
+describe('moderator predicates (issue #459)', () => {
+  it('isModerator matches DIDs from MODERATOR_DIDS, never handles', async () => {
+    const { isModerator } = await import('@/lib/admin');
+    const env = { MODERATOR_DIDS: 'DID:plc:Mod, @justin.test' };
+    expect(isModerator({ did: 'did:plc:mod', handle: 'x' }, env)).toBe(true);
+    expect(isModerator({ did: 'did:plc:other', handle: 'justin.test' }, env)).toBe(false);
+    expect(isModerator(null, env)).toBe(false);
+  });
+
+  it('canModerate is true for an admin or a moderator, false for neither', async () => {
+    const { canModerate } = await import('@/lib/admin');
+    const env = { ADMIN_DIDS: 'did:plc:admin', MODERATOR_DIDS: 'did:plc:mod' };
+    expect(canModerate({ did: 'did:plc:admin', handle: 'x' }, env)).toBe(true);
+    expect(canModerate({ did: 'did:plc:mod', handle: 'x' }, env)).toBe(true);
+    expect(canModerate({ did: 'did:plc:other', handle: 'x' }, env)).toBe(false);
+  });
+
+  it('isProtectedTarget matches a DID in either allowlist', async () => {
+    const { isProtectedTarget } = await import('@/lib/admin');
+    const env = { ADMIN_DIDS: 'did:plc:admin', MODERATOR_DIDS: 'did:plc:mod' };
+    expect(isProtectedTarget('did:plc:admin', env)).toBe(true);
+    expect(isProtectedTarget('did:plc:mod', env)).toBe(true);
+    expect(isProtectedTarget('did:plc:listener', env)).toBe(false);
   });
 });
 

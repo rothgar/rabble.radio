@@ -19,7 +19,7 @@
 import { NextResponse, type NextRequest } from 'next/server';
 import { prisma } from '@/lib/db';
 import { getSession, renewSessionIfStale } from '@/lib/session';
-import { isAdmin } from '@/lib/admin';
+import { isAdmin, isModerator } from '@/lib/admin';
 import { getOrCreateFollowingFeedToken } from '@/lib/feed-token';
 import { getAllFollowedHostDids } from '@/lib/host-follows';
 import { getPublishedEpisodesForFollowedHosts } from '@/lib/recording';
@@ -90,6 +90,7 @@ export async function GET(request: NextRequest): Promise<NextResponse<MeResponse
     displayName: user.displayName,
     avatarUrl: user.avatarUrl,
     isAdmin: isAdmin(user),
+    isModerator: isModerator(user),
     followingFeedUrl: `${origin}/podcast/following/${encodeURIComponent(followingFeedToken)}/feed.xml`,
     episodes,
     hostEligibility: {

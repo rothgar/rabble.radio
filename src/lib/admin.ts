@@ -810,10 +810,14 @@ export async function kickFromPlatform(did: string, actor: ModerationActor): Pro
 
 export async function banUser(did: string, reason: string | null, actor: ModerationActor): Promise<AdminUserRow> {
   if (!did) throw new AdminActionError('did is required.');
-  const existing = await prisma.user.findUnique({ where: { did }, select: { did: true, handle: true } });
+  const existing = await prisma.user.findUnique({ where: { did }, select: { did: true, handle: true, bannedAt: true } });
   if (!existing) throw new AdminActionError('user_not_found');
   const normalizedReason = clampReason(reason);
-  await recordModerationAction(actor, 'ban', existing, normalizedReason);
+  // A ban of an already-banned account changes nothing, so it writes no row,
+  // or a moderator repeating it floods the log without bound (issue #653).
+  if (!existing.bannedAt) {
+    await recordModerationAction(actor, 'ban', existing, normalizedReason);
+  }
   const row = await prisma.user.update({
     where: { did },
     data: { bannedAt: new Date(), banReason: normalizedReason },
@@ -825,9 +829,13 @@ export async function banUser(did: string, reason: string | null, actor: Moderat
 
 export async function unbanUser(did: string, actor: ModerationActor): Promise<AdminUserRow> {
   if (!did) throw new AdminActionError('did is required.');
-  const existing = await prisma.user.findUnique({ where: { did }, select: { did: true, handle: true } });
+  const existing = await prisma.user.findUnique({ where: { did }, select: { did: true, handle: true, bannedAt: true } });
   if (!existing) throw new AdminActionError('user_not_found');
-  await recordModerationAction(actor, 'unban', existing);
+  // Symmetric with banUser: an unban of an account that isn't banned writes
+  // no row (issue #653).
+  if (existing.bannedAt) {
+    await recordModerationAction(actor, 'unban', existing);
+  }
   return prisma.user.update({
     where: { did },
     data: { bannedAt: null, banReason: null },

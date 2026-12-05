@@ -304,11 +304,39 @@ describe('banUser', () => {
       expect(reason.length).toBeLessThanOrEqual(REPORT_REASON_MAX);
     }
   });
+
+  it('writes no further row when the user is already banned (issue #653)', async () => {
+    const bannedAt = new Date('2026-12-01T00:00:00Z');
+    mockFindUnique
+      .mockResolvedValueOnce({ did: 'did:plc:a', handle: 'alice.test', bannedAt: null })
+      .mockResolvedValueOnce({ did: 'did:plc:a', handle: 'alice.test', bannedAt });
+    mockUpdate
+      .mockResolvedValueOnce(userRow({ bannedAt }))
+      .mockResolvedValueOnce(userRow({ bannedAt }));
+    mockParticipationFindMany.mockResolvedValueOnce([]).mockResolvedValueOnce([]);
+
+    await banUser('did:plc:a', 'spam', ACTOR);
+    expect(mockModerationActionCreate).toHaveBeenCalledTimes(1);
+
+    await banUser('did:plc:a', 'spam', ACTOR);
+    expect(mockModerationActionCreate).toHaveBeenCalledTimes(1);
+  });
 });
 
 describe('unbanUser', () => {
+  it('writes no row when the user is not banned (issue #653)', async () => {
+    mockFindUnique.mockResolvedValueOnce({ did: 'did:plc:a', handle: 'alice.test', bannedAt: null });
+    mockUpdate.mockResolvedValueOnce(userRow());
+    await unbanUser('did:plc:a', ACTOR);
+    expect(mockModerationActionCreate).not.toHaveBeenCalled();
+  });
+
   it('clears bannedAt and banReason', async () => {
-    mockFindUnique.mockResolvedValueOnce({ did: 'did:plc:a', handle: 'alice.test' });
+    mockFindUnique.mockResolvedValueOnce({
+      did: 'did:plc:a',
+      handle: 'alice.test',
+      bannedAt: new Date('2026-11-19T00:00:00Z'),
+    });
     mockUpdate.mockResolvedValueOnce(userRow());
     await unbanUser('did:plc:a', ACTOR);
     expect(mockUpdate).toHaveBeenCalledWith(

@@ -21,10 +21,12 @@ android {
         applicationId = "radio.rabble.android"
         minSdk = 26
         targetSdk = 37
-        // Play refuses an upload whose versionCode it has already seen, so the
-        // release job overrides both per run (scripts/lib/android-version.mjs
-        // derives a monotonic default; see deploy-production.yml); a plain
-        // ./gradlew build keeps the fixed default below.
+        // Play refuses an upload whose versionCode it has already seen, so
+        // every deploy workflow overrides both per run (versionCode from
+        // scripts/lib/android-version.mjs, versionName from
+        // scripts/lib/release-version.mjs; see deploy.yml and
+        // deploy-production.yml); a plain ./gradlew build keeps the fixed
+        // default below.
         versionCode = (project.findProperty("androidVersionCode") as String?)?.toIntOrNull() ?: 1
         versionName = (project.findProperty("androidVersionName") as String?) ?: "0.1.0"
 

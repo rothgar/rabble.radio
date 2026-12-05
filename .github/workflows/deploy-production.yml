@@ -1,9 +1,11 @@
 # Deploy rabble.radio (production): the web app and API to the rabble-prod
 # Worker, the Android APK built against rabble.radio to the production
-# bucket, and a signed Play Store .aab as a build artifact. Runs when a `v*`
-# tag is pushed, or by hand (Actions, Run workflow). Pushes to main never
-# reach production; they deploy rabble.rodeo through deploy.yml. Setup and
-# secrets: docs/DEPLOY.md, "Production".
+# bucket, a signed Play Store .aab as a build artifact, and an iOS
+# TestFlight upload at the tag's own version — the build to promote to the
+# App Store. Runs when a `v*` tag is pushed, or by hand (Actions, Run
+# workflow). Pushes to main never reach production; they deploy
+# rabble.rodeo through deploy.yml and deploy-ios.yml. Setup and secrets:
+# docs/DEPLOY.md, "Production".
 name: Deploy production
 
 on:
@@ -21,6 +23,10 @@ on:
         default: true
       android_release:
         description: Build a signed Play Store .aab against rabble.radio
+        type: boolean
+        default: true
+      ios:
+        description: Archive and upload the iOS app to TestFlight
         type: boolean
         default: true
 
@@ -92,6 +98,11 @@ jobs:
       GOOGLE_SERVICES_JSON: ${{ secrets.GOOGLE_SERVICES_JSON }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version: 22
+          cache: pnpm
       - uses: actions/setup-java@d1374f8ac74474200d16ef8ecee22c7ae7a51880 # v6.3.0
         with:
           distribution: temurin
@@ -109,19 +120,24 @@ jobs:
       - name: Install the Firebase config
         if: env.GOOGLE_SERVICES_JSON != ''
         run: printf '%s' "$GOOGLE_SERVICES_JSON" > android/app/google-services.json
+      - name: Pick the version (this tag's version; versionCode from the run number)
+        id: version
+        env:
+          ANDROID_VERSION_CODE_BASE: ${{ vars.ANDROID_VERSION_CODE_BASE }}
+        run: |
+          echo "code=$(node scripts/lib/android-version.mjs)" >> "$GITHUB_OUTPUT"
+          echo "name=$(node scripts/lib/release-version.mjs)" >> "$GITHUB_OUTPUT"
       - name: Build against rabble.radio
         working-directory: android
-        run: ./gradlew --no-daemon assembleDebug -PrabbleBaseUrl=https://rabble.radio
+        run: >-
+          ./gradlew --no-daemon assembleDebug -PrabbleBaseUrl=https://rabble.radio
+          -PandroidVersionCode=${{ steps.version.outputs.code }}
+          -PandroidVersionName=${{ steps.version.outputs.name }}
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: rabble-android-production-${{ github.sha }}
           path: android/app/build/outputs/apk/debug/app-debug.apk
           if-no-files-found: error
-      - uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
-      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
-        with:
-          node-version: 22
-          cache: pnpm
       - run: pnpm install --frozen-lockfile
       - name: Publish to rabble.radio/downloads/rabble-android.apk
         run: |
@@ -169,11 +185,10 @@ jobs:
           ANDROID_VERSION_CODE_BASE: ${{ vars.ANDROID_VERSION_CODE_BASE }}
         run: |
           echo "code=$(node scripts/lib/android-version.mjs)" >> "$GITHUB_OUTPUT"
-          # versionName is the release tag (this run's on a tag push, else the
-          # newest v* on the remote), so Settings > Apps shows e.g. 0.2.3 (1001).
-          if [ "$GITHUB_REF_TYPE" = tag ]; then name=$GITHUB_REF_NAME; else
-            name=$(git ls-remote --tags origin 'v*' | sed 's,.*refs/tags/,,' | grep -v '\^{}' | sort -V | tail -1); fi
-          echo "name=${name#v}" >> "$GITHUB_OUTPUT"
+          # versionName is the tag's own version on a tag push, else the next
+          # patch after the newest one (scripts/lib/release-version.mjs), so
+          # Settings > Apps shows e.g. 0.2.3 (1001).
+          echo "name=$(node scripts/lib/release-version.mjs)" >> "$GITHUB_OUTPUT"
       - name: Install the Firebase config
         if: env.GOOGLE_SERVICES_JSON != ''
         run: printf '%s' "$GOOGLE_SERVICES_JSON" > android/app/google-services.json
@@ -207,6 +222,59 @@ jobs:
       - name: Remove the keystore
         if: always() && env.KEYSTORE_B64 != ''
         run: rm -f "$RUNNER_TEMP/release.keystore"
+
+  ios:
+    name: iOS (TestFlight)
+    # Off until the IOS_TESTFLIGHT repository variable is "true" and the App
+    # Store Connect secrets exist; see docs/DEPLOY.md. The version is the tag
+    # itself (release-version.mjs falls back to the next patch on a manual
+    # run off a branch, matching deploy-ios.yml).
+    if: (github.event_name == 'push' || inputs.ios) && vars.IOS_TESTFLIGHT == 'true'
+    runs-on: ${{ vars.IOS_RUNNER || 'xcode-27' }}
+    env:
+      GOOGLE_SERVICES_PLIST: ${{ secrets.GOOGLE_SERVICES_PLIST }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - name: Pick the marketing version (this tag's version)
+        id: version
+        run: echo "marketing=$(node scripts/lib/release-version.mjs)" >> "$GITHUB_OUTPUT"
+      - name: Pick the newest Xcode on a GitHub-hosted runner
+        if: vars.IOS_RUNNER == ''
+        run: |
+          latest=$(ls -d /Applications/Xcode_*.app | sort -V | tail -1)
+          sudo xcode-select -s "$latest"
+          xcodebuild -version
+      - name: Install the App Store Connect key
+        env:
+          ASC_PRIVATE_KEY: ${{ secrets.ASC_PRIVATE_KEY }}
+        run: |
+          umask 077
+          printf '%s\n' "$ASC_PRIVATE_KEY" > "$RUNNER_TEMP/AuthKey.p8"
+      - name: Install the Firebase config
+        if: env.GOOGLE_SERVICES_PLIST != ''
+        run: printf '%s' "$GOOGLE_SERVICES_PLIST" > ios/Rabble/GoogleService-Info.plist
+      - name: Archive and upload
+        working-directory: ios
+        env:
+          RABBLE_CI: "1"
+          ASC_ENV_FILE: /dev/null
+          ASC_KEY_ID: ${{ secrets.ASC_KEY_ID }}
+          ASC_ISSUER_ID: ${{ secrets.ASC_ISSUER_ID }}
+          ASC_KEY_PATH: ${{ runner.temp }}/AuthKey.p8
+          IOS_SIGNING_CERT_P12: ${{ secrets.IOS_SIGNING_CERT_P12 }}
+          IOS_SIGNING_CERT_PASSWORD: ${{ secrets.IOS_SIGNING_CERT_PASSWORD }}
+          MARKETING_VERSION: ${{ steps.version.outputs.marketing }}
+        run: scripts/testflight.sh
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        if: always()
+        with:
+          name: rabble-ios-archive-production-${{ github.sha }}
+          path: ios/build/testflight/archive.xcresult
+          if-no-files-found: warn
+          retention-days: 3
+      - name: Remove the key
+        if: always()
+        run: rm -f "$RUNNER_TEMP/AuthKey.p8"
 
   qa:
     name: Live-site checks (rabble.radio)

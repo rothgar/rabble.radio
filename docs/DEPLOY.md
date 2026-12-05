@@ -23,8 +23,8 @@ parts whose files changed:
 | Part | Runs when | What it does |
 |------|-----------|--------------|
 | Web and API | anything outside `android/`, `ios/`, docs and agent config changed | typecheck, lint, test; `wrangler d1 migrations apply rabble-dev --remote`; `pnpm cf:deploy` (OpenNext build and `wrangler deploy` of the `rabble-dev` Worker); `GET https://rabble.rodeo/api/health` must answer |
-| Android | `android/**` changed | `./gradlew assembleDebug`, keeps the APK as a run artifact, uploads it to R2 `builds/rabble-android.apk`, served at https://rabble.rodeo/downloads/rabble-android.apk |
-| iOS (`deploy-ios.yml`) | `ios/**` changed and the `IOS_TESTFLIGHT` variable is `true` | `ios/scripts/testflight.sh`: archive, cloud-sign with the App Store Connect key, upload to TestFlight |
+| Android | `android/**` changed | `./gradlew assembleDebug -PandroidVersionCode=<n> -PandroidVersionName=<v>` (same `<n>` as the Play release; `<v>` the next patch after the newest `v*` tag, `scripts/lib/release-version.mjs`, so an installed build upgrades in place and never claims a released version), keeps the APK as a run artifact, uploads it to R2 `builds/rabble-android.apk`, served at https://rabble.rodeo/downloads/rabble-android.apk |
+| iOS (`deploy-ios.yml`) | `ios/**` changed and the `IOS_TESTFLIGHT` variable is `true` | `ios/scripts/testflight.sh` with `MARKETING_VERSION` the next patch after the newest `v*` tag: archive, cloud-sign with the App Store Connect key, upload to TestFlight |
 | Live-site checks | after a web deploy | `scripts/qa-live.mjs` against rabble.rodeo; a failure opens or updates the "QA: live-site checks failing after deploy" issue (`bug`, `qa`) and fails the run |
 
 A change to the workflow file itself runs both web and Android. Actions, Run
@@ -67,7 +67,7 @@ Repository variables:
 
 | Variable | Meaning |
 |----------|---------|
-| `IOS_TESTFLIGHT` | `true` turns the iOS job on. Leave unset until the three ASC secrets exist. |
+| `IOS_TESTFLIGHT` | `true` turns the iOS job on, in both `deploy-ios.yml` and `deploy-production.yml`. Leave unset until the three ASC secrets exist. |
 | `IOS_RUNNER` | Runner label for the iOS jobs. Unset means `xcode-27`, GitHub's hosted Xcode 27 image (`macos-latest` still ships Xcode 26, and from April 2027 App Store Connect refuses builds made with an SDK older than iOS 27, ITMS-90725). Set it to `self-hosted` after registering the Mac mini as a runner to build with its Xcode and its warm SPM cache. |
 | `GOOGLE_PLAY_PACKAGE_NAME` | Play application id for the upload. Unset means `radio.rabble.android`, the app's own `applicationId`. |
 | `GOOGLE_PLAY_TRACK` | Play testing track the `.aab` is released to. Unset means `internal` — a personal Play Console account needs a 12-tester closed (internal or closed) track run before open testing unlocks (`#97`'s triage comment); move it to `closed`/`open` once that's cleared. |
@@ -115,7 +115,9 @@ gh variable set IOS_TESTFLIGHT --body true
   pick up the job with `RABBLE_CI=1`, which uses a temporary keychain rather
   than the login keychain.
 - iOS build numbers are UTC timestamps, so every upload is newer than the
-  last; the marketing version comes from `ios/project.yml`.
+  last; the marketing version is `MARKETING_VERSION`, passed by each deploy
+  workflow (`scripts/lib/release-version.mjs`) — `ios/project.yml`'s
+  `0.1.0` is only what a plain local archive falls back to.
 
 ## Monitoring and dashboards
 
@@ -187,21 +189,28 @@ check is green on the head commit (`docs/discobox.md`).
 origin v0.1.0`) or from Actions, Run workflow. It runs the same checks as the
 development deploy, applies migrations to `rabble-prod`, deploys the
 `rabble-prod` Worker, builds the Android APK against `https://rabble.radio`
-and uploads it to the production bucket (served at
+with the tag's own version (`-PandroidVersionCode`/`-PandroidVersionName`,
+same helpers as the development deploy and the `.aab` below) and uploads it
+to the production bucket (served at
 https://rabble.radio/downloads/rabble-android.apk), then runs
 `scripts/qa-live.mjs --base https://rabble.radio`; a failure opens or
-updates the "QA: production checks failing after deploy" issue. iOS is not
-part of it: TestFlight builds come from the development deploy and already
-point at rabble.radio (`RABBLE_BASE_URL` in `ios/project.yml`).
+updates the "QA: production checks failing after deploy" issue. Its `ios`
+job (`IOS_TESTFLIGHT`, same as the development deploy) archives and uploads
+to TestFlight too, already pointed at rabble.radio (`RABBLE_BASE_URL` in
+`ios/project.yml`) — this is the build to promote to the App Store, since
+`MARKETING_VERSION` is the tag's own version rather than the development
+deploy's next patch.
 
 The same run's `android-release` job builds a signed `.aab` against
-`https://rabble.radio` with `./gradlew bundleRelease -PandroidVersionCode=<n>`
-(`<n>` from `scripts/lib/android-version.mjs`: the workflow run number times
-100 plus the run attempt, so a later run or a retry always outranks an
-earlier one — Play refuses a repeat `versionCode` and warns when one jumps
-far above the last; if a workflow rename ever resets GitHub's run number, set
-the `ANDROID_VERSION_CODE_BASE` repository variable above the last accepted
-code; `versionName` is the release tag, so Settings → Apps shows `0.2.3 (1001)`) and keeps it as the `rabble-android-release-<sha>` run
+`https://rabble.radio` with `./gradlew bundleRelease -PandroidVersionCode=<n>
+-PandroidVersionName=<v>` (`<n>` from `scripts/lib/android-version.mjs`: the
+workflow run number times 100 plus the run attempt, so a later run or a
+retry always outranks an earlier one — Play refuses a repeat `versionCode`
+and warns when one jumps far above the last; if a workflow rename ever
+resets GitHub's run number, set the `ANDROID_VERSION_CODE_BASE` repository
+variable above the last accepted code; `<v>` is the tag's own version, same
+as the iOS job, from `scripts/lib/release-version.mjs`, so Settings → Apps
+shows `0.2.3 (1001)`) and keeps it as the `rabble-android-release-<sha>` run
 artifact — Play Console accepts only `.aab` uploads. Both the build and the
 upload are skipped, not failed, until the four `ANDROID_RELEASE_*` secrets
 above exist; the upload step itself (`scripts/upload-android-release.mjs`,
@@ -209,6 +218,13 @@ the Play Developer API through a service account) additionally needs
 `GOOGLE_PLAY_SERVICE_ACCOUNT_JSON`, and until then the `.aab` is a run
 artifact only, to upload to Play Console by hand. Once it runs, the step logs
 the track and the `versionCode` it uploaded.
+
+`scripts/lib/release-version.mjs` is the one place both deploy workflows (and
+the dev Android APK, above) get this: a `v*` tag push takes the tag's own
+version; anything else (a push to `main`, or this workflow run by hand off a
+branch) takes the next patch after the newest `v*` tag the remote has, since
+App Store Connect refuses a second upload under a version it has already
+approved. A pre-release tag (`v0.3.0-rc1`) never counts as "the newest".
 
 The D1 database and R2 bucket exist and the environment deploys cleanly in a
 dry run. Before the first real deploy:

@@ -127,6 +127,36 @@ read or mutate listen-limit/metrics state for that identity.
 The live room (`SpaceRoom`) is a client component that joins LiveKit; the
 room UI, reactions, raised hands and stage controls are all in it.
 
+## /sitemap.xml and /robots.txt (issue #502)
+
+Both are Next.js `MetadataRoute` conventions (`src/app/sitemap.ts`,
+`src/app/robots.ts`), so `curl -s localhost:3000/sitemap.xml` and
+`curl -s localhost:3000/robots.txt` hit them directly — no build step, no
+headless browser. The sitemap reflects live D1 state: it lists every
+seeded demo show (`getSpacesForUser(null)`'s visibility rules apply, same
+as `/stations`) and a station entry per tag in use, but the seed ships no
+published podcast recordings, so its podcast-feed entries are empty by
+default. To exercise those, flip a demo show's flag and give it a
+published, `available` recording directly in D1 (`Recording.publishedAt`
+and `updatedAt` need explicit values the same way `ShowSession` does, see
+Data above):
+
+```bash
+pnpm exec wrangler d1 execute rabble-dev --local --command \
+  "update Space set podcastFeedEnabled=1 where id='demo_space_1'"
+pnpm exec wrangler d1 execute rabble-dev --local --command \
+  "insert into Recording (id, spaceId, egressId, status, startedAt, endedAt, expiresAt, s3Key, s3Bucket, contentType, hostDid, published, publishedAt, createdAt, updatedAt) values ('verify-rec-1','demo_space_1','verify-egress-1','available','2026-12-01T10:00:00.000Z','2026-12-01T11:00:00.000Z','2026-12-31T10:00:00.000Z','recordings/verify.mp4','rabble-dev-recordings','audio/mpeg','did:plc:demo00000000000000000001',1,'2026-12-01T11:05:00.000Z','2026-12-01T10:00:00.000Z','2026-12-01T11:05:00.000Z')"
+```
+
+then re-`curl` the sitemap (both a `/podcast/<handle>/feed.xml` and a
+`/podcast/<handle>/show/<id>/feed.xml` entry appear) and `curl -s
+localhost:3000/show/demo_space_1 | grep -o '<link[^>]*rss[^>]*>'` for the
+show page's RSS `<link rel="alternate">`. Setting that same show's
+`audience` to anything but `'public'` drops both its own sitemap entry and
+its podcast-feed entries, same invariant `visibleSpacesWhere` already
+applies elsewhere. Delete the inserted row and reset the flags afterwards
+— it's not seed data.
+
 ## Screenshots (headless Chromium)
 
 For a flow `pnpm test:e2e` already covers (home, below), run that instead of

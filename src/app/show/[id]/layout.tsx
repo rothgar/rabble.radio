@@ -74,6 +74,12 @@ export async function generateMetadata({
       url: space.shareableUrl,
       images: [{ url: '/og-default.png', width: 1200, height: 630 }],
     },
+    // A show with its own podcast feed (issue #502) is otherwise invisible
+    // to crawlers: the feed route is XML-only, with no HTML page of its own
+    // to carry a <link rel="alternate">, so this page is its one surface.
+    ...(space.podcastFeedUrl
+      ? { alternates: { types: { 'application/rss+xml': space.podcastFeedUrl } } }
+      : {}),
   };
 }
 

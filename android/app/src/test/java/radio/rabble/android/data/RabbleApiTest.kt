@@ -9,10 +9,12 @@ import org.json.JSONObject
 import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Before
 import org.junit.Test
+import java.util.Locale
 
 class RabbleApiTest {
 
@@ -46,6 +48,26 @@ class RabbleApiTest {
         assertEquals("/api/spaces/show-1/join", request.path)
         assertEquals("{}", request.body.readUtf8())
         assertEquals("bs_spaces_session=abc", request.getHeader("Cookie"))
+    }
+
+    @Test
+    fun `requests carry the device language in an Accept-Language header`() = runBlocking {
+        val previous = Locale.getDefault()
+        try {
+            Locale.setDefault(Locale.JAPANESE)
+            server.enqueue(MockResponse().setBody(minimalJoinResponseJson))
+
+            api.join("show-1")
+
+            val header = server.takeRequest().getHeader("Accept-Language")
+            assertNotNull("expected an Accept-Language header naming the device language", header)
+            assertTrue(
+                "expected the device language ja in the Accept-Language header, got: $header",
+                header!!.startsWith("ja"),
+            )
+        } finally {
+            Locale.setDefault(previous)
+        }
     }
 
     @Test

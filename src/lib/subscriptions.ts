@@ -33,13 +33,18 @@ import type { Plan } from '@/lib/plans';
 import type Stripe from 'stripe';
 
 /**
- * Stripe subscription statuses that grant the plan: "active"/"trialing"
- * outright, and "past_due" too — Stripe keeps retrying a failed renewal on
- * its own schedule and will move the row to "canceled"/"unpaid" (synced by
- * the webhook) once retries are exhausted, so a payment that recovers never
- * needed a downgrade in between.
+ * Statuses that grant the plan outright (subject to the period-end grace
+ * window below): Stripe's "active"/"trialing", and "past_due" too — Stripe
+ * keeps retrying a failed renewal on its own schedule and will move the row
+ * to "canceled"/"unpaid" (synced by the webhook) once retries are
+ * exhausted, so a payment that recovers never needed a downgrade in
+ * between. The App Store's "grace_period" belongs here too: Apple already
+ * gives it its own `currentPeriodEnd` (the grace window's own boundary, set
+ * by `deriveAppStoreStatus`), so it needs no different treatment than
+ * "past_due" once that's in place. "billing_retry" does *not* belong here —
+ * see `APP_STORE_BILLING_RETRY_GRACE_MS`.
  */
-export const ACTIVE_SUBSCRIPTION_STATUSES = ['active', 'trialing', 'past_due'] as const;
+export const ACTIVE_SUBSCRIPTION_STATUSES = ['active', 'trialing', 'past_due', 'grace_period'] as const;
 
 /** Once a row reaches one of these, nothing ever moves it out again — a
  * stale or replayed event for the same Stripe subscription id is noise,
@@ -79,19 +84,40 @@ function isUniqueConstraintError(err: unknown): boolean {
  * #482). */
 export const SUBSCRIPTION_GRACE_MS = 3 * 24 * 60 * 60 * 1000;
 
+/** How long an App Store "billing_retry" row is still trusted past its own
+ * `currentPeriodEnd` — which, for that status, is the subscription's last
+ * *paid* period end, already past once a retry is under way, not a grace
+ * boundary like "grace_period"'s. Apple can keep retrying a failed renewal
+ * for up to 60 days before giving up and sending its own expiry
+ * notification, far longer than `SUBSCRIPTION_GRACE_MS`'s 3-day
+ * webhook-delay allowance (issue #483 review: a 3-day cutoff here dropped
+ * the plan mid-retry on a real, still-live Apple subscription). */
+export const APP_STORE_BILLING_RETRY_GRACE_MS = 60 * 24 * 60 * 60 * 1000;
+
 /** The Prisma where-fragment selecting subscription rows that still
  * actively grant their plan right now: an active-ish status and a known
- * expiry still within the grace window past it. A row with no period end
- * at all doesn't match — syncSubscription now fills it from the item or,
- * failing that, the subscription itself, so `null` here means neither
+ * expiry still within the grace window past it — "billing_retry" gets its
+ * own, longer window instead of `SUBSCRIPTION_GRACE_MS`'s, since its
+ * `currentPeriodEnd` is already stale by design (see
+ * `APP_STORE_BILLING_RETRY_GRACE_MS`). A row with no period end at all
+ * doesn't match either branch — syncSubscription now fills it from the item
+ * or, failing that, the subscription itself, so `null` here means neither
  * arrived, and granting indefinitely on that is exactly the unbounded gap
  * this guards against (issue #534). Shared by plan resolution
  * (src/lib/plans.ts#subscriptionPlanFor) and the checkout route's upgrade
  * decision (activeStripeSubscriptionFor below). */
 export function activePlanWhere(now: Date = new Date()) {
   return {
-    status: { in: [...ACTIVE_SUBSCRIPTION_STATUSES] },
-    currentPeriodEnd: { gte: new Date(now.getTime() - SUBSCRIPTION_GRACE_MS) },
+    OR: [
+      {
+        status: { in: [...ACTIVE_SUBSCRIPTION_STATUSES] },
+        currentPeriodEnd: { gte: new Date(now.getTime() - SUBSCRIPTION_GRACE_MS) },
+      },
+      {
+        status: 'billing_retry',
+        currentPeriodEnd: { gte: new Date(now.getTime() - APP_STORE_BILLING_RETRY_GRACE_MS) },
+      },
+    ],
   };
 }
 

@@ -1996,3 +1996,31 @@ to edge.
   session under a live Space is therefore always `claimed: true` now --
   check that invariant, not `markSessionClaimed`'s old "best-effort" doc,
   before treating a live-but-unclaimed session as reachable again.
+
+## src/lib/subscriptions.ts (activePlanWhere must grant the plan across a provider's own non-Stripe active statuses)
+
+- `ACTIVE_SUBSCRIPTION_STATUSES` and `SUBSCRIPTION_GRACE_MS` were written
+  for Stripe's vocabulary and webhook-delay assumptions alone (issue #482).
+  Issue #483 added the App Store provider's own statuses
+  (`deriveAppStoreStatus` in `src/lib/app-store.ts`: `billing_retry`,
+  `grace_period`, on top of `active`/`expired`/`revoked`) and, at first,
+  wrote them to the same `Subscription` table without touching
+  `activePlanWhere` at all -- so a real, still-live App Store subscriber in
+  a billing retry or grace period read as having no active plan, dropped
+  straight to Free. Adding a provider's own status to the `Subscription`
+  table is only half the work; `activePlanWhere` (the one place every
+  provider's "is this row still active" check runs through) has to grant it
+  too, or the write is inert.
+- The two App Store statuses needed different treatment, not just adding
+  both to `ACTIVE_SUBSCRIPTION_STATUSES`: `grace_period`'s `currentPeriodEnd`
+  is already the grace window's own boundary (set by `deriveAppStoreStatus`
+  itself), so it fits the existing 3-day `SUBSCRIPTION_GRACE_MS` branch
+  fine. `billing_retry`'s `currentPeriodEnd` is the subscription's last
+  *paid* period end -- already in the past once a retry is under way -- so
+  the 3-day Stripe-webhook-delay allowance cut it off far too early against
+  Apple's own up-to-60-day retry window. It needed its own, longer branch
+  (`APP_STORE_BILLING_RETRY_GRACE_MS`), not a shared one. When a future
+  provider (Google Play, issue #482's "in their own issues") adds its own
+  active-but-not-current-period statuses, check each one's `currentPeriodEnd`
+  semantics against the branch it would join, rather than assuming every
+  provider's grace window is Stripe's 3 days.

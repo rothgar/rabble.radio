@@ -148,13 +148,30 @@ function isPlan(value: string | null): value is Plan {
  * (security review, issue #482).
  */
 export async function subscriptionPlanFor(did: string, now: Date = new Date()): Promise<Plan | null> {
+  const active = await activeSubscriptionFor(did, now);
+  return active?.plan ?? null;
+}
+
+export interface ActiveSubscription {
+  plan: Plan;
+  /** "stripe", "app_store" or "play" — whichever provider granted the
+   * winning plan, so a client can point a subscriber at the right place to
+   * manage it instead of offering a second purchase (issue #483's iOS
+   * Plans screen: "A user who already subscribes through Stripe or Play
+   * sees their plan and where to manage it, not a second purchase."). */
+  provider: string;
+}
+
+/** Same ranking and active-row criteria as subscriptionPlanFor, but keeping
+ * which provider granted the winning plan. */
+export async function activeSubscriptionFor(did: string, now: Date = new Date()): Promise<ActiveSubscription | null> {
   const rows = await prisma.subscription.findMany({
     where: { did, ...activePlanWhere(now) },
-    select: { plan: true },
+    select: { plan: true, provider: true },
   });
-  const plans = rows.map((r) => r.plan).filter(isPlan);
-  if (plans.length === 0) return null;
-  return plans.sort((a, b) => PLAN_RANK[b] - PLAN_RANK[a])[0];
+  const candidates = rows.filter((r): r is ActiveSubscription => isPlan(r.plan));
+  if (candidates.length === 0) return null;
+  return candidates.sort((a, b) => PLAN_RANK[b.plan] - PLAN_RANK[a.plan])[0];
 }
 
 /**

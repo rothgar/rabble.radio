@@ -266,15 +266,24 @@ struct PaidTag: View {
 /// "N shows left this week" near the start-show action, or the web's
 /// at-the-limit message once there (issue #479/#518), shared by Home's "Go
 /// live" card and the Show screen's on-air control. Renders nothing for an
-/// unlimited plan (`WeeklyShowUsage.limit` nil).
+/// unlimited plan (`WeeklyShowUsage.limit` nil). At the limit, `onUpgrade`
+/// (when given) adds a link to the Plans screen (issue #483: a Plans
+/// screen reachable from the app's limit messages).
 struct WeeklyShowUsageNotice: View {
     let usage: WeeklyShowUsage
+    var onUpgrade: (() -> Void)?
 
     var body: some View {
         if let limit = usage.limit {
-            Text(message(limit: limit))
-                .font(RabbleFont.style(.caption))
-                .foregroundStyle(RabbleColors.textSecondary)
+            VStack(alignment: .leading, spacing: 4) {
+                Text(message(limit: limit))
+                    .font(RabbleFont.style(.caption))
+                    .foregroundStyle(RabbleColors.textSecondary)
+                if usage.atLimit, let onUpgrade {
+                    Button("See plans", action: onUpgrade)
+                        .font(RabbleFont.style(.caption, .semibold))
+                }
+            }
         }
     }
 

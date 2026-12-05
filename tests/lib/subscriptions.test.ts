@@ -391,8 +391,16 @@ describe('activeStripeSubscriptionFor', () => {
       where: {
         did: 'did:plc:alice',
         provider: 'stripe',
-        status: { in: ['active', 'trialing', 'past_due'] },
-        currentPeriodEnd: { gte: new Date(T1.getTime() - 3 * 24 * 60 * 60 * 1000) },
+        OR: [
+          {
+            status: { in: ['active', 'trialing', 'past_due', 'grace_period'] },
+            currentPeriodEnd: { gte: new Date(T1.getTime() - 3 * 24 * 60 * 60 * 1000) },
+          },
+          {
+            status: 'billing_retry',
+            currentPeriodEnd: { gte: new Date(T1.getTime() - 60 * 24 * 60 * 60 * 1000) },
+          },
+        ],
       },
     });
   });
@@ -402,9 +410,25 @@ describe('activePlanWhere', () => {
   it('does not match a row with no known period end (issue #534: fail closed, not open-ended)', async () => {
     const { activePlanWhere } = await import('@/lib/subscriptions');
     expect(activePlanWhere(T1)).toEqual({
-      status: { in: ['active', 'trialing', 'past_due'] },
-      currentPeriodEnd: { gte: new Date(T1.getTime() - 3 * 24 * 60 * 60 * 1000) },
+      OR: [
+        {
+          status: { in: ['active', 'trialing', 'past_due', 'grace_period'] },
+          currentPeriodEnd: { gte: new Date(T1.getTime() - 3 * 24 * 60 * 60 * 1000) },
+        },
+        {
+          status: 'billing_retry',
+          currentPeriodEnd: { gte: new Date(T1.getTime() - 60 * 24 * 60 * 60 * 1000) },
+        },
+      ],
     });
+  });
+
+  it('grants the plan for an App Store row in billing_retry past the 3-day Stripe-webhook grace window but inside Apple\'s own retry window (issue #483 review)', async () => {
+    const { activePlanWhere } = await import('@/lib/subscriptions');
+    const where = activePlanWhere(T1);
+    const fourDaysPastExpiry = new Date(T1.getTime() - 4 * 24 * 60 * 60 * 1000);
+    const billingRetryBranch = where.OR.find((branch) => branch.status === 'billing_retry');
+    expect(billingRetryBranch?.currentPeriodEnd.gte.getTime()).toBeLessThan(fourDaysPastExpiry.getTime());
   });
 });
 

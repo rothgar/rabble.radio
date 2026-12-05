@@ -377,6 +377,7 @@ private struct PlaceholderSeat: View {
 // MARK: - Controls
 
 private struct RoomPanel: View {
+    @EnvironmentObject private var nav: Navigator
     @ObservedObject var model: ShowModel
     let show: Show
     let onLogin: () -> Void
@@ -552,7 +553,7 @@ private struct RoomPanel: View {
                  : "Off air: you'll hear audio as soon as the host goes on air.")
                 .font(RabbleFont.style(.caption)).foregroundStyle(RabbleColors.textSecondary)
             if room.isHost {
-                WeeklyShowUsageNotice(usage: model.me?.weeklyShowUsage ?? WeeklyShowUsage())
+                WeeklyShowUsageNotice(usage: model.me?.weeklyShowUsage ?? WeeklyShowUsage(), onUpgrade: { nav.push(.plans) })
             }
         }
         if let notice = room.notice {

@@ -83,6 +83,8 @@ vi.mock('@/lib/metrics', () => ({
   startShowSession: mockStartShowSession,
   endShowSession: vi.fn(async () => undefined),
   getOpenSession: mockGetOpenSession,
+  discardShowSession: vi.fn(async () => undefined),
+  markSessionClaimed: vi.fn(async () => undefined),
   recordJoin: vi.fn(async () => undefined),
   recordLeave: vi.fn(async () => undefined),
   recordStageChange: vi.fn(async () => undefined),

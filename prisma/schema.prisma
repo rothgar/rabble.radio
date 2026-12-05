@@ -301,6 +301,11 @@ model ShowSession {
   guestCount      Int       @default(0)
   reactionCount   Int       @default(0)
   likeCount       Int       @default(0)
+  /// Whether this session's weekly show slot (issue #479) is claimed: false
+  /// from creation until the claim after it succeeds (`markSessionClaimed`,
+  /// issue #555). A session a refused claim's rollback failed to delete
+  /// stays `false` forever, so a later start never reuses it for free.
+  claimed         Boolean   @default(false)
   createdAt       DateTime  @default(now())
   updatedAt       DateTime  @updatedAt
 

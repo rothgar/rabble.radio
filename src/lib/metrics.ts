@@ -89,6 +89,13 @@ export interface StartShowSessionInput {
   spaceId: string;
   hostDid: string;
   tags: readonly string[];
+  /**
+   * Whether the weekly show slot for this session is already claimed
+   * (issue #555) — the caller's own `claimedUpfront`, or `true` once it has
+   * secured one after this call returned `created: true`. Only ever read
+   * when this call is the one that creates the row; defaults to `false`.
+   */
+  claimed?: boolean;
   now?: Date;
 }
 
@@ -97,15 +104,16 @@ export interface StartShowSessionResult {
   session: OpenSession | undefined;
   /**
    * Whether this call is what created it. `false` either means an
-   * already-open session was returned untouched, or the read/write below
-   * failed (best-effort, like the rest of this file).
+   * already-open, claimed session was returned untouched, or the read/write
+   * below failed (best-effort, like the rest of this file).
    */
   created: boolean;
 }
 
 /**
- * Open a session for a Space going live. Idempotent: an already-open session
- * is returned untouched so a double "start" never splits one show in two.
+ * Open a session for a Space going live. Idempotent: an already-open,
+ * claimed session is returned untouched so a double "start" never splits one
+ * show in two.
  *
  * The weekly show allowance (issue #479, #531, #541) is claimed by the
  * caller, keyed off `created`, not off a separate earlier "is one already
@@ -114,6 +122,14 @@ export interface StartShowSessionResult {
  * call to create a fresh one behind a claim that had already been skipped.
  * Tying the claim to this function's own outcome instead closes that window
  * — whatever `created` is, it reflects the write that actually happened.
+ *
+ * An existing open session is only reused when it's `claimed`
+ * (`markSessionClaimed` ran for it, or it was created with `claimed: true`):
+ * one that isn't is an orphan a refused claim's rollback failed to delete
+ * (issue #555), and reusing it would let the next start go on air without
+ * ever being charged for it. A fresh session is created instead, behind its
+ * own claim — the orphan is left exactly as it was, for whatever cleanup
+ * reads `endedAt: null` rows later.
  */
 export async function startShowSession(
   input: StartShowSessionInput
@@ -121,13 +137,14 @@ export async function startShowSession(
   const now = input.now ?? new Date();
   return (async (): Promise<StartShowSessionResult> => {
     const existing = await getOpenSession(input.spaceId);
-    if (existing) return { session: existing, created: false };
+    if (existing?.claimed) return { session: existing, created: false };
     const created = await prisma.showSession.create({
       data: {
         spaceId: input.spaceId,
         hostDid: input.hostDid,
         tags: { create: input.tags.filter((t) => t.length > 0).map((tag) => ({ tag })) },
         startedAt: now,
+        claimed: input.claimed ?? false,
       },
       include: sessionInclude,
     });
@@ -144,12 +161,31 @@ export async function startShowSession(
  * rather than `endShowSession`'s roll-up, or merely closing it — the show
  * never actually aired, so either would leave a phantom `ShowSession` with no
  * `ShowAiring` behind it, exactly the inconsistency this issue closes.
+ *
+ * A failed delete (issue #555) leaves the row behind unclaimed, which is
+ * enough on its own: `startShowSession` never reuses an unclaimed session,
+ * so it can't be replayed for a free show even though it's still open.
  */
 export async function discardShowSession(sessionId: string): Promise<void> {
   try {
     await prisma.showSession.delete({ where: { id: sessionId } });
   } catch (err) {
     swallow('metrics.session.discard_failed', { sessionId })(err);
+  }
+}
+
+/**
+ * Mark a session's weekly show slot as claimed (issue #555), once the claim
+ * `startShowSession` deferred to the caller (because the session didn't
+ * exist yet to key it off) has actually succeeded. Best-effort: a failure
+ * here leaves the session unclaimed, which only costs a redundant claim
+ * attempt on the next start (same session, re-created), never a free show.
+ */
+export async function markSessionClaimed(sessionId: string): Promise<void> {
+  try {
+    await prisma.showSession.update({ where: { id: sessionId }, data: { claimed: true } });
+  } catch (err) {
+    swallow('metrics.session.claim_mark_failed', { sessionId })(err);
   }
 }
 

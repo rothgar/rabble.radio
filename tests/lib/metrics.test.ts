@@ -97,6 +97,7 @@ import {
   getHostLeaderboard,
   getTunedInCounts,
   likeShow,
+  markSessionClaimed,
   recordJoin,
   recordLeave,
   recordStageChange,
@@ -121,6 +122,7 @@ function session(overrides: Record<string, unknown> = {}) {
     guestCount: 0,
     reactionCount: 0,
     likeCount: 0,
+    claimed: true,
     ...overrides,
   };
 }
@@ -170,6 +172,7 @@ describe('startShowSession', () => {
       spaceId: 'sp1',
       hostDid: 'did:plc:host',
       tags: ['Music'],
+      claimed: true,
       now: T0,
     });
     expect(created).toBe(true);
@@ -179,6 +182,37 @@ describe('startShowSession', () => {
         hostDid: 'did:plc:host',
         tags: { create: [{ tag: 'Music' }] },
         startedAt: T0,
+        claimed: true,
+      },
+      include: { tags: { select: { tag: true } } },
+    });
+  });
+
+  it('creates a session unclaimed by default', async () => {
+    m.sessionFindFirst.mockResolvedValueOnce(null);
+    await startShowSession({ spaceId: 'sp1', hostDid: 'did:plc:host', tags: [], now: T0 });
+    expect(m.sessionCreate).toHaveBeenCalledWith(
+      expect.objectContaining({ data: expect.objectContaining({ claimed: false }) })
+    );
+  });
+
+  it('creates a fresh session instead of reusing one that is open but unclaimed, an orphan a failed claim rollback left behind (#555)', async () => {
+    m.sessionFindFirst.mockResolvedValueOnce(session({ claimed: false }));
+    const { created } = await startShowSession({
+      spaceId: 'sp1',
+      hostDid: 'did:plc:host',
+      tags: ['Music'],
+      claimed: true,
+      now: T0,
+    });
+    expect(created).toBe(true);
+    expect(m.sessionCreate).toHaveBeenCalledWith({
+      data: {
+        spaceId: 'sp1',
+        hostDid: 'did:plc:host',
+        tags: { create: [{ tag: 'Music' }] },
+        startedAt: T0,
+        claimed: true,
       },
       include: { tags: { select: { tag: true } } },
     });
@@ -203,6 +237,24 @@ describe('discardShowSession', () => {
     m.sessionDelete.mockRejectedValueOnce(new Error('db down'));
     await expect(discardShowSession('sess1')).resolves.toBeUndefined();
     expect(m.warn).toHaveBeenCalledWith('metrics.session.discard_failed', expect.anything());
+  });
+});
+
+describe('markSessionClaimed', () => {
+  it('marks the session claimed', async () => {
+    await markSessionClaimed('sess1');
+    expect(m.sessionUpdate).toHaveBeenCalledWith({
+      where: { id: 'sess1' },
+      data: { claimed: true },
+    });
+  });
+
+  it('never throws when the database is down', async () => {
+    m.sessionUpdate.mockImplementationOnce(() => {
+      throw new Error('db down');
+    });
+    await expect(markSessionClaimed('sess1')).resolves.toBeUndefined();
+    expect(m.warn).toHaveBeenCalledWith('metrics.session.claim_mark_failed', expect.anything());
   });
 });
 

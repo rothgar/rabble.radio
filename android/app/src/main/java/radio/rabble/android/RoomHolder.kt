@@ -144,6 +144,16 @@ internal data class RoomMembersResult(
     val remoteAudio: Boolean,
 )
 
+/**
+ * Whether a participant reads as on-stage. Right after joining, LiveKit can report a
+ * `permissions` object that is already present but still has `canPublish = false` while it
+ * finishes syncing (`REVIEW.md`, the same window iOS guards against in `ShowModel.swift`), so
+ * for the local participant the join role is OR'd in rather than only used as a fallback when
+ * `permissions` is entirely absent (issue #636).
+ */
+internal fun participantCanPublish(sdkCanPublish: Boolean?, isLocal: Boolean, role: String): Boolean =
+    if (isLocal) (sdkCanPublish ?: false) || role != "audience" else sdkCanPublish ?: false
+
 /** Rebuilds the member list from a snapshot of the LiveKit room plus the profile cache (issue #398: extracted from ShowScreen so it survives a composable unmount). */
 internal fun buildRoomMembers(
     participants: List<ParticipantSnapshot>,
@@ -658,7 +668,7 @@ class RoomHolder(private val app: RabbleApp) {
                 identity = id,
                 isLocal = isLocal,
                 name = p.name,
-                canPublish = p.permissions?.canPublish ?: (isLocal && current.join.role != "audience"),
+                canPublish = participantCanPublish(p.permissions?.canPublish, isLocal, current.join.role),
                 speaking = p.isSpeaking,
                 micOn = p.isMicrophoneEnabled,
                 handRaised = p.attributes["hand"] == "1",

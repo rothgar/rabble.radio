@@ -41,6 +41,7 @@ import { WebhookReceiver } from 'livekit-server-sdk';
 import {
   getLiveKitConfig,
   getRoomParticipantSummary,
+  getRoomSpeakerIdentities,
   LiveKitConfigError,
   muteParticipant,
   removeParticipant,
@@ -226,6 +227,22 @@ export async function POST(request: NextRequest): Promise<NextResponse> {
             log.error('livekit.webhook.permission_revoke_failed', { spaceId: space.id, identity });
             return NextResponse.json({ error: 'permission_sync_failed' }, { status: 502 });
           }
+        }
+      }
+    } else if (!isHost && seated && !canPublishNow) {
+      // Nothing here looks out of sync with the event's own permission
+      // snapshot, but a muted seat gets no grant from the join route in the
+      // first place — the snapshot reads the same whether this identity was
+      // never granted, or was granted by an earlier delivery of this exact
+      // event whose own revoke then failed and got it redelivered (issue
+      // #592: the gap predates this branch, in the two muteParticipant calls
+      // above). The snapshot can't tell those apart; the roster can.
+      const speakers = await getRoomSpeakerIdentities(roomName);
+      if (speakers === null || speakers.includes(identity)) {
+        const revoked = await muteParticipant(roomName, identity, true, true);
+        if (!revoked) {
+          log.error('livekit.webhook.permission_revoke_failed', { spaceId: space.id, identity });
+          return NextResponse.json({ error: 'permission_sync_failed' }, { status: 502 });
         }
       }
     }

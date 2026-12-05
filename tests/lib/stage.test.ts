@@ -10,6 +10,7 @@ const {
   mockGenerateToken,
   mockMuteParticipant,
   mockBroadcastRoomData,
+  mockIsParticipantConnected,
   mockGetSpaceById,
   mockGetSpaceBySlug,
   mockClaimHostSpace,
@@ -20,6 +21,7 @@ const {
   mockGenerateToken: vi.fn(),
   mockMuteParticipant: vi.fn(async () => true),
   mockBroadcastRoomData: vi.fn(async () => true),
+  mockIsParticipantConnected: vi.fn(async () => true),
   mockGetSpaceById: vi.fn(),
   mockGetSpaceBySlug: vi.fn(),
   mockClaimHostSpace: vi.fn(),
@@ -155,6 +157,7 @@ vi.mock('@/lib/livekit', () => ({
   generateToken: mockGenerateToken,
   muteParticipant: mockMuteParticipant,
   broadcastRoomData: mockBroadcastRoomData,
+  isParticipantConnected: mockIsParticipantConnected,
   removeParticipant: vi.fn(async () => undefined),
   roomNameForSpace: (id: string) => `space-${id}`,
 }));
@@ -999,6 +1002,44 @@ describe('muteSpeaker (security audit, issue #485)', () => {
     });
     expect(result).toEqual({ ok: true, muted: true });
     expect(mockMuteParticipant).toHaveBeenCalledWith('space-sp1', 'did:plc:speaker1', true);
+  });
+
+  it('does not answer ok when the revoke of a connected speaker fails (issue #592)', async () => {
+    const stage = await import('@/lib/stage');
+    fakeDb.reset();
+    await seedSpeaker('did:plc:speaker1');
+    // The seat is held by a connected speaker, but the LiveKit revoke
+    // itself fails (updateParticipant times out / LiveKit unreachable).
+    mockMuteParticipant.mockResolvedValueOnce(false);
+
+    const result = await stage
+      .muteSpeaker({
+        spaceId: 'sp1',
+        hostDid: 'did:plc:host123',
+        targetIdentity: 'did:plc:speaker1',
+        muted: true,
+      })
+      .then((r) => r, (err: unknown) => err);
+
+    // A failed revoke must not be reported as a completed mute: the
+    // speaker is still in the room and still holds canPublish.
+    expect((result as { ok?: boolean }).ok).not.toBe(true);
+  });
+
+  it('answers ok when the revoke of an already-disconnected speaker fails, since the D1 flag is the only mute there is', async () => {
+    const stage = await import('@/lib/stage');
+    fakeDb.reset();
+    await seedSpeaker('did:plc:speaker1');
+    mockMuteParticipant.mockResolvedValueOnce(false);
+    mockIsParticipantConnected.mockResolvedValueOnce(false);
+
+    const result = await stage.muteSpeaker({
+      spaceId: 'sp1',
+      hostDid: 'did:plc:host123',
+      targetIdentity: 'did:plc:speaker1',
+      muted: true,
+    });
+    expect(result).toEqual({ ok: true, muted: true });
   });
 
   it('lets the host mute themselves, even though the host is never a StageSpeaker row', async () => {

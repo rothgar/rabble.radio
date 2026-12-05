@@ -455,6 +455,27 @@ export async function getRoomListenerCheck(
   }
 }
 
+/**
+ * Whether `identity` currently holds a connection in the room — used to
+ * tell a failed LiveKit call that actually matters (the participant is
+ * still there) from one that doesn't (they've already left, issue #592).
+ * Returns `null` if LiveKit could not be reached; callers that need to fail
+ * safe on a real mic still being live treat `null` the same as `true`.
+ */
+export async function isParticipantConnected(roomName: string, identity: string): Promise<boolean | null> {
+  try {
+    const client = getLiveKitClient();
+    const rooms = await client.listRooms([roomName]);
+    if (!rooms.some((r) => r.name === roomName)) return false;
+    const participants = await client.listParticipants(roomName);
+    return participants.some((p) => p.identity === identity);
+  } catch (err) {
+    if (isRoomNotFound(err)) return false;
+    logger.warn('livekit.participant_connected.failed', { roomName, identity, err: serializeError(err) });
+    return null;
+  }
+}
+
 /** True for LiveKit's twirp `not_found` ("requested room does not exist"). */
 function isRoomNotFound(err: unknown): boolean {
   const e = err as { code?: unknown; status?: unknown; message?: unknown } | null;

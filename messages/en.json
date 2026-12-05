@@ -713,6 +713,14 @@
     "copyLinkOrShareOnBluesky": "Copy link or share on Bluesky",
     "share": "Share"
   },
+  "StageInviteEntry": {
+    "inviteToStage": "Invite to stage",
+    "invite": "Invite",
+    "searchPlaceholder": "Search listeners",
+    "noListeners": "No listeners yet.",
+    "allInvited": "Everyone's already invited.",
+    "noMatches": "No listeners match that search."
+  },
   "AudiencePicker": {
     "whoCanJoin": "Who can join",
     "everyone": "Everyone",

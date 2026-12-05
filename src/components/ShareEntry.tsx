@@ -10,13 +10,16 @@ export interface ShareEntryProps {
   spaceId: string;
   shareableUrl: string;
   title: string;
-  variant: 'bubble' | 'row';
+  variant: 'bubble' | 'row' | 'stage';
 }
 
 /**
- * The "first listener" in the Listening section: an entry styled like the
- * other bubbles/rows, with a share icon instead of an avatar, that opens a
- * popover to copy the room link or share it on Bluesky.
+ * A share entry with a share icon instead of an avatar, that opens a
+ * popover to copy the room link or share it on Bluesky. `bubble`/`row` are
+ * the "first listener" in the Listening section, styled like the other
+ * bubbles/rows; `stage` is a pseudo-host tile in the on-stage grid (issue
+ * #616), styled like SpeakerCard/MusicCard, so sharing is discoverable
+ * without scrolling to the Listening section.
  */
 export function ShareEntry({
   spaceId,
@@ -55,10 +58,20 @@ export function ShareEntry({
 
   const bskyHref = buildBlueskyShareHref(shareableUrl, title);
 
+  // `stage` sits in a 2-column grid on a phone (speakers-grid): a menu
+  // anchored to the tile's left edge overflows the viewport from either
+  // column, so it's centered under the tile instead, same as SpeakerCard's
+  // own action menu. `row`/`bubble` keep the left anchor: their containers
+  // are already full-width or isolated, so centering would gain nothing.
+  const menuPositionClass =
+    variant === 'stage'
+      ? 'absolute left-1/2 top-full z-20 mt-2 w-48 max-w-[calc(100vw-1rem)] -translate-x-1/2 rounded-[var(--radius-md)] border border-[var(--color-divider)] bg-[var(--color-surface)] p-2 text-sm shadow-lg'
+      : 'absolute left-0 top-full z-20 mt-2 w-48 max-w-[calc(100vw-1rem)] rounded-[var(--radius-md)] border border-[var(--color-divider)] bg-[var(--color-surface)] p-2 text-sm shadow-lg';
+
   const menu = open ? (
     <div
       role="menu"
-      className="absolute left-0 top-full z-20 mt-2 w-48 max-w-[calc(100vw-1rem)] rounded-[var(--radius-md)] border border-[var(--color-divider)] bg-[var(--color-surface)] p-2 text-sm shadow-lg"
+      className={menuPositionClass}
       data-testid="share-entry-menu"
     >
       <a
@@ -113,6 +126,30 @@ export function ShareEntry({
             </span>
           </span>
         </button>
+        {menu}
+      </div>
+    );
+  }
+
+  if (variant === 'stage') {
+    return (
+      <div
+        className="relative flex min-w-0 flex-col items-center gap-3 rounded-[var(--radius-md)] border border-[var(--color-divider)] bg-[var(--color-surface)] p-3 sm:p-4"
+        ref={containerRef}
+        data-testid="share-entry-stage"
+      >
+        <button
+          type="button"
+          onClick={() => setOpen((v) => !v)}
+          aria-haspopup="menu"
+          aria-expanded={open}
+          aria-label={t('shareThisShow')}
+          className="flex h-16 w-16 items-center justify-center rounded-full bg-[var(--color-accent)] text-white focus:outline-none focus-visible:ring-2 focus-visible:ring-[var(--color-accent)] sm:h-20 sm:w-20"
+          data-testid="share-entry-trigger-stage"
+        >
+          <ShareNetwork size={24} weight="bold" />
+        </button>
+        <span className="truncate text-sm font-medium text-[var(--color-text)]">{t('share')}</span>
         {menu}
       </div>
     );

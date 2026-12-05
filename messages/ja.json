@@ -713,6 +713,14 @@
     "copyLinkOrShareOnBluesky": "リンクをコピー、またはBlueskyでシェア",
     "share": "シェア"
   },
+  "StageInviteEntry": {
+    "inviteToStage": "ステージに招待",
+    "invite": "招待",
+    "searchPlaceholder": "リスナーを検索",
+    "noListeners": "まだリスナーがいません。",
+    "allInvited": "全員招待済みです。",
+    "noMatches": "一致するリスナーがいません。"
+  },
   "AudiencePicker": {
     "whoCanJoin": "参加できる人",
     "everyone": "すべての人",

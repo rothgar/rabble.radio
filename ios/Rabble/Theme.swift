@@ -280,11 +280,10 @@ struct WeeklyShowUsageNotice: View {
 
     private func message(limit: Int) -> String {
         if usage.atLimit {
-            var message = String(localized: "You've aired \(limit) shows this week, the most your plan allows.")
-            if let resetsAt = usage.resetsAt {
-                message += " " + String(localized: "Your next slot opens \(formatWhen(resetsAt)).")
-            }
-            return message
+            let limitMessage = String(localized: "You've aired \(limit) shows this week, the most your plan allows.")
+            guard let resetsAt = usage.resetsAt else { return limitMessage }
+            let nextSlot = String(localized: "Your next slot opens \(formatWhen(resetsAt)).")
+            return String(localized: "\(limitMessage) \(nextSlot)")
         }
         let left = usage.showsLeft ?? 0
         return left == 1

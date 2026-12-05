@@ -1142,6 +1142,52 @@ describe('<SpaceRoom /> show duration cap (issue #476)', () => {
     expect(onLiveChange).toHaveBeenCalledWith(false);
   });
 
+  it("trusts the server's own isLive rather than blindly flipping, when a start comes back off air (issue #560)", async () => {
+    // A concurrent "end" can land while a "start" is still publishing its
+    // go-live status; the server then backs off and reports the show as
+    // still off air (200/ok, space.isLive: false) instead of reopening it.
+    // The host's own client must not optimistically flip to on-air just
+    // because the request it sent was a "start".
+    const onLiveChange = vi.fn();
+    const onEndsAtChange = vi.fn();
+    const fetchMock = vi.fn(async () => ({
+      ok: true,
+      status: 200,
+      json: async () => ({
+        ok: true,
+        space: { isLive: false },
+        endsAt: null,
+        maxShowMinutes: null,
+      }),
+    }));
+    vi.stubGlobal('fetch', fetchMock as unknown as typeof fetch);
+
+    const { getByTestId } = render(
+      <SpaceRoom
+        {...baseProps({
+          role: 'host',
+          isHost: true,
+          isLive: false,
+          onLiveChange,
+          onEndsAtChange,
+        })}
+      />
+    );
+
+    await act(async () => {
+      fireEvent.click(getByTestId('bottom-bar-on-air'));
+      await Promise.resolve();
+      await Promise.resolve();
+    });
+
+    expect(fetchMock).toHaveBeenCalledWith(
+      '/api/spaces/sp1/live',
+      expect.objectContaining({ method: 'POST', body: JSON.stringify({ action: 'start' }) })
+    );
+    expect(onLiveChange).toHaveBeenCalledWith(false);
+    expect(onEndsAtChange).not.toHaveBeenCalled();
+  });
+
   it('never auto-ends the show for a listener, only shows the countdown', async () => {
     const fetchMock = vi.fn(async () => ({ ok: true, status: 200, json: async () => ({}) }));
     vi.stubGlobal('fetch', fetchMock as unknown as typeof fetch);

@@ -48,6 +48,7 @@
 import { NextResponse, type NextRequest } from 'next/server';
 import {
   defaultPublicOrigin,
+  getSpaceById,
   originFromRequest,
   resolveSpaceForUser,
   setSpaceLive,
@@ -333,6 +334,34 @@ export async function POST(
         await endShowSession({ spaceId: space.id });
         logger.warn('live.start.atproto_failed', { spaceId: space.id, error: result.error });
         return jsonError(502, 'atproto_failed', 'Failed to publish live status.', { ok: false });
+      }
+
+      // Re-check the session is still open before letting the audience hear
+      // it (issue #560): publishLiveStatus is a write to the host's own
+      // PDS, which can take arbitrarily long and whose timing the host
+      // controls. A concurrent "end" landing while it was in flight has
+      // already cleared isLive, closed this session and closed the
+      // audience's subscriptions (src/lib/live.ts); reopening them here
+      // would leave the audience subscribed to a show that is over,
+      // invisible to both sweeps (endOverlongShows, the listen-limit
+      // backstop), which only look at isLive=true, until the Space's
+      // 24-hour TTL.
+      const freshSession = await getOpenSession(space.id);
+      const stillOnAir = freshSession?.id === openSession?.id;
+      if (!stillOnAir) {
+        logger.warn('live.start.ended_during_publish', { spaceId: space.id });
+        const current = (await getSpaceById(space.id)) ?? updated;
+        return NextResponse.json(
+          {
+            ok: true,
+            space: toPublicSpace(current, origin),
+            record: result.record,
+            uri: result.uri,
+            endsAt: null,
+            maxShowMinutes: limits.maxShowMinutes,
+          },
+          { status: 200 }
+        );
       }
 
       // Let the audience hear the stage. Listeners who joined during the

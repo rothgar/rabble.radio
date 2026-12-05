@@ -612,7 +612,12 @@ describe('POST /api/spaces/[id]/live', () => {
       space: makeSpace({ isLive: false }),
       isHost: true,
     });
-    mockGetOpenSession.mockResolvedValueOnce({ id: 'sess1', startedAt: new Date('2026-12-04T00:00:00Z') });
+    // Two `getOpenSession` reads see the same still-open session: the
+    // upfront hint, and the issue #541 follow-up's own re-check right after
+    // `setSpaceLive(true)` confirms it's still the one actually open.
+    mockGetOpenSession
+      .mockResolvedValueOnce({ id: 'sess1', startedAt: new Date('2026-12-04T00:00:00Z') })
+      .mockResolvedValueOnce({ id: 'sess1', startedAt: new Date('2026-12-04T00:00:00Z') });
     vi.mocked(startShowSession).mockResolvedValueOnce({
       session: { id: 'sess1', startedAt: new Date('2026-12-04T00:00:00Z') } as never,
       created: false,
@@ -627,6 +632,120 @@ describe('POST /api/spaces/[id]/live', () => {
     expect(res.status).toBe(200);
     expect(mockClaimWeeklyShowSlot).not.toHaveBeenCalled();
     expect(mockWeeklyShowUsage).not.toHaveBeenCalled();
+  });
+
+  it('start: re-going live, but the reused session closes right after isLive is written, claims a fresh slot instead of airing uncounted (issue #541 follow-up)', async () => {
+    mockGetCurrentUser.mockResolvedValueOnce({
+      did: 'did:plc:host123',
+      handle: 'alice.bsky.social',
+    });
+    mockResolveSpaceForUser.mockResolvedValueOnce({
+      space: makeSpace({ isLive: false }),
+      isHost: true,
+    });
+    // The hint and startShowSession's own read both still see the old
+    // session open (created: false) -- but a concurrent "end" closes it in
+    // between that and this request's own `setSpaceLive(true)`. The
+    // post-write re-check finds nothing open at all: this is a fresh show
+    // from here, whatever the earlier reads skipped.
+    mockGetOpenSession
+      .mockResolvedValueOnce({ id: 'sess-stale', startedAt: new Date('2026-12-04T00:00:00Z') })
+      .mockResolvedValueOnce(null)
+      .mockResolvedValueOnce(null); // the "is it still safe to clear isLive" check, only reached on refusal
+    vi.mocked(startShowSession)
+      .mockResolvedValueOnce({
+        session: { id: 'sess-stale', startedAt: new Date('2026-12-04T00:00:00Z') } as never,
+        created: false,
+      })
+      .mockResolvedValueOnce({
+        session: { id: 'sess-fresh', startedAt: new Date('2026-12-04T01:00:00Z') } as never,
+        created: true,
+      });
+    mockClaimWeeklyShowSlot.mockResolvedValueOnce(true);
+    mockSetSpaceLive.mockResolvedValue(makeSpace({ isLive: true }));
+    mockPublishLiveStatus.mockResolvedValueOnce({ ok: true, uri: 'at://x', record: {} });
+
+    const { POST } = await import('@/app/api/spaces/[id]/live/route');
+    const res = await POST(makeRequest({ action: 'start' }), {
+      params: Promise.resolve({ id: 'sp1' }),
+    });
+    expect(res.status).toBe(200);
+    expect(mockClaimWeeklyShowSlot).toHaveBeenCalledTimes(1);
+    expect(vi.mocked(startShowSession)).toHaveBeenCalledTimes(2);
+  });
+
+  it('start: re-going live, but the reused session closes right after isLive is written, refuses and clears isLive when the fresh claim also fails (issue #541 follow-up)', async () => {
+    mockGetCurrentUser.mockResolvedValueOnce({
+      did: 'did:plc:host123',
+      handle: 'alice.bsky.social',
+    });
+    mockResolveSpaceForUser.mockResolvedValueOnce({
+      space: makeSpace({ isLive: false }),
+      isHost: true,
+    });
+    mockGetOpenSession
+      .mockResolvedValueOnce({ id: 'sess-stale', startedAt: new Date('2026-12-04T00:00:00Z') })
+      .mockResolvedValueOnce(null)
+      .mockResolvedValueOnce(null); // confirms it's safe to clear isLive: still nothing open
+    vi.mocked(startShowSession).mockResolvedValueOnce({
+      session: { id: 'sess-stale', startedAt: new Date('2026-12-04T00:00:00Z') } as never,
+      created: false,
+    });
+    mockClaimWeeklyShowSlot.mockResolvedValueOnce(false);
+    mockWeeklyShowUsage.mockResolvedValueOnce({
+      limit: 1,
+      used: 1,
+      resetsAt: '2026-12-05T00:00:00.000Z',
+    });
+    mockSetSpaceLive.mockResolvedValue(makeSpace({ isLive: true }));
+
+    const { POST } = await import('@/app/api/spaces/[id]/live/route');
+    const res = await POST(makeRequest({ action: 'start' }), {
+      params: Promise.resolve({ id: 'sp1' }),
+    });
+    expect(res.status).toBe(403);
+    expect(await res.json()).toMatchObject({ error: 'weekly_show_limit' });
+    expect(mockSetSpaceLive).toHaveBeenNthCalledWith(1, 'sp1', true);
+    expect(mockSetSpaceLive).toHaveBeenNthCalledWith(2, 'sp1', false);
+    expect(mockPublishLiveStatus).not.toHaveBeenCalled();
+  });
+
+  it('start: re-going live, but the reused session closes and a concurrent start is already live, refuses without clearing the Space\'s isLive (issue #541 follow-up)', async () => {
+    mockGetCurrentUser.mockResolvedValueOnce({
+      did: 'did:plc:host123',
+      handle: 'alice.bsky.social',
+    });
+    mockResolveSpaceForUser.mockResolvedValueOnce({
+      space: makeSpace({ isLive: false }),
+      isHost: true,
+    });
+    mockGetOpenSession
+      .mockResolvedValueOnce({ id: 'sess-stale', startedAt: new Date('2026-12-04T00:00:00Z') })
+      .mockResolvedValueOnce(null)
+      // The safety re-check right before clearing isLive: a concurrent
+      // start has since claimed and opened its own session.
+      .mockResolvedValueOnce({ id: 'sess-winner', startedAt: new Date('2026-12-04T02:00:00Z') });
+    vi.mocked(startShowSession).mockResolvedValueOnce({
+      session: { id: 'sess-stale', startedAt: new Date('2026-12-04T00:00:00Z') } as never,
+      created: false,
+    });
+    mockClaimWeeklyShowSlot.mockResolvedValueOnce(false);
+    mockWeeklyShowUsage.mockResolvedValueOnce({
+      limit: 1,
+      used: 1,
+      resetsAt: '2026-12-05T00:00:00.000Z',
+    });
+
+    const { POST } = await import('@/app/api/spaces/[id]/live/route');
+    const res = await POST(makeRequest({ action: 'start' }), {
+      params: Promise.resolve({ id: 'sp1' }),
+    });
+    expect(res.status).toBe(403);
+    expect(await res.json()).toMatchObject({ error: 'weekly_show_limit' });
+    // isLive was written true (by this request's own earlier write) and
+    // must not be cleared now -- a concurrent start's session is open.
+    expect(mockSetSpaceLive).toHaveBeenCalledTimes(1);
+    expect(mockSetSpaceLive).toHaveBeenCalledWith('sp1', true);
   });
 
   it('start: a "followers" show skips the public go-live post but still pushes to followers', async () => {

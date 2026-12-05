@@ -206,7 +206,7 @@ export async function POST(
         claimedUpfront = true;
       }
 
-      const { session: openSession, created } = await startShowSession({
+      let { session: openSession, created } = await startShowSession({
         spaceId: space.id,
         hostDid: user.did,
         tags: space.tags,
@@ -247,6 +247,60 @@ export async function POST(
       }
 
       const updated = await setSpaceLive(space.id, true);
+
+      // A second #541 window (caught by a follow-up audit): `created` was
+      // `false` above because `startShowSession`'s own read found a session
+      // already open -- but that read happened before this request's own
+      // `isLive` write, not after it. A concurrent "end" can close that
+      // session in between (or, with another "start" in the mix, a
+      // refused one can delete the fresh session it made) and this request
+      // would otherwise sail on believing it is airing something that no
+      // longer exists: `isLive` true, nothing open, no claim behind it. Only
+      // this `created === false` path is at risk — a session this request
+      // created itself already has its own settled claim above, and its
+      // disappearing afterward is just a legitimate concurrent "end", not
+      // this bug.
+      if (!created) {
+        const confirmed = await getOpenSession(space.id);
+        if (confirmed) {
+          // Someone else's session is the one genuinely open now (another
+          // concurrent "start" for this same host, racing a tab or a
+          // flaky client). Converge onto it rather than keep operating on
+          // our own possibly-stale reference.
+          openSession = confirmed;
+        } else {
+          // Nothing is open at all: whatever we thought we were
+          // continuing is gone, and nothing has replaced it. This is a
+          // fresh show from here, whatever the earlier hint skipped.
+          if (!claimedUpfront) {
+            const claimed = await claimWeeklyShowSlot(user.did, space.id);
+            if (!claimed) {
+              // Refuse, but only clear `isLive` if the Space is still
+              // ours to clear: a start that raced in after the read just
+              // above must keep its own `isLive=true` -- this request's
+              // rollback must never clobber it.
+              const stillNothingOpen = !(await getOpenSession(space.id));
+              if (stillNothingOpen) {
+                await setSpaceLive(space.id, false).catch(() => undefined);
+              }
+              const usage = await weeklyShowUsage(user.did);
+              return jsonError(403, 'weekly_show_limit', weeklyShowLimitMessage(usage), {
+                ok: false,
+                limit: usage.limit,
+                used: usage.used,
+                resetsAt: usage.resetsAt,
+              });
+            }
+          }
+          const fresh = await startShowSession({
+            spaceId: space.id,
+            hostDid: user.did,
+            tags: space.tags,
+          });
+          openSession = fresh.session;
+          created = fresh.created;
+        }
+      }
 
       // Duration cap (issue #476): when this host's show is capped, tell
       // the client when it will end so it can count down and end the show

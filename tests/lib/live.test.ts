@@ -137,21 +137,38 @@ describe('endOverlongShows (issue #476)', () => {
     expect(mockSetSpaceLive).not.toHaveBeenCalled();
   });
 
-  it('never ends an unlimited host (a platform admin)', async () => {
+  it('never ends an unlimited host (a platform admin) whose session is still properly open', async () => {
     mockSpaceFindMany.mockResolvedValueOnce([{ id: 'sp1', hostId: 'did:plc:admin' }]);
+    mockGetOpenSession.mockResolvedValueOnce({ startedAt: new Date('2026-12-04T12:00:00Z') });
     mockShowLimitsFor.mockResolvedValueOnce({ maxListeners: null, maxShowMinutes: null });
     const ended = await endOverlongShows(new Date('2026-12-04T23:59:00Z'));
     expect(ended).toBe(0);
-    expect(mockGetOpenSession).not.toHaveBeenCalled();
     expect(mockSetSpaceLive).not.toHaveBeenCalled();
   });
 
-  it('skips a space with no open session', async () => {
-    mockSpaceFindMany.mockResolvedValueOnce([{ id: 'sp1', hostId: 'did:plc:host' }]);
+  // The #541 follow-up audit: `isLive=true` with no open session is not a
+  // legitimate show in progress for anyone -- it is the orphan a #541-class
+  // race leaves behind, and the only way to reach this state at all. This
+  // sweep is the backstop that cleans it up, independent of plan: even an
+  // unlimited host's Space gets ended, not skipped.
+  it('ends a live Space outright when no session is open, even for an unlimited host', async () => {
+    mockSpaceFindMany.mockResolvedValueOnce([{ id: 'sp1', hostId: 'did:plc:admin' }]);
     mockGetOpenSession.mockResolvedValueOnce(null);
+    // showLimitsFor is never reached on this path -- there's no session to
+    // measure a duration against, so queuing a value for it here would only
+    // leak into whichever test runs next (clearAllMocks doesn't drain a
+    // queued mockResolvedValueOnce).
     const ended = await endOverlongShows(new Date('2026-12-04T23:59:00Z'));
-    expect(ended).toBe(0);
-    expect(mockSetSpaceLive).not.toHaveBeenCalled();
+    expect(ended).toBe(1);
+    expect(mockSetSpaceLive).toHaveBeenCalledWith('sp1', false);
+    expect(mockBroadcastRoomData).toHaveBeenCalledWith('space-sp1', {
+      type: 'on_air_changed',
+      spaceId: 'sp1',
+      onAir: false,
+      endsAt: null,
+      maxShowMinutes: null,
+    });
+    expect(mockShowLimitsFor).not.toHaveBeenCalled();
   });
 
   it('does not let one failing space stop the sweep over the rest', async () => {

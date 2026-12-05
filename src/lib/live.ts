@@ -87,10 +87,22 @@ export async function endOverlongShows(now: Date = new Date()): Promise<number> 
   let ended = 0;
   for (const { id: spaceId, hostId } of liveSpaces) {
     try {
+      // A live Space with no open session at all is not mid-show -- it is
+      // the orphan a #541-class race leaves behind: whichever request set
+      // `isLive` true never settled on a session that's still open. There
+      // is no duration to measure it against, and a host's own plan (even
+      // an unlimited one, checked below) is beside the point: end it
+      // outright so the audience, the UI and this same sweep next time
+      // stop treating it as on air.
+      const session = await getOpenSession(spaceId);
+      if (!session) {
+        logger.warn('live.end_overlong.orphaned_session', { spaceId });
+        await endLiveShow(spaceId, { did: hostId });
+        ended += 1;
+        continue;
+      }
       const limits = await showLimitsFor(hostId, now);
       if (limits.maxShowMinutes === null) continue;
-      const session = await getOpenSession(spaceId);
-      if (!session) continue;
       const endsAt = session.startedAt.getTime() + limits.maxShowMinutes * 60_000;
       if (now.getTime() < endsAt) continue;
       await endLiveShow(spaceId, { did: hostId }, 'duration_limit');

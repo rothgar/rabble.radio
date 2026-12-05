@@ -28,7 +28,7 @@ const TICK = 5; // one fake-DB query = one tick of 5 ms of fake time
 const HOST = 'did:plc:host123';
 const SPACE_ID = 'sp1';
 
-const { db, prisma, mocks } = vi.hoisted(() => {
+const { db, prisma, mocks, limits } = vi.hoisted(() => {
   const db = {
     sessions: [] as Array<{
       id: string;
@@ -162,7 +162,13 @@ const { db, prisma, mocks } = vi.hoisted(() => {
     findActiveRecordingForSpace: vi.fn(async () => null),
   };
 
-  return { db, prisma, mocks };
+  // Mutable so individual tests can run the race with a remaining slot to
+  // win, not just at the hard limit (1 of 1) where no start can ever claim
+  // one fresh -- a fresh audit pointed out the three-request sweep needed
+  // this to exercise its own exploit shape at all.
+  const limits = { maxShowsPerWeek: 1 };
+
+  return { db, prisma, mocks, limits };
 });
 
 vi.mock('@/lib/db', () => ({
@@ -235,7 +241,7 @@ vi.mock('@/lib/push', () => ({
 
 vi.mock('@/lib/show-limits', () => ({
   showLimitsFor: vi.fn(async () => ({
-    maxShowsPerWeek: 1,
+    maxShowsPerWeek: limits.maxShowsPerWeek,
     maxShowMinutes: null,
     canRecord: false,
   })),
@@ -277,6 +283,7 @@ async function settle<T>(promise: Promise<T>): Promise<T> {
 
 beforeEach(() => {
   vi.useFakeTimers();
+  limits.maxShowsPerWeek = 1;
   db.sessions.length = 0;
   db.airings.length = 0;
   // The host is live right now and at their weekly limit: 1 of 1 shows.
@@ -506,6 +513,68 @@ describe('POST /api/spaces/[id]/live, concurrent end and start (#541)', () => {
       expectNoOrphan();
       vi.clearAllMocks();
     }
+  });
+
+  // A fresh audit found the sweep above never actually exercised its own
+  // exploit shape: at the host's hard limit (1 of 1), no start can ever win
+  // a fresh claim, so the "one wins, one is refused" case this fix is
+  // specifically about never ran. With one slot still open (2 of 2, 1
+  // used), both starts racing the same closing session can land such that
+  // one creates a fresh session and claims it while the other is refused --
+  // the refused one must never clear `isLive` out from under the winner.
+  it('never clears isLive out from under a winning start, across a spread of end/start/start interleavings with one slot left', async () => {
+    const { POST } = await import('@/app/api/spaces/[id]/live/route');
+    limits.maxShowsPerWeek = 2;
+
+    for (const extraDelayMs of [0, 5, 10, 15, 20, 25, 30, 35, 40]) {
+      db.sessions.length = 0;
+      db.airings.length = 0;
+      db.sessions.push({
+        id: 'ss-seed',
+        spaceId: SPACE_ID,
+        hostDid: HOST,
+        startedAt: new Date('2026-12-04T12:00:00Z'),
+        endedAt: null,
+      });
+      db.airings.push({
+        id: 'air-seed',
+        hostDid: HOST,
+        spaceId: SPACE_ID,
+        startedAt: new Date('2026-12-04T12:00:00Z'),
+      });
+      mocks.checkHostEligibility.mockImplementationOnce(async () => {
+        await new Promise((r) => setTimeout(r, extraDelayMs));
+        return { eligible: true, followers: 500, follows: 500 };
+      });
+      mocks.checkHostEligibility.mockImplementationOnce(async () => {
+        await new Promise((r) => setTimeout(r, extraDelayMs + TICK));
+        return { eligible: true, followers: 500, follows: 500 };
+      });
+
+      const pStartA = POST(makeRequest('start'), { params: Promise.resolve({ id: SPACE_ID }) });
+      const pStartB = POST(makeRequest('start'), { params: Promise.resolve({ id: SPACE_ID }) });
+      const pEnd = POST(makeRequest('end'), { params: Promise.resolve({ id: SPACE_ID }) });
+      const [rStartA, rStartB, rEnd] = await Promise.all([
+        settle(pStartA),
+        settle(pStartB),
+        settle(pEnd),
+      ]);
+
+      expect(rEnd.status).toBe(200);
+      void rStartA;
+      void rStartB;
+      expectNoOrphan();
+      // The exploit this test targets: whenever this iteration actually
+      // produced a winner -- a brand new claim beyond the seed's one -- its
+      // write of isLive=true must be the one left standing, not cleared by
+      // a sibling's refusal.
+      if (db.airings.length > 1) {
+        expect(lastIsLiveWrite()).toBe(true);
+      }
+      vi.clearAllMocks();
+    }
+
+    limits.maxShowsPerWeek = 1;
   });
 
   it('refuses a sequential start after end when the host is at the weekly limit (control)', async () => {

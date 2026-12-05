@@ -674,7 +674,13 @@ describe('POST /api/spaces/[id]/live', () => {
     expect(vi.mocked(startShowSession)).toHaveBeenCalledTimes(2);
   });
 
-  it('start: re-going live, but the reused session closes right after isLive is written, refuses and clears isLive when the fresh claim also fails (issue #541 follow-up)', async () => {
+  // A fresh audit found the first version of this fix still cleared isLive
+  // here, gated on "nothing open right now" -- itself a check-then-write
+  // race against a concurrent start's own session create, caught by this
+  // exact three-request shape (route.ts:282-285 before this test's fix).
+  // The corrected rule (028ed31, restored): a refused start writes isLive
+  // in no direction at all, whatever it does or doesn't find open.
+  it('start: re-going live, but the reused session closes right after isLive is written, refuses without touching isLive when the fresh claim also fails (issue #541 follow-up)', async () => {
     mockGetCurrentUser.mockResolvedValueOnce({
       did: 'did:plc:host123',
       handle: 'alice.bsky.social',
@@ -685,8 +691,7 @@ describe('POST /api/spaces/[id]/live', () => {
     });
     mockGetOpenSession
       .mockResolvedValueOnce({ id: 'sess-stale', startedAt: new Date('2026-12-04T00:00:00Z') })
-      .mockResolvedValueOnce(null)
-      .mockResolvedValueOnce(null); // confirms it's safe to clear isLive: still nothing open
+      .mockResolvedValueOnce(null); // the re-check after isLive=true: nothing open at all
     vi.mocked(startShowSession).mockResolvedValueOnce({
       session: { id: 'sess-stale', startedAt: new Date('2026-12-04T00:00:00Z') } as never,
       created: false,
@@ -705,47 +710,12 @@ describe('POST /api/spaces/[id]/live', () => {
     });
     expect(res.status).toBe(403);
     expect(await res.json()).toMatchObject({ error: 'weekly_show_limit' });
-    expect(mockSetSpaceLive).toHaveBeenNthCalledWith(1, 'sp1', true);
-    expect(mockSetSpaceLive).toHaveBeenNthCalledWith(2, 'sp1', false);
-    expect(mockPublishLiveStatus).not.toHaveBeenCalled();
-  });
-
-  it('start: re-going live, but the reused session closes and a concurrent start is already live, refuses without clearing the Space\'s isLive (issue #541 follow-up)', async () => {
-    mockGetCurrentUser.mockResolvedValueOnce({
-      did: 'did:plc:host123',
-      handle: 'alice.bsky.social',
-    });
-    mockResolveSpaceForUser.mockResolvedValueOnce({
-      space: makeSpace({ isLive: false }),
-      isHost: true,
-    });
-    mockGetOpenSession
-      .mockResolvedValueOnce({ id: 'sess-stale', startedAt: new Date('2026-12-04T00:00:00Z') })
-      .mockResolvedValueOnce(null)
-      // The safety re-check right before clearing isLive: a concurrent
-      // start has since claimed and opened its own session.
-      .mockResolvedValueOnce({ id: 'sess-winner', startedAt: new Date('2026-12-04T02:00:00Z') });
-    vi.mocked(startShowSession).mockResolvedValueOnce({
-      session: { id: 'sess-stale', startedAt: new Date('2026-12-04T00:00:00Z') } as never,
-      created: false,
-    });
-    mockClaimWeeklyShowSlot.mockResolvedValueOnce(false);
-    mockWeeklyShowUsage.mockResolvedValueOnce({
-      limit: 1,
-      used: 1,
-      resetsAt: '2026-12-05T00:00:00.000Z',
-    });
-
-    const { POST } = await import('@/app/api/spaces/[id]/live/route');
-    const res = await POST(makeRequest({ action: 'start' }), {
-      params: Promise.resolve({ id: 'sp1' }),
-    });
-    expect(res.status).toBe(403);
-    expect(await res.json()).toMatchObject({ error: 'weekly_show_limit' });
-    // isLive was written true (by this request's own earlier write) and
-    // must not be cleared now -- a concurrent start's session is open.
+    // Only this request's own earlier write (isLive=true, before the
+    // re-check) ever happened -- the refusal writes nothing.
     expect(mockSetSpaceLive).toHaveBeenCalledTimes(1);
     expect(mockSetSpaceLive).toHaveBeenCalledWith('sp1', true);
+    expect(mockGetOpenSession).toHaveBeenCalledTimes(2);
+    expect(mockPublishLiveStatus).not.toHaveBeenCalled();
   });
 
   it('start: a "followers" show skips the public go-live post but still pushes to followers', async () => {

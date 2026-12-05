@@ -275,14 +275,16 @@ export async function POST(
           if (!claimedUpfront) {
             const claimed = await claimWeeklyShowSlot(user.did, space.id);
             if (!claimed) {
-              // Refuse, but only clear `isLive` if the Space is still
-              // ours to clear: a start that raced in after the read just
-              // above must keep its own `isLive=true` -- this request's
-              // rollback must never clobber it.
-              const stillNothingOpen = !(await getOpenSession(space.id));
-              if (stillNothingOpen) {
-                await setSpaceLive(space.id, false).catch(() => undefined);
-              }
+              // A refused start writes `isLive` in no direction at all
+              // (028ed31's rule, which a fresh audit found this branch had
+              // quietly broken): a "nothing open right now, so it's safe
+              // to clear" check is itself a check-then-write race against
+              // a concurrent start's own session create, and clearing here
+              // can still land after a winner's `isLive=true`, taking its
+              // paid, audible show off the duration-cap and listen-limit
+              // sweeps. `endOverlongShows` (src/lib/live.ts) is what cleans
+              // up a Space left `isLive=true` with nothing open; this
+              // request's job is only to refuse.
               const usage = await weeklyShowUsage(user.did);
               return jsonError(403, 'weekly_show_limit', weeklyShowLimitMessage(usage), {
                 ok: false,

@@ -82,4 +82,70 @@ final class ModelsDecodingTests: XCTestCase {
         )
         XCTAssertNil(withoutBadge.planBadge)
     }
+
+    // MARK: - SubscriptionStatusResponse (issue #483)
+
+    private func decodeStatus(_ json: String) throws -> SubscriptionStatusResponse {
+        try JSONDecoder().decode(SubscriptionStatusResponse.self, from: Data(json.utf8))
+    }
+
+    func testDecodesFullSubscriptionStatus() throws {
+        let status = try decodeStatus("""
+        {
+          "plans": {
+            "free": { "displayName": "Pirate", "priceCents": 0, "maxListeners": 50, "canRecord": false, "hasPodcastFeed": false },
+            "plus": { "displayName": "DJ", "priceCents": 300, "maxListeners": 200, "canRecord": false, "hasPodcastFeed": false, "appStoreProductId": "radio.rabble.plus.monthly" },
+            "pro": { "displayName": "Producer", "priceCents": 700, "maxListeners": null, "canRecord": true, "hasPodcastFeed": true, "appStoreProductId": "radio.rabble.pro.monthly" }
+          },
+          "current": { "plan": "plus", "source": "subscription", "provider": "app_store" },
+          "appStoreEnabled": true
+        }
+        """)
+        XCTAssertEqual(status.plans.free.displayName, "Pirate")
+        XCTAssertEqual(status.plans.plus.priceCents, 300)
+        XCTAssertEqual(status.plans.plus.appStoreProductId, "radio.rabble.plus.monthly")
+        XCTAssertNil(status.plans.pro.maxListeners)
+        XCTAssertEqual(status.plans.pro.canRecord, true)
+        XCTAssertEqual(status.current?.plan, "plus")
+        XCTAssertEqual(status.current?.isAppStoreManaged, true)
+        XCTAssertEqual(status.current?.isManagedElsewhere, false)
+        XCTAssertTrue(status.appStoreEnabled)
+    }
+
+    func testDecodesSignedOutStatusWithNullCurrent() throws {
+        let status = try decodeStatus("""
+        { "plans": { "free": {}, "plus": {}, "pro": {} }, "current": null, "appStoreEnabled": false }
+        """)
+        XCTAssertNil(status.current)
+        XCTAssertFalse(status.appStoreEnabled)
+    }
+
+    func testStatusFieldsDefaultWhenAbsent() throws {
+        let status = try decodeStatus("{}")
+        XCTAssertNil(status.current)
+        XCTAssertFalse(status.appStoreEnabled)
+        XCTAssertEqual(status.plans.free.displayName, "")
+        XCTAssertEqual(status.plans.free.priceCents, 0)
+    }
+
+    func testCurrentSubscriptionInfoManagedElsewhereForStripeOrPlay() throws {
+        let stripe = try JSONDecoder().decode(CurrentSubscriptionInfo.self, from: Data("""
+        { "plan": "pro", "source": "subscription", "provider": "stripe" }
+        """.utf8))
+        XCTAssertTrue(stripe.isManagedElsewhere)
+        XCTAssertFalse(stripe.isAppStoreManaged)
+
+        let gift = try JSONDecoder().decode(CurrentSubscriptionInfo.self, from: Data("""
+        { "plan": "pro", "source": "gift", "provider": null }
+        """.utf8))
+        XCTAssertTrue(gift.isGifted)
+        XCTAssertFalse(gift.isManagedElsewhere)
+    }
+
+    func testAppStoreAccountTokenResponseDecodes() throws {
+        let response = try JSONDecoder().decode(AppStoreAccountTokenResponse.self, from: Data("""
+        { "token": "123e4567-e89b-12d3-a456-426614174000" }
+        """.utf8))
+        XCTAssertEqual(response.token, "123e4567-e89b-12d3-a456-426614174000")
+    }
 }

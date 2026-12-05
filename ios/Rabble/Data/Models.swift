@@ -782,3 +782,110 @@ struct UsersResponse: Decodable { var users: [UserSummary] = [] }
 struct RemindResponse: Decodable { var reminded: Bool? }
 struct FollowResponse: Decodable { var following: Bool? }
 struct DeviceRegistrationResponse: Decodable { var count: Int = 0 }
+
+/// One plan's display name, price and limits — GET /api/subscriptions/status
+/// (issue #483), so the limits table lives only on the server the way
+/// src/lib/plans.ts#PLAN_LIMITS does for the web's /plans page.
+/// `appStoreProductId` is the App Store Connect product id this plan's
+/// subscription is configured as; nil for Free, and for Plus/Pro until the
+/// owner sets it — `PlansView` needs the real id to call
+/// `Product.products(for:)`, so the server is its one source of truth
+/// rather than a copy hardcoded here.
+struct PlanInfo: Decodable {
+    var displayName: String = ""
+    var priceCents: Int = 0
+    var maxListeners: Int?
+    var maxStageSize: Int?
+    var maxShowMinutes: Int?
+    var maxShowsPerWeek: Int?
+    var maxListenSecondsPerWeek: Int?
+    var canRecord: Bool = false
+    var hasPodcastFeed: Bool = false
+    var appStoreProductId: String?
+
+    enum CodingKeys: String, CodingKey {
+        case displayName, priceCents, maxListeners, maxStageSize, maxShowMinutes
+        case maxShowsPerWeek, maxListenSecondsPerWeek, canRecord, hasPodcastFeed, appStoreProductId
+    }
+
+    init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        displayName = c.opt(.displayName, "")
+        priceCents = c.opt(.priceCents, 0)
+        maxListeners = c.optional(.maxListeners)
+        maxStageSize = c.optional(.maxStageSize)
+        maxShowMinutes = c.optional(.maxShowMinutes)
+        maxShowsPerWeek = c.optional(.maxShowsPerWeek)
+        maxListenSecondsPerWeek = c.optional(.maxListenSecondsPerWeek)
+        canRecord = c.opt(.canRecord, false)
+        hasPodcastFeed = c.opt(.hasPodcastFeed, false)
+        appStoreProductId = c.optional(.appStoreProductId)
+    }
+}
+
+/// The three plans GET /api/subscriptions/status always returns, keyed by tier.
+struct PlansByTier: Decodable {
+    var free = PlanInfo()
+    var plus = PlanInfo()
+    var pro = PlanInfo()
+
+    enum CodingKeys: String, CodingKey { case free, plus, pro }
+
+    init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        free = c.opt(.free, PlanInfo())
+        plus = c.opt(.plus, PlanInfo())
+        pro = c.opt(.pro, PlanInfo())
+    }
+}
+
+/// The signed-in viewer's resolved plan plus, for an active subscription,
+/// which store granted it — so a subscriber from Stripe or Google Play
+/// sees their plan and where to manage it, not a second purchase
+/// (issue #483).
+struct CurrentSubscriptionInfo: Decodable {
+    var plan: String = "free"
+    var source: String = "free"
+    var provider: String?
+
+    enum CodingKeys: String, CodingKey { case plan, source, provider }
+
+    init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        plan = c.opt(.plan, "free")
+        source = c.opt(.source, "free")
+        provider = c.optional(.provider)
+    }
+
+    var isAppStoreManaged: Bool { source == "subscription" && provider == "app_store" }
+    var isManagedElsewhere: Bool { source == "subscription" && provider != nil && provider != "app_store" }
+    var isGifted: Bool { source == "gift" }
+}
+
+/// Mirror of GET /api/subscriptions/status.
+struct SubscriptionStatusResponse: Decodable {
+    var plans = PlansByTier()
+    var current: CurrentSubscriptionInfo?
+    var appStoreEnabled: Bool = false
+
+    enum CodingKeys: String, CodingKey { case plans, current, appStoreEnabled }
+
+    init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        plans = c.opt(.plans, PlansByTier())
+        current = c.optional(.current)
+        appStoreEnabled = c.opt(.appStoreEnabled, false)
+    }
+}
+
+/// POST /api/subscriptions/app-store/token's body.
+struct AppStoreAccountTokenResponse: Decodable {
+    var token: String = ""
+
+    enum CodingKeys: String, CodingKey { case token }
+
+    init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        token = c.opt(.token, "")
+    }
+}

@@ -42,6 +42,8 @@ import { RoomHeader } from '@/components/RoomHeader';
 import { SpeakerCard } from '@/components/SpeakerCard';
 import { AudienceBubbles, type AudienceMember } from '@/components/AudienceBubbles';
 import { AudienceRows } from '@/components/AudienceRows';
+import { ShareEntry } from '@/components/ShareEntry';
+import { StageInviteEntry } from '@/components/StageInviteEntry';
 import { RoomSidebar, type PublicRecording } from '@/components/RoomSidebar';
 import { BottomControlBar } from '@/components/BottomControlBar';
 import { FloatingReaction } from '@/components/FloatingReaction';
@@ -737,6 +739,31 @@ function Inner({
       return next;
     });
   }, []);
+  // Shared by the Listening section's rows and the on-stage invite tile
+  // (issue #616): both invite by identity the same way, optimistically
+  // marking it invited and rolling back on failure.
+  const handleInvite = useCallback(
+    (target: string) => {
+      setInvitedSet((prev) => {
+        if (prev.has(target)) return prev;
+        const next = new Set(prev);
+        next.add(target);
+        return next;
+      });
+      void (async () => {
+        try {
+          await hostActions?.onInvite?.(target);
+        } catch {
+          setInvitedSet((prev) => {
+            const next = new Set(prev);
+            next.delete(target);
+            return next;
+          });
+        }
+      })();
+    },
+    [hostActions]
+  );
   // True while the host's invite to join the stage is awaiting our answer.
   const [stageInvitePending, setStageInvitePending] = useState(false);
   const onStageInvite = useCallback(() => setStageInvitePending(true), []);
@@ -1022,6 +1049,16 @@ function Inner({
     </div>
   );
 
+  // Shared by the Listening section and the on-stage invite tile, so
+  // searching the audience there doesn't duplicate this mapping.
+  const audienceMembers: AudienceMember[] = audience.map((p) => ({
+    identity: resolveIdentity(p),
+    name: displayFor(p),
+    handle: handleFor(p),
+    avatarUrl: avatarFor(p) ?? null,
+    handRaised: handFor(p),
+  }));
+
   const onStageSection = (
     <section
       className="flex flex-col gap-3"
@@ -1115,6 +1152,14 @@ function Inner({
               />
             );
           })}
+          <ShareEntry variant="stage" spaceId={spaceId} shareableUrl={shareableUrl} title={title} />
+          {isHost && !stageCap ? (
+            <StageInviteEntry
+              audience={audienceMembers}
+              invitedSet={invitedSet}
+              onInvite={handleInvite}
+            />
+          ) : null}
         </div>
       )}
     </section>
@@ -1131,36 +1176,14 @@ function Inner({
       </h2>
       {anonymousNote}
       <AudienceRows
-        audience={audience.map<AudienceMember>((p) => ({
-          identity: resolveIdentity(p),
-          name: displayFor(p),
-          handle: handleFor(p),
-          avatarUrl: avatarFor(p) ?? null,
-          handRaised: handFor(p),
-        }))}
+        audience={audienceMembers}
         musicGuest={musicInAudience ? { onInvite: inviteMusicToStage } : null}
         spaceId={spaceId}
         shareableUrl={shareableUrl}
         title={title}
         invitedSet={invitedSet}
         stageCap={stageCap}
-        onInvite={async (target) => {
-          setInvitedSet((prev) => {
-            if (prev.has(target)) return prev;
-            const next = new Set(prev);
-            next.add(target);
-            return next;
-          });
-          try {
-            await hostActions?.onInvite?.(target);
-          } catch {
-            setInvitedSet((prev) => {
-              const next = new Set(prev);
-              next.delete(target);
-              return next;
-            });
-          }
-        }}
+        onInvite={handleInvite}
       />
     </section>
   ) : (
@@ -1182,13 +1205,7 @@ function Inner({
         spaceId={spaceId}
         shareableUrl={shareableUrl}
         title={title}
-        audience={audience.map<AudienceMember>((p) => ({
-          identity: resolveIdentity(p),
-          name: displayFor(p),
-          handle: handleFor(p),
-          avatarUrl: avatarFor(p) ?? null,
-          handRaised: handFor(p),
-        }))}
+        audience={audienceMembers}
         musicGuest={musicInAudience}
       />
     </section>

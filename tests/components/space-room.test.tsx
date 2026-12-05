@@ -1537,3 +1537,104 @@ describe('<SpaceRoom /> host avatar follow toggle (issue #615)', () => {
     expect(queryByTestId('speaker-follow-host-did:plc:host1')).not.toBeInTheDocument();
   });
 });
+
+describe('<SpaceRoom /> on-stage share and invite tiles (issue #616)', () => {
+  it('shows the share tile in the on-stage grid for a listener', () => {
+    activeParticipants = [
+      { identity: 'did:plc:host1', isLocal: false, name: 'host1', permissions: { canPublish: true } },
+    ];
+
+    const { getByTestId } = render(
+      <SpaceRoom {...baseProps({ role: 'audience', identity: 'did:plc:listener1' })} />
+    );
+
+    expect(getByTestId('speakers-grid')).toContainElement(getByTestId('share-entry-stage'));
+    expect(() => getByTestId('stage-invite-entry')).toThrow();
+  });
+
+  it('shows the share and invite tiles in the on-stage grid for the host, under the cap', () => {
+    activeParticipants = [
+      { identity: 'did:plc:guest1', isLocal: false, name: 'guest1', permissions: { canPublish: false } },
+    ];
+
+    const { getByTestId } = render(
+      <SpaceRoom
+        {...baseProps({
+          role: 'host',
+          isHost: true,
+          maxStageSize: 5,
+          hostPlan: 'free',
+          hostActions: { onInvite: () => Promise.resolve() },
+        })}
+      />
+    );
+
+    expect(getByTestId('speakers-grid')).toContainElement(getByTestId('share-entry-stage'));
+    expect(getByTestId('speakers-grid')).toContainElement(getByTestId('stage-invite-entry'));
+
+    fireEvent.click(getByTestId('stage-invite-trigger'));
+    expect(getByTestId('stage-invite-option-did:plc:guest1')).toHaveTextContent('guest1');
+  });
+
+  it('hides the invite tile once the stage reaches the cap, until it clears again', () => {
+    activeParticipants = [
+      { identity: 'did:plc:speaker1', isLocal: false, name: 'speaker1', permissions: { canPublish: true } },
+      { identity: 'did:plc:guest1', isLocal: false, name: 'guest1', permissions: { canPublish: false } },
+    ];
+
+    const { getByTestId, queryByTestId, rerender } = render(
+      <SpaceRoom
+        {...baseProps({
+          role: 'host',
+          isHost: true,
+          maxStageSize: 2,
+          hostPlan: 'free',
+        })}
+      />
+    );
+
+    expect(queryByTestId('stage-invite-entry')).not.toBeInTheDocument();
+    expect(getByTestId('speakers-grid')).toContainElement(getByTestId('share-entry-stage'));
+
+    activeParticipants = [
+      { identity: 'did:plc:guest1', isLocal: false, name: 'guest1', permissions: { canPublish: false } },
+    ];
+    rerender(
+      <SpaceRoom
+        {...baseProps({
+          role: 'host',
+          isHost: true,
+          maxStageSize: 2,
+          hostPlan: 'free',
+        })}
+      />
+    );
+
+    expect(getByTestId('stage-invite-entry')).toBeInTheDocument();
+  });
+
+  it("invites a listener chosen from the on-stage invite tile", async () => {
+    activeParticipants = [
+      { identity: 'did:plc:guest1', isLocal: false, name: 'guest1', permissions: { canPublish: false } },
+    ];
+    const onInvite = vi.fn().mockResolvedValue(undefined);
+
+    const { getByTestId } = render(
+      <SpaceRoom
+        {...baseProps({
+          role: 'host',
+          isHost: true,
+          hostActions: { onInvite },
+        })}
+      />
+    );
+
+    fireEvent.click(getByTestId('stage-invite-trigger'));
+    fireEvent.click(getByTestId('stage-invite-option-did:plc:guest1'));
+
+    expect(onInvite).toHaveBeenCalledWith('did:plc:guest1');
+    await waitFor(() => {
+      expect(getByTestId('audience-invited-did:plc:guest1')).toBeInTheDocument();
+    });
+  });
+});

@@ -62,6 +62,14 @@ describe('<ShareEntry />', () => {
     await waitFor(() => expect(screen.queryByTestId('share-entry-menu')).toBeNull(), { timeout: 2000 });
   });
 
+  it('renders a stage tile that opens the same share popover', () => {
+    render(<ShareEntry variant="stage" spaceId={spaceId} shareableUrl={shareableUrl} title={title} />);
+    expect(screen.getByTestId('share-entry-stage')).toBeInTheDocument();
+    fireEvent.click(screen.getByTestId('share-entry-trigger-stage'));
+    expect(screen.getByTestId('share-entry-bluesky')).toBeInTheDocument();
+    expect(screen.getByTestId('share-entry-copy')).toBeInTheDocument();
+  });
+
   it('closes the popover on an outside click', () => {
     render(
       <div>

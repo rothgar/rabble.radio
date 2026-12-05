@@ -1036,4 +1036,64 @@ class ModelsTest {
         val json = """{"users":[$fullAdminUserJson]}"""
         assertNull(AdminOverviewResponse.fromJson(JSONObject(json)).overview)
     }
+
+    // PlansInfo (issue #484)
+
+    private val fullPlanLimitsJson =
+        """{"maxListeners":250,"maxStageSize":6,"maxShowMinutes":120,"maxShowsPerWeek":10,"maxListenSecondsPerWeek":null,"canRecord":true,"hasPodcastFeed":false}"""
+    private val fullPlansJson = """
+        {
+          "plans": [
+            {"plan":"free","displayName":"Pirate","priceCents":0,"limits":{"maxListeners":100,"maxStageSize":3,"maxShowMinutes":75,"maxShowsPerWeek":3,"maxListenSecondsPerWeek":14400,"canRecord":false,"hasPodcastFeed":false}},
+            {"plan":"plus","displayName":"DJ","priceCents":300,"limits":$fullPlanLimitsJson}
+          ],
+          "current": {"plan":"plus","source":"subscription","provider":"play"},
+          "stripeCustomerId": null,
+          "play": {"enabled":true,"accountId":"account-1","productIds":{"plus":"plus_sub","pro":"pro_sub"}}
+        }
+    """.trimIndent()
+
+    @Test
+    fun `PlanLimits parses null as unlimited`() {
+        val limits = PlanLimits.fromJson(JSONObject(fullPlanLimitsJson))
+        assertEquals(250, limits.maxListeners)
+        assertNull(limits.maxListenSecondsPerWeek)
+        assertTrue(limits.canRecord)
+        assertFalse(limits.hasPodcastFeed)
+    }
+
+    @Test
+    fun `PlansInfo parses the comparison table, current plan and Play info`() {
+        val info = PlansInfo.fromJson(JSONObject(fullPlansJson))
+        assertEquals(2, info.plans.size)
+        assertEquals("plus", info.plans[1].plan)
+        assertEquals("DJ", info.plans[1].displayName)
+        assertEquals(300, info.plans[1].priceCents)
+        assertEquals(6, info.plans[1].limits.maxStageSize)
+        assertEquals("plus", info.current?.plan)
+        assertEquals("subscription", info.current?.source)
+        assertEquals("play", info.current?.provider)
+        assertNull(info.stripeCustomerId)
+        assertTrue(info.play.enabled)
+        assertEquals("account-1", info.play.accountId)
+        assertEquals("plus_sub", info.play.productIdPlus)
+        assertEquals("pro_sub", info.play.productIdPro)
+    }
+
+    @Test
+    fun `PlansInfo defaults a missing current to null (signed out)`() {
+        val json = """{"plans":[],"stripeCustomerId":null,"play":{"enabled":false,"accountId":null,"productIds":{"plus":null,"pro":null}}}"""
+        val info = PlansInfo.fromJson(JSONObject(json))
+        assertNull(info.current)
+        assertFalse(info.play.enabled)
+        assertNull(info.play.accountId)
+    }
+
+    @Test
+    fun `PlansInfo defaults a missing play to disabled`() {
+        val json = """{"plans":[],"current":null,"stripeCustomerId":null}"""
+        val info = PlansInfo.fromJson(JSONObject(json))
+        assertFalse(info.play.enabled)
+        assertNull(info.play.productIdPlus)
+    }
 }

@@ -100,6 +100,8 @@ fun AudiencePicker(
     locked: Boolean,
     searchActors: suspend (String) -> List<ActorSuggestion>,
     disabled: Boolean = false,
+    /** Null where there's nowhere to send "See plans" yet (e.g. ShowScreen's own audience picker) — then no link renders. */
+    onOpenPlans: (() -> Unit)? = null,
 ) {
     var lockedNote by remember { mutableStateOf(false) }
     var query by remember { mutableStateOf("") }
@@ -185,6 +187,7 @@ fun AudiencePicker(
                 color = RabbleColors.TextSecondary,
                 style = MaterialTheme.typography.bodySmall,
             )
+            onOpenPlans?.let { SeePlansLink(it) }
         }
         if (audience == "invited") {
             Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {

@@ -18,8 +18,10 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
@@ -29,6 +31,7 @@ import androidx.compose.material3.Button
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.getValue
@@ -404,7 +407,7 @@ fun isReduceMotionEnabled(): Boolean {
  * an unlimited plan ([WeeklyShowUsage.limit] null).
  */
 @Composable
-fun WeeklyShowUsageNotice(usage: WeeklyShowUsage) {
+fun WeeklyShowUsageNotice(usage: WeeklyShowUsage, onSeePlans: (() -> Unit)? = null) {
     val limit = usage.limit ?: return
     Text(
         if (usage.atLimit) {
@@ -421,4 +424,13 @@ fun WeeklyShowUsageNotice(usage: WeeklyShowUsage) {
         color = RabbleColors.TextSecondary,
         style = MaterialTheme.typography.bodySmall,
     )
+    if (usage.atLimit && onSeePlans != null) SeePlansLink(onSeePlans)
+}
+
+/** "See plans" under a paid-feature lock or at-the-limit message (issue #484), so the limit is never a dead end. */
+@Composable
+fun SeePlansLink(onClick: () -> Unit) {
+    TextButton(onClick = onClick, contentPadding = PaddingValues(0.dp), modifier = Modifier.height(44.dp)) {
+        Text(stringResource(R.string.plans_see_plans), style = MaterialTheme.typography.bodySmall)
+    }
 }

@@ -59,6 +59,14 @@ function eventCeiling(d: Date): Date {
   return new Date(Math.floor(d.getTime() / 1000) * 1000 + 999);
 }
 
+/** Whether `a` and `b` fall in the same whole second — Stripe's own event
+ * timestamps carry only second precision, so two non-terminal events
+ * stamped in the same second can't be told apart by timestamp alone
+ * (issue #563). */
+function sameSecond(a: Date, b: Date): boolean {
+  return Math.floor(a.getTime() / 1000) === Math.floor(b.getTime() / 1000);
+}
+
 function isUniqueConstraintError(err: unknown): boolean {
   return typeof err === 'object' && err !== null && (err as { code?: unknown }).code === 'P2002';
 }
@@ -215,9 +223,10 @@ function didFromSubscription(subscription: Stripe.Subscription): string | null {
  * its *current* state, not a delta, so redelivered or reordered events
  * converge on the same row instead of compounding: call it with the
  * object a `customer.subscription.*` event already carries, or the one
- * `changeSubscriptionPlan`'s own Stripe call returns. Never fetches Stripe
- * itself, so this (unlike creating a Checkout session) is fully
- * exercisable without network access to Stripe.
+ * `changeSubscriptionPlan`'s own Stripe call returns. Ordinarily never
+ * fetches Stripe itself, so this (unlike creating a Checkout session) is
+ * exercisable without network access to Stripe — except the same-second
+ * tie below, which by definition can't be resolved from the payload alone.
  *
  * `eventCreatedAt` is when whatever produced `subscription` actually
  * happened — the webhook event's own `created`, or "now" for a direct
@@ -226,6 +235,16 @@ function didFromSubscription(subscription: Stripe.Subscription): string | null {
  * once a row reaches a terminal status it is never written again, so a
  * stale "active" event can't resurrect a plan Stripe (or a newer event)
  * already cancelled (security review, issue #482).
+ *
+ * Stripe's own event timestamps are whole seconds and delivery order isn't
+ * guaranteed, so two non-terminal events landing in the same second as the
+ * row's `lastEventAt` can't be told apart by timestamp: whichever is
+ * delivered last would otherwise win regardless of which is actually
+ * newer. When that happens and the two disagree on plan or status, this
+ * re-fetches the subscription from Stripe and writes that live state
+ * instead of trusting either payload's arrival order (issue #563). That
+ * read is advisory, not the guard: the write below is still the single
+ * conditional `updateMany` that decides whether anything actually applies.
  *
  * The guard is part of the write itself — a conditional `updateMany` whose
  * `where` re-checks the row's status and `lastEventAt` against the row as
@@ -249,6 +268,25 @@ export async function syncSubscription(
     logger.warn('subscriptions.webhook.no_did', { stripeSubscriptionId: subscription.id });
     return;
   }
+
+  if (!TERMINAL_SUBSCRIPTION_STATUSES.has(subscription.status)) {
+    const incomingItem = subscription.items.data[0];
+    const incomingPlan = incomingItem?.price?.id ? planForPriceId(incomingItem.price.id, env) : null;
+    const existing = await prisma.subscription.findFirst({
+      where: { provider: 'stripe', externalId: subscription.id },
+      select: { plan: true, status: true, lastEventAt: true },
+    });
+    if (
+      existing &&
+      !TERMINAL_SUBSCRIPTION_STATUSES.has(existing.status) &&
+      existing.lastEventAt &&
+      sameSecond(existing.lastEventAt, eventCreatedAt) &&
+      (existing.plan !== incomingPlan || existing.status !== subscription.status)
+    ) {
+      subscription = await getStripeClient(env).subscriptions.retrieve(subscription.id);
+    }
+  }
+
   const item = subscription.items.data[0];
   const plan = item?.price?.id ? planForPriceId(item.price.id, env) : null;
   if (!plan) {

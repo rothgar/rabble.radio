@@ -19,19 +19,26 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type Stripe from 'stripe';
 
-const { mockUpdateManySubscription, mockCreateSubscription, mockUpdateManyUser, mockFindUniqueUser } = vi.hoisted(
-  () => ({
-    mockUpdateManySubscription: vi.fn(),
-    mockCreateSubscription: vi.fn(),
-    mockUpdateManyUser: vi.fn(async () => ({ count: 1 })),
-    mockFindUniqueUser: vi.fn(),
-  })
-);
+const {
+  mockUpdateManySubscription,
+  mockCreateSubscription,
+  mockFindFirstSubscription,
+  mockSubscriptionsRetrieve,
+  mockUpdateManyUser,
+  mockFindUniqueUser,
+} = vi.hoisted(() => ({
+  mockUpdateManySubscription: vi.fn(),
+  mockCreateSubscription: vi.fn(),
+  mockFindFirstSubscription: vi.fn(),
+  mockSubscriptionsRetrieve: vi.fn(),
+  mockUpdateManyUser: vi.fn(async () => ({ count: 1 })),
+  mockFindUniqueUser: vi.fn(),
+}));
 
 vi.mock('stripe', () => {
   class MockStripe {
     checkout = { sessions: { create: vi.fn() } };
-    subscriptions = { retrieve: vi.fn(), update: vi.fn() };
+    subscriptions = { retrieve: mockSubscriptionsRetrieve, update: vi.fn() };
     billingPortal = { sessions: { create: vi.fn() } };
     static createFetchHttpClient = vi.fn(() => ({ client: 'fetch' }));
     static createSubtleCryptoProvider = vi.fn(() => ({ provider: 'subtle' }));
@@ -45,7 +52,7 @@ vi.mock('@/lib/db', () => ({
     subscription: {
       updateMany: mockUpdateManySubscription,
       create: mockCreateSubscription,
-      findFirst: vi.fn(),
+      findFirst: mockFindFirstSubscription,
     },
     user: { updateMany: mockUpdateManyUser, findUnique: mockFindUniqueUser },
   },
@@ -196,5 +203,47 @@ describe('issue #534: period-end fallback', () => {
         data: expect.objectContaining({ currentPeriodEnd: new Date(periodEnd * 1000) }),
       })
     );
+  });
+});
+
+describe('issue #563: same-second tie resolved by fact, not delivery order', () => {
+  it('an older same-second event delivered last does not clobber the newer state', async () => {
+    const { syncSubscription } = await import('@/lib/subscriptions');
+
+    const T = new Date('2026-12-01T00:00:00.000Z');
+    // The row holds the Plus state from an in-place downgrade stamped T+500ms.
+    let row: { status: string; plan: string; lastEventAt: Date } = {
+      status: 'active',
+      plan: 'plus',
+      lastEventAt: new Date(T.getTime() + 500),
+    };
+    mockFindFirstSubscription.mockImplementation(() => Promise.resolve(row));
+    mockUpdateManySubscription.mockImplementation(
+      (args: { where: GuardedWhere; data: { status: string; plan: string; lastEventAt: Date } }) => {
+        if (matchesGuard(row, args.where)) {
+          row = { status: args.data.status, plan: args.data.plan, lastEventAt: args.data.lastEventAt };
+          return Promise.resolve({ count: 1 });
+        }
+        return Promise.resolve({ count: 0 });
+      }
+    );
+
+    // Stripe's current truth: the subscription is (still) Plus.
+    mockSubscriptionsRetrieve.mockResolvedValue(stripeSubscription());
+
+    // An older `updated` event carrying the Pro state, created in the same
+    // second, is delivered last.
+    await syncSubscription(
+      stripeSubscription({
+        items: { data: [{ id: 'si_1', price: { id: 'price_pro' }, current_period_end: 1_893_456_000 }] },
+      }),
+      T,
+      ENV
+    );
+
+    // The row must end on Stripe's current state (Plus), not on the stale Pro
+    // state carried by the late-arriving event.
+    expect(row.plan).toBe('plus');
+    expect(row.status).toBe('active');
   });
 });

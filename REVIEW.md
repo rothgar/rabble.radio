@@ -196,6 +196,16 @@ code, and mistakes already made there.
   widens this (or any other) confirmation window on a space-keyed resource
   must re-derive its target's identity at the end of the wait, not just
   reuse what it resolved at the start.
+- The departed-speaker seat release (issue #549) is this same rule applied a
+  second time: round 1 of that change deleted the leaver's `StageSpeaker` row
+  unconditionally right after `roomStaysEmpty` confirmed, before any
+  staleness re-check, so a host who ended the show and re-invited the same
+  identity onto a fresh show inside the ~10s window would have had the new,
+  legitimate seat deleted out from under them. Fixed by moving the delete
+  behind the same still-open-session re-check the auto-end-show decision
+  above already does. Any seat-mutating action added to this background task
+  must stay behind that same end-of-wait re-derivation, not run as soon as
+  `roomStaysEmpty` resolves.
 
 ## src/lib/spaces.ts (findDefaultHostedSpace)
 

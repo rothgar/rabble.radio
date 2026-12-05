@@ -295,6 +295,41 @@ async function unmarkSpeaker(spaceId: string, identity: string): Promise<number>
 }
 
 /**
+ * Clear every stage seat and pending invite for a space. `StageSpeaker` and
+ * `StageInvite` are keyed by spaceId, not by show (`live.ts#endLiveShow`
+ * calls this on every way a show ends), so without it the next show on the
+ * same station starts with the previous show's seats already taken against
+ * the plan cap (issue #549).
+ *
+ * The plan cap is enforced against the `StageSpeaker` rows, not against who
+ * LiveKit still lets publish, so deleting the rows alone would let a
+ * speaker still connected from the ended show keep their mic live — a host
+ * could end and restart a show to park more simultaneous publishers than
+ * their plan allows (security audit, issue #549). Delete first and revoke
+ * only the identities the delete actually removed (`RETURNING`), the same
+ * delete-then-revoke order `removeFromStage`/`leaveStage` use: revoking
+ * first, against a roster read before the delete, left a gap where a grant
+ * landing in between (a concurrent `muteSpeaker` unmute, or
+ * `acceptStageInvite` finishing after the read) was never revoked and its
+ * row was deleted anyway, outliving its seat.
+ */
+export async function clearStageForSpace(spaceId: string): Promise<void> {
+  const deleted = await prisma.$queryRaw<{ identity: string }[]>`
+    DELETE FROM "StageSpeaker" WHERE "spaceId" = ${spaceId} RETURNING "identity"
+  `;
+  await prisma.stageInvite.deleteMany({ where: { spaceId } });
+  const roomName = roomNameForSpace(spaceId);
+  for (const { identity } of deleted) {
+    await muteParticipant(roomName, identity, true, false);
+    await broadcastRoomData(
+      roomName,
+      { type: 'stage_role_changed', spaceId, identity, role: 'audience' },
+      [identity]
+    );
+  }
+}
+
+/**
  * Invite an audience member to the stage. The host must own the space. The
  * target must currently be in the room as audience (best-effort check via
  * LiveKit). Records a pending invite and notifies the target over the
@@ -754,9 +789,9 @@ export async function muteSpeaker(
     );
   }
   const space = await requireHost(input.spaceId, input.hostDid, 'mute speakers');
-  const seated =
-    input.targetIdentity !== space.hostId && (await isSpeaker(space.id, input.targetIdentity));
-  if (!input.muted && input.targetIdentity !== space.hostId && !seated) {
+  const isHost = input.targetIdentity === space.hostId;
+  const seated = !isHost && (await isSpeaker(space.id, input.targetIdentity));
+  if (!input.muted && !isHost && !seated) {
     throw new StageError(
       'not_speaker',
       403,
@@ -784,11 +819,21 @@ export async function muteSpeaker(
 
   await muteParticipant(space.roomName, input.targetIdentity, input.muted);
 
-  if (!input.muted && seated) {
-    await prisma.stageSpeaker.update({
-      where: { spaceId_identity: { spaceId: space.id, identity: input.targetIdentity } },
-      data: { muted: false },
-    });
+  // A concurrent clearStageForSpace/removeFromStage/kickFromSpace/
+  // blockFromSpace/leaveStage can have deleted the seat between the check
+  // above and this grant taking effect (security audit, issue #549): like
+  // acceptStageInvite's own re-check, re-read the roster rather than trust
+  // the pre-grant read for either the persisted mute or the grant itself —
+  // persisting a mute onto a seat that's gone would have nothing to write.
+  if (!input.muted && !isHost) {
+    if (await isSpeaker(space.id, input.targetIdentity)) {
+      await prisma.stageSpeaker.update({
+        where: { spaceId_identity: { spaceId: space.id, identity: input.targetIdentity } },
+        data: { muted: false },
+      });
+    } else {
+      await muteParticipant(space.roomName, input.targetIdentity, true, space.isLive);
+    }
   }
 
   return { ok: true, muted: input.muted };

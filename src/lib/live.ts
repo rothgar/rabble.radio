@@ -18,6 +18,7 @@ import { deleteLiveStatus, type BlueskySessionLike, type LiveStatusResult } from
 import { completeRecording, failRecording, findActiveRecordingForSpace } from '@/lib/recording';
 import { endShowSession, getOpenSession } from '@/lib/metrics';
 import { setSpaceLive, type SpaceWithHost } from '@/lib/spaces';
+import { clearStageForSpace } from '@/lib/stage';
 import { showLimitsFor } from '@/lib/show-limits';
 import { prisma } from '@/lib/db';
 import { logger } from '@/lib/logger';
@@ -64,6 +65,11 @@ export async function endLiveShow(
     spaceId,
     expectedGeneration: opts.hostInitiated ? updated.liveGeneration : undefined,
   });
+  // Stage seats and pending invites are keyed by spaceId, not by show: clear
+  // them here so the next show on this station starts with a fresh stage
+  // instead of the last one's departed speakers still counting against the
+  // plan cap (issue #549).
+  await clearStageForSpace(spaceId);
   const atproto = await deleteLiveStatus({ session });
 
   // Back to the green room: only the stage hears itself.

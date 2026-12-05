@@ -84,6 +84,10 @@ vi.mock('@/lib/db', () => ({
     stageBlock: { findUnique: vi.fn(async () => null) },
     // The join route checks StageSpeaker; nobody is on stage in this flow.
     stageSpeaker: { findUnique: vi.fn(async () => null) },
+    // endLiveShow's stage cleanup (issue #549): clearStageForSpace's
+    // `DELETE ... RETURNING` finds nothing to revoke in this fixture.
+    $queryRaw: vi.fn(async () => []),
+    stageInvite: { deleteMany: vi.fn(async () => ({ count: 0 })) },
     // The per-hour create limit (issue #265): well under it throughout.
     space: { count: vi.fn(async () => 0) },
     // No one in this flow has a Stripe subscription.

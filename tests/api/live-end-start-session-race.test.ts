@@ -80,7 +80,15 @@ const {
 // Only `endOverlongShows` (src/lib/live.ts) reaches `prisma` directly, to
 // find every currently-live Space; everything else here goes through the
 // mocked @/lib/metrics and @/lib/spaces leaves below.
-vi.mock('@/lib/db', () => ({ prisma: { space: { findMany: mockSpaceFindMany } } }));
+vi.mock('@/lib/db', () => ({
+  prisma: {
+    space: { findMany: mockSpaceFindMany },
+    // endLiveShow's stage cleanup (issue #549): clearStageForSpace's
+    // `DELETE ... RETURNING` finds nothing to revoke in this fixture.
+    $queryRaw: vi.fn(async () => []),
+    stageInvite: { deleteMany: vi.fn(async () => ({ count: 0 })) },
+  },
+}));
 vi.mock('@/lib/show-limits', () => ({
   showLimitsFor: vi.fn(async () => ({ maxListeners: 100, maxShowMinutes: 75, canRecord: false })),
 }));

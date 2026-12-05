@@ -121,12 +121,26 @@ const fakeDb = vi.hoisted(() => {
     }
     throw new Error(`unhandled $executeRaw in fake db: ${sql}`);
   };
+  // Fakes clearStageForSpace's `DELETE ... RETURNING "identity"` (security
+  // audit, issue #549): delete and return, in one step, same as D1/SQLite's
+  // own RETURNING clause.
+  const queryRaw = async (strings: TemplateStringsArray, ...values: unknown[]) => {
+    const sql = strings.join('?');
+    if (sql.includes('DELETE FROM "StageSpeaker"') && sql.includes('RETURNING "identity"')) {
+      const [spaceId] = values as [string];
+      const removed = tables.stageSpeaker.filter((r) => r.spaceId === spaceId);
+      tables.stageSpeaker = tables.stageSpeaker.filter((r) => r.spaceId !== spaceId);
+      return removed.map((r) => ({ identity: r.identity }));
+    }
+    throw new Error(`unhandled $queryRaw in fake db: ${sql}`);
+  };
   return {
     prisma: {
       stageInvite: model('stageInvite'),
       stageSpeaker: model('stageSpeaker'),
       stageBlock: model('stageBlock'),
       $executeRaw: executeRaw,
+      $queryRaw: queryRaw,
     },
     reset: () => {
       for (const t of Object.keys(tables)) tables[t] = [];
@@ -803,6 +817,75 @@ describe('removeFromStage', () => {
   });
 });
 
+describe('clearStageForSpace (issue #549)', () => {
+  it('deletes every stage seat and pending invite for the space, leaving other spaces untouched', async () => {
+    const stage = await import('@/lib/stage');
+    fakeDb.reset();
+    await seedSpeaker('did:plc:speaker1');
+    await seedSpeaker('did:plc:speaker2');
+    await seedSpeaker('did:plc:other-space-speaker', 'sp2');
+    await seedPendingInvite({ targetIdentity: 'did:plc:listener1' });
+    await seedPendingInvite({ spaceId: 'sp2', targetIdentity: 'did:plc:listener2', roomName: 'space-sp2' });
+
+    await stage.clearStageForSpace('sp1');
+
+    expect(await stage.listActiveSpeakers('sp1')).toEqual([]);
+    expect(await stage.listPendingInvites('sp1')).toEqual([]);
+    // A show ending on one station never clears another station's stage.
+    expect(await stage.listActiveSpeakers('sp2')).toContain('did:plc:other-space-speaker');
+    expect(await stage.listPendingInvites('sp2')).toHaveLength(1);
+  });
+
+  it('revokes each cleared speaker\'s LiveKit publish grant, not just the row (security audit, issue #549)', async () => {
+    const stage = await import('@/lib/stage');
+    fakeDb.reset();
+    await seedSpeaker('did:plc:speaker1');
+    await seedSpeaker('did:plc:speaker2');
+    await seedSpeaker('did:plc:other-space-speaker', 'sp2');
+
+    await stage.clearStageForSpace('sp1');
+
+    // A speaker still connected from the ended show must lose canPublish
+    // live, not just the StageSpeaker row the plan cap counts — otherwise
+    // ending and restarting a show lets a host park more publishers than
+    // their plan allows.
+    expect(mockMuteParticipant).toHaveBeenCalledWith('space-sp1', 'did:plc:speaker1', true, false);
+    expect(mockMuteParticipant).toHaveBeenCalledWith('space-sp1', 'did:plc:speaker2', true, false);
+    expect(mockMuteParticipant).not.toHaveBeenCalledWith(
+      expect.anything(),
+      'did:plc:other-space-speaker',
+      expect.anything(),
+      expect.anything()
+    );
+  });
+
+  it("deletes the rows before revoking, so a grant made in between is never silently abandoned (security audit, issue #549)", async () => {
+    const stage = await import('@/lib/stage');
+    fakeDb.reset();
+    await seedSpeaker('did:plc:speaker1');
+
+    // A concurrent acceptStageInvite finishing its own insert after this
+    // call's delete (but before its revoke loop reaches the end) must not
+    // be swept up: it was never in the `DELETE ... RETURNING` roster, so
+    // this call must neither revoke its grant nor delete its (separate) row.
+    mockMuteParticipant.mockImplementationOnce(async () => {
+      expect(await stage.listActiveSpeakers('sp1')).toEqual([]);
+      await seedSpeaker('did:plc:late-joiner');
+      return true;
+    });
+
+    await stage.clearStageForSpace('sp1');
+
+    expect(mockMuteParticipant).not.toHaveBeenCalledWith(
+      expect.anything(),
+      'did:plc:late-joiner',
+      expect.anything(),
+      expect.anything()
+    );
+    expect(await stage.listActiveSpeakers('sp1')).toEqual(['did:plc:late-joiner']);
+  });
+});
+
 describe('muteSpeaker (security audit, issue #485)', () => {
   it('refuses to unmute an identity that is not a current stage speaker', async () => {
     const stage = await import('@/lib/stage');
@@ -832,6 +915,31 @@ describe('muteSpeaker (security audit, issue #485)', () => {
     });
     expect(result).toEqual({ ok: true, muted: false });
     expect(mockMuteParticipant).toHaveBeenCalledWith('space-sp1', 'did:plc:speaker1', false);
+  });
+
+  it('revokes a grant that outlives a concurrent removal before this unmute lands (security audit, issue #549)', async () => {
+    const stage = await import('@/lib/stage');
+    fakeDb.reset();
+    await seedSpeaker('did:plc:speaker1');
+
+    // A concurrent clearStageForSpace/removeFromStage/kickFromSpace/
+    // blockFromSpace/leaveStage removes the seat between the check above
+    // and the grant below taking effect.
+    mockMuteParticipant.mockImplementationOnce(async () => {
+      await fakeDb.prisma.stageSpeaker.deleteMany({ where: { spaceId: 'sp1', identity: 'did:plc:speaker1' } });
+      return true;
+    });
+
+    const result = await stage.muteSpeaker({
+      spaceId: 'sp1',
+      hostDid: 'did:plc:host123',
+      targetIdentity: 'did:plc:speaker1',
+      muted: false,
+    });
+    expect(result).toEqual({ ok: true, muted: false });
+    // The grant from the unmute above, then the re-check's revoke.
+    expect(mockMuteParticipant).toHaveBeenNthCalledWith(1, 'space-sp1', 'did:plc:speaker1', false);
+    expect(mockMuteParticipant).toHaveBeenNthCalledWith(2, 'space-sp1', 'did:plc:speaker1', true, false);
   });
 
   it('lets the host unmute themselves, even though the host is never a StageSpeaker row', async () => {

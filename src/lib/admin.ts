@@ -642,10 +642,15 @@ function truncateToUtf8Bytes(s: string, maxBytes: number): string {
  * `contains` has no `ESCAPE` clause): an atproto handle or DID can never
  * contain either, so a query made only of them matches nothing and one
  * mixing them with other text is searched for without them (issue #596).
+ * C0 control characters (including NUL) are stripped the same way: SQLite's
+ * LIKE reads the pattern as a C string and stops at a NUL, so `%\0zzzz%`
+ * would otherwise degrade to a bare `%` and match every account (issue #599).
  */
 export async function listUsersForAdmin(limit = 50, query?: string): Promise<AdminUserRow[]> {
   const trimmed = query?.trim().replace(/^@/, '');
-  const needle = trimmed ? truncateToUtf8Bytes(trimmed.replace(/[%_]/g, ''), MAX_LIKE_NEEDLE_BYTES) : undefined;
+  const needle = trimmed
+    ? truncateToUtf8Bytes(trimmed.replace(/[%_\x00-\x1f]/g, ''), MAX_LIKE_NEEDLE_BYTES)
+    : undefined;
   if (trimmed && !needle) return [];
   return prisma.user.findMany({
     where: needle ? { OR: [{ handle: { contains: needle } }, { did: { contains: needle } }] } : undefined,

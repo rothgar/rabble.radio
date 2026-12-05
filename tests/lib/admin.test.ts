@@ -211,6 +211,21 @@ describe('listUsersForAdmin', () => {
     expect(mockFindMany).not.toHaveBeenCalled();
     expect(out).toEqual([]);
   });
+
+  it('never passes a NUL byte to the database, where LIKE would stop matching at it (issue #599)', async () => {
+    mockFindMany.mockResolvedValue([]);
+    await listUsersForAdmin(100, '\0zzzz');
+    for (const [args] of mockFindMany.mock.calls) {
+      const needle: string = args.where.OR[0].handle.contains;
+      expect(needle).not.toContain('\0');
+    }
+  });
+
+  it('returns no results for a needle made only of stripped characters, without querying', async () => {
+    const out = await listUsersForAdmin(100, '\0\0');
+    expect(mockFindMany).not.toHaveBeenCalled();
+    expect(out).toEqual([]);
+  });
 });
 
 describe('banUser', () => {

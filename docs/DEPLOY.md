@@ -260,6 +260,19 @@ dry run. Before the first real deploy:
    | `STRIPE_SECRET_KEY` | The Stripe account's secret key (**Developers → API keys**). Until it is set, `POST /api/hosts/[did]/tip` 503s and everything else works (issue #260). |
    | `STRIPE_WEBHOOK_SECRET` | The signing secret for the webhook endpoint added in step 4 below (**Developers → Webhooks**, the endpoint's own page). |
    | `STRIPE_SUBSCRIPTIONS_WEBHOOK_SECRET` | The signing secret for the subscriptions webhook endpoint added in step 4 below — its own endpoint, its own secret, separate from the tips one above (issue #482). |
+   | `GOOGLE_PLAY_BILLING_SERVICE_ACCOUNT_JSON` | Android Google Play subscriptions (issue #484): the JSON key of a service account in the `rabble-play` Cloud project with **View financial data, orders, and cancellation survey responses** access in Play Console (**Users and permissions**) — a *different* service account from `GOOGLE_PLAY_SERVICE_ACCOUNT_JSON` above (that one only has Release permission, for uploading builds). Pasted whole. Until it's set, `POST /api/subscriptions/play/verify` and the RTDN endpoint 503/500. |
+   | `GOOGLE_PLAY_RTDN_TOKEN` | `openssl rand -hex 32`. Checked against the `?token=` query parameter on `POST /api/subscriptions/play/rtdn` — the shared secret in the Pub/Sub push subscription's own endpoint URL set up in step 4 below. |
+
+   Issue #484's two Play subscription products are created in Play Console
+   (**Monetize → Products → Subscriptions**), their ids committed like
+   `STRIPE_PRICE_PLUS`/`STRIPE_PRICE_PRO`: the top-level `vars` in
+   `wrangler.jsonc` carry `GOOGLE_PLAY_PACKAGE_NAME` (`radio.rabble.android`,
+   the same value as the repository variable of that name) and
+   `GOOGLE_PLAY_PRODUCT_PLUS`/`GOOGLE_PLAY_PRODUCT_PRO`, and
+   `env.production.vars` the same (one Play listing serves both rabble.rodeo
+   and rabble.radio; there is no separate "test mode" the way Stripe has
+   one — add license testers in Play Console, **Setup → License testing**,
+   so the team can buy a subscription for $0).
 
    Issue #482's two monthly products and prices are created in the Stripe
    dashboard (test mode for `rabble-dev`, live mode for `rabble-prod`), named
@@ -308,6 +321,16 @@ dry run. Before the first real deploy:
    `customer.subscription.deleted` and `invoice.payment_failed`; its signing
    secret is `STRIPE_SUBSCRIPTIONS_WEBHOOK_SECRET` above. The dev project
    needs the same with `https://rabble.rodeo/api/subscriptions/webhook`.
+   For Google Play (issue #484): in the Cloud project that owns
+   `GOOGLE_PLAY_BILLING_SERVICE_ACCOUNT_JSON`, create a Pub/Sub topic, link
+   it in Play Console (**Monetize → Monetization setup → Real-time
+   notifications**), then add a push subscription on that topic whose
+   endpoint is
+   `https://rabble.radio/api/subscriptions/play/rtdn?token=<GOOGLE_PLAY_RTDN_TOKEN>`
+   (the dev project's own topic points at
+   `https://rabble.rodeo/api/subscriptions/play/rtdn?token=...` with its own
+   token). No OIDC audience or service account is needed — the URL's own
+   token is Play's push authentication.
 5. **Music.** The production bucket starts empty. Upload the pre-show tracks
    with `RECORDING_BUCKET=rabble-prod-recordings node scripts/upload-music.mjs
    <dir>`; the R2 token in `.env` must cover the production bucket.

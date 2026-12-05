@@ -24,6 +24,7 @@ export function makeUser(overrides: Partial<User> = {}): User {
     giftPlan: null,
     giftPlanUntil: null,
     stripeCustomerId: null,
+    playAccountId: null,
     locale: 'en',
     localeSetAt: null,
     createdAt: new Date('2025-01-01T00:00:00Z'),

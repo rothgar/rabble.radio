@@ -50,7 +50,7 @@ import { anonymousListenerLimit, newAnonymousIdentity } from '@/lib/anonymous';
 import { getIceServers, type IceServer } from '@/lib/turn';
 import { getOpenSession, recordJoin } from '@/lib/metrics';
 import { showLimitsFor } from '@/lib/show-limits';
-import { listenLimitStatusFor } from '@/lib/listen-limit';
+import { BACKSTOP_GRACE_SECONDS, listenLimitStatusFor } from '@/lib/listen-limit';
 import type { EffectivePlan } from '@/lib/plans';
 
 export const dynamic = 'force-dynamic';
@@ -275,6 +275,16 @@ export async function POST(
     }
   }
 
+  // A capped listener's token must not outlive their remaining listening
+  // time by more than the backstop's grace period, or a reconnect straight
+  // to LiveKit after the countdown or the cron backstop removes them would
+  // let them straight back in without going through this route's 403
+  // (issue #535). Unlimited plans, hosts and speakers keep the default TTL.
+  const ttlSeconds =
+    listenLimit?.secondsLeft != null
+      ? Math.min(60 * 60, listenLimit.secondsLeft + BACKSTOP_GRACE_SECONDS)
+      : undefined;
+
   try {
     const { token, wsUrl } = await generateToken({
       room: roomName,
@@ -284,6 +294,7 @@ export async function POST(
       // Host and speakers hear each other during the pre-show hold; only
       // the audience's subscribe grant waits for on-air.
       canSubscribe: role === 'audience' ? space.isLive : true,
+      ttlSeconds,
     });
     await recordJoin({
       spaceId: space.id,

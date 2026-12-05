@@ -221,6 +221,26 @@ describe('POST /api/livekit/webhook', () => {
     expect(mockRecordJoin).toHaveBeenCalledWith({ spaceId: 'sp1', identity: 'did:plc:seated', role: 'speaker' });
   });
 
+  it('does not let a stale roster read grant a mic after the seat was removed (issue #553)', async () => {
+    // Seated when the webhook reads the roster; the host's remove lands
+    // between that read and the grant, so a re-check would find no seat.
+    mockIsSpeaker
+      .mockResolvedValueOnce(true) // the webhook's read: seated
+      .mockResolvedValue(false); // a re-check would find the seat gone
+    mockReceive.mockResolvedValueOnce({
+      event: 'participant_joined',
+      room: { name: 'space-sp1' },
+      participant: { identity: 'did:plc:removed', permission: { canPublish: false } },
+    });
+    const { POST } = await import('@/app/api/livekit/webhook/route');
+    const res = await POST(post({}));
+    expect(res.status).toBe(200);
+    // The grant must not stand on a stale read: the re-check finds the seat
+    // gone and revokes behind it, so the last permission op is a revoke.
+    expect(mockMuteParticipant).toHaveBeenNthCalledWith(1, 'space-sp1', 'did:plc:removed', false, true);
+    expect(mockMuteParticipant).toHaveBeenNthCalledWith(2, 'space-sp1', 'did:plc:removed', true, space.isLive);
+  });
+
   it("restores a seated speaker's full subscribe grant even off air, during the pre-show hold", async () => {
     // The join route lets host and speakers hear each other before the show
     // goes live (only the audience's subscribe grant waits for on-air) — the

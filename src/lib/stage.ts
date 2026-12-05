@@ -442,6 +442,16 @@ export async function acceptStageInvite(
   await recordStageChange({ spaceId: space.id, identity: input.userDid, onStage: true });
   await muteParticipant(space.roomName, input.userDid, false);
 
+  // A concurrent removeFromStage/kickFromSpace/blockFromSpace/leaveStage can
+  // have deleted the seat between the insert above and this grant taking
+  // effect (issue #553): re-read the roster and revoke rather than let the
+  // stale grant outlive the remover's own revoke. Best-effort, unlike the
+  // webhook's (route.ts) fatal-on-failure revoke: a missed one here
+  // self-heals on this identity's next reconnect through that same webhook.
+  if (!(await isSpeaker(space.id, input.userDid))) {
+    await muteParticipant(space.roomName, input.userDid, true, space.isLive);
+  }
+
   // Push to this speaker's own followers, the same as when a host goes
   // live: "follow the host" should notify whenever the followed person is
   // on-air at all, not only when they're that show's Space.hostId. Gated on

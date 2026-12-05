@@ -189,6 +189,19 @@ export async function POST(request: NextRequest): Promise<NextResponse> {
         log.error('livekit.webhook.permission_sync_failed', { spaceId: space.id, identity, seated });
         return NextResponse.json({ error: 'permission_sync_failed' }, { status: 502 });
       }
+
+      // The grant above restored the mic from the `seated` read taken at
+      // the top of this handler. A concurrent remove/kick/block/leave can
+      // have deleted the seat between that read and this grant taking
+      // effect (issue #553), so re-read the roster and revoke behind a
+      // stale restore rather than let it outlive the remover's own revoke.
+      if (seated && !(await isSpeaker(space.id, identity))) {
+        const revoked = await muteParticipant(roomName, identity, /* muted */ true, space.isLive);
+        if (!revoked) {
+          log.error('livekit.webhook.permission_revoke_failed', { spaceId: space.id, identity });
+          return NextResponse.json({ error: 'permission_sync_failed' }, { status: 502 });
+        }
+      }
     }
 
     const role: ParticipantRole = isHost ? 'host' : canPublish || seated ? 'speaker' : 'listener';

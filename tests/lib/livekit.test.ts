@@ -223,7 +223,12 @@ describe('generateToken', () => {
     });
   });
 
-  it('treats "speaker" like host (publish + subscribe + data)', async () => {
+  it('mints a speaker token with the same subscribe-only rights as audience (issue #540)', async () => {
+    // A speaker token is minted by acceptStageInvite and the join route's
+    // seated-speaker reconnect branch, and can be kept and reconnected on
+    // for up to an hour. Publish rights must come only from the server's
+    // live updateParticipant call, never baked into the token itself, or a
+    // removed speaker's kept token would still open the mic on reconnect.
     await generateToken({
       room: 'space-1',
       identity: 'did:plc:speaker',
@@ -231,9 +236,9 @@ describe('generateToken', () => {
     });
     const t = lastToken();
     expect(t.grants[0]).toMatchObject({
-      canPublish: true,
+      canPublish: false,
       canSubscribe: true,
-      canPublishData: true,
+      canPublishData: false,
     });
   });
 

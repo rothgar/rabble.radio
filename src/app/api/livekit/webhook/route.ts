@@ -8,6 +8,16 @@
 // with the LiveKit API key/secret via the SDK's WebhookReceiver; anything
 // that fails verification gets a 401.
 //
+// participant_joined is also where a kept token's grant is reconciled
+// against the server's own state (issue #540), since a minted token can be
+// kept and reconnected on for up to an hour: a blocked or kicked identity is
+// evicted outright, and a non-host connection's publish permission is
+// synced to the StageSpeaker roster (restored for a seated speaker's
+// reconnect, revoked for anything else still carrying it), with an
+// unseated connection's subscribe permission synced to the audience rule
+// so a demoted speaker's kept token cannot go on hearing an off-air stage.
+// A failed sync answers non-2xx so LiveKit retries the event.
+//
 // A show otherwise starts and ends through POST /api/spaces/[id]/live, not
 // when the LiveKit room is created or torn down. The exception, reached only
 // from participant_left: once the stage is empty — no host or co-host left
@@ -30,6 +40,7 @@ import {
   getRoomParticipantSummary,
   LiveKitConfigError,
   muteParticipant,
+  removeParticipant,
   roomNameForSpace,
   spaceIdFromRoomName,
   type RoomParticipantSummary,
@@ -37,7 +48,7 @@ import {
 import { getOpenSession, recordJoin, recordLeave, type ParticipantRole } from '@/lib/metrics';
 import { expireSpace, getSpaceById, SPACE_STATUS } from '@/lib/spaces';
 import { endLiveShow } from '@/lib/live';
-import { isSpeaker } from '@/lib/stage';
+import { isBlocked, isSpeaker } from '@/lib/stage';
 import { createLogger, correlationIdFromRequest } from '@/lib/logger';
 import { runInBackground } from '@/lib/background';
 import { prisma } from '@/lib/db';
@@ -94,7 +105,7 @@ function getReceiver(): WebhookReceiver {
 
 interface ParticipantLike {
   identity?: string;
-  permission?: { canPublish?: boolean } | null;
+  permission?: { canPublish?: boolean; canSubscribe?: boolean } | null;
 }
 
 export async function POST(request: NextRequest): Promise<NextResponse> {
@@ -133,30 +144,55 @@ export async function POST(request: NextRequest): Promise<NextResponse> {
   }
 
   if (name === 'participant_joined') {
-    const role: ParticipantRole =
-      identity === space.hostId
-        ? 'host'
-        : participant?.permission?.canPublish
-          ? 'speaker'
-          : 'listener';
-    await recordJoin({ spaceId: space.id, identity, role });
+    const isHost = identity === space.hostId;
+    // LiveKit's webhook JSON omits permission booleans that are false
+    // (proto3 default), so a missing flag means false.
+    const canPublish = participant?.permission?.canPublish === true;
+    const canSubscribe = participant?.permission?.canSubscribe === true;
 
-    // A speaker's minted JWT outlives their stage seat (livekit.ts's token
-    // TTL; leave/remove only delete the StageSpeaker row and demote the
-    // live connection, not the token itself) — so it can be kept and
-    // reconnected on after leaving or being removed, bypassing the stage
-    // cap entirely (security audit, issue #485). Revoke publish rights the
-    // moment a non-host connection shows up carrying them without a
-    // current seat; a legitimate speaker's own reconnect is unaffected
-    // since their StageSpeaker row is still there.
-    if (
-      participant?.permission?.canPublish &&
-      identity !== space.hostId &&
-      !(await isSpeaker(space.id, identity))
-    ) {
-      await muteParticipant(roomName, identity, true, space.isLive);
-      log.warn('livekit.webhook.revoked_stale_publish', { spaceId: space.id, identity });
+    // A blocked or kicked listener's token stays valid for up to an hour, so
+    // they can reconnect straight to LiveKit without ever hitting the join
+    // route's own isBlocked check (issue #540). Evict them the moment their
+    // connection appears; a failed eviction answers non-2xx so LiveKit
+    // retries the event instead of leaving them seated.
+    if (!isHost && (await isBlocked(space.id, identity))) {
+      const evicted = await removeParticipant(roomName, identity);
+      if (!evicted) {
+        log.error('livekit.webhook.evict_blocked_failed', { spaceId: space.id, identity });
+        return NextResponse.json({ error: 'evict_failed' }, { status: 502 });
+      }
+      log.warn('livekit.webhook.evicted_blocked', { spaceId: space.id, identity });
+      return NextResponse.json({ ok: true, event: name, evicted: 'blocked' }, { status: 200 });
     }
+
+    // Publish rights for a non-host come only from this live grant, never
+    // from the token (issue #540): a seated speaker's reconnect carries no
+    // canPublish of its own and needs the mic restored here; anyone else
+    // whose connection still carries canPublish — a kept pre-fix token, or
+    // one demoted after it was minted — needs it revoked. The subscribe
+    // side is a kept grant too: a demoted speaker reconnects on a token
+    // that already reads canPublish:false, so the publish check alone
+    // leaves it untouched and its canSubscribe:true keeps the off-air
+    // stage audible while every real listener is held off. For a
+    // non-host without a seat, an audience-rule disagreement syncs as
+    // well; a reconnect already in sync (the common case) skips the
+    // LiveKit call entirely.
+    const seated = !isHost && (await isSpeaker(space.id, identity));
+    if (!isHost && (seated !== canPublish || (!seated && canSubscribe !== space.isLive))) {
+      // canSubscribe follows muteParticipant's own rule (src/lib/livekit.ts):
+      // restoring a seated speaker's mic is an unmute of someone staying on
+      // stage, so it keeps the default `true` (hosts and speakers hear each
+      // other during the pre-show hold, same as the join route); only the
+      // revoke direction demotes to the audience rule.
+      const synced = await muteParticipant(roomName, identity, /* muted */ !seated, seated ? true : space.isLive);
+      if (!synced) {
+        log.error('livekit.webhook.permission_sync_failed', { spaceId: space.id, identity, seated });
+        return NextResponse.json({ error: 'permission_sync_failed' }, { status: 502 });
+      }
+    }
+
+    const role: ParticipantRole = isHost ? 'host' : canPublish || seated ? 'speaker' : 'listener';
+    await recordJoin({ spaceId: space.id, identity, role });
   } else {
     await recordLeave({ spaceId: space.id, identity });
 

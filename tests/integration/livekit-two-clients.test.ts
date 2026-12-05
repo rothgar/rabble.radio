@@ -108,11 +108,14 @@ describe('Two-client LiveKit integration', () => {
     );
     expect(hostPayload.identity).toBe('did:plc:host123');
     expect(speakerPayload.identity).toBe('did:plc:speaker456');
-    // Both tokens must join the same room and have publish rights.
+    // Both tokens must join the same room.
     expect(hostPayload.video.room).toBe(roomName);
     expect(speakerPayload.video.room).toBe(roomName);
     expect(hostPayload.video.canPublish).toBe(true);
-    expect(speakerPayload.video.canPublish).toBe(true);
+    // A speaker's token carries no publish grant of its own (issue #540):
+    // publish rights come only from the server's live updateParticipant
+    // call, never from a token that can be kept and reconnected on.
+    expect(speakerPayload.video.canPublish).toBe(false);
   });
 
   it('creates the room idempotently for both clients', async () => {

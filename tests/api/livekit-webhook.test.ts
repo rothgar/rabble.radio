@@ -18,7 +18,9 @@ const {
   mockEndLiveShow,
   mockRunInBackground,
   mockSpaceDelete,
+  mockRemoveParticipant,
   mockMuteParticipant,
+  mockIsBlocked,
   mockIsSpeaker,
 } = vi.hoisted(() => ({
   mockReceive: vi.fn(),
@@ -33,10 +35,10 @@ const {
     task.catch(() => undefined);
   }),
   mockSpaceDelete: vi.fn(async () => undefined),
+  mockRemoveParticipant: vi.fn(async () => true),
   mockMuteParticipant: vi.fn(async () => true),
-  // Defaults to "yes, seated" so existing tests that don't care about the
-  // stale-token check (issue #485 security audit) aren't affected by it.
-  mockIsSpeaker: vi.fn(async () => true),
+  mockIsBlocked: vi.fn(async () => false),
+  mockIsSpeaker: vi.fn(async () => false),
 }));
 
 vi.mock('livekit-server-sdk', () => ({
@@ -51,9 +53,14 @@ vi.mock('@/lib/livekit', () => ({
   spaceIdFromRoomName: (room: string) => (room.startsWith('space-') ? room.slice(6) : null),
   roomNameForSpace: (spaceId: string) => `space-${spaceId}`,
   getRoomParticipantSummary: mockGetRoomParticipantSummary,
+  removeParticipant: mockRemoveParticipant,
   muteParticipant: mockMuteParticipant,
 }));
-vi.mock('@/lib/stage', () => ({ isSpeaker: mockIsSpeaker }));
+
+vi.mock('@/lib/stage', () => ({
+  isBlocked: mockIsBlocked,
+  isSpeaker: mockIsSpeaker,
+}));
 
 vi.mock('@/lib/spaces', () => ({
   getSpaceById: mockGetSpaceById,
@@ -137,18 +144,206 @@ describe('POST /api/livekit/webhook', () => {
     mockReceive.mockResolvedValueOnce({
       event: 'participant_joined',
       room: { name: 'space-sp1' },
-      participant: { identity: 'did:plc:guest', permission: { canPublish: true } },
+      participant: { identity: 'did:plc:guest', permission: { canPublish: true, canSubscribe: true } },
     });
     mockReceive.mockResolvedValueOnce({
       event: 'participant_joined',
       room: { name: 'space-sp1' },
-      participant: { identity: 'anon:1', permission: { canPublish: false } },
+      participant: { identity: 'anon:1', permission: { canPublish: false, canSubscribe: true } },
     });
     const { POST } = await import('@/app/api/livekit/webhook/route');
     await POST(post({}));
     await POST(post({}));
     expect(mockRecordJoin).toHaveBeenNthCalledWith(1, { spaceId: 'sp1', identity: 'did:plc:guest', role: 'speaker' });
     expect(mockRecordJoin).toHaveBeenNthCalledWith(2, { spaceId: 'sp1', identity: 'anon:1', role: 'listener' });
+  });
+
+  it('removes a blocked listener who reconnects on a kept token (issue #540)', async () => {
+    // A blocked listener's token stays valid for an hour, so they can
+    // reconnect straight to LiveKit without ever re-hitting the join
+    // route's own isBlocked check. The webhook must evict them on
+    // participant_joined instead of waiting for them to leave on their own.
+    mockIsBlocked.mockResolvedValueOnce(true);
+    mockReceive.mockResolvedValueOnce({
+      event: 'participant_joined',
+      room: { name: 'space-sp1' },
+      participant: { identity: 'did:plc:blocked', permission: { canPublish: false } },
+    });
+    const { POST } = await import('@/app/api/livekit/webhook/route');
+    const res = await POST(post({}));
+    expect(res.status).toBe(200);
+    expect(mockRemoveParticipant).toHaveBeenCalledWith('space-sp1', 'did:plc:blocked');
+    expect(mockRecordJoin).not.toHaveBeenCalled();
+  });
+
+  it('answers non-2xx when evicting a blocked reconnect fails, so LiveKit retries', async () => {
+    mockIsBlocked.mockResolvedValueOnce(true);
+    mockRemoveParticipant.mockResolvedValueOnce(false);
+    mockReceive.mockResolvedValueOnce({
+      event: 'participant_joined',
+      room: { name: 'space-sp1' },
+      participant: { identity: 'did:plc:blocked', permission: { canPublish: false } },
+    });
+    const { POST } = await import('@/app/api/livekit/webhook/route');
+    const res = await POST(post({}));
+    expect(res.status).toBeGreaterThanOrEqual(500);
+    expect(mockRecordJoin).not.toHaveBeenCalled();
+  });
+
+  it('never checks or evicts the host', async () => {
+    mockReceive.mockResolvedValueOnce({
+      event: 'participant_joined',
+      room: { name: 'space-sp1' },
+      participant: { identity: 'did:plc:host', permission: { canPublish: true } },
+    });
+    const { POST } = await import('@/app/api/livekit/webhook/route');
+    const res = await POST(post({}));
+    expect(res.status).toBe(200);
+    expect(mockIsBlocked).not.toHaveBeenCalled();
+    expect(mockRemoveParticipant).not.toHaveBeenCalled();
+    expect(mockRecordJoin).toHaveBeenCalledWith({ spaceId: 'sp1', identity: 'did:plc:host', role: 'host' });
+  });
+
+  it("restores a seated speaker's mic on reconnect, since their token no longer carries canPublish (issue #540)", async () => {
+    // acceptStageInvite and the join route's seated-speaker branch mint an
+    // audience-shaped token now, so a reload shows up here with
+    // canPublish: false even though the roster still has them seated.
+    mockIsSpeaker.mockResolvedValueOnce(true);
+    mockReceive.mockResolvedValueOnce({
+      event: 'participant_joined',
+      room: { name: 'space-sp1' },
+      participant: { identity: 'did:plc:seated', permission: { canPublish: false } },
+    });
+    const { POST } = await import('@/app/api/livekit/webhook/route');
+    const res = await POST(post({}));
+    expect(res.status).toBe(200);
+    expect(mockMuteParticipant).toHaveBeenCalledWith('space-sp1', 'did:plc:seated', false, true);
+    expect(mockRecordJoin).toHaveBeenCalledWith({ spaceId: 'sp1', identity: 'did:plc:seated', role: 'speaker' });
+  });
+
+  it("restores a seated speaker's full subscribe grant even off air, during the pre-show hold", async () => {
+    // The join route lets host and speakers hear each other before the show
+    // goes live (only the audience's subscribe grant waits for on-air) — the
+    // webhook's restore must match that, not fall back to the audience rule
+    // just because the show isn't live yet.
+    mockGetSpaceById.mockResolvedValueOnce({ ...space, isLive: false });
+    mockIsSpeaker.mockResolvedValueOnce(true);
+    mockReceive.mockResolvedValueOnce({
+      event: 'participant_joined',
+      room: { name: 'space-sp1' },
+      participant: { identity: 'did:plc:seated', permission: { canPublish: false } },
+    });
+    const { POST } = await import('@/app/api/livekit/webhook/route');
+    await POST(post({}));
+    expect(mockMuteParticipant).toHaveBeenCalledWith('space-sp1', 'did:plc:seated', false, true);
+  });
+
+  it('revokes a kept token that still carries canPublish once its stage seat is gone', async () => {
+    // A removed or kicked speaker's pre-fix token (or anything else out of
+    // sync with the roster) must not keep the mic open on reconnect.
+    mockIsSpeaker.mockResolvedValueOnce(false);
+    mockReceive.mockResolvedValueOnce({
+      event: 'participant_joined',
+      room: { name: 'space-sp1' },
+      participant: { identity: 'did:plc:removed', permission: { canPublish: true } },
+    });
+    const { POST } = await import('@/app/api/livekit/webhook/route');
+    const res = await POST(post({}));
+    expect(res.status).toBe(200);
+    expect(mockMuteParticipant).toHaveBeenCalledWith('space-sp1', 'did:plc:removed', true, space.isLive);
+  });
+
+  it('revokes with the audience subscribe rule, off air', async () => {
+    // Unlike the restore direction, a demotion follows the same
+    // on-air-gated subscribe rule as a fresh audience token.
+    mockGetSpaceById.mockResolvedValueOnce({ ...space, isLive: false });
+    mockIsSpeaker.mockResolvedValueOnce(false);
+    mockReceive.mockResolvedValueOnce({
+      event: 'participant_joined',
+      room: { name: 'space-sp1' },
+      participant: { identity: 'did:plc:removed', permission: { canPublish: true } },
+    });
+    const { POST } = await import('@/app/api/livekit/webhook/route');
+    await POST(post({}));
+    expect(mockMuteParticipant).toHaveBeenCalledWith('space-sp1', 'did:plc:removed', true, false);
+  });
+
+  it("revokes a demoted speaker's kept token's off-air hearing (security audit, issue #540)", async () => {
+    // The kept token is audience-shaped after the fix (canPublish:false),
+    // so the publish check alone sees nothing to fix — but its
+    // canSubscribe:true keeps the off-air stage audible to someone the
+    // roster no longer seats. The subscribe side syncs to the audience
+    // rule too: off air, an unseated connection must read canSubscribe
+    // false.
+    mockGetSpaceById.mockResolvedValueOnce({ ...space, isLive: false });
+    mockIsSpeaker.mockResolvedValueOnce(false);
+    mockReceive.mockResolvedValueOnce({
+      event: 'participant_joined',
+      room: { name: 'space-sp1' },
+      participant: { identity: 'did:plc:demoted', permission: { canPublish: false, canSubscribe: true } },
+    });
+    const { POST } = await import('@/app/api/livekit/webhook/route');
+    const res = await POST(post({}));
+    expect(res.status).toBe(200);
+    expect(mockMuteParticipant).toHaveBeenCalledWith('space-sp1', 'did:plc:demoted', true, false);
+    expect(mockRecordJoin).toHaveBeenCalledWith({ spaceId: 'sp1', identity: 'did:plc:demoted', role: 'listener' });
+  });
+
+  it('answers non-2xx when a subscribe-only desync cannot be synced, so LiveKit retries', async () => {
+    mockGetSpaceById.mockResolvedValueOnce({ ...space, isLive: false });
+    mockIsSpeaker.mockResolvedValueOnce(false);
+    mockMuteParticipant.mockResolvedValueOnce(false);
+    mockReceive.mockResolvedValueOnce({
+      event: 'participant_joined',
+      room: { name: 'space-sp1' },
+      participant: { identity: 'did:plc:demoted', permission: { canPublish: false, canSubscribe: true } },
+    });
+    const { POST } = await import('@/app/api/livekit/webhook/route');
+    const res = await POST(post({}));
+    expect(res.status).toBe(502);
+    expect(mockRecordJoin).not.toHaveBeenCalled();
+  });
+
+  it('leaves an unseated connection whose subscribe grant already matches the audience rule', async () => {
+    // Off air, a healthy audience connection reads canPublish:false,
+    // canSubscribe:false — both sides agree with the roster and the
+    // audience rule, so no LiveKit call fires.
+    mockGetSpaceById.mockResolvedValueOnce({ ...space, isLive: false });
+    mockIsSpeaker.mockResolvedValueOnce(false);
+    mockReceive.mockResolvedValueOnce({
+      event: 'participant_joined',
+      room: { name: 'space-sp1' },
+      participant: { identity: 'anon:2', permission: { canPublish: false, canSubscribe: false } },
+    });
+    const { POST } = await import('@/app/api/livekit/webhook/route');
+    await POST(post({}));
+    expect(mockMuteParticipant).not.toHaveBeenCalled();
+  });
+
+  it('does not touch LiveKit permissions when the roster and the connection already agree', async () => {
+    mockIsSpeaker.mockResolvedValueOnce(true);
+    mockReceive.mockResolvedValueOnce({
+      event: 'participant_joined',
+      room: { name: 'space-sp1' },
+      participant: { identity: 'did:plc:seated', permission: { canPublish: true } },
+    });
+    const { POST } = await import('@/app/api/livekit/webhook/route');
+    await POST(post({}));
+    expect(mockMuteParticipant).not.toHaveBeenCalled();
+  });
+
+  it('answers non-2xx when the live permission sync fails, so LiveKit retries', async () => {
+    mockIsSpeaker.mockResolvedValueOnce(true);
+    mockMuteParticipant.mockResolvedValueOnce(false);
+    mockReceive.mockResolvedValueOnce({
+      event: 'participant_joined',
+      room: { name: 'space-sp1' },
+      participant: { identity: 'did:plc:seated', permission: { canPublish: false } },
+    });
+    const { POST } = await import('@/app/api/livekit/webhook/route');
+    const res = await POST(post({}));
+    expect(res.status).toBeGreaterThanOrEqual(500);
+    expect(mockRecordJoin).not.toHaveBeenCalled();
   });
 
   it('records leaves', async () => {
@@ -557,7 +752,9 @@ describe('POST /api/livekit/webhook', () => {
     mockReceive.mockResolvedValueOnce({
       event: 'participant_joined',
       room: { name: 'space-sp1' },
-      participant: { identity: 'anon:1', permission: { canPublish: false } },
+      // On air (the fixture default), a healthy audience connection
+      // already matches the audience rule on both sides.
+      participant: { identity: 'anon:1', permission: { canPublish: false, canSubscribe: true } },
     });
     const { POST } = await import('@/app/api/livekit/webhook/route');
     await POST(post({}));

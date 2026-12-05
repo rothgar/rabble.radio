@@ -1156,6 +1156,23 @@ to edge.
   receives the response, and could they be someone other than the identity
   the token names.
 
+## src/lib/stage.ts and src/app/api/spaces/[id]/join/route.ts (capped-listener TTL formula, duplicated)
+
+- Issue #580 found `leaveStage` minting its audience token with no
+  `ttlSeconds` at all, so a weekly-capped listener invited to stage and then
+  leaving stage got the join route's own #535 hole back, just through a
+  different door: an uncapped 1-hour token a backstop removal could be
+  walked back in on. Fixed by giving `leaveStage` the exact same formula the
+  join route already uses, `Math.min(60 * 60, listenLimit.secondsLeft +
+  BACKSTOP_GRACE_SECONDS)` — but as a second, independent literal, not a
+  shared helper. A future change to one call site (rounding, the backstop
+  grace constant, the 1-hour ceiling) can silently desync the other and
+  reopen #580 or #535 on whichever side didn't change. Before changing
+  either formula, grep for the other (`BACKSTOP_GRACE_SECONDS` in
+  `src/lib/stage.ts` and in `src/app/api/spaces/[id]/join/route.ts`) and
+  update both, or pull the shared shape into one helper so a future change
+  only has one to catch.
+
 ## .github/workflows/ci.yml (dorny/paths-filter on pull_request needs pull-requests: read)
 
 - `dorny/paths-filter` on a `pull_request`-triggered workflow fetches the

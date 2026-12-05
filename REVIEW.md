@@ -1888,3 +1888,27 @@ to edge.
   conditional update in `prisma.$transaction`, which would not add atomicity
   here either: D1 runs it statement by statement, same as everywhere else
   in this codebase.
+
+## src/lib/live.ts and src/lib/spaces.ts (the end/start generation guard depends on every isLive flip routing through setSpaceLive)
+
+- The `liveGeneration` guard that lets `endShowSession` back off to a
+  concurrent "start" that reused its session (issue #557) only works
+  because every path that flips `Space.isLive` goes through `setSpaceLive`
+  (`src/lib/spaces.ts`), the only place `liveGeneration` is bumped. A future
+  go-live path that writes `isLive` some other way (a direct
+  `prisma.space.update`, a new entry point) would silently defeat the
+  guard: a concurrent start down that path would never bump the
+  generation, so a losing end's conditional close could still land after
+  it, re-orphaning the Space exactly as issue #557 did. Any new code that
+  flips `isLive` must go through `setSpaceLive`, never write the column
+  directly.
+- Relatedly (issue #557 security follow-up): `endLiveShow`'s generation
+  guard is opt-in (`EndLiveShowOptions.hostInitiated`), passed only by the
+  host's own direct "end" (`src/app/api/spaces/[id]/live/route.ts`). Every
+  other caller — the duration-cap sweep (`endOverlongShows`), admin kick/
+  ban, the LiveKit webhook, and the route's own refusal to resuscitate an
+  over-cap session — must keep closing unconditionally: a system-enforced
+  policy must never be dodgeable by timing a client "start" against it. A
+  future caller of `endLiveShow` should default to omitting `hostInitiated`
+  and only set it `true` with a clear argument for why that caller is
+  equally privileged to the host's own request.

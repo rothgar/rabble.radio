@@ -17,7 +17,7 @@
 //     leaves, which is what makes peak and stage-time numbers accurate.
 //   - Stage changes come from src/lib/stage.ts.
 
-import { prisma } from '@/lib/db';
+import { prisma, toSqliteIso } from '@/lib/db';
 import { isAnonymousIdentity } from '@/lib/anonymous';
 import { logger } from '@/lib/logger';
 import { flushSpaceReactions } from '@/lib/reaction-buffer';
@@ -156,11 +156,29 @@ export async function discardShowSession(sessionId: string): Promise<void> {
 export interface EndShowSessionInput {
   spaceId: string;
   now?: Date;
+  /**
+   * The Space's `liveGeneration` (src/lib/spaces.ts#setSpaceLive) right
+   * after this "end" flipped `isLive` false. Given, the actual close below
+   * is one conditional `UPDATE` requiring the Space still be at this
+   * generation: a concurrent "start" that reused this same open session
+   * bumps the generation again when it flips `isLive` back true, so the
+   * condition no longer matches and this end backs off (issue #557) —
+   * closing a session a newer go-live already reclaimed would otherwise
+   * leave the Space live with no open session. Omitted, this closes
+   * unconditionally, as before — which is what every caller other than the
+   * host's own direct "end" must do (src/lib/live.ts#EndLiveShowOptions,
+   * issue #557 security follow-up): a system-initiated end must not be
+   * swayed by a concurrent "start" the way the host's own end legitimately
+   * can be.
+   */
+  expectedGeneration?: number;
 }
 
 /**
  * Close the open session for a Space and roll its totals up. No-op when the
- * Space has no open session (e.g. the sweep expiring a never-live Space).
+ * Space has no open session (e.g. the sweep expiring a never-live Space),
+ * or when `expectedGeneration` no longer matches (a concurrent "start" beat
+ * this end to the close, issue #557).
  */
 export async function endShowSession(
   input: EndShowSessionInput
@@ -187,10 +205,49 @@ export async function endShowSession(
     });
     const feedsLeaderboards = (spaceRow?.audience ?? SPACE_AUDIENCE.PUBLIC) === SPACE_AUDIENCE.PUBLIC;
 
-    // Everyone still in the room leaves with the show.
-    const stillPresent = await prisma.showParticipation.findMany({
-      where: { sessionId: session.id, leftAt: null },
+    // Read-only: who was in the show. Deliberately not yet marking anyone's
+    // leftAt — a generation guard below can still decide this end isn't the
+    // one closing the session, and a loser must not touch ShowParticipation
+    // at all (issue #557 review): doing so before the guard once froze the
+    // stage/listen clocks of everyone a winning "start" was about to reuse
+    // the session for, corrupting its metrics even though the live flag
+    // itself came out right.
+    const everyone = await prisma.showParticipation.findMany({
+      where: { sessionId: session.id },
     });
+    const listeners = everyone.filter((p) => p.identity !== session.hostDid);
+    const guests = listeners.filter((p) => !p.anonymous && asRole(p.role) !== 'listener');
+    const durationSeconds = secondsBetween(session.startedAt, now);
+    const uniqueListeners = listeners.length;
+    const topics = session.tags.filter((t) => t.length > 0);
+    const hostRows = [ALL_TOPICS, ...topics];
+
+    if (input.expectedGeneration !== undefined) {
+      // One conditional UPDATE (same idiom as claimWeeklyShowSlot,
+      // src/lib/weekly-show-limit.ts): D1 has no multi-statement
+      // transactions, so a plain "read generation, then close" would leave
+      // the same window open it's meant to close. Closes only while the
+      // Space is still at the generation this end set when it flipped
+      // isLive false; a concurrent "start" reusing this session bumps the
+      // generation again, so the condition no longer matches here.
+      const closed = await prisma.$executeRaw`
+        UPDATE "ShowSession"
+        SET "endedAt" = ${toSqliteIso(now)}, "durationSeconds" = ${durationSeconds},
+            "uniqueListeners" = ${uniqueListeners}, "guestCount" = ${guests.length}
+        WHERE "id" = ${session.id} AND "endedAt" IS NULL
+          AND (SELECT "liveGeneration" FROM "Space" WHERE "id" = ${session.spaceId}) = ${input.expectedGeneration}
+      `;
+      if (closed === 0) {
+        // Lost the race (issue #557): a "start" reused this session before
+        // this end's close landed, so it isn't this end's to close, or to
+        // roll up — that belongs to the show that's still running.
+        return undefined;
+      }
+    }
+
+    // Only past the guard above is this end's to act on: everyone still in
+    // the room leaves with the show.
+    const stillPresent = everyone.filter((p) => p.leftAt === null);
     for (const p of stillPresent) {
       await prisma.showParticipation.update({
         where: { id: p.id },
@@ -204,26 +261,20 @@ export async function endShowSession(
       });
     }
 
-    const everyone = await prisma.showParticipation.findMany({
-      where: { sessionId: session.id },
-    });
-    const listeners = everyone.filter((p) => p.identity !== session.hostDid);
-    const guests = listeners.filter((p) => !p.anonymous && asRole(p.role) !== 'listener');
-    const durationSeconds = secondsBetween(session.startedAt, now);
-    const uniqueListeners = listeners.length;
-    const topics = session.tags.filter((t) => t.length > 0);
-    const hostRows = [ALL_TOPICS, ...topics];
-
     const ops: Prisma.PrismaPromise<unknown>[] = [
-      prisma.showSession.update({
-        where: { id: session.id },
-        data: {
-          endedAt: now,
-          durationSeconds,
-          uniqueListeners,
-          guestCount: guests.length,
-        },
-      }),
+      ...(input.expectedGeneration === undefined
+        ? [
+            prisma.showSession.update({
+              where: { id: session.id },
+              data: {
+                endedAt: now,
+                durationSeconds,
+                uniqueListeners,
+                guestCount: guests.length,
+              },
+            }),
+          ]
+        : []),
       prisma.space.update({
         where: { id: session.spaceId },
         data: {
@@ -306,8 +357,8 @@ export async function endShowSession(
       );
     }
 
-    const [updated] = (await prisma.$transaction(ops)) as [ShowSession, ...unknown[]];
-    return { ...updated, tags: session.tags };
+    await prisma.$transaction(ops);
+    return { ...session, endedAt: now, durationSeconds, uniqueListeners, guestCount: guests.length };
   })().catch(swallow('metrics.session.end_failed', { spaceId: input.spaceId }));
 }
 

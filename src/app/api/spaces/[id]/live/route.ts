@@ -212,6 +212,32 @@ export async function POST(
         hostDid: user.did,
         tags: space.tags,
       });
+
+      // Duration cap (issue #476), read once and reused for `endsAt` below.
+      const limits = await showLimitsFor(user.did);
+
+      // A reused session already past its duration cap must never be handed
+      // back as the current show (issue #557 security follow-up): a host
+      // timing "start" calls around the cron sweep's tick could otherwise
+      // keep an expired show "live" indefinitely, reusing it for free (no
+      // fresh weekly claim, the same stale `startedAt`) while the sweep's
+      // own close -- unconditional, same as before issue #557 (see
+      // EndLiveShowOptions, src/lib/live.ts) -- races to catch up. Close it
+      // out the same way the sweep would, then fall through to start clean;
+      // the checks below then see a session this call itself created, same
+      // as any other fresh show.
+      if (!created && openSession && limits.maxShowMinutes !== null) {
+        const capEndsAt = openSession.startedAt.getTime() + limits.maxShowMinutes * 60_000;
+        if (Date.now() >= capEndsAt) {
+          await endLiveShow(space.id, { did: user.did }, 'duration_limit');
+          ({ session: openSession, created } = await startShowSession({
+            spaceId: space.id,
+            hostDid: user.did,
+            tags: space.tags,
+          }));
+        }
+      }
+
       // The authoritative freshness check (issue #541): whatever the hint
       // above said, a session this call actually created must have a claimed
       // slot before anyone considers the show live. A session this request
@@ -305,10 +331,9 @@ export async function POST(
         }
       }
 
-      // Duration cap (issue #476): when this host's show is capped, tell
-      // the client when it will end so it can count down and end the show
-      // itself; the five-minute cron sweep is the backstop if it doesn't.
-      const limits = await showLimitsFor(user.did);
+      // Tell the client when this show will end so it can count down and
+      // end the show itself; the five-minute cron sweep is the backstop if
+      // it doesn't.
       const startedAt = openSession?.startedAt ?? new Date();
       const endsAt =
         limits.maxShowMinutes !== null
@@ -487,7 +512,12 @@ export async function POST(
     const endReason: EndReason | undefined = END_REASONS.includes(body.reason as EndReason)
       ? (body.reason as EndReason)
       : undefined;
-    const { space: updated, atproto } = await endLiveShow(space.id, session, endReason);
+    // The host's own direct end: the only caller of endLiveShow allowed to
+    // back off to a concurrent "start" that reused the session (issue #557
+    // security follow-up; see EndLiveShowOptions in src/lib/live.ts).
+    const { space: updated, atproto } = await endLiveShow(space.id, session, endReason, {
+      hostInitiated: true,
+    });
 
     return NextResponse.json(
       {

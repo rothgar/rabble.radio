@@ -20,6 +20,10 @@
 // lands at t=25ms (sees the session open, so it skips the claim) and its
 // second read, inside startShowSession, lands at t=35ms (sees the session
 // closed, so it creates a fresh one).
+//
+// A related but distinct race is issue #557, in its own file:
+// tests/api/live-end-start-session-race.test.ts. See expectNoOrphan below
+// for how the two meet.
 
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 import { NextRequest } from 'next/server';
@@ -363,20 +367,25 @@ function expectNoOrphan() {
   const open = openSessionCount();
   expect(open).toBeLessThanOrEqual(1);
 
-  // What this fix does not fully close: a "start" that reuses a session it
+  // What this fix alone does not close: a "start" that reuses a session it
   // just re-confirmed open (the #541 follow-up re-check in route.ts) can
   // still lose a tie to an *already in-flight* "end" closing that very same
   // session a few ticks later. One request has no way to tell another,
   // already mid-teardown, "I just re-checked this" without a real
   // cross-request transaction -- which this stack (D1, no multi-statement
-  // transactions) does not have. When that happens, `isLive` is left true
+  // transactions) does not have. Left alone, that would leave `isLive` true
   // with nothing open (`live === true && open === 0` below): not the
   // exploit this issue closes (the invariant above still holds -- no extra
-  // claim, no extra session), just a gap `endOverlongShows` (src/lib/live.ts)
-  // closes outright on its next run (covered directly in
-  // tests/lib/live.test.ts). Anything else -- `isLive` left true with a
-  // session open that ISN'T the last write's own, or left false with one
-  // still open -- would be a real bug, not this residual.
+  // claim, no extra session), just a gap. Issue #557 closes it directly --
+  // a generation column `endShowSession`'s own late close guards against, so
+  // a losing "end" backs off instead of closing the session the "start"
+  // reused (tests/api/live-end-start-session-race.test.ts reproduces that
+  // race end-to-end; tests/lib/metrics.test.ts covers the guard itself).
+  // This file's mocked `setSpaceLive` doesn't model that generation, so it
+  // doesn't exercise the guard -- the assertion below stays as the
+  // broader invariant this fix alone guarantees, and `endOverlongShows`
+  // (src/lib/live.ts) remains the backstop for whatever the generation
+  // guard doesn't catch (covered directly in tests/lib/live.test.ts).
   if (lastIsLiveWrite() === false) expect(open).toBe(0);
 }
 

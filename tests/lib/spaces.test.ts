@@ -670,6 +670,7 @@ describe('setSpaceLive', () => {
         status: SPACE_STATUS.LIVE,
         expiresAt: new Date(NOW.getTime() + SYSTEM_HOST_SPACE_TTL_MS),
         emptySince: null,
+        liveGeneration: { increment: 1 },
       },
       include: { host: true, tags: { select: { tag: true } } },
     });
@@ -688,6 +689,7 @@ describe('setSpaceLive', () => {
         status: SPACE_STATUS.ACTIVE,
         expiresAt: new Date(NOW.getTime() + SYSTEM_HOST_SPACE_TTL_MS),
         emptySince: NOW,
+        liveGeneration: { increment: 1 },
       },
       include: { host: true, tags: { select: { tag: true } } },
     });

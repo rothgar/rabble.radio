@@ -71,11 +71,17 @@ export function atWeeklyShowLimit(usage: Pick<WeeklyShowUsage, 'limit' | 'used'>
   return usage.limit !== null && usage.used >= usage.limit;
 }
 
+/** The outcome of a `claimWeeklyShowSlot` call. `id` is the `ShowAiring` row
+ * it wrote, present exactly when `claimed` is true — the only handle
+ * `releaseWeeklyShowSlot` accepts, since the triple `(hostDid, spaceId,
+ * startedAt)` isn't unique (issue #607: two same-millisecond claims for the
+ * same host and space share it, and deleting by it would refund both). */
+export type ClaimResult = { claimed: true; id: string } | { claimed: false };
+
 /**
  * Claim one of the host's weekly show slots for a fresh go-live, writing the
- * `ShowAiring` row that counts it. Returns whether the claim succeeded —
- * `false` means the host was already at their plan's limit and no row was
- * written.
+ * `ShowAiring` row that counts it. `claimed: false` means the host was
+ * already at their plan's limit and no row was written.
  *
  * Unlimited plans (`maxShowsPerWeek` null) always claim: there's no cap to
  * race against, so the row is just inserted.
@@ -91,16 +97,18 @@ export async function claimWeeklyShowSlot(
   hostDid: string,
   spaceId: string,
   now: Date = new Date()
-): Promise<boolean> {
+): Promise<ClaimResult> {
   const limits = await showLimitsFor(hostDid, now);
+  // randomUUID is available in Node 19+ and the runtime we target (src/lib/logger.ts does the same fallback).
+  // Generated here, for both branches, so the caller always gets back the id
+  // of the row this call wrote rather than one Prisma assigned on its own.
+  const id = globalThis.crypto?.randomUUID?.() ?? Math.random().toString(36).slice(2);
   if (limits.maxShowsPerWeek === null) {
-    await prisma.showAiring.create({ data: { hostDid, spaceId, startedAt: now } });
-    return true;
+    await prisma.showAiring.create({ data: { id, hostDid, spaceId, startedAt: now } });
+    return { claimed: true, id };
   }
 
   const windowStart = new Date(now.getTime() - WEEK_MS);
-  // randomUUID is available in Node 19+ and the runtime we target (src/lib/logger.ts does the same fallback).
-  const id = globalThis.crypto?.randomUUID?.() ?? Math.random().toString(36).slice(2);
   // Both bounds go through toSqliteIso, not a raw Date: Prisma/D1 stores
   // DateTime as text in that exact format (src/lib/db.ts), and a raw-SQL
   // comparison or insert against the column has to match it — a bound Date
@@ -115,7 +123,7 @@ export async function claimWeeklyShowSlot(
       WHERE "hostDid" = ${hostDid} AND "startedAt" >= ${toSqliteIso(windowStart)}
     ) < ${limits.maxShowsPerWeek}
   `;
-  return inserted > 0;
+  return inserted > 0 ? { claimed: true, id } : { claimed: false };
 }
 
 /**
@@ -123,22 +131,19 @@ export async function claimWeeklyShowSlot(
  * (issue #603): `markSessionClaimed` couldn't record the claim against the
  * session, so the route fails the start rather than let the sweep end a
  * paid, airing show as an unclaimed orphan — and the host must not be
- * charged a slot for a show that never aired. `startedAt` is the exact
- * `now` passed to the matching `claimWeeklyShowSlot` call, which is what
- * that row was written with, in either of its branches. Best-effort: a
- * failure here just leaves one claim counted against a show that never
- * aired, the same over-count a host hitting "start" again after any
- * transient failure already risks.
+ * charged a slot for a show that never aired. `id` is the `ShowAiring` row
+ * the matching `claimWeeklyShowSlot` call wrote — deleting by it, rather
+ * than by `(hostDid, spaceId, startedAt)`, is what keeps this from also
+ * deleting a different claim that happens to share that triple (issue
+ * #607). Best-effort: a failure here just leaves one claim counted against
+ * a show that never aired, the same over-count a host hitting "start" again
+ * after any transient failure already risks.
  */
-export async function releaseWeeklyShowSlot(
-  hostDid: string,
-  spaceId: string,
-  startedAt: Date
-): Promise<void> {
+export async function releaseWeeklyShowSlot(id: string): Promise<void> {
   try {
-    await prisma.showAiring.deleteMany({ where: { hostDid, spaceId, startedAt } });
+    await prisma.showAiring.deleteMany({ where: { id } });
   } catch (err) {
-    logger.warn('weekly_show_limit.release_failed', { hostDid, spaceId, err });
+    logger.warn('weekly_show_limit.release_failed', { id, err });
   }
 }
 

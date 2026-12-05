@@ -94,6 +94,7 @@ import {
   releaseWeeklyShowSlot,
   weeklyShowLimitMessage,
   weeklyShowUsage,
+  type ClaimResult,
 } from '@/lib/weekly-show-limit';
 
 export const dynamic = 'force-dynamic';
@@ -200,8 +201,8 @@ export async function POST(
         // not a count read followed by an insert: concurrent "start"
         // requests for different shows of this host must never both pass a
         // count taken before either wrote its row.
-        const claimed = await claimWeeklyShowSlot(user.did, space.id);
-        if (!claimed) {
+        const claim = await claimWeeklyShowSlot(user.did, space.id);
+        if (!claim.claimed) {
           const usage = await weeklyShowUsage(user.did);
           return jsonError(403, 'weekly_show_limit', weeklyShowLimitMessage(usage), {
             ok: false,
@@ -259,9 +260,9 @@ export async function POST(
       // enforcing that show at all.
       if (created && !claimedUpfront) {
         const claimedAt = new Date();
-        let claimed: boolean;
+        let claim: ClaimResult;
         try {
-          claimed = await claimWeeklyShowSlot(user.did, space.id, claimedAt);
+          claim = await claimWeeklyShowSlot(user.did, space.id, claimedAt);
         } catch (err) {
           // A failed write is not a claim. Undo the session rather than leave
           // it open and uncounted for the next "start" to reuse as free air
@@ -269,7 +270,7 @@ export async function POST(
           if (openSession) await discardShowSession(openSession.id);
           throw err;
         }
-        if (!claimed) {
+        if (!claim.claimed) {
           if (openSession) await discardShowSession(openSession.id);
           const usage = await weeklyShowUsage(user.did);
           return jsonError(403, 'weekly_show_limit', weeklyShowLimitMessage(usage), {
@@ -288,9 +289,13 @@ export async function POST(
             // paid, airing show left `claimed: false` is ended as an orphan
             // within one sweep. Fail the start instead, undoing both the
             // session and the slot it was just charged for, rather than let
-            // either stand behind a show that never actually aired.
-            await discardShowSession(openSession.id);
-            await releaseWeeklyShowSlot(user.did, space.id, claimedAt);
+            // either stand behind a show that never actually aired. The slot
+            // is only released once the session is confirmed gone (issue
+            // #607): a discard that failed leaves the session open and
+            // unclaimed, which must stay charged, or the next sweep ends it
+            // as an orphan for free.
+            const discarded = await discardShowSession(openSession.id);
+            if (discarded) await releaseWeeklyShowSlot(claim.id);
             throw err;
           }
         }
@@ -333,8 +338,8 @@ export async function POST(
           // continuing is gone, and nothing has replaced it. This is a
           // fresh show from here, whatever the earlier hint skipped.
           if (!claimedUpfront) {
-            const claimed = await claimWeeklyShowSlot(user.did, space.id);
-            if (!claimed) {
+            const claim = await claimWeeklyShowSlot(user.did, space.id);
+            if (!claim.claimed) {
               // A refused start writes `isLive` in no direction at all
               // (028ed31's rule, which a fresh audit found this branch had
               // quietly broken): a "nothing open right now, so it's safe

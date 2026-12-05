@@ -15,6 +15,7 @@ const {
   mockFailRecording,
   mockSpaceFindMany,
   mockShowLimitsFor,
+  mockClearStageForSpace,
 } = vi.hoisted(() => ({
   mockSetSpaceLive: vi.fn(),
   mockEndShowSession: vi.fn(async () => undefined),
@@ -31,10 +32,12 @@ const {
     maxListeners: 100,
     maxShowMinutes: 75,
   })),
+  mockClearStageForSpace: vi.fn(async () => undefined),
 }));
 
 vi.mock('@/lib/db', () => ({ prisma: { space: { findMany: mockSpaceFindMany } } }));
 vi.mock('@/lib/spaces', () => ({ setSpaceLive: mockSetSpaceLive }));
+vi.mock('@/lib/stage', () => ({ clearStageForSpace: mockClearStageForSpace }));
 vi.mock('@/lib/metrics', () => ({ endShowSession: mockEndShowSession, getOpenSession: mockGetOpenSession }));
 vi.mock('@/lib/atproto', () => ({ deleteLiveStatus: mockDeleteLiveStatus }));
 vi.mock('@/lib/show-limits', () => ({ showLimitsFor: mockShowLimitsFor }));
@@ -68,6 +71,10 @@ describe('endLiveShow', () => {
     const out = await endLiveShow('sp1', { did: 'did:plc:host' });
     expect(mockSetSpaceLive).toHaveBeenCalledWith('sp1', false);
     expect(mockEndShowSession).toHaveBeenCalledWith({ spaceId: 'sp1', expectedGeneration: undefined });
+    // Stage seats and pending invites are keyed by spaceId, not by show: the
+    // next show on this station must not start with the last one's seats
+    // already taken against the plan cap (issue #549).
+    expect(mockClearStageForSpace).toHaveBeenCalledWith('sp1');
     expect(mockDeleteLiveStatus).toHaveBeenCalledWith({ session: { did: 'did:plc:host' } });
     expect(mockSetAudienceSubscriptions).toHaveBeenCalledWith('space-sp1', false);
     expect(mockBroadcastRoomData).toHaveBeenCalledWith('space-sp1', {

@@ -803,6 +803,26 @@ describe('removeFromStage', () => {
   });
 });
 
+describe('clearStageForSpace (issue #549)', () => {
+  it('deletes every stage seat and pending invite for the space, leaving other spaces untouched', async () => {
+    const stage = await import('@/lib/stage');
+    fakeDb.reset();
+    await seedSpeaker('did:plc:speaker1');
+    await seedSpeaker('did:plc:speaker2');
+    await seedSpeaker('did:plc:other-space-speaker', 'sp2');
+    await seedPendingInvite({ targetIdentity: 'did:plc:listener1' });
+    await seedPendingInvite({ spaceId: 'sp2', targetIdentity: 'did:plc:listener2', roomName: 'space-sp2' });
+
+    await stage.clearStageForSpace('sp1');
+
+    expect(await stage.listActiveSpeakers('sp1')).toEqual([]);
+    expect(await stage.listPendingInvites('sp1')).toEqual([]);
+    // A show ending on one station never clears another station's stage.
+    expect(await stage.listActiveSpeakers('sp2')).toContain('did:plc:other-space-speaker');
+    expect(await stage.listPendingInvites('sp2')).toHaveLength(1);
+  });
+});
+
 describe('muteSpeaker (security audit, issue #485)', () => {
   it('refuses to unmute an identity that is not a current stage speaker', async () => {
     const stage = await import('@/lib/stage');

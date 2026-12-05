@@ -235,6 +235,11 @@ export async function POST(request: NextRequest): Promise<NextResponse> {
   } else {
     await recordLeave({ spaceId: space.id, identity });
 
+    // A seated speaker's own connection carries canPublish — the host never
+    // holds a StageSpeaker row (see stage.ts), so this is never true for them.
+    const leftAsSpeaker =
+      identity !== space.hostId && participant?.permission?.canPublish === true;
+
     // Scheduled shows before their start time are excluded, same as #429: a
     // host previewing one before its time should not end or destroy it.
     if (space.status !== SPACE_STATUS.SCHEDULED) {
@@ -266,10 +271,26 @@ export async function POST(request: NextRequest): Promise<NextResponse> {
                 log.debug('livekit.webhook.auto_end_skipped_stale', { spaceId: space.id, identity });
                 return;
               }
+              if (leftAsSpeaker) {
+                // The seat stops counting against the stage cap once the
+                // departure is confirmed over this same grace window, not
+                // merely recorded: a reload inside it still finds the
+                // StageSpeaker row and rejoins seated (issue #549). Gated on
+                // the same still-open-session check above: this is the
+                // target's identity re-derived at the end of the wait, same
+                // as the auto-end-show note below requires, so a host who
+                // re-invited and re-seated this identity on a fresh show in
+                // the meantime never has that new seat pulled out from
+                // under them.
+                await prisma.stageSpeaker.deleteMany({ where: { spaceId: space.id, identity } });
+              }
               await endLiveShow(space.id, { did: space.hostId });
               await expireSpace(space.id);
               log.debug('livekit.webhook.auto_ended', { spaceId: space.id, identity });
             } else if (current.lastLiveAt !== null || current.sessionCount > 0) {
+              if (leftAsSpeaker) {
+                await prisma.stageSpeaker.deleteMany({ where: { spaceId: space.id, identity } });
+              }
               // Off air, but aired before: the replay stays, only the show
               // itself leaves the home page (issue #462).
               await expireSpace(space.id);

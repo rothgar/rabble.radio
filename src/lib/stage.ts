@@ -295,6 +295,18 @@ async function unmarkSpeaker(spaceId: string, identity: string): Promise<number>
 }
 
 /**
+ * Clear every stage seat and pending invite for a space. `StageSpeaker` and
+ * `StageInvite` are keyed by spaceId, not by show (`live.ts#endLiveShow`
+ * calls this on every way a show ends), so without it the next show on the
+ * same station starts with the previous show's seats already taken against
+ * the plan cap (issue #549).
+ */
+export async function clearStageForSpace(spaceId: string): Promise<void> {
+  await prisma.stageSpeaker.deleteMany({ where: { spaceId } });
+  await prisma.stageInvite.deleteMany({ where: { spaceId } });
+}
+
+/**
  * Invite an audience member to the stage. The host must own the space. The
  * target must currently be in the room as audience (best-effort check via
  * LiveKit). Records a pending invite and notifies the target over the

@@ -17,7 +17,13 @@ vi.mock('@/lib/metrics', () => ({
   recordStageChange: vi.fn(async () => undefined),
 }));
 
-vi.mock('@/lib/db', () => ({ prisma: {} }));
+vi.mock('@/lib/db', () => ({
+  prisma: {
+    // endLiveShow's stage cleanup (issue #549).
+    stageSpeaker: { deleteMany: vi.fn(async () => ({ count: 0 })) },
+    stageInvite: { deleteMany: vi.fn(async () => ({ count: 0 })) },
+  },
+}));
 vi.mock('@/lib/show-limits', () => ({
   // canRecord true by default; the plan gate has its own tests below.
   showLimitsFor: vi.fn(async () => ({ maxListeners: 100, maxShowMinutes: 75, canRecord: true })),

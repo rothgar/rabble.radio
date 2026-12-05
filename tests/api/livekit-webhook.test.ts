@@ -18,6 +18,7 @@ const {
   mockEndLiveShow,
   mockRunInBackground,
   mockSpaceDelete,
+  mockStageSpeakerDeleteMany,
   mockRemoveParticipant,
   mockMuteParticipant,
   mockIsBlocked,
@@ -36,6 +37,7 @@ const {
     task.catch(() => undefined);
   }),
   mockSpaceDelete: vi.fn(async () => undefined),
+  mockStageSpeakerDeleteMany: vi.fn(async () => ({ count: 1 })),
   mockRemoveParticipant: vi.fn(async () => true),
   mockMuteParticipant: vi.fn(async () => true),
   mockIsBlocked: vi.fn(async () => false),
@@ -82,7 +84,9 @@ vi.mock('@/lib/metrics', () => ({
   getOpenSession: mockGetOpenSession,
 }));
 vi.mock('@/lib/live', () => ({ endLiveShow: mockEndLiveShow }));
-vi.mock('@/lib/db', () => ({ prisma: { space: { delete: mockSpaceDelete } } }));
+vi.mock('@/lib/db', () => ({
+  prisma: { space: { delete: mockSpaceDelete }, stageSpeaker: { deleteMany: mockStageSpeakerDeleteMany } },
+}));
 vi.mock('@/lib/background', () => ({ runInBackground: mockRunInBackground }));
 
 // A show that has already aired once (lastLiveAt/sessionCount set): the
@@ -465,6 +469,53 @@ describe('POST /api/livekit/webhook', () => {
       expect(mockExpireSpace).toHaveBeenCalledWith('sp1');
       // Captured once before waiting, re-checked once after: still the same session.
       expect(mockGetOpenSession).toHaveBeenCalledTimes(2);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it("releases a departed speaker's stage seat once the room stays empty (issue #549)", async () => {
+    vi.useFakeTimers();
+    try {
+      mockReceive.mockResolvedValueOnce({
+        event: 'participant_left',
+        room: { name: 'space-sp1' },
+        participant: { identity: 'did:plc:guest', permission: { canPublish: true } },
+      });
+      // The departed speaker was the last one on stage.
+      mockGetRoomParticipantSummary.mockResolvedValue({ speakers: 0, listeners: 3 });
+      const { POST } = await import('@/app/api/livekit/webhook/route');
+      const res = await POST(post({}));
+      expect(res.status).toBe(200);
+      const task = mockRunInBackground.mock.calls[0][0] as Promise<unknown>;
+      await vi.advanceTimersByTimeAsync(10_000);
+      await task;
+      // The seat must be released so it stops counting against the stage cap.
+      expect(mockStageSpeakerDeleteMany).toHaveBeenCalledWith(
+        expect.objectContaining({
+          where: expect.objectContaining({ identity: 'did:plc:guest' }),
+        })
+      );
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it('does not release a seat for a listener leaving, even once the stage is empty', async () => {
+    vi.useFakeTimers();
+    try {
+      mockReceive.mockResolvedValueOnce({
+        event: 'participant_left',
+        room: { name: 'space-sp1' },
+        participant: { identity: 'did:plc:listener', permission: { canPublish: false } },
+      });
+      mockGetRoomParticipantSummary.mockResolvedValue({ speakers: 0, listeners: 2 });
+      const { POST } = await import('@/app/api/livekit/webhook/route');
+      await POST(post({}));
+      const task = mockRunInBackground.mock.calls[0][0] as Promise<unknown>;
+      await vi.advanceTimersByTimeAsync(10_000);
+      await task;
+      expect(mockStageSpeakerDeleteMany).not.toHaveBeenCalled();
     } finally {
       vi.useRealTimers();
     }

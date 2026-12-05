@@ -32,6 +32,7 @@
     "@aws-sdk/s3-request-presigner": "^3.1161.0",
     "@block65/webcrypto-web-push": "2.0.0",
     "@livekit/components-react": "^2.9.24",
+    "@peculiar/x509": "^3.1.0",
     "@phosphor-icons/react": "^2.1.10",
     "@prisma/adapter-d1": "6.19.3",
     "@prisma/client": "6.19.3",
@@ -43,6 +44,7 @@
     "next-intl": "^4.16.3",
     "react": "19.3.1",
     "react-dom": "19.3.1",
+    "reflect-metadata": "^0.2.2",
     "stripe": "^23.2.0"
   },
   "devDependencies": {

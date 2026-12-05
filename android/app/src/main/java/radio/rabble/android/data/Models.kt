@@ -430,6 +430,14 @@ data class JoinResponse(
     val endsAt: String? = null,
     /** The cap behind [endsAt], for the "reached its N-minute limit" message. */
     val maxShowMinutes: Int? = null,
+    /**
+     * Host only: how many people the host's plan allows on stage at once
+     * (issue #485), or null if uncapped (a platform admin). Drives the
+     * Invite button's own disable at the cap (issue #526).
+     */
+    val maxStageSize: Int? = null,
+    /** Host only: the plan behind [maxStageSize], for the Free-only upgrade hint. */
+    val hostPlan: String? = null,
 ) {
     companion object {
         fun fromJson(o: JSONObject) = JoinResponse(
@@ -447,6 +455,8 @@ data class JoinResponse(
             } ?: emptyList(),
             endsAt = o.optNullableString("endsAt"),
             maxShowMinutes = if (o.has("maxShowMinutes") && !o.isNull("maxShowMinutes")) o.optInt("maxShowMinutes") else null,
+            maxStageSize = if (o.has("maxStageSize") && !o.isNull("maxStageSize")) o.optInt("maxStageSize") else null,
+            hostPlan = o.optNullableString("hostPlan"),
         )
     }
 }

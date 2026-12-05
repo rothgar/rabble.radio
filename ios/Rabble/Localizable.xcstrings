@@ -1882,6 +1882,17 @@
         }
       }
     },
+    "Stage is full (up to %@ on stage).": {
+      "extractionState": "manual",
+      "localizations": {
+        "ja": {
+          "stringUnit": {
+            "state": "needs_review",
+            "value": "ステージが満員です（最大%@人）。"
+          }
+        }
+      }
+    },
     "Start a show": {
       "extractionState": "manual",
       "localizations": {
@@ -2175,6 +2186,17 @@
           "stringUnit": {
             "state": "needs_review",
             "value": "アップビート"
+          }
+        }
+      }
+    },
+    "Upgrade your plan to raise the cap.": {
+      "extractionState": "manual",
+      "localizations": {
+        "ja": {
+          "stringUnit": {
+            "state": "needs_review",
+            "value": "上限を上げるにはプランをアップグレードしてください。"
           }
         }
       }

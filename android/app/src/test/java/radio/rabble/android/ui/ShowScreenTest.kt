@@ -6,6 +6,7 @@ import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotEquals
+import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Before
 import org.junit.Test
@@ -165,6 +166,9 @@ class ShowScreenTest {
         scheduled: Boolean = false,
         members: List<RoomMember> = emptyList(),
         anonymousListeners: Int = 0,
+        maxStageSize: Int? = null,
+        hostPlan: String? = null,
+        invited: Set<String> = emptySet(),
     ) = RoomState.Connected(
         showId = showId,
         join = JoinResponse(
@@ -174,11 +178,14 @@ class ShowScreenTest {
             roomName = showId,
             identity = "did:example:1",
             handle = "host",
+            maxStageSize = maxStageSize,
+            hostPlan = hostPlan,
         ),
         onAir = onAir,
         scheduled = scheduled,
         members = members,
         anonymousListeners = anonymousListeners,
+        invited = invited,
     )
 
     private fun show(sessionCount: Int = 0, status: String = "active") = Show(
@@ -222,6 +229,41 @@ class ShowScreenTest {
                 connected(showId = "A", onAir = true, members = listOf(host, member("guest", isHost = false, onStage = true)))
             )
         )
+    }
+
+    // stageCapFor (issue #526: mirrors SpaceRoom.tsx's own stageCap)
+
+    @Test
+    fun `stageCapFor is null with no cap on the host's plan`() {
+        val host = member("host", isHost = true, onStage = true)
+        assertNull(stageCapFor(connected(showId = "A", members = listOf(host), maxStageSize = null)))
+    }
+
+    @Test
+    fun `stageCapFor is null while on-stage members and invites are under the cap`() {
+        val host = member("host", isHost = true, onStage = true)
+        val speaker = member("speaker", isHost = false, onStage = true)
+        assertNull(stageCapFor(connected(showId = "A", members = listOf(host, speaker), maxStageSize = 3)))
+    }
+
+    @Test
+    fun `stageCapFor counts the host as stage occupancy, same as SpaceRoom's speakers list`() {
+        val host = member("host", isHost = true, onStage = true)
+        assertEquals(StageCap(1, false), stageCapFor(connected(showId = "A", members = listOf(host), maxStageSize = 1)))
+    }
+
+    @Test
+    fun `stageCapFor counts this session's pending invites toward the cap`() {
+        val host = member("host", isHost = true, onStage = true)
+        val cap = stageCapFor(connected(showId = "A", members = listOf(host), maxStageSize = 2, invited = setOf("did:example:2")))
+        assertEquals(StageCap(2, false), cap)
+    }
+
+    @Test
+    fun `stageCapFor flags a Free host only, for the upgrade hint`() {
+        val host = member("host", isHost = true, onStage = true)
+        assertTrue(stageCapFor(connected(showId = "A", members = listOf(host), maxStageSize = 1, hostPlan = "free"))!!.isFreeHost)
+        assertFalse(stageCapFor(connected(showId = "A", members = listOf(host), maxStageSize = 1, hostPlan = "plus"))!!.isFreeHost)
     }
 
     // deletesShowOnLeave (issue #441: mirrors the web dialog's copy for the

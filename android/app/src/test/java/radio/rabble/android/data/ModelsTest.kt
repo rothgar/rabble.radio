@@ -627,7 +627,8 @@ class ModelsTest {
         "identity":"did:plc:abc","handle":"alice.bsky.social","displayName":"Alice",
         "avatarUrl":"https://example.com/a.png","anonymous":true,
         "iceServers":[{"urls":["turn:turn.rabble.radio:443"],"username":"u","credential":"c"}],
-        "endsAt":"2026-12-04T13:15:00.000Z","maxShowMinutes":75
+        "endsAt":"2026-12-04T13:15:00.000Z","maxShowMinutes":75,
+        "maxStageSize":3,"hostPlan":"free"
     }"""
 
     private fun joinResponseJsonWithout(key: String): JSONObject =
@@ -648,6 +649,8 @@ class ModelsTest {
         assertEquals(1, join.iceServers.size)
         assertEquals("2026-12-04T13:15:00.000Z", join.endsAt)
         assertEquals(75, join.maxShowMinutes)
+        assertEquals(3, join.maxStageSize)
+        assertEquals("free", join.hostPlan)
     }
 
     @Test
@@ -704,6 +707,22 @@ class ModelsTest {
     @Test
     fun `JoinResponse defaults a missing maxShowMinutes to null`() {
         assertNull(JoinResponse.fromJson(joinResponseJsonWithout("maxShowMinutes")).maxShowMinutes)
+    }
+
+    @Test
+    fun `JoinResponse defaults a missing maxStageSize to null`() {
+        assertNull(JoinResponse.fromJson(joinResponseJsonWithout("maxStageSize")).maxStageSize)
+    }
+
+    @Test
+    fun `JoinResponse defaults a null maxStageSize to null`() {
+        val json = JSONObject(fullJoinResponseJson).put("maxStageSize", JSONObject.NULL)
+        assertNull(JoinResponse.fromJson(json).maxStageSize)
+    }
+
+    @Test
+    fun `JoinResponse defaults a missing hostPlan to null`() {
+        assertNull(JoinResponse.fromJson(joinResponseJsonWithout("hostPlan")).hostPlan)
     }
 
     // OnAirResult

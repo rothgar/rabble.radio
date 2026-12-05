@@ -228,6 +228,8 @@
     <string name="show_step_down">ステージを降りる</string>
     <string name="show_raised_hands_section">挙手 · %1$d</string>
     <string name="show_invited_status">招待済み</string>
+    <string name="show_stage_full">ステージが満員です（最大%1$d人）。</string>
+    <string name="show_stage_full_upgrade_hint">上限を上げるにはプランをアップグレードしてください。</string>
     <string name="show_listening_section">視聴中 · %1$d</string>
     <string name="show_anon_listening_count">%1$d人がアカウントなしで視聴中。</string>
     <string name="show_audience_empty">まだリスナーがいません。</string>

@@ -228,6 +228,8 @@
     <string name="show_step_down">Step down</string>
     <string name="show_raised_hands_section">RAISED HANDS · %1$d</string>
     <string name="show_invited_status">Invited</string>
+    <string name="show_stage_full">Stage is full (up to %1$d on stage).</string>
+    <string name="show_stage_full_upgrade_hint">Upgrade your plan to raise the cap.</string>
     <string name="show_listening_section">LISTENING · %1$d</string>
     <string name="show_anon_listening_count">%1$d listening without an account.</string>
     <string name="show_audience_empty">Nobody in the audience yet.</string>

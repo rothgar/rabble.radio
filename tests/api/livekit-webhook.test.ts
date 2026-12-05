@@ -659,6 +659,63 @@ describe('POST /api/livekit/webhook', () => {
     }
   });
 
+  it("revokes a departed speaker's publish grant when an aired-before show expires off air (security audit, issue #549)", async () => {
+    vi.useFakeTimers();
+    try {
+      const airedOffAir = { ...space, isLive: false };
+      mockGetSpaceById.mockResolvedValueOnce(airedOffAir);
+      mockReceive.mockResolvedValueOnce({
+        event: 'participant_left',
+        room: { name: 'space-sp1' },
+        participant: { identity: 'did:plc:guest', permission: { canPublish: true } },
+      });
+      mockGetRoomParticipantSummary.mockResolvedValue({ speakers: 0, listeners: 3 });
+      mockGetSpaceById.mockResolvedValueOnce(airedOffAir);
+      const { POST } = await import('@/app/api/livekit/webhook/route');
+      const res = await POST(post({}));
+      expect(res.status).toBe(200);
+      const task = mockRunInBackground.mock.calls[0][0] as Promise<unknown>;
+      await vi.advanceTimersByTimeAsync(10_000);
+      await task;
+      expect(mockStageSpeakerDeleteMany).toHaveBeenCalledWith({
+        where: { spaceId: 'sp1', identity: 'did:plc:guest' },
+      });
+      // Delete then revoke, same order as clearStageForSpace: a grant
+      // restored between the occupancy read and the delete above would
+      // fail its own post-grant re-check and be excluded from the delete,
+      // so nothing is revoked here for it.
+      expect(mockMuteParticipant).toHaveBeenCalledWith('space-sp1', 'did:plc:guest', true, false);
+      expect(mockExpireSpace).toHaveBeenCalledWith('sp1');
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it('does not revoke a publish grant when the deleted seat is already gone', async () => {
+    vi.useFakeTimers();
+    try {
+      const airedOffAir = { ...space, isLive: false };
+      mockGetSpaceById.mockResolvedValueOnce(airedOffAir);
+      mockReceive.mockResolvedValueOnce({
+        event: 'participant_left',
+        room: { name: 'space-sp1' },
+        participant: { identity: 'did:plc:guest', permission: { canPublish: true } },
+      });
+      mockGetRoomParticipantSummary.mockResolvedValue({ speakers: 0, listeners: 3 });
+      mockGetSpaceById.mockResolvedValueOnce(airedOffAir);
+      mockStageSpeakerDeleteMany.mockResolvedValueOnce({ count: 0 });
+      const { POST } = await import('@/app/api/livekit/webhook/route');
+      await POST(post({}));
+      const task = mockRunInBackground.mock.calls[0][0] as Promise<unknown>;
+      await vi.advanceTimersByTimeAsync(10_000);
+      await task;
+      expect(mockStageSpeakerDeleteMany).toHaveBeenCalled();
+      expect(mockMuteParticipant).not.toHaveBeenCalled();
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
   it('does not expire a show that aired before while a co-host is still on stage', async () => {
     mockGetSpaceById.mockResolvedValueOnce({ ...space, isLive: false });
     mockReceive.mockResolvedValueOnce({

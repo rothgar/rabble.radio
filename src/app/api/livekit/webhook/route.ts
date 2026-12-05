@@ -286,7 +286,17 @@ export async function POST(request: NextRequest): Promise<NextResponse> {
               log.debug('livekit.webhook.auto_ended', { spaceId: space.id, identity });
             } else if (current.lastLiveAt !== null || current.sessionCount > 0) {
               if (leftAsSpeaker) {
-                await prisma.stageSpeaker.deleteMany({ where: { spaceId: space.id, identity } });
+                // Delete then revoke, same order as clearStageForSpace
+                // (security audit, issue #549): a reconnect that restores
+                // the grant between the occupancy read and this delete
+                // passes its own post-grant re-check and is counted out of
+                // the delete, so nothing here is left to revoke for it.
+                const { count } = await prisma.stageSpeaker.deleteMany({
+                  where: { spaceId: space.id, identity },
+                });
+                if (count > 0) {
+                  await muteParticipant(roomName, identity, true, current.isLive);
+                }
               }
               // Off air, but aired before: the replay stays, only the show
               // itself leaves the home page (issue #462).

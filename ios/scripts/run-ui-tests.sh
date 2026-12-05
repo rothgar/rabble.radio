@@ -99,12 +99,17 @@ if [[ $device_ready == yes ]]; then
   fi
 fi
 
-# Pay for the app's cold first launch outside XCTest (#432). Best effort
-# throughout: a warm-up that can't run says why and returns 0, because it must
-# never become the reason the suite fails.
-warm_first_launch() {
+# Pay for the app's cold first launch outside XCTest (#432), once for the
+# default locale and once more for Japanese (#624): switching
+# `-AppleLanguages` is itself a first launch, paying its own CJK-glyph cost
+# that the default-locale warm-up never touches, which JapaneseLocalization-
+# UITests otherwise pays for inside its own waitForExistence budget. Best
+# effort throughout: a warm-up that can't run says why and returns 0, because
+# it must never become the reason the suite fails.
+warm_launch() {
+  local label=$1; shift
   if [[ ! -d "$APP_PATH" ]]; then
-    echo "==> warm-up skipped: no app at $APP_PATH"
+    echo "==> warm-up skipped ($label): no app at $APP_PATH"
     return 0
   fi
   # Every call names the device rather than taking `booted`: a Mac mini or a
@@ -112,12 +117,12 @@ warm_first_launch() {
   # job starts, and `booted` resolves among whatever is up — the suite's device
   # would go unwarmed while the log claimed it was.
   if ! xcrun simctl install "$RABBLE_SIMULATOR" "$APP_PATH" >/dev/null 2>&1; then
-    echo "==> warm-up skipped: installing $APP_PATH failed"
+    echo "==> warm-up skipped ($label): installing $APP_PATH failed"
     return 0
   fi
   local started=$SECONDS
-  if ! xcrun simctl launch "$RABBLE_SIMULATOR" "$BUNDLE_ID" >/dev/null 2>&1; then
-    echo "==> warm-up skipped: $BUNDLE_ID would not launch"
+  if ! xcrun simctl launch "$RABBLE_SIMULATOR" "$BUNDLE_ID" "$@" >/dev/null 2>&1; then
+    echo "==> warm-up skipped ($label): $BUNDLE_ID would not launch"
     return 0
   fi
   # `simctl launch` returns as soon as the process is spawned, so wait for it
@@ -141,16 +146,17 @@ warm_first_launch() {
   # leaves in the job log, and an app that died just after spawn has to read
   # differently from one that came up: #432 gets triaged from here.
   if [[ $seen == yes ]]; then
-    echo "==> warmed $BUNDLE_ID's first launch in $((SECONDS - started))s"
+    echo "==> warmed $BUNDLE_ID's $label launch in $((SECONDS - started))s"
   else
-    echo "==> warm-up incomplete: $BUNDLE_ID never appeared in the simulator's process list ($((SECONDS - started))s)"
+    echo "==> warm-up incomplete ($label): $BUNDLE_ID never appeared in the simulator's process list ($((SECONDS - started))s)"
   fi
   return 0
 }
 
 echo "==> running RabbleUITests against $RABBLE_BASE_URL on $RABBLE_SIMULATOR"
 if [[ $device_ready == yes && $BUILD_STATUS -eq 0 ]]; then
-  warm_first_launch
+  warm_launch "default-locale"
+  warm_launch "ja-locale" -AppleLanguages "(ja)" -AppleLocale ja_JP
   xcodebuild test-without-building "${FLAGS[@]}" -resultBundlePath "$RESULT_BUNDLE" \
     2>&1 | tee "$OUT/ui-tests.log" | filtered
   STATUS=$pipestatus[1]

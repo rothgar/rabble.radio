@@ -19,8 +19,8 @@ const leaveTest = readFileSync(join(root, 'ios', 'RabbleUITests', 'LeaveConfirma
 
 /** The body of the warm-up function, from its declaration to its closing brace. */
 const warmUp = script.slice(
-  script.indexOf('warm_first_launch() {'),
-  script.indexOf('\n}', script.indexOf('warm_first_launch() {')) + 2,
+  script.indexOf('warm_launch() {'),
+  script.indexOf('\n}', script.indexOf('warm_launch() {')) + 2,
 );
 
 describe('the XCUITest build and test run', () => {
@@ -40,7 +40,7 @@ describe('the XCUITest build and test run', () => {
     // build-for-testing can fail on things the suite is fine with — a result
     // bundle a cancelled run left behind, a device it won't create itself —
     // and warming must never turn into a hard failure of the deploy job.
-    const buildBlock = script.slice(script.indexOf('BUILD_STATUS=1'), script.indexOf('warm_first_launch()'));
+    const buildBlock = script.slice(script.indexOf('BUILD_STATUS=1'), script.indexOf('warm_launch()'));
     expect(buildBlock).toContain('building and testing in one step');
     expect(buildBlock).not.toMatch(/^\s*exit\b/m);
     expect(script).toContain('xcodebuild test "${FLAGS[@]}" -resultBundlePath "$RESULT_BUNDLE"');
@@ -78,7 +78,14 @@ describe("the app's cold first launch is paid before XCTest starts", () => {
     // skipped or succeeds.
     expect(warmUp.trimEnd()).toMatch(/return 0\n\}$/);
     expect(warmUp).not.toMatch(/^\s*exit\b/m);
-    expect(script).toMatch(/^\s*warm_first_launch$/m);
+    expect(script).toMatch(/^\s*warm_launch "default-locale"$/m);
+  });
+
+  it('also warms a Japanese-locale launch, so the CJK glyph cost isn\'t paid inside XCTest (#624)', () => {
+    // JapaneseLocalizationUITests switches -AppleLanguages, which makes its
+    // launch the first one to load CJK glyphs — a cost the default-locale
+    // warm-up above never touches — unless this second warm-up pays it first.
+    expect(script).toMatch(/^\s*warm_launch "ja-locale" -AppleLanguages "\(ja\)" -AppleLocale ja_JP$/m);
   });
 
   it('launches the app and tears it down again', () => {

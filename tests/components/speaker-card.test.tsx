@@ -88,3 +88,67 @@ describe('<SpeakerCard /> report action', () => {
     expect(nameSpan.className).toContain('min-w-0');
   });
 });
+
+describe('<SpeakerCard /> host avatar follow toggle (issue #615)', () => {
+  function stubFollowFetch(): ReturnType<typeof vi.fn> {
+    const fetchMock = vi.fn(async () => ({
+      ok: true,
+      status: 200,
+      json: async () => ({ following: true }),
+    }));
+    vi.stubGlobal('fetch', fetchMock as unknown as typeof fetch);
+    return fetchMock;
+  }
+
+  afterEach(() => {
+    vi.unstubAllGlobals();
+  });
+
+  it('renders the host avatar as a follow toggle for a non-host viewer', () => {
+    stubFollowFetch();
+    render(
+      <SpeakerCard
+        {...baseProps()}
+        followHost={{ hostDid: 'did:plc:guest', hostName: 'Host', following: false }}
+      />
+    );
+    const button = screen.getByTestId('speaker-follow-host-did:plc:guest');
+    expect(button).toHaveAttribute('aria-pressed', 'false');
+    expect(button).toHaveAttribute('aria-label', 'Follow Host');
+  });
+
+  it('posts to the host follow endpoint and flips state when tapped', async () => {
+    const fetchMock = stubFollowFetch();
+    render(
+      <SpeakerCard
+        {...baseProps()}
+        followHost={{ hostDid: 'did:plc:guest', hostName: 'Host', following: false }}
+      />
+    );
+    fireEvent.click(screen.getByTestId('speaker-follow-host-did:plc:guest'));
+
+    expect(fetchMock).toHaveBeenCalledWith(
+      '/api/hosts/did%3Aplc%3Aguest/follow',
+      expect.objectContaining({ method: 'POST' })
+    );
+    const button = await screen.findByTestId('speaker-follow-host-did:plc:guest');
+    expect(await screen.findByLabelText('Following Host. Tap to unfollow.')).toBe(button);
+  });
+
+  it('does not render a menu or a follow toggle together: the kebab menu wins for a host managing another speaker', () => {
+    render(
+      <SpeakerCard
+        {...baseProps()}
+        isHostCard
+        followHost={{ hostDid: 'did:plc:guest', hostName: 'Host', following: false }}
+      />
+    );
+    expect(screen.getByTestId('speaker-menu-trigger-did:plc:guest')).toBeInTheDocument();
+    expect(screen.queryByTestId('speaker-follow-host-did:plc:guest')).not.toBeInTheDocument();
+  });
+
+  it('is a plain, non-interactive avatar without followHost', () => {
+    render(<SpeakerCard {...baseProps()} />);
+    expect(screen.queryByTestId('speaker-follow-host-did:plc:guest')).not.toBeInTheDocument();
+  });
+});

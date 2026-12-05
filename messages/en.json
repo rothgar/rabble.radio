@@ -524,6 +524,8 @@
     "removeFromStage": "Remove from stage",
     "block": "Block",
     "report": "Report",
+    "followHost": "Follow {name}",
+    "unfollowHost": "Following {name}. Tap to unfollow.",
     "reportTitle": "Report {name}?",
     "reportBody": "Tell us what happened. This goes to the people who run this platform.",
     "reportPlaceholder": "What happened?",

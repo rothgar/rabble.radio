@@ -6,6 +6,7 @@ import { createPortal } from 'react-dom';
 import { MicrophoneSlash } from '@phosphor-icons/react';
 import { useTranslations } from 'next-intl';
 import { Button } from '@/components/ui';
+import { useFollowToggle } from '@/lib/use-follow-toggle';
 
 export interface SpeakerCardProps {
   identity: string;
@@ -22,6 +23,17 @@ export interface SpeakerCardProps {
   onBlock?: () => void;
   onReport?: (reason: string) => void;
   avatarRef?: RefObject<HTMLDivElement | null>;
+  /**
+   * Present only on the host's own on-stage card, for a signed-in,
+   * non-host viewer (issue #615): turns the avatar into a follow/unfollow
+   * toggle, mirroring the mobile apps' `HostAvatarButton`.
+   */
+  followHost?: {
+    hostDid: string;
+    hostName: string;
+    following: boolean;
+    onChange?: (following: boolean) => void;
+  };
 }
 
 function initialsFor(name: string): string {
@@ -45,6 +57,7 @@ export function SpeakerCard({
   onBlock,
   onReport,
   avatarRef,
+  followHost,
 }: SpeakerCardProps): ReactElement {
   const t = useTranslations('SpeakerCard');
   const [menuOpen, setMenuOpen] = useState(false);
@@ -52,6 +65,18 @@ export function SpeakerCard({
   const [reportOpen, setReportOpen] = useState(false);
   const [reportReason, setReportReason] = useState('');
   const menuRef = useRef<HTMLDivElement | null>(null);
+
+  const {
+    active: followingHost,
+    busy: followBusy,
+    toggle: toggleFollowHost,
+  } = useFollowToggle({
+    endpoint: followHost ? `/api/hosts/${encodeURIComponent(followHost.hostDid)}/follow` : '',
+    responseKey: 'following',
+    initial: followHost?.following ?? false,
+    errorFallback: 'Could not update the follow',
+    onChange: followHost?.onChange,
+  });
 
   useEffect(() => {
     if (!menuOpen) return;
@@ -140,6 +165,24 @@ export function SpeakerCard({
           aria-label={t('speakerActions')}
           aria-expanded={menuOpen}
           data-testid={`speaker-menu-trigger-${identity}`}
+        >
+          {avatarInner}
+        </button>
+      ) : followHost ? (
+        <button
+          type="button"
+          onClick={() => {
+            void toggleFollowHost();
+          }}
+          disabled={followBusy}
+          aria-pressed={followingHost}
+          aria-label={
+            followingHost
+              ? t('unfollowHost', { name: followHost.hostName })
+              : t('followHost', { name: followHost.hostName })
+          }
+          className="cursor-pointer appearance-none rounded-full focus:outline-none focus-visible:ring-2 focus-visible:ring-[var(--color-accent)] disabled:opacity-50"
+          data-testid={`speaker-follow-host-${identity}`}
         >
           {avatarInner}
         </button>

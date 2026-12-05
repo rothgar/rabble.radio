@@ -1508,3 +1508,32 @@ describe('<SpaceRoom /> stage size cap (issue #485)', () => {
     expect(banner.textContent).not.toContain('Upgrade your plan');
   });
 });
+
+describe('<SpaceRoom /> host avatar follow toggle (issue #615)', () => {
+  beforeEach(() => {
+    activeParticipants = [
+      { identity: 'did:plc:host1', isLocal: false, name: 'host.bsky.social', permissions: { canPublish: true } },
+    ];
+  });
+
+  it('is a follow toggle on the host avatar for a signed-in, non-host viewer', () => {
+    const { getByTestId } = render(
+      <SpaceRoom {...baseProps({ role: 'audience', identity: 'did:plc:listener1' })} />
+    );
+    expect(getByTestId('speaker-follow-host-did:plc:host1')).toBeInTheDocument();
+  });
+
+  it('stays a plain avatar for an anonymous listener', () => {
+    const { queryByTestId } = render(
+      <SpaceRoom {...baseProps({ role: 'audience', identity: 'anon:1', anonymous: true })} />
+    );
+    expect(queryByTestId('speaker-follow-host-did:plc:host1')).not.toBeInTheDocument();
+  });
+
+  it("stays a plain avatar on the host's own view of their card", () => {
+    const { queryByTestId } = render(
+      <SpaceRoom {...baseProps({ role: 'host', isHost: true, identity: 'did:plc:host1' })} />
+    );
+    expect(queryByTestId('speaker-follow-host-did:plc:host1')).not.toBeInTheDocument();
+  });
+});

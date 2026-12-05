@@ -912,6 +912,12 @@ function Inner({
     wasLiveRef.current = isLive;
   }, [isLive, bottomRole, host.did]);
 
+  // Seeded from the server-rendered `hostSubscribed`, then kept in step with
+  // the stage avatar's own follow toggle (issue #615) so the end-of-show
+  // popup below doesn't still offer to follow a host the viewer just
+  // followed from their on-stage avatar.
+  const [hostFollowing, setHostFollowing] = useState(hostSubscribed);
+
   // A hand comes down once its owner is on stage.
   useEffect(() => {
     if (localOnStage && handRaised) toggleHand();
@@ -1049,6 +1055,10 @@ function Inner({
           {speakers.map((p) => {
             const id = resolveIdentity(p);
             const isLocal = isLocalParticipant(p);
+            // The host's own on-stage avatar becomes a follow toggle for a
+            // signed-in, non-host viewer (issue #615); the host's own view
+            // of it, like mobile, stays a plain avatar.
+            const isHostAvatar = Boolean(host.did) && id === host.did;
             return (
               <SpeakerCard
                 key={id}
@@ -1062,6 +1072,16 @@ function Inner({
                 isMuted={!p.isMicrophoneEnabled}
                 isSpeaking={p.isSpeaking}
                 avatarRef={isLocal ? localAvatarRef : undefined}
+                followHost={
+                  isHostAvatar && !isHost && !anonymous && host.did
+                    ? {
+                        hostDid: host.did,
+                        hostName: host.displayName?.trim() || `@${host.handle}`,
+                        following: hostFollowing,
+                        onChange: setHostFollowing,
+                      }
+                    : undefined
+                }
                 onMuteToggle={
                   hostActions?.onMuteToggle
                     ? () =>
@@ -1316,7 +1336,7 @@ function Inner({
           hostDid={host.did}
           hostName={host.displayName?.trim() || `@${host.handle}`}
           isAuthenticated={!anonymous}
-          following={hostSubscribed}
+          following={hostFollowing}
           loginNext={`/show/${spaceId}`}
           onClose={() => setShowFollowPopup(false)}
         />

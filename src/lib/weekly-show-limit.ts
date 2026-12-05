@@ -27,6 +27,7 @@
 
 import { prisma, toSqliteIso } from '@/lib/db';
 import { showLimitsFor } from '@/lib/show-limits';
+import { logger } from '@/lib/logger';
 
 const WEEK_MS = 7 * 24 * 60 * 60 * 1000;
 
@@ -115,6 +116,30 @@ export async function claimWeeklyShowSlot(
     ) < ${limits.maxShowsPerWeek}
   `;
   return inserted > 0;
+}
+
+/**
+ * Undo a `claimWeeklyShowSlot` claim for a start that failed after it
+ * (issue #603): `markSessionClaimed` couldn't record the claim against the
+ * session, so the route fails the start rather than let the sweep end a
+ * paid, airing show as an unclaimed orphan — and the host must not be
+ * charged a slot for a show that never aired. `startedAt` is the exact
+ * `now` passed to the matching `claimWeeklyShowSlot` call, which is what
+ * that row was written with, in either of its branches. Best-effort: a
+ * failure here just leaves one claim counted against a show that never
+ * aired, the same over-count a host hitting "start" again after any
+ * transient failure already risks.
+ */
+export async function releaseWeeklyShowSlot(
+  hostDid: string,
+  spaceId: string,
+  startedAt: Date
+): Promise<void> {
+  try {
+    await prisma.showAiring.deleteMany({ where: { hostDid, spaceId, startedAt } });
+  } catch (err) {
+    logger.warn('weekly_show_limit.release_failed', { hostDid, spaceId, err });
+  }
 }
 
 // Pinned locale and zone, spelled out, so the message reads the same,

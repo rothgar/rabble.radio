@@ -158,6 +158,21 @@ describe('endOverlongShows (issue #476)', () => {
     expect(mockSetSpaceLive).not.toHaveBeenCalled();
   });
 
+  // #603: a session whose weekly slot was claimed must never be swept as an
+  // orphan, however soon after it opened this sweep runs -- the route now
+  // guarantees `isLive` is only ever set once the session is `claimed`, so
+  // this is the only shape a genuinely airing show can be in by the time
+  // the sweep sees it.
+  it('never ends a show whose weekly slot was claimed, even moments after it started (issue #603)', async () => {
+    mockSpaceFindMany.mockResolvedValueOnce([{ id: 'sp1', hostId: 'did:plc:host' }]);
+    const now = new Date('2026-12-04T12:00:01Z');
+    mockGetOpenSession.mockResolvedValueOnce({ startedAt: now, claimed: true });
+    const ended = await endOverlongShows(now);
+    expect(ended).toBe(0);
+    expect(mockSetSpaceLive).not.toHaveBeenCalled();
+    expect(mockEndShowSession).not.toHaveBeenCalled();
+  });
+
   it('never ends an unlimited host (a platform admin) whose session is still properly open', async () => {
     mockSpaceFindMany.mockResolvedValueOnce([{ id: 'sp1', hostId: 'did:plc:admin' }]);
     mockGetOpenSession.mockResolvedValueOnce({ startedAt: new Date('2026-12-04T12:00:00Z'), claimed: true });

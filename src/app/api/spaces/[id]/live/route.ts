@@ -89,7 +89,12 @@ import {
 } from '@/lib/host-eligibility';
 import { showLimitsFor } from '@/lib/show-limits';
 import { canUsePaidFeatures, PAID_FEATURE_MESSAGES, PLAN_REQUIRED } from '@/lib/paid-features';
-import { claimWeeklyShowSlot, weeklyShowLimitMessage, weeklyShowUsage } from '@/lib/weekly-show-limit';
+import {
+  claimWeeklyShowSlot,
+  releaseWeeklyShowSlot,
+  weeklyShowLimitMessage,
+  weeklyShowUsage,
+} from '@/lib/weekly-show-limit';
 
 export const dynamic = 'force-dynamic';
 export const runtime = 'nodejs';
@@ -253,9 +258,10 @@ export async function POST(
       // duration-cap and listen-limit sweeps, both gated on `isLive`, from
       // enforcing that show at all.
       if (created && !claimedUpfront) {
+        const claimedAt = new Date();
         let claimed: boolean;
         try {
-          claimed = await claimWeeklyShowSlot(user.did, space.id);
+          claimed = await claimWeeklyShowSlot(user.did, space.id, claimedAt);
         } catch (err) {
           // A failed write is not a claim. Undo the session rather than leave
           // it open and uncounted for the next "start" to reuse as free air
@@ -273,7 +279,21 @@ export async function POST(
             resetsAt: usage.resetsAt,
           });
         }
-        if (openSession) await markSessionClaimed(openSession.id);
+        if (openSession) {
+          try {
+            await markSessionClaimed(openSession.id);
+          } catch (err) {
+            // The claim landed but the mark that would keep this session off
+            // `endOverlongShows`'s orphan sweep never did (issue #603): a
+            // paid, airing show left `claimed: false` is ended as an orphan
+            // within one sweep. Fail the start instead, undoing both the
+            // session and the slot it was just charged for, rather than let
+            // either stand behind a show that never actually aired.
+            await discardShowSession(openSession.id);
+            await releaseWeeklyShowSlot(user.did, space.id, claimedAt);
+            throw err;
+          }
+        }
       }
 
       const updated = await setSpaceLive(space.id, true);

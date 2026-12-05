@@ -258,12 +258,11 @@ describe('markSessionClaimed', () => {
     });
   });
 
-  it('never throws when the database is down', async () => {
+  it('throws when the database is down, unlike the rest of this file (issue #603)', async () => {
     m.sessionUpdate.mockImplementationOnce(() => {
       throw new Error('db down');
     });
-    await expect(markSessionClaimed('sess1')).resolves.toBeUndefined();
-    expect(m.warn).toHaveBeenCalledWith('metrics.session.claim_mark_failed', expect.anything());
+    await expect(markSessionClaimed('sess1')).rejects.toThrow('db down');
   });
 });
 

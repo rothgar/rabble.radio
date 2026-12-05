@@ -315,6 +315,31 @@
         <item quantity="other">今週はあと %1$d 回配信できます。</item>
     </plurals>
 
+    <!-- プラン(issue #484)、ウェブの /plans と同じ文言 -->
+    <string name="plans_title">プラン</string>
+    <string name="plans_description">パイレーツ(無料)、DJ(月額3ドル)、プロデューサー(月額7ドル) — 番組に合うものをお選びください。</string>
+    <string name="plans_current_badge">あなたのプラン</string>
+    <string name="plans_free_price">無料</string>
+    <string name="plans_price_monthly">月額%1$dドル</string>
+    <string name="plans_no_listener_cap">アプリのリスナー数上限なし</string>
+    <string name="plans_on_stage_count">ステージ%1$d人</string>
+    <string name="plans_no_stage_cap">ステージ人数上限なし</string>
+    <string name="plans_unlimited_show_length">番組時間の上限なし</string>
+    <string name="plans_min_shows">%1$d分の番組</string>
+    <string name="plans_recording">録音</string>
+    <string name="plans_podcast_feed">ポッドキャストフィード</string>
+    <string name="plans_subscribe_to">%1$sに登録する</string>
+    <string name="plans_switch_to">%1$sに切り替える</string>
+    <string name="plans_sign_in_to_subscribe">登録するにはサインイン</string>
+    <string name="plans_billing_title">お支払い</string>
+    <string name="plans_manage_subscription">サブスクリプションを管理</string>
+    <string name="plans_manage_on_web">ウェブで登録済みです。サブスクリプションの管理はそちらで行ってください。</string>
+    <string name="plans_manage_on_app_store">App Store経由で登録済みです。サブスクリプションの管理はそちらで行ってください。</string>
+    <string name="plans_error_load">プランを読み込めませんでした。もう一度お試しください。</string>
+    <string name="plans_purchase_error">購入を完了できませんでした。もう一度お試しください。</string>
+    <string name="plans_verifying">購入を確認しています…</string>
+    <string name="plans_see_plans">プランを見る</string>
+
     <plurals name="session_count">
         <item quantity="other">%1$d回のセッション</item>
     </plurals>

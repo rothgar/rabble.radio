@@ -86,6 +86,7 @@ fun MeScreen(
     onCreateShow: () -> Unit,
     onOpenAdmin: () -> Unit,
     onOpenAbout: () -> Unit,
+    onOpenPlans: () -> Unit,
     onLogout: () -> Unit,
     onBack: () -> Unit,
 ) {
@@ -176,7 +177,7 @@ fun MeScreen(
             is MeState.Failed -> ErrorPanel(s.message) { reload++ }
             is MeState.Ready -> MeContent(
                 s, api, isRefreshing, { reload++ }, padding, onOpenShow, startingId, startError,
-                ::start, ::share, ::shareFeedUrl, ::copyFeedUrl, onOpenAdmin, onOpenAbout, onLogout,
+                ::start, ::share, ::shareFeedUrl, ::copyFeedUrl, onOpenAdmin, onOpenAbout, onOpenPlans, onLogout,
                 onCreateShow,
             )
         }
@@ -200,6 +201,7 @@ private fun MeContent(
     onCopyFeedUrl: (String) -> Unit,
     onOpenAdmin: () -> Unit,
     onOpenAbout: () -> Unit,
+    onOpenPlans: () -> Unit,
     onLogout: () -> Unit,
     onCreateShow: () -> Unit,
 ) {
@@ -317,6 +319,11 @@ private fun MeContent(
             item(span = { GridItemSpan(maxLineSpan) }) {
                 OutlinedButton(onClick = onOpenAbout, modifier = Modifier.fillMaxWidth().height(48.dp)) {
                     Text(stringResource(R.string.about))
+                }
+            }
+            item(span = { GridItemSpan(maxLineSpan) }) {
+                OutlinedButton(onClick = onOpenPlans, modifier = Modifier.fillMaxWidth().height(48.dp)) {
+                    Text(stringResource(R.string.plans_title))
                 }
             }
             item(span = { GridItemSpan(maxLineSpan) }) {

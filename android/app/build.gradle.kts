@@ -105,6 +105,8 @@ dependencies {
     implementation(libs.coil.compose)
     implementation(libs.coil.network.okhttp)
     implementation(libs.androidx.work.runtime)
+    // Google Play Billing (issue #484): Plus/Pro subscriptions.
+    implementation(libs.billing.ktx)
     // No Analytics, no Crashlytics: the bom only pins versions for what we
     // actually declare below.
     implementation(platform(libs.firebase.bom))

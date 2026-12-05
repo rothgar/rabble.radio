@@ -316,6 +316,31 @@
         <item quantity="other">%1$d shows left this week.</item>
     </plurals>
 
+    <!-- Plans (issue #484), matching the web's /plans copy -->
+    <string name="plans_title">Plans</string>
+    <string name="plans_description">Pirate (free), DJ ($3/mo) and Producer ($7/mo) — pick what fits your show.</string>
+    <string name="plans_current_badge">Your plan</string>
+    <string name="plans_free_price">Free</string>
+    <string name="plans_price_monthly">$%1$d/mo</string>
+    <string name="plans_no_listener_cap">No app listener cap</string>
+    <string name="plans_on_stage_count">%1$d on stage</string>
+    <string name="plans_no_stage_cap">no stage-size cap</string>
+    <string name="plans_unlimited_show_length">unlimited show length</string>
+    <string name="plans_min_shows">%1$d min shows</string>
+    <string name="plans_recording">recording</string>
+    <string name="plans_podcast_feed">podcast feed</string>
+    <string name="plans_subscribe_to">Subscribe to %1$s</string>
+    <string name="plans_switch_to">Switch to %1$s</string>
+    <string name="plans_sign_in_to_subscribe">Sign in to subscribe</string>
+    <string name="plans_billing_title">Billing</string>
+    <string name="plans_manage_subscription">Manage subscription</string>
+    <string name="plans_manage_on_web">You\'re subscribed on the web. Manage your subscription there.</string>
+    <string name="plans_manage_on_app_store">You\'re subscribed through the App Store. Manage your subscription there.</string>
+    <string name="plans_error_load">Could not load plans. Please try again.</string>
+    <string name="plans_purchase_error">Could not complete the purchase. Please try again.</string>
+    <string name="plans_verifying">Confirming your purchase…</string>
+    <string name="plans_see_plans">See plans</string>
+
     <plurals name="session_count">
         <item quantity="one">%1$d session</item>
         <item quantity="other">%1$d sessions</item>

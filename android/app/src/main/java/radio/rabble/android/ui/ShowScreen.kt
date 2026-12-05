@@ -751,6 +751,7 @@ fun ShowScreen(app: RabbleApp, showId: String, sessionVersion: Int, onLogin: () 
                             hostFollowing = hostFollowing,
                             hostFollowBusy = hostFollowBusy,
                             onToggleHostFollow = { toggleHostFollow(s.show.host.did) },
+                            onToggleMic = ::toggleMic,
                         )
                         // Host-only, pre-air: choose who may join (issue #331 / #506).
                         if (isHostOfShow && !(connected?.onAir ?: s.show.isLive)) {
@@ -879,6 +880,7 @@ private fun ShowHeader(
     hostFollowing: Boolean,
     hostFollowBusy: Boolean,
     onToggleHostFollow: () -> Unit,
+    onToggleMic: () -> Unit,
 ) {
     Card {
         Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
@@ -897,7 +899,11 @@ private fun ShowHeader(
                         avatarCentres[show.host.did] = Offset(pos.x + coords.size.width / 2f, pos.y)
                     },
                 ) {
-                    HostAvatarButton(show.host, signedIn && !isHost, hostFollowing, hostFollowBusy, onToggleHostFollow, 28)
+                    if (isHost) {
+                        HostSelfMicAvatarButton(show.host, onStage = room != null && room.join.role != "audience", micOn = room?.micOn ?: false, onToggleMic = onToggleMic, size = 28)
+                    } else {
+                        HostAvatarButton(show.host, signedIn, hostFollowing, hostFollowBusy, onToggleHostFollow, 28)
+                    }
                 }
                 Spacer(Modifier.width(8.dp))
                 Text(show.host.displayName ?: "@${show.host.handle}", color = RabbleColors.TextSecondary)

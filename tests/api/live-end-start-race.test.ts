@@ -117,9 +117,10 @@ const { db, prisma, mocks, limits } = vi.hoisted(() => {
       await tick();
       return Promise.all(ops);
     },
-    // endLiveShow's stage cleanup (issue #549): no rows in this fixture, and
-    // no tick, so it does not perturb the race's pinned interleaving.
-    stageSpeaker: { findMany: async () => [], deleteMany: async () => ({ count: 0 }) },
+    // endLiveShow's stage cleanup (issue #549): clearStageForSpace's
+    // `DELETE ... RETURNING` finds nothing in this fixture, and no tick, so
+    // it does not perturb the race's pinned interleaving.
+    $queryRaw: async () => [],
     stageInvite: { deleteMany: async () => ({ count: 0 }) },
     // The atomic claim from src/lib/weekly-show-limit.ts:
     // INSERT INTO "ShowAiring" (...) SELECT ... WHERE (COUNT in window) < limit

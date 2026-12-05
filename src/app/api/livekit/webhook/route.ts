@@ -271,19 +271,16 @@ export async function POST(request: NextRequest): Promise<NextResponse> {
                 log.debug('livekit.webhook.auto_end_skipped_stale', { spaceId: space.id, identity });
                 return;
               }
-              if (leftAsSpeaker) {
-                // The seat stops counting against the stage cap once the
-                // departure is confirmed over this same grace window, not
-                // merely recorded: a reload inside it still finds the
-                // StageSpeaker row and rejoins seated (issue #549). Gated on
-                // the same still-open-session check above: this is the
-                // target's identity re-derived at the end of the wait, same
-                // as the auto-end-show note below requires, so a host who
-                // re-invited and re-seated this identity on a fresh show in
-                // the meantime never has that new seat pulled out from
-                // under them.
-                await prisma.stageSpeaker.deleteMany({ where: { spaceId: space.id, identity } });
-              }
+              // The seat stops counting against the stage cap once the
+              // departure is confirmed over this same grace window, not
+              // merely recorded: a reload inside it still finds the
+              // StageSpeaker row and rejoins seated (issue #549).
+              // endLiveShow's own clearStageForSpace clears every seat for
+              // this space (including this one, gated on the same
+              // still-open-session check above via sessionId) and revokes
+              // each cleared identity's LiveKit grant; deleting this row
+              // here first would drop it from that call's RETURNING list
+              // and leave its grant unrevoked (security audit, issue #549).
               await endLiveShow(space.id, { did: space.hostId });
               await expireSpace(space.id);
               log.debug('livekit.webhook.auto_ended', { spaceId: space.id, identity });

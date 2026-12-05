@@ -19,11 +19,9 @@ vi.mock('@/lib/metrics', () => ({
 
 vi.mock('@/lib/db', () => ({
   prisma: {
-    // endLiveShow's stage cleanup (issue #549).
-    stageSpeaker: {
-      findMany: vi.fn(async () => []),
-      deleteMany: vi.fn(async () => ({ count: 0 })),
-    },
+    // endLiveShow's stage cleanup (issue #549): clearStageForSpace's
+    // `DELETE ... RETURNING` finds nothing to revoke in this fixture.
+    $queryRaw: vi.fn(async () => []),
     stageInvite: { deleteMany: vi.fn(async () => ({ count: 0 })) },
   },
 }));

@@ -490,12 +490,12 @@ describe('POST /api/livekit/webhook', () => {
       const task = mockRunInBackground.mock.calls[0][0] as Promise<unknown>;
       await vi.advanceTimersByTimeAsync(10_000);
       await task;
-      // The seat must be released so it stops counting against the stage cap.
-      expect(mockStageSpeakerDeleteMany).toHaveBeenCalledWith(
-        expect.objectContaining({
-          where: expect.objectContaining({ identity: 'did:plc:guest' }),
-        })
-      );
+      // The seat is released by endLiveShow's own clearStageForSpace, not by
+      // this handler deleting the row itself first (security audit, issue
+      // #549): deleting it here would drop it from that call's own
+      // `DELETE ... RETURNING` and leave its LiveKit grant unrevoked.
+      expect(mockEndLiveShow).toHaveBeenCalledWith('sp1', { did: 'did:plc:host' });
+      expect(mockStageSpeakerDeleteMany).not.toHaveBeenCalled();
     } finally {
       vi.useRealTimers();
     }

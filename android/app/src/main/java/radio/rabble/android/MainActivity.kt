@@ -21,6 +21,7 @@ import radio.rabble.android.ui.HomeScreen
 import radio.rabble.android.ui.HostScreen
 import radio.rabble.android.ui.LoginScreen
 import radio.rabble.android.ui.MeScreen
+import radio.rabble.android.ui.PlansScreen
 import radio.rabble.android.ui.RabbleTheme
 import radio.rabble.android.ui.rabblePalette
 import radio.rabble.android.ui.ThemePreference
@@ -73,6 +74,7 @@ object Routes {
     const val ME = "me"
     const val ADMIN = "admin"
     const val ABOUT = "about"
+    const val PLANS = "plans"
     fun station(tag: String) = "station/" + URLEncoder.encode(tag, "UTF-8")
     fun show(id: String, autoJoin: Boolean = false) = "show/$id?autoJoin=$autoJoin"
     fun host(did: String) = "host/" + URLEncoder.encode(did, "UTF-8")
@@ -109,6 +111,7 @@ fun RabbleNav(
                 onCreateShow = { nav.navigate(Routes.CREATE) },
                 onLogin = { nav.navigate(Routes.LOGIN) },
                 onOpenMe = { nav.navigate(Routes.ME) },
+                onOpenPlans = { nav.navigate(Routes.PLANS) },
             )
         }
         composable(Routes.CREATE) {
@@ -117,6 +120,7 @@ fun RabbleNav(
                 onStarted = { nav.navigate(Routes.show(it, autoJoin = true)) },
                 onScheduled = { nav.popBackStack() },
                 onBack = { nav.popBackStack() },
+                onOpenPlans = { nav.navigate(Routes.PLANS) },
             )
         }
         composable(Routes.ME) {
@@ -128,6 +132,7 @@ fun RabbleNav(
                 onCreateShow = { nav.navigate(Routes.CREATE) },
                 onOpenAdmin = { nav.navigate(Routes.ADMIN) },
                 onOpenAbout = { nav.navigate(Routes.ABOUT) },
+                onOpenPlans = { nav.navigate(Routes.PLANS) },
                 onLogout = {
                     // Read before clear(): deregister() dispatches to a background coroutine,
                     // and clear()'s synchronous cookie wipe would otherwise win that race.
@@ -156,6 +161,9 @@ fun RabbleNav(
                     }
                 },
             )
+        }
+        composable(Routes.PLANS) {
+            PlansScreen(api = app.api, onBack = { nav.popBackStack() })
         }
         composable(Routes.STATION) { entry ->
             val tag = URLDecoder.decode(entry.arguments?.getString("tag") ?: "", "UTF-8")

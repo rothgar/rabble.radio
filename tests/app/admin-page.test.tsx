@@ -20,6 +20,7 @@ const {
   mockIsFeedbackAdmin,
   mockIsReportAdmin,
   mockNotFound,
+  mockAdminUsersTableProps,
 } = vi.hoisted(() => ({
   mockGetCurrentUser: vi.fn(),
   mockGetPlatformOverview: vi.fn(),
@@ -39,6 +40,7 @@ const {
   mockNotFound: vi.fn(() => {
     throw new Error('NEXT_NOT_FOUND');
   }),
+  mockAdminUsersTableProps: vi.fn(),
 }));
 
 vi.mock('@/lib/session', () => ({ getCurrentUser: mockGetCurrentUser }));
@@ -68,6 +70,19 @@ vi.mock('@/components/SiteHeaderServer', () => ({ SiteHeader: () => <header data
 vi.mock('@/components/AdminUserActions', () => ({
   AdminUserActions: ({ did }: { did: string }) => <div data-testid={`admin-actions-${did}`} />,
 }));
+// Records the exact props the server page hands the client boundary — what
+// actually reaches the browser, as opposed to what the table chooses to
+// display (the finding on #589 was a prop leak, not a rendering one).
+vi.mock('@/components/AdminUsersTable', async (importOriginal) => {
+  const actual = await importOriginal<typeof import('@/components/AdminUsersTable')>();
+  return {
+    ...actual,
+    AdminUsersTable: (props: import('@/components/AdminUsersTable').AdminUsersTableProps) => {
+      mockAdminUsersTableProps(props);
+      return actual.AdminUsersTable(props);
+    },
+  };
+});
 
 import AdminPage from '@/app/admin/page';
 
@@ -358,5 +373,57 @@ describe('/admin', () => {
       render(await AdminPage());
       expect(screen.getByTestId('admin-moderation-log-empty')).toBeTruthy();
     });
+
+    it('sends none of a gifted plan or show-limit override in a moderator render (audit finding on #589)', async () => {
+      mockListUsersForAdmin.mockResolvedValue([
+        {
+          did: 'did:plc:a',
+          handle: 'alice.test',
+          displayName: 'Alice',
+          createdAt: new Date('2026-11-01T00:00:00Z'),
+          bannedAt: null,
+          banReason: null,
+          maxListeners: 777,
+          maxShowMinutes: 555,
+          limitsUntil: new Date('2027-01-01T00:00:00Z'),
+          giftPlan: 'pro',
+          giftPlanUntil: new Date('2027-03-01T00:00:00Z'),
+        },
+      ]);
+      render(await AdminPage());
+      const row = mockAdminUsersTableProps.mock.calls[0][0].users[0];
+      expect(row.maxListeners).toBeNull();
+      expect(row.maxShowMinutes).toBeNull();
+      expect(row.limitsUntil).toBeNull();
+      expect(row.giftPlan).toBeNull();
+      expect(row.giftPlanUntil).toBeNull();
+      expect(row.effectiveMaxListeners).toBeNull();
+      expect(row.effectiveMaxShowMinutes).toBeNull();
+    });
+  });
+
+  it('still sends a gifted plan and show-limit override to an admin render', async () => {
+    mockIsAdmin.mockReturnValue(true);
+    mockListUsersForAdmin.mockResolvedValue([
+      {
+        did: 'did:plc:a',
+        handle: 'alice.test',
+        displayName: 'Alice',
+        createdAt: new Date('2026-11-01T00:00:00Z'),
+        bannedAt: null,
+        banReason: null,
+        maxListeners: 777,
+        maxShowMinutes: 555,
+        limitsUntil: new Date('2027-01-01T00:00:00Z'),
+        giftPlan: 'pro',
+        giftPlanUntil: new Date('2027-03-01T00:00:00Z'),
+      },
+    ]);
+    render(await AdminPage());
+    const row = mockAdminUsersTableProps.mock.calls[0][0].users[0];
+    expect(row.maxListeners).toBe(777);
+    expect(row.maxShowMinutes).toBe(555);
+    expect(row.giftPlan).toBe('pro');
+    expect(row.giftPlanUntil).toBe('2027-03-01T00:00:00.000Z');
   });
 });

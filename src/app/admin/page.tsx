@@ -238,12 +238,24 @@ export default async function AdminPage(): Promise<ReactElement> {
       const stats = userStatsByDid.get(row.did);
       let plan: EffectivePlan = 'free';
       let planSource: PlanSource = 'free';
-      let effectiveMaxListeners = row.maxListeners;
-      let effectiveMaxShowMinutes = row.maxShowMinutes;
+      // Gift/limits are commerce data withheld from a moderator (issue #459)
+      // — these stay null in that render rather than reaching the browser.
+      let maxListeners: number | null = null;
+      let maxShowMinutes: number | null = null;
+      let limitsUntil: string | null = null;
+      let giftPlan: string | null = null;
+      let giftPlanUntil: string | null = null;
+      let effectiveMaxListeners: number | null = null;
+      let effectiveMaxShowMinutes: number | null = null;
       // Plan resolution is admin-only data (it drives the gift/limits
       // controls below) — skip the subscription lookup for a moderator's
       // render rather than pay for it on every row with nothing to show.
       if (admin) {
+        maxListeners = row.maxListeners;
+        maxShowMinutes = row.maxShowMinutes;
+        limitsUntil = row.limitsUntil ? row.limitsUntil.toISOString() : null;
+        giftPlan = row.giftPlan;
+        giftPlanUntil = row.giftPlanUntil ? row.giftPlanUntil.toISOString() : null;
         const subscriptionPlan = await subscriptionPlanFor(row.did);
         const resolved = resolvePlan(
           row.did,
@@ -273,11 +285,11 @@ export default async function AdminPage(): Promise<ReactElement> {
         hoursListened: stats?.hoursListened ?? 0,
         showsHosted: stats?.showsHosted ?? 0,
         lastActiveAt: stats?.lastActiveAt ? stats.lastActiveAt.toISOString() : null,
-        maxListeners: row.maxListeners,
-        maxShowMinutes: row.maxShowMinutes,
-        limitsUntil: row.limitsUntil ? row.limitsUntil.toISOString() : null,
-        giftPlan: row.giftPlan,
-        giftPlanUntil: row.giftPlanUntil ? row.giftPlanUntil.toISOString() : null,
+        maxListeners,
+        maxShowMinutes,
+        limitsUntil,
+        giftPlan,
+        giftPlanUntil,
         plan,
         planSource,
         effectiveMaxListeners,

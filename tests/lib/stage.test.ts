@@ -861,6 +861,76 @@ describe('muteSpeaker (security audit, issue #485)', () => {
     expect(result).toEqual({ ok: true, muted: true });
   });
 
+  it("persists a seated speaker's mute on the seat, so a reconnect can be told apart from a normal one (issue #554)", async () => {
+    const stage = await import('@/lib/stage');
+    fakeDb.reset();
+    await seedSpeaker('did:plc:speaker1');
+
+    await stage.muteSpeaker({
+      spaceId: 'sp1',
+      hostDid: 'did:plc:host123',
+      targetIdentity: 'did:plc:speaker1',
+      muted: true,
+    });
+    expect(await stage.isSpeakerMuted('sp1', 'did:plc:speaker1')).toBe(true);
+
+    await stage.muteSpeaker({
+      spaceId: 'sp1',
+      hostDid: 'did:plc:host123',
+      targetIdentity: 'did:plc:speaker1',
+      muted: false,
+    });
+    expect(await stage.isSpeakerMuted('sp1', 'did:plc:speaker1')).toBe(false);
+  });
+
+  it('writes the mute to D1 before revoking the LiveKit grant, so a reconnect racing the revoke still sees it (issue #554 audit)', async () => {
+    const stage = await import('@/lib/stage');
+    fakeDb.reset();
+    await seedSpeaker('did:plc:speaker1');
+
+    const order: string[] = [];
+    const realUpdate = fakeDb.prisma.stageSpeaker.update.bind(fakeDb.prisma.stageSpeaker);
+    fakeDb.prisma.stageSpeaker.update = async (args: Parameters<typeof realUpdate>[0]) => {
+      order.push('db-write');
+      return realUpdate(args);
+    };
+    mockMuteParticipant.mockImplementationOnce(async () => {
+      order.push('livekit-revoke');
+      return true;
+    });
+
+    await stage.muteSpeaker({
+      spaceId: 'sp1',
+      hostDid: 'did:plc:host123',
+      targetIdentity: 'did:plc:speaker1',
+      muted: true,
+    });
+
+    expect(order).toEqual(['db-write', 'livekit-revoke']);
+  });
+
+  it('does not try to persist a mute for the host or a non-seated listener, who have no seat to persist it on', async () => {
+    const stage = await import('@/lib/stage');
+    fakeDb.reset();
+
+    await expect(
+      stage.muteSpeaker({
+        spaceId: 'sp1',
+        hostDid: 'did:plc:host123',
+        targetIdentity: 'did:plc:host123',
+        muted: true,
+      })
+    ).resolves.toEqual({ ok: true, muted: true });
+    await expect(
+      stage.muteSpeaker({
+        spaceId: 'sp1',
+        hostDid: 'did:plc:host123',
+        targetIdentity: 'did:plc:listener',
+        muted: true,
+      })
+    ).resolves.toEqual({ ok: true, muted: true });
+  });
+
   it('throws 403 when the caller is not the host', async () => {
     const stage = await import('@/lib/stage');
     fakeDb.reset();

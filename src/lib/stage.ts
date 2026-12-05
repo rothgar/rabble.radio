@@ -100,6 +100,20 @@ export async function isSpeaker(spaceId: string, identity: string): Promise<bool
   return row !== null;
 }
 
+/**
+ * Whether a seated speaker's seat is currently host-muted (`muteSpeaker`
+ * below persists it there). Read by the webhook's reconnect restore
+ * (src/app/api/livekit/webhook/route.ts) so a host mute survives a reload
+ * instead of being undone by the normal seated-speaker restore (issue #554).
+ */
+export async function isSpeakerMuted(spaceId: string, identity: string): Promise<boolean> {
+  const row = await prisma.stageSpeaker.findUnique({
+    where: { spaceId_identity: { spaceId, identity } },
+    select: { muted: true },
+  });
+  return row?.muted === true;
+}
+
 export class StageError extends Error {
   status: number;
   code: string;
@@ -740,18 +754,43 @@ export async function muteSpeaker(
     );
   }
   const space = await requireHost(input.spaceId, input.hostDid, 'mute speakers');
-  if (
-    !input.muted &&
-    input.targetIdentity !== space.hostId &&
-    !(await isSpeaker(space.id, input.targetIdentity))
-  ) {
+  const seated =
+    input.targetIdentity !== space.hostId && (await isSpeaker(space.id, input.targetIdentity));
+  if (!input.muted && input.targetIdentity !== space.hostId && !seated) {
     throw new StageError(
       'not_speaker',
       403,
       'Only the host or a current stage speaker can be unmuted.'
     );
   }
+  // Persist a seated speaker's mute (issue #554): only a seat has a
+  // StageSpeaker row for the webhook's reconnect restore to read, so the
+  // host's own mic and a muted-but-never-seated listener have nothing to
+  // persist here — their mute was always only ever the live LiveKit grant.
+  //
+  // Muting writes D1 before revoking the LiveKit grant: the webhook's
+  // reconnect restore and its post-grant recheck only see the mute if it
+  // lands before (or during) the revoke, otherwise a `participant_joined`
+  // racing the revoke can read `muted=false` twice and restore a mic the
+  // host just took away. Unmuting keeps the old grant-then-write order —
+  // there's no restore to race, and a speaker shouldn't read as unmuted
+  // before LiveKit has actually granted them the mic back.
+  if (input.muted && seated) {
+    await prisma.stageSpeaker.update({
+      where: { spaceId_identity: { spaceId: space.id, identity: input.targetIdentity } },
+      data: { muted: true },
+    });
+  }
+
   await muteParticipant(space.roomName, input.targetIdentity, input.muted);
+
+  if (!input.muted && seated) {
+    await prisma.stageSpeaker.update({
+      where: { spaceId_identity: { spaceId: space.id, identity: input.targetIdentity } },
+      data: { muted: false },
+    });
+  }
+
   return { ok: true, muted: input.muted };
 }
 

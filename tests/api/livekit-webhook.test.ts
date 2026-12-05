@@ -22,6 +22,7 @@ const {
   mockMuteParticipant,
   mockIsBlocked,
   mockIsSpeaker,
+  mockIsSpeakerMuted,
 } = vi.hoisted(() => ({
   mockReceive: vi.fn(),
   mockGetSpaceById: vi.fn(),
@@ -39,6 +40,7 @@ const {
   mockMuteParticipant: vi.fn(async () => true),
   mockIsBlocked: vi.fn(async () => false),
   mockIsSpeaker: vi.fn(async () => false),
+  mockIsSpeakerMuted: vi.fn(async () => false),
 }));
 
 vi.mock('livekit-server-sdk', () => ({
@@ -60,6 +62,7 @@ vi.mock('@/lib/livekit', () => ({
 vi.mock('@/lib/stage', () => ({
   isBlocked: mockIsBlocked,
   isSpeaker: mockIsSpeaker,
+  isSpeakerMuted: mockIsSpeakerMuted,
 }));
 
 vi.mock('@/lib/spaces', () => ({
@@ -219,6 +222,64 @@ describe('POST /api/livekit/webhook', () => {
     expect(res.status).toBe(200);
     expect(mockMuteParticipant).toHaveBeenCalledWith('space-sp1', 'did:plc:seated', false, true);
     expect(mockRecordJoin).toHaveBeenCalledWith({ spaceId: 'sp1', identity: 'did:plc:seated', role: 'speaker' });
+  });
+
+  it('keeps a host-muted speaker muted on reconnect instead of restoring the mic (issue #554)', async () => {
+    // Same reconnect as the #540 restore above (a seated speaker's token
+    // carries no canPublish of its own), except the host muted this seat,
+    // so the mute must survive it.
+    mockIsSpeaker.mockResolvedValueOnce(true);
+    mockIsSpeakerMuted.mockResolvedValueOnce(true);
+    mockReceive.mockResolvedValueOnce({
+      event: 'participant_joined',
+      room: { name: 'space-sp1' },
+      participant: { identity: 'did:plc:muted-seated', permission: { canPublish: false } },
+    });
+    const { POST } = await import('@/app/api/livekit/webhook/route');
+    const res = await POST(post({}));
+    expect(res.status).toBe(200);
+    expect(mockMuteParticipant).not.toHaveBeenCalled();
+    expect(mockRecordJoin).toHaveBeenCalledWith({ spaceId: 'sp1', identity: 'did:plc:muted-seated', role: 'speaker' });
+  });
+
+  it('still revokes a host-muted seat whose kept token carries canPublish:true', async () => {
+    mockIsSpeaker.mockResolvedValueOnce(true);
+    mockIsSpeakerMuted.mockResolvedValueOnce(true);
+    mockReceive.mockResolvedValueOnce({
+      event: 'participant_joined',
+      room: { name: 'space-sp1' },
+      participant: { identity: 'did:plc:muted-seated', permission: { canPublish: true } },
+    });
+    const { POST } = await import('@/app/api/livekit/webhook/route');
+    const res = await POST(post({}));
+    expect(res.status).toBe(200);
+    expect(mockMuteParticipant).toHaveBeenCalledWith('space-sp1', 'did:plc:muted-seated', true, true);
+  });
+
+  it('does not let a stale read outlive a host mute that lands during the grant (issue #554, same race class as #553)', async () => {
+    // Off air, so the revoke's canSubscribe target (audience rule vs. full
+    // grant) actually distinguishes "still seated" from "seat gone" below —
+    // on air both read `true` and the assertion would pass either way.
+    mockGetSpaceById.mockResolvedValueOnce({ ...space, isLive: false });
+    // Not muted when the webhook reads the roster; the host's mute lands
+    // between that read and the grant, so a re-check would find it muted.
+    mockIsSpeaker.mockResolvedValueOnce(true).mockResolvedValueOnce(true);
+    mockIsSpeakerMuted.mockResolvedValueOnce(false).mockResolvedValueOnce(true);
+    mockReceive.mockResolvedValueOnce({
+      event: 'participant_joined',
+      room: { name: 'space-sp1' },
+      participant: { identity: 'did:plc:raced', permission: { canPublish: false } },
+    });
+    const { POST } = await import('@/app/api/livekit/webhook/route');
+    const res = await POST(post({}));
+    expect(res.status).toBe(200);
+    // The grant must not stand on a stale read: the re-check finds the host
+    // mute landed and revokes behind it, so the last permission op is a
+    // revoke — but the seat itself is still there, so unlike an actually
+    // vacated seat (#553) the revoke keeps the full subscribe grant, not the
+    // audience rule.
+    expect(mockMuteParticipant).toHaveBeenNthCalledWith(1, 'space-sp1', 'did:plc:raced', false, true);
+    expect(mockMuteParticipant).toHaveBeenNthCalledWith(2, 'space-sp1', 'did:plc:raced', true, true);
   });
 
   it('does not let a stale roster read grant a mic after the seat was removed (issue #553)', async () => {

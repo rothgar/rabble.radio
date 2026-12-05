@@ -44,6 +44,22 @@ harness configs list both servers in `enabledMcpjsonServers` so they load
 without a prompt. Run from a laptop, the servers answer 401 unless
 `IOS_MCP_TOKEN` holds the real token.
 
+## Pruning
+
+Every `checkout` call prunes before it fetches, so a closed issue doesn't sit
+around filling the disk (#608, #628):
+
+- A `discobox/issue-<N>` worktree is removed once its branch is gone from
+  GitHub, or once nothing has checked it out in 2 days (tracked in
+  `~ai/rabble-mcp/state`, not the worktree's own mtime). `main` is never
+  removed.
+- Afterwards, every MobileBuildMCP `DerivedData/Rabble-*` folder whose
+  `info.plist` `WorkspacePath` names a checkout that's gone (or that has no
+  `info.plist`) is removed too, along with `test-products` and
+  `result-bundles` entries older than 2 days.
+- What was removed, and how much space it freed, is appended to
+  `~ai/rabble-mcp/logs/prune.log`.
+
 ## Install or update
 
 ```sh

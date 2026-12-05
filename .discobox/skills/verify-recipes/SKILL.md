@@ -463,6 +463,34 @@ outbound Checkout-session-creation call is verifiable without one:
   with a body) is still verifiable and renders a legible "Could not start
   the tip (HTTP 500)." message.
 
+## Stripe subscriptions sync (src/lib/subscriptions.ts, issue #482/#563)
+
+Same hand-signing pattern as the tips webhook, its own secret
+(`STRIPE_SUBSCRIPTIONS_WEBHOOK_SECRET`) and endpoint
+(`/api/subscriptions/webhook`). Seed/clean up the `Subscription` row through
+the Prisma/D1 proxy script pattern above (a plain `wrangler d1 execute
+INSERT` works too, but matching Prisma's own `Date` handling on
+`lastEventAt`/`currentPeriodEnd` is easier through Prisma itself), not an
+ad hoc insert. A `customer.subscription.updated` event body only needs `id`,
+`status`, `cancel_at_period_end`, `customer`, `metadata.did` and one
+`items.data[].price.id`/`current_period_end` — build it directly rather than
+reaching for a real Stripe fixture.
+
+Unlike Checkout-session creation (above), a **bodyless** Stripe call —
+`stripe.subscriptions.retrieve(id)`, the same-second tie-break's re-fetch —
+is not hit by the content-length artifact (that's specific to a request with
+a body) and reaches the real Stripe API through the box's proxy: a fake
+`STRIPE_SECRET_KEY` gets back a genuine `401` from `api.stripe.com` itself
+(`server: nginx`, `www-authenticate: Bearer realm="Stripe"` in the thrown
+error), not a local network failure. That makes the tie-break's fail-closed
+path verifiable for real: seed a row, deliver a same-second event whose
+plan/status disagrees with it, and the route 500s on the real Stripe 401
+while the row stays exactly as it was (Stripe's own retry handles
+redelivery). A same-second event that *agrees* with the row, or one in a
+genuinely later second, never reaches `retrieve` at all and 200s normally —
+confirming the tie-break only fires on an actual conflict, not on every
+redelivery.
+
 ## Gotchas
 
 - `.env.local` is gitignored and dev-only. Never commit it, and never put a

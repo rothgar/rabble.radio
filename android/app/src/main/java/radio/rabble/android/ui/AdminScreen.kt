@@ -43,10 +43,12 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.launch
 import radio.rabble.android.R
 import radio.rabble.android.data.AdminOverviewResponse
 import radio.rabble.android.data.AdminUser
+import radio.rabble.android.data.ApiException
 import radio.rabble.android.data.Diagnostics
 import radio.rabble.android.data.RabbleApi
 
@@ -58,8 +60,11 @@ sealed interface AdminState {
 
 /**
  * Platform overview and user moderation, behind the "Admin" button on My
- * shows for ADMIN_DIDS accounts only. Mirrors /admin on the web: overview
- * counts plus ban/unban/kick for each user (GET+POST /api/admin/...).
+ * shows for ADMIN_DIDS and MODERATOR_DIDS accounts (issue #590). Mirrors
+ * /admin on the web: overview counts (admin only) plus ban/unban/kick for
+ * each user (GET+POST /api/admin/...). A moderator's row hides those
+ * buttons when it can't act on it (an admin or another moderator); the
+ * route enforces the same rule independently.
  */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -77,6 +82,23 @@ fun AdminScreen(api: RabbleApi, onBack: () -> Unit) {
     LaunchedEffect(reload) {
         state = try {
             AdminState.Ready(api.adminOverview())
+        } catch (e: ApiException) {
+            // GET /api/admin/overview 404s a moderator — its platform counts
+            // stay admin-only (issue #590) — fall back to the user-list-only
+            // endpoint rather than treating that as a load failure.
+            if (e.status == 404) {
+                try {
+                    AdminState.Ready(api.adminUsers())
+                } catch (e2: CancellationException) {
+                    throw e2
+                } catch (e2: Exception) {
+                    AdminState.Failed(e2.message ?: context.getString(R.string.admin_error_load))
+                }
+            } else {
+                AdminState.Failed(e.message ?: context.getString(R.string.admin_error_load))
+            }
+        } catch (e: CancellationException) {
+            throw e
         } catch (e: Exception) {
             AdminState.Failed(e.message ?: context.getString(R.string.admin_error_load))
         }
@@ -170,18 +192,21 @@ private fun AdminContent(
             horizontalArrangement = Arrangement.spacedBy(12.dp),
             verticalArrangement = Arrangement.spacedBy(12.dp),
         ) {
-            item(span = { GridItemSpan(maxLineSpan) }) {
-                Text(
-                    stringResource(R.string.admin_build_running, data.overview.buildId ?: stringResource(R.string.admin_build_unknown)),
-                    color = RabbleColors.TextSecondary,
-                    style = MaterialTheme.typography.labelSmall,
-                )
+            val overview = data.overview
+            if (overview != null) {
+                item(span = { GridItemSpan(maxLineSpan) }) {
+                    Text(
+                        stringResource(R.string.admin_build_running, overview.buildId ?: stringResource(R.string.admin_build_unknown)),
+                        color = RabbleColors.TextSecondary,
+                        style = MaterialTheme.typography.labelSmall,
+                    )
+                }
+                item { OverviewStat(stringResource(R.string.admin_stat_users), overview.totalUsers) }
+                item { OverviewStat(stringResource(R.string.admin_stat_banned), overview.bannedUsers) }
+                item { OverviewStat(stringResource(R.string.admin_stat_shows), overview.totalShows) }
+                item { OverviewStat(stringResource(R.string.admin_stat_live_now), overview.liveNow) }
+                item { OverviewStat(stringResource(R.string.admin_stat_live_shows_run), overview.totalSessions) }
             }
-            item { OverviewStat(stringResource(R.string.admin_stat_users), data.overview.totalUsers) }
-            item { OverviewStat(stringResource(R.string.admin_stat_banned), data.overview.bannedUsers) }
-            item { OverviewStat(stringResource(R.string.admin_stat_shows), data.overview.totalShows) }
-            item { OverviewStat(stringResource(R.string.admin_stat_live_now), data.overview.liveNow) }
-            item { OverviewStat(stringResource(R.string.admin_stat_live_shows_run), data.overview.totalSessions) }
             item(span = { GridItemSpan(maxLineSpan) }) {
                 SectionLabel(stringResource(R.string.admin_users_section, data.users.size))
             }
@@ -245,17 +270,19 @@ private fun AdminUserRow(
                     Text(stringResource(R.string.admin_ban_reason_display, row.banReason), color = RabbleColors.TextSecondary, style = MaterialTheme.typography.labelSmall)
                 }
             }
-            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                OutlinedButton(onClick = onKick, enabled = !pending, modifier = Modifier.weight(1f).height(44.dp)) {
-                    Text(if (pending) stringResource(R.string.status_pending_ellipsis) else stringResource(R.string.admin_kick))
-                }
-                if (row.bannedAt != null) {
-                    OutlinedButton(onClick = onUnban, enabled = !pending, modifier = Modifier.weight(1f).height(44.dp)) {
-                        Text(if (pending) stringResource(R.string.status_pending_ellipsis) else stringResource(R.string.admin_unban))
+            if (row.canAct) {
+                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    OutlinedButton(onClick = onKick, enabled = !pending, modifier = Modifier.weight(1f).height(44.dp)) {
+                        Text(if (pending) stringResource(R.string.status_pending_ellipsis) else stringResource(R.string.admin_kick))
                     }
-                } else {
-                    OutlinedButton(onClick = onRequestBan, enabled = !pending, modifier = Modifier.weight(1f).height(44.dp)) {
-                        Text(if (pending) stringResource(R.string.status_pending_ellipsis) else stringResource(R.string.admin_ban), color = RabbleColors.LiveText)
+                    if (row.bannedAt != null) {
+                        OutlinedButton(onClick = onUnban, enabled = !pending, modifier = Modifier.weight(1f).height(44.dp)) {
+                            Text(if (pending) stringResource(R.string.status_pending_ellipsis) else stringResource(R.string.admin_unban))
+                        }
+                    } else {
+                        OutlinedButton(onClick = onRequestBan, enabled = !pending, modifier = Modifier.weight(1f).height(44.dp)) {
+                            Text(if (pending) stringResource(R.string.status_pending_ellipsis) else stringResource(R.string.admin_ban), color = RabbleColors.LiveText)
+                        }
                     }
                 }
             }

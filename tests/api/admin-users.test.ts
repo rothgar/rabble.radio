@@ -15,6 +15,7 @@ const {
   mockClearShowLimits,
   mockSetGiftPlan,
   mockClearGiftPlan,
+  mockListUsersForAdmin,
 } = vi.hoisted(() => ({
   mockGetCurrentUser: vi.fn(),
   mockIsAdmin: vi.fn(),
@@ -27,6 +28,7 @@ const {
   mockClearShowLimits: vi.fn(),
   mockSetGiftPlan: vi.fn(),
   mockClearGiftPlan: vi.fn(),
+  mockListUsersForAdmin: vi.fn(),
 }));
 
 vi.mock('@/lib/session', () => ({ getCurrentUser: mockGetCurrentUser }));
@@ -44,10 +46,11 @@ vi.mock('@/lib/admin', async () => {
     clearShowLimits: mockClearShowLimits,
     setGiftPlan: mockSetGiftPlan,
     clearGiftPlan: mockClearGiftPlan,
+    listUsersForAdmin: mockListUsersForAdmin,
   };
 });
 
-import { POST } from '@/app/api/admin/users/route';
+import { GET, POST } from '@/app/api/admin/users/route';
 
 function post(body: unknown): Promise<Response> {
   return POST(
@@ -71,6 +74,70 @@ beforeEach(() => {
   mockIsAdmin.mockReturnValue(true);
   mockCanModerate.mockReturnValue(true);
   mockIsProtectedTarget.mockReturnValue(false);
+  mockListUsersForAdmin.mockResolvedValue([
+    {
+      did: 'did:plc:a',
+      handle: 'alice.test',
+      displayName: 'Alice',
+      createdAt: new Date('2026-11-01T00:00:00Z'),
+      bannedAt: null,
+      banReason: null,
+    },
+    {
+      did: 'did:plc:b',
+      handle: 'bob.test',
+      displayName: null,
+      createdAt: new Date('2026-11-02T00:00:00Z'),
+      bannedAt: new Date('2026-11-19T00:00:00Z'),
+      banReason: 'spam',
+    },
+  ]);
+});
+
+describe('GET /api/admin/users', () => {
+  it('404s for non-admins/moderators', async () => {
+    mockIsAdmin.mockReturnValue(false);
+    mockCanModerate.mockReturnValue(false);
+    const res = await GET();
+    expect(res.status).toBe(404);
+    expect(mockListUsersForAdmin).not.toHaveBeenCalled();
+  });
+
+  it('404s when signed out', async () => {
+    mockGetCurrentUser.mockResolvedValue(null);
+    mockIsAdmin.mockReturnValue(false);
+    mockCanModerate.mockReturnValue(false);
+    const res = await GET();
+    expect(res.status).toBe(404);
+  });
+
+  it('returns the user list for an admin, with no commerce fields and canAct true', async () => {
+    const res = await GET();
+    expect(res.status).toBe(200);
+    const body = await res.json();
+    expect(body.users).toHaveLength(2);
+    expect(body.users[0]).toEqual({
+      did: 'did:plc:a',
+      handle: 'alice.test',
+      displayName: 'Alice',
+      createdAt: '2026-11-01T00:00:00.000Z',
+      bannedAt: null,
+      banReason: null,
+      canAct: true,
+    });
+    expect(body.users[1]).toMatchObject({ did: 'did:plc:b', bannedAt: '2026-11-19T00:00:00.000Z', banReason: 'spam' });
+  });
+
+  it('returns the user list for a moderator, hiding canAct for a protected target', async () => {
+    mockIsAdmin.mockReturnValue(false);
+    mockCanModerate.mockReturnValue(true);
+    mockIsProtectedTarget.mockImplementation((did: string) => did === 'did:plc:a');
+    const res = await GET();
+    expect(res.status).toBe(200);
+    const body = await res.json();
+    expect(body.users[0]).toMatchObject({ did: 'did:plc:a', canAct: false });
+    expect(body.users[1]).toMatchObject({ did: 'did:plc:b', canAct: true });
+  });
 });
 
 describe('POST /api/admin/users', () => {

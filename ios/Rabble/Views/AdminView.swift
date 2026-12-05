@@ -1,8 +1,11 @@
 import SwiftUI
 
 /// Platform overview and user moderation, behind the "Admin" button on My
-/// shows for ADMIN_DIDS accounts only. Mirrors /admin on the web: overview
-/// counts plus ban/unban/kick for each user (GET+POST /api/admin/...).
+/// shows for ADMIN_DIDS and MODERATOR_DIDS accounts (issue #590). Mirrors
+/// /admin on the web: overview counts (admin only) plus ban/unban/kick for
+/// each user (GET+POST /api/admin/...). A moderator's row hides those
+/// buttons when it can't act on it (an admin or another moderator); the
+/// route enforces the same rule independently.
 struct AdminView: View {
     @EnvironmentObject private var env: AppEnvironment
     @State private var data: AdminOverviewResponse?
@@ -49,6 +52,16 @@ struct AdminView: View {
         do {
             data = try await env.api.adminOverview()
             error = nil
+        } catch let apiError as APIError where apiError.status == 404 {
+            // adminOverview() 404s a moderator — its platform counts stay
+            // admin-only (issue #590) — fall back to the user-list-only
+            // endpoint rather than treating that as a load failure.
+            do {
+                data = try await env.api.adminUsers()
+                error = nil
+            } catch {
+                self.error = error.localizedDescription
+            }
         } catch {
             self.error = error.localizedDescription
         }
@@ -73,9 +86,11 @@ struct AdminView: View {
     private func content(_ data: AdminOverviewResponse) -> some View {
         ScrollView {
             LazyVStack(alignment: .leading, spacing: 12) {
-                Text("Running build \(data.overview.buildId ?? "unknown").")
-                    .font(RabbleFont.style(.caption)).foregroundStyle(RabbleColors.textSecondary)
-                overviewGrid(data.overview)
+                if let overview = data.overview {
+                    Text("Running build \(overview.buildId ?? "unknown").")
+                        .font(RabbleFont.style(.caption)).foregroundStyle(RabbleColors.textSecondary)
+                    overviewGrid(overview)
+                }
                 SectionLabel(text: Text("USERS · \(data.users.count)"))
                 if data.users.isEmpty {
                     Text("No users yet.")
@@ -123,18 +138,20 @@ struct AdminView: View {
                     Text("reason: \(reason)").font(RabbleFont.style(.caption)).foregroundStyle(RabbleColors.textSecondary)
                 }
             }
-            HStack(spacing: 8) {
-                Button(pendingDid == row.did ? "…" : "Kick") { act(did: row.did, action: "kick") }
-                    .buttonStyle(.bordered).disabled(pendingDid != nil).wideButton(height: 44)
-                if row.bannedAt != nil {
-                    Button(pendingDid == row.did ? "…" : "Unban") { act(did: row.did, action: "unban") }
+            if row.canAct {
+                HStack(spacing: 8) {
+                    Button(pendingDid == row.did ? "…" : "Kick") { act(did: row.did, action: "kick") }
                         .buttonStyle(.bordered).disabled(pendingDid != nil).wideButton(height: 44)
-                } else {
-                    Button(pendingDid == row.did ? "…" : "Ban") { banReason = ""; banTarget = row }
-                        .buttonStyle(.bordered)
-                        .foregroundStyle(RabbleColors.liveText)
-                        .disabled(pendingDid != nil)
-                        .wideButton(height: 44)
+                    if row.bannedAt != nil {
+                        Button(pendingDid == row.did ? "…" : "Unban") { act(did: row.did, action: "unban") }
+                            .buttonStyle(.bordered).disabled(pendingDid != nil).wideButton(height: 44)
+                    } else {
+                        Button(pendingDid == row.did ? "…" : "Ban") { banReason = ""; banTarget = row }
+                            .buttonStyle(.bordered)
+                            .foregroundStyle(RabbleColors.liveText)
+                            .disabled(pendingDid != nil)
+                            .wideButton(height: 44)
+                    }
                 }
             }
         }

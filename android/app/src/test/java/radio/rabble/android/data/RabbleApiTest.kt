@@ -189,13 +189,13 @@ class RabbleApiTest {
         assertEquals("GET", request.method)
         assertEquals("/api/admin/overview", request.path)
         assertEquals("bs_spaces_session=abc", request.getHeader("Cookie"))
-        assertEquals(10, response.overview.totalUsers)
+        assertEquals(10, response.overview?.totalUsers)
         assertEquals(1, response.users.size)
         assertEquals("did:plc:a", response.users[0].did)
     }
 
     @Test
-    fun `adminOverview throws ApiException with the 404 the server answers for non-admins`() = runBlocking {
+    fun `adminOverview throws ApiException with the 404 the server answers for a moderator or any non-admin`() = runBlocking {
         server.enqueue(MockResponse().setResponseCode(404).setBody("""{"error":"not_found"}"""))
 
         val error = try {
@@ -206,6 +206,25 @@ class RabbleApiTest {
         }
 
         assertEquals(404, error?.status)
+    }
+
+    @Test
+    fun `adminUsers parses a null overview and the user list, with canAct (issue #590)`() = runBlocking {
+        server.enqueue(
+            MockResponse().setBody(
+                """{"users":[{"did":"did:plc:a","handle":"alice.bsky.social","createdAt":"2026-11-01T00:00:00.000Z","bannedAt":null,"banReason":null,"canAct":false}]}"""
+            )
+        )
+
+        val response = api.adminUsers()
+
+        val request = server.takeRequest()
+        assertEquals("GET", request.method)
+        assertEquals("/api/admin/users", request.path)
+        assertNull(response.overview)
+        assertEquals(1, response.users.size)
+        assertEquals("did:plc:a", response.users[0].did)
+        assertEquals(false, response.users[0].canAct)
     }
 
     @Test

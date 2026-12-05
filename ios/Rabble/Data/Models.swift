@@ -349,6 +349,8 @@ struct Me: Decodable, Hashable {
     var avatarUrl: String?
     /// Whether this DID is in the platform's ADMIN_DIDS allowlist.
     var isAdmin: Bool = false
+    /// Whether this DID is in the platform's MODERATOR_DIDS allowlist (issue #590).
+    var isModerator: Bool = false
     /// The listener's "shows I follow" podcast feed URL, for import into a podcatcher.
     var followingFeedUrl: String = ""
     /// Published episodes from hosts this listener follows, newest first.
@@ -368,7 +370,7 @@ struct Me: Decodable, Hashable {
         return "@\(handle)"
     }
 
-    enum CodingKeys: String, CodingKey { case id, did, handle, displayName, avatarUrl, isAdmin, followingFeedUrl, episodes, hostEligibility, paidFeatures, weeklyShowUsage }
+    enum CodingKeys: String, CodingKey { case id, did, handle, displayName, avatarUrl, isAdmin, isModerator, followingFeedUrl, episodes, hostEligibility, paidFeatures, weeklyShowUsage }
 
     init(from decoder: Decoder) throws {
         let c = try decoder.container(keyedBy: CodingKeys.self)
@@ -378,6 +380,7 @@ struct Me: Decodable, Hashable {
         displayName = c.optional(.displayName)
         avatarUrl = c.optional(.avatarUrl)
         isAdmin = c.opt(.isAdmin, false)
+        isModerator = c.opt(.isModerator, false)
         followingFeedUrl = c.opt(.followingFeedUrl, "")
         episodes = c.opt(.episodes, [])
         hostEligibility = c.optional(.hostEligibility)
@@ -416,9 +419,13 @@ struct AdminUserRow: Decodable, Identifiable {
     var createdAt: String = ""
     var bannedAt: String?
     var banReason: String?
+    /// False when the viewer is a moderator and this row is an admin or
+    /// another moderator (issue #590) — hides the kick/ban/unban buttons;
+    /// the route enforces the same rule independently.
+    var canAct: Bool = true
     var id: String { did }
 
-    enum CodingKeys: String, CodingKey { case did, handle, displayName, createdAt, bannedAt, banReason }
+    enum CodingKeys: String, CodingKey { case did, handle, displayName, createdAt, bannedAt, banReason, canAct }
 
     init(from decoder: Decoder) throws {
         let c = try decoder.container(keyedBy: CodingKeys.self)
@@ -428,19 +435,22 @@ struct AdminUserRow: Decodable, Identifiable {
         createdAt = c.opt(.createdAt, "")
         bannedAt = c.optional(.bannedAt)
         banReason = c.optional(.banReason)
+        canAct = c.opt(.canAct, true)
     }
 }
 
-/// Mirror of the GET /api/admin/overview response.
+/// Mirror of the GET /api/admin/overview response. `overview` is null for a
+/// moderator (issue #590) — the platform counts stay admin-only, same as
+/// the web page withholding them from a moderator's render.
 struct AdminOverviewResponse: Decodable {
-    let overview: AdminOverview
+    let overview: AdminOverview?
     var users: [AdminUserRow] = []
 
     enum CodingKeys: String, CodingKey { case overview, users }
 
     init(from decoder: Decoder) throws {
         let c = try decoder.container(keyedBy: CodingKeys.self)
-        overview = try c.decode(AdminOverview.self, forKey: .overview)
+        overview = c.optional(.overview)
         users = c.opt(.users, [])
     }
 }

@@ -1,5 +1,17 @@
 // src/app/api/admin/users/route.ts
 //
+// GET /api/admin/users -> the user list for the Android/iOS Admin screen
+//   (issue #590). ADMIN_DIDS or MODERATOR_DIDS; 404 for everyone else, same
+//   as /admin. Separate from GET /api/admin/overview, which stays
+//   admin-only (src/lib/admin.ts, the moderator comment) — a moderator
+//   never reaches the platform overview counts, only this list. `canAct`
+//   is false when the viewer is a moderator and the row is an admin or
+//   another moderator (isProtectedTarget); the apps use it to hide the
+//   kick/ban/unban buttons, the same as the web AdminUsersTable. The
+//   commerce fields (show-limit and plan gifting) never appear here —
+//   neither app's Admin screen has ever shown them.
+//   Response: { users: AdminUserRow[] }
+//
 // POST /api/admin/users -> ban, unban, kick a user, gift/clear their show
 // limits, or gift/clear their plan. ADMIN_DIDS or MODERATOR_DIDS (issue
 // #459); the four commerce actions (set-limits, clear-limits, gift-plan,
@@ -23,6 +35,7 @@ import {
   isAdmin,
   isProtectedTarget,
   kickFromPlatform,
+  listUsersForAdmin,
   setGiftPlan,
   setShowLimits,
   unbanUser,
@@ -33,6 +46,30 @@ import { logger } from '@/lib/logger';
 
 export const dynamic = 'force-dynamic';
 export const runtime = 'nodejs';
+
+export async function GET(): Promise<NextResponse> {
+  const user = await getCurrentUser();
+  if (!canModerate(user)) {
+    return jsonError(404, 'not_found');
+  }
+  const admin = isAdmin(user);
+
+  const users = await listUsersForAdmin(100);
+  return NextResponse.json(
+    {
+      users: users.map((row) => ({
+        did: row.did,
+        handle: row.handle,
+        displayName: row.displayName,
+        createdAt: row.createdAt.toISOString(),
+        bannedAt: row.bannedAt ? row.bannedAt.toISOString() : null,
+        banReason: row.banReason,
+        canAct: admin || !isProtectedTarget(row.did),
+      })),
+    },
+    { status: 200 }
+  );
+}
 
 interface AdminUsersBody {
   did?: unknown;

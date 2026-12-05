@@ -307,7 +307,7 @@ private fun MeContent(
             items(s.shows.joined, key = { "joined-" + it.sessionId }) { joined ->
                 JoinedShowCard(joined, api) { onOpenShow(joined.showId) }
             }
-            if (s.me.isAdmin) {
+            if (s.me.isAdmin || s.me.isModerator) {
                 item(span = { GridItemSpan(maxLineSpan) }) {
                     OutlinedButton(onClick = onOpenAdmin, modifier = Modifier.fillMaxWidth().height(48.dp)) {
                         Text(stringResource(R.string.admin))

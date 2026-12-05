@@ -258,16 +258,24 @@ sealed interface RoomState {
         val maxShowMinutes: Int? = null,
         /** Set once this show just ended for hitting its duration cap (issue #488), cleared the moment it's back on air. */
         val limitReachedMinutes: Int? = null,
+        /**
+         * Epoch millis the weekly listen limit (issue #480/#519) will
+         * disconnect this listener, computed once from the join response's
+         * `listenSecondsLeft` and kept across a reconnect at the same show
+         * (mirrors ListenLimitBanner.tsx measuring from its own mount time).
+         * Null when unlimited, host or on stage.
+         */
+        val listenLimitEndsAt: Long? = null,
     ) : RoomState
-    /** [showId]: as [Joining]. */
-    data class Failed(val showId: String, val message: String) : RoomState
+    /** [showId]: as [Joining]. [code]/[resetsAt] carry a `weekly_listen_limit` refusal's reset time for the pre-join card. */
+    data class Failed(val showId: String, val message: String, val code: String? = null, val resetsAt: String? = null) : RoomState
 }
 
 private val REACTIONS = listOf("👍", "❤️", "😂", "🎉", "👏")
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-fun ShowScreen(app: RabbleApp, showId: String, sessionVersion: Int, onLogin: () -> Unit, onBack: () -> Unit, autoJoin: Boolean = false) {
+fun ShowScreen(app: RabbleApp, showId: String, sessionVersion: Int, onLogin: () -> Unit, onBack: () -> Unit, onOpenMe: () -> Unit = {}, autoJoin: Boolean = false) {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
     var state by remember { mutableStateOf<ShowState>(ShowState.Loading) }
@@ -555,6 +563,12 @@ fun ShowScreen(app: RabbleApp, showId: String, sessionVersion: Int, onLogin: () 
         app.roomHolder.setOnAir(showId, false, reason = "duration_limit")
     }
 
+    /** Audience only: the weekly listen limit's own countdown (issue #480/#519) just reached zero — disconnect, landing on the same refused-join message a fresh join would get. */
+    fun leaveForListenLimit() {
+        val current = room as? RoomState.Connected ?: return
+        app.roomHolder.leaveForListenLimit(showId, context.getString(R.string.listen_limit_reached), current.join.listenLimitResetsAt)
+    }
+
     /** Host only. Rename the show from inside the room. */
     fun saveDetails(title: String) {
         scope.launch {
@@ -783,7 +797,9 @@ fun ShowScreen(app: RabbleApp, showId: String, sessionVersion: Int, onLogin: () 
                             onStepDown = { stage("leave") },
                             onToggleOnAir = { setOnAir(!(connected?.onAir ?: false)) },
                             onDurationLimitReached = ::endShowForDurationLimit,
+                            onListenLimitReached = ::leaveForListenLimit,
                             onLogin = onLogin,
+                            onOpenMe = onOpenMe,
                         )
                     }
                     // Below: who is listening.
@@ -974,7 +990,9 @@ private fun RoomPanel(
     onStepDown: () -> Unit,
     onToggleOnAir: () -> Unit,
     onDurationLimitReached: () -> Unit,
+    onListenLimitReached: () -> Unit,
     onLogin: () -> Unit,
+    onOpenMe: () -> Unit,
 ) {
     val onDescription = stringResource(R.string.state_on)
     val offDescription = stringResource(R.string.state_off)
@@ -986,6 +1004,22 @@ private fun RoomPanel(
                 RoomState.Idle, is RoomState.Failed -> {
                     if (room is RoomState.Failed) {
                         Text(room.message, color = RabbleColors.LiveText)
+                        // Weekly listen limit (issue #480/#519): shown next to the
+                        // refused-join message, with the reset time and — no
+                        // payment flow yet (issue #478) — a link to the account
+                        // page instead, mirroring SpacePageClient.tsx's listenLimitNotice.
+                        if (room.code == "weekly_listen_limit") {
+                            room.resetsAt?.let {
+                                Text(
+                                    stringResource(R.string.listen_limit_resets_at, formatWhen(it)),
+                                    color = RabbleColors.TextSecondary,
+                                    style = MaterialTheme.typography.bodySmall,
+                                )
+                            }
+                            OutlinedButton(onClick = onOpenMe, modifier = Modifier.fillMaxWidth().height(44.dp)) {
+                                Text(stringResource(R.string.listen_limit_upgrade_link))
+                            }
+                        }
                     }
                     if (signedIn && show.host.isSystem) {
                         // Hostless placeholder show (issue #265): any signed-in viewer
@@ -1125,6 +1159,9 @@ private fun RoomPanel(
                             endsAtMillis = room.endsAt,
                             onLimitReached = if (room.join.role == "host") onDurationLimitReached else null,
                         )
+                    }
+                    if (!onStage) {
+                        ListenLimitBanner(endsAtMillis = room.listenLimitEndsAt, onLimitReached = onListenLimitReached)
                     }
                     if (!room.onAir) {
                         if (room.join.role == "host" && room.limitReachedMinutes != null) {
@@ -1673,6 +1710,43 @@ private fun ShowDurationBanner(endsAtMillis: Long?, onLimitReached: (() -> Unit)
     val warning = remaining <= DURATION_WARNING_MS
     Text(
         if (remaining > 0) stringResource(R.string.show_duration_ends_in, formatRemaining(remaining)) else stringResource(R.string.show_duration_reached_limit),
+        color = if (warning) RabbleColors.LiveText else RabbleColors.TextSecondary,
+        fontWeight = if (warning) FontWeight.SemiBold else FontWeight.Normal,
+    )
+}
+
+private const val LISTEN_LIMIT_COUNTDOWN_MS = 10 * 60 * 1000L
+private const val LISTEN_LIMIT_WARNING_MS = 5 * 60 * 1000L
+
+/**
+ * Weekly listen limit countdown (issue #480/#519): same shape as
+ * [ShowDurationBanner] — renders nothing more than 10 minutes before
+ * [endsAtMillis], a plain status inside that window, a warning inside the
+ * last 5 minutes — mirroring ListenLimitBanner.tsx. [onLimitReached] fires
+ * once, at zero, so the audience client can disconnect itself rather than
+ * waiting on the server's cron backstop.
+ */
+@Composable
+private fun ListenLimitBanner(endsAtMillis: Long?, onLimitReached: (() -> Unit)? = null) {
+    if (endsAtMillis == null) return
+    var now by remember(endsAtMillis) { mutableStateOf(System.currentTimeMillis()) }
+    val latestOnLimitReached by rememberUpdatedState(onLimitReached)
+    LaunchedEffect(endsAtMillis) {
+        var fired = false
+        while (true) {
+            now = System.currentTimeMillis()
+            if (!fired && now >= endsAtMillis) {
+                fired = true
+                latestOnLimitReached?.invoke()
+            }
+            delay(1000)
+        }
+    }
+    val remaining = endsAtMillis - now
+    if (remaining > LISTEN_LIMIT_COUNTDOWN_MS) return
+    val warning = remaining <= LISTEN_LIMIT_WARNING_MS
+    Text(
+        if (remaining > 0) stringResource(R.string.listen_limit_remaining, formatRemaining(remaining)) else stringResource(R.string.listen_limit_reached),
         color = if (warning) RabbleColors.LiveText else RabbleColors.TextSecondary,
         fontWeight = if (warning) FontWeight.SemiBold else FontWeight.Normal,
     )

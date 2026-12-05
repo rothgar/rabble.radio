@@ -330,7 +330,7 @@ class RoomHolder(private val app: RabbleApp) {
                 connectWith(showId, join, enableMic = onStage, showIsLive = showIsLive, showScheduled = showScheduled)
                 startStagePoll(showId)
             } catch (e: ApiException) {
-                _state.value = RoomState.Failed(showId, e.message ?: e.code)
+                _state.value = RoomState.Failed(showId, e.message ?: e.code, code = e.code, resetsAt = e.resetsAt)
                 Diagnostics.event("room_failed", e.message ?: e.code)
             } catch (e: CancellationException) {
                 throw e
@@ -348,6 +348,21 @@ class RoomHolder(private val app: RabbleApp) {
         lkRoom?.disconnect()
         stopSession()
         _state.value = RoomState.Idle
+    }
+
+    /**
+     * The audience's own weekly-listen-limit countdown (issue #480/#519) just
+     * reached zero: disconnect the same as [leave], but land on the refused-
+     * join message a fresh join would get, with the reset time, instead of
+     * [RoomState.Idle] (mirrors SpaceRoom.tsx's handleListenLimitReached).
+     */
+    fun leaveForListenLimit(showId: String, message: String, resetsAt: String?) {
+        if (currentShowId != showId) return
+        currentShowId = null
+        joinJob?.cancel()
+        lkRoom?.disconnect()
+        stopSession()
+        _state.value = RoomState.Failed(showId, message, code = "weekly_listen_limit", resetsAt = resetsAt)
     }
 
     fun onMicPermissionGranted() {
@@ -514,6 +529,8 @@ class RoomHolder(private val app: RabbleApp) {
             endsAt = parseIsoMillis(join.endsAt) ?: previous?.endsAt,
             maxShowMinutes = join.maxShowMinutes ?: previous?.maxShowMinutes,
             limitReachedMinutes = previous?.limitReachedMinutes,
+            listenLimitEndsAt = previous?.listenLimitEndsAt
+                ?: join.listenSecondsLeft?.let { System.currentTimeMillis() + it * 1000L },
         )
         if (previous == null) outputMuted = false
         applyMuteToAllRemoteAudio()

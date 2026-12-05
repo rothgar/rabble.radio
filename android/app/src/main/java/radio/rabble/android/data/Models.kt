@@ -468,6 +468,14 @@ data class JoinResponse(
     val maxStageSize: Int? = null,
     /** Host only: the plan behind [maxStageSize], for the Free-only upgrade hint. */
     val hostPlan: String? = null,
+    /**
+     * Seconds left before the weekly listen limit (issue #480/#519) ends
+     * this listener's session, or null when unlimited or not audience.
+     * Drives the room's countdown.
+     */
+    val listenSecondsLeft: Int? = null,
+    /** ISO string of when some of the usage ages out of the rolling window, alongside [listenSecondsLeft]. */
+    val listenLimitResetsAt: String? = null,
 ) {
     companion object {
         fun fromJson(o: JSONObject) = JoinResponse(
@@ -487,6 +495,8 @@ data class JoinResponse(
             maxShowMinutes = if (o.has("maxShowMinutes") && !o.isNull("maxShowMinutes")) o.optInt("maxShowMinutes") else null,
             maxStageSize = if (o.has("maxStageSize") && !o.isNull("maxStageSize")) o.optInt("maxStageSize") else null,
             hostPlan = o.optNullableString("hostPlan"),
+            listenSecondsLeft = if (o.has("listenSecondsLeft") && !o.isNull("listenSecondsLeft")) o.optInt("listenSecondsLeft") else null,
+            listenLimitResetsAt = o.optNullableString("listenLimitResetsAt"),
         )
     }
 }
@@ -506,11 +516,17 @@ data class OnAirResult(val show: Show, val endsAt: String? = null, val maxShowMi
     }
 }
 
-data class ApiError(val error: String = "unknown", val message: String? = null) {
+data class ApiError(
+    val error: String = "unknown",
+    val message: String? = null,
+    /** ISO string when the weekly listen limit (issue #480/#519) resets, carried on the `weekly_listen_limit` join refusal. */
+    val resetsAt: String? = null,
+) {
     companion object {
         fun fromJson(o: JSONObject) = ApiError(
             error = o.optString("error", "unknown"),
             message = o.optNullableString("message"),
+            resetsAt = o.optNullableString("resetsAt"),
         )
     }
 }

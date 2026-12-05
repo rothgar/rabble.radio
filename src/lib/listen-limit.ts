@@ -95,23 +95,25 @@ export async function listenLimitStatusFor(
  * one identity failing to remove does not stop the rest of the sweep.
  *
  * `getRoomListenerIdentities` classifies by `canPublish`, which a muted
- * stage speaker also lacks, so a stage identity isn't excluded there: it's
- * excluded here instead, by its `StageSpeaker` row, before the limit check.
+ * stage speaker — or a self-muted host — also lacks, so neither is
+ * excluded there: a stage identity is excluded here by its `StageSpeaker`
+ * row, and the host by `Space.hostId`, both before the limit check.
  */
 export async function removeListenLimitedListeners(now: Date = new Date()): Promise<number> {
   const liveSpaces = await prisma.space.findMany({
     where: { isLive: true },
-    select: { id: true },
+    select: { id: true, hostId: true },
   });
 
   let removed = 0;
-  for (const { id: spaceId } of liveSpaces) {
+  for (const { id: spaceId, hostId } of liveSpaces) {
     try {
       const roomName = roomNameForSpace(spaceId);
       const identities = await getRoomListenerIdentities(roomName);
       if (!identities) continue;
       for (const identity of identities) {
         try {
+          if (identity === hostId) continue;
           if (await isSpeaker(spaceId, identity)) continue;
           const status = await listenLimitStatusFor(identity, now);
           if (status.overBySeconds <= BACKSTOP_GRACE_SECONDS) continue;

@@ -177,6 +177,26 @@ class RoomHolderTest {
         assertEquals(newHost, applyShowPatch(show(), ShowPatch(host = newHost)).host)
     }
 
+    // participantCanPublish
+
+    @Test
+    fun `participantCanPublish keeps the local host on stage while canPublish is still unsynced`() {
+        assertTrue(participantCanPublish(sdkCanPublish = false, isLocal = true, role = "host"))
+        assertTrue(participantCanPublish(sdkCanPublish = null, isLocal = true, role = "host"))
+    }
+
+    @Test
+    fun `participantCanPublish does not grant a local audience member the stage`() {
+        assertFalse(participantCanPublish(sdkCanPublish = false, isLocal = true, role = "audience"))
+    }
+
+    @Test
+    fun `participantCanPublish trusts the SDK alone for a remote participant`() {
+        assertFalse(participantCanPublish(sdkCanPublish = false, isLocal = false, role = "host"))
+        assertFalse(participantCanPublish(sdkCanPublish = null, isLocal = false, role = "host"))
+        assertTrue(participantCanPublish(sdkCanPublish = true, isLocal = false, role = "audience"))
+    }
+
     // buildRoomMembers
 
     private val join = JoinResponse(

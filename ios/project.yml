@@ -79,7 +79,9 @@ targets:
   RabbleUITests:
     type: ui-testing-bundle
     platform: iOS
-    sources: [RabbleUITests]
+    # RabbleShared (also in Rabble and RabbleWidgets) lets this target decode-test
+    # WeeklyShowUsage directly, without linking the rest of the app.
+    sources: [RabbleUITests, RabbleShared]
     dependencies:
       - target: Rabble
     settings:

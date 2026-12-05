@@ -3168,6 +3168,50 @@
           }
         }
       }
+    },
+    "You've aired %@ shows this week, the most your plan allows.": {
+      "extractionState": "manual",
+      "localizations": {
+        "ja": {
+          "stringUnit": {
+            "state": "needs_review",
+            "value": "今週は%@回配信し、プランの上限に達しました。"
+          }
+        }
+      }
+    },
+    "Your next slot opens %@.": {
+      "extractionState": "manual",
+      "localizations": {
+        "ja": {
+          "stringUnit": {
+            "state": "needs_review",
+            "value": "次に配信できるのは%@です。"
+          }
+        }
+      }
+    },
+    "%@ show left this week.": {
+      "extractionState": "manual",
+      "localizations": {
+        "ja": {
+          "stringUnit": {
+            "state": "needs_review",
+            "value": "今週はあと%@回配信できます。"
+          }
+        }
+      }
+    },
+    "%@ shows left this week.": {
+      "extractionState": "manual",
+      "localizations": {
+        "ja": {
+          "stringUnit": {
+            "state": "needs_review",
+            "value": "今週はあと%@回配信できます。"
+          }
+        }
+      }
     }
   },
   "version": "1.0"

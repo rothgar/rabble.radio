@@ -6,17 +6,19 @@
 
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 
-const { mockFindFirst, mockFindMany, mockUpdate, mockExecuteRaw, mockResolveDidMigrationTarget } = vi.hoisted(() => ({
-  mockFindFirst: vi.fn(),
-  mockFindMany: vi.fn(),
-  mockUpdate: vi.fn(),
-  mockExecuteRaw: vi.fn(),
-  mockResolveDidMigrationTarget: vi.fn(),
-}));
+const { mockFindFirst, mockFindMany, mockUpdate, mockUpdateMany, mockExecuteRaw, mockResolveDidMigrationTarget } =
+  vi.hoisted(() => ({
+    mockFindFirst: vi.fn(),
+    mockFindMany: vi.fn(),
+    mockUpdate: vi.fn(),
+    mockUpdateMany: vi.fn(),
+    mockExecuteRaw: vi.fn(),
+    mockResolveDidMigrationTarget: vi.fn(),
+  }));
 
 vi.mock('@/lib/db', () => ({
   prisma: {
-    user: { findFirst: mockFindFirst, findMany: mockFindMany, update: mockUpdate },
+    user: { findFirst: mockFindFirst, findMany: mockFindMany, update: mockUpdate, updateMany: mockUpdateMany },
     $executeRaw: mockExecuteRaw,
   },
 }));
@@ -25,7 +27,7 @@ vi.mock('@/lib/atproto-runtime', () => ({
   resolveDidMigrationTarget: mockResolveDidMigrationTarget,
 }));
 
-import { findMigratedHostDid, getUserLocales, reassignHostIdentity, setUserLocale } from '@/lib/users';
+import { findMigratedHostDid, getUserLocales, observeUserLocale, reassignHostIdentity, setUserLocale } from '@/lib/users';
 
 beforeEach(() => {
   vi.clearAllMocks();
@@ -89,10 +91,24 @@ describe('reassignHostIdentity', () => {
 });
 
 describe('setUserLocale', () => {
-  it('writes the locale onto the User row', async () => {
+  it('writes the locale and stamps localeSetAt, pinning it against later observation (issue #562)', async () => {
     mockUpdate.mockResolvedValue({});
     await setUserLocale('did:plc:a', 'ja');
-    expect(mockUpdate).toHaveBeenCalledWith({ where: { did: 'did:plc:a' }, data: { locale: 'ja' } });
+    expect(mockUpdate).toHaveBeenCalledWith({
+      where: { did: 'did:plc:a' },
+      data: { locale: 'ja', localeSetAt: expect.any(Date) },
+    });
+  });
+});
+
+describe('observeUserLocale', () => {
+  it('writes the locale only while nobody has deliberately chosen one (issue #562)', async () => {
+    mockUpdateMany.mockResolvedValue({ count: 1 });
+    await observeUserLocale('did:plc:a', 'ja');
+    expect(mockUpdateMany).toHaveBeenCalledWith({
+      where: { did: 'did:plc:a', localeSetAt: null },
+      data: { locale: 'ja' },
+    });
   });
 });
 

@@ -34,7 +34,7 @@ import { checkHostEligibility, MIN_FOLLOWERS, MIN_FOLLOWS } from '@/lib/host-eli
 import { canUsePaidFeatures } from '@/lib/paid-features';
 import { weeklyShowUsage } from '@/lib/weekly-show-limit';
 import { negotiateLocale } from '@/lib/locale';
-import { setUserLocale } from '@/lib/users';
+import { observeUserLocale } from '@/lib/users';
 import type { FollowingFeedEpisode, MeResponse } from '@/types';
 
 export const dynamic = 'force-dynamic';
@@ -62,11 +62,12 @@ export async function GET(request: NextRequest): Promise<NextResponse<MeResponse
   // stored locale (issue #500) current: every call carries the device's
   // current Accept-Language, so a person's language change on their phone
   // reaches us even with no explicit "set my locale" call. Best-effort and
-  // never blocks the response; a header this doesn't recognize leaves the
-  // stored value (the web switcher's, or an earlier one) alone.
+  // never blocks the response; a header this doesn't recognize, or a
+  // locale a person (the web switcher, or #587's apps) already chose
+  // deliberately, leaves the stored value alone (issue #562).
   const negotiated = negotiateLocale(request.headers.get('accept-language'));
-  if (negotiated && negotiated !== user.locale) {
-    await setUserLocale(did, negotiated).catch(() => undefined);
+  if (negotiated && negotiated !== user.locale && !user.localeSetAt) {
+    await observeUserLocale(did, negotiated).catch(() => undefined);
   }
 
   const [followingFeedToken, hostDids, eligibility, paidFeatures, showUsage] = await Promise.all([

@@ -13,6 +13,7 @@ const m = vi.hoisted(() => ({
   removeDeviceToken: vi.fn(),
   countDeviceTokens: vi.fn(),
   setUserLocale: vi.fn(),
+  observeUserLocale: vi.fn(),
 }));
 
 vi.mock('@/lib/session', () => ({ getCurrentUser: m.getCurrentUser }));
@@ -29,7 +30,7 @@ vi.mock('@/lib/push', async () => {
     countDeviceTokens: m.countDeviceTokens,
   };
 });
-vi.mock('@/lib/users', () => ({ setUserLocale: m.setUserLocale }));
+vi.mock('@/lib/users', () => ({ setUserLocale: m.setUserLocale, observeUserLocale: m.observeUserLocale }));
 vi.mock('@/lib/db', () => ({ prisma: {} }));
 
 import { GET as vapidGet } from '@/app/api/push/vapid/route';
@@ -64,6 +65,7 @@ beforeEach(() => {
   m.countDeviceTokens.mockResolvedValue(1);
   m.saveDeviceToken.mockResolvedValue({ id: 'd1' });
   m.setUserLocale.mockResolvedValue(undefined);
+  m.observeUserLocale.mockResolvedValue(undefined);
 });
 
 describe('GET /api/push/vapid', () => {
@@ -140,11 +142,13 @@ describe('/api/push/device', () => {
         deviceReq('POST', { token: 't', platform: 'android', locale: 'ja' }, { 'accept-language': 'en' })
       );
       expect(m.setUserLocale).toHaveBeenCalledWith(USER.did, 'ja');
+      expect(m.observeUserLocale).not.toHaveBeenCalled();
     });
 
-    it("falls back to the app's Accept-Language with no explicit locale", async () => {
+    it("falls back to observing the app's Accept-Language with no explicit locale", async () => {
       await devicePost(deviceReq('POST', { token: 't', platform: 'android' }, { 'accept-language': 'ja,en;q=0.5' }));
-      expect(m.setUserLocale).toHaveBeenCalledWith(USER.did, 'ja');
+      expect(m.observeUserLocale).toHaveBeenCalledWith(USER.did, 'ja');
+      expect(m.setUserLocale).not.toHaveBeenCalled();
     });
 
     it('ignores an unsupported explicit locale and an unrecognizable Accept-Language', async () => {
@@ -152,6 +156,7 @@ describe('/api/push/device', () => {
         deviceReq('POST', { token: 't', platform: 'android', locale: 'fr' }, { 'accept-language': 'fr' })
       );
       expect(m.setUserLocale).not.toHaveBeenCalled();
+      expect(m.observeUserLocale).not.toHaveBeenCalled();
     });
   });
 });

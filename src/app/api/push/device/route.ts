@@ -5,10 +5,12 @@
 // All require a session.
 //
 // `locale` (issue #500) is the app's explicit alternative to the
-// Accept-Language header it already sends: either sets the user's stored
-// locale for server-written text sent outside a page (push, the Bluesky
-// live status). An unrecognized or missing value leaves the stored locale
-// (an earlier call's, or the web switcher's) alone.
+// Accept-Language header it already sends, for the user's stored locale
+// (server-written text sent outside a page: push, the Bluesky live
+// status). An explicit `locale` always wins and pins the stored value
+// (issue #562); with none, the header only bootstraps it while nobody has
+// chosen one yet. An unrecognized or missing value leaves the stored
+// locale alone either way.
 
 import { NextResponse, type NextRequest } from 'next/server';
 import { jsonError, readJson, requireUser } from '@/lib/api';
@@ -20,7 +22,7 @@ import {
   saveDeviceToken,
 } from '@/lib/push';
 import { isLocale, negotiateLocale } from '@/lib/locale';
-import { setUserLocale } from '@/lib/users';
+import { observeUserLocale, setUserLocale } from '@/lib/users';
 
 export const dynamic = 'force-dynamic';
 export const runtime = 'nodejs';
@@ -37,8 +39,12 @@ export async function POST(request: NextRequest): Promise<NextResponse> {
     const input = parseDeviceToken(body);
     const { id } = await saveDeviceToken(user.did, input);
     const explicitLocale = typeof body.locale === 'string' && isLocale(body.locale) ? body.locale : undefined;
-    const locale = explicitLocale ?? negotiateLocale(request.headers.get('accept-language'));
-    if (locale) await setUserLocale(user.did, locale);
+    if (explicitLocale) {
+      await setUserLocale(user.did, explicitLocale);
+    } else {
+      const observed = negotiateLocale(request.headers.get('accept-language'));
+      if (observed) await observeUserLocale(user.did, observed);
+    }
     return NextResponse.json({ id, count: await countDeviceTokens(user.did) }, { status: 200 });
   } catch (err) {
     if (err instanceof PushValidationError) {

@@ -31,6 +31,7 @@ import { recordLeave, recordStageChange } from '@/lib/metrics';
 import { pushHostFollowersOnAir } from '@/lib/push';
 import { prisma } from '@/lib/db';
 import { limitsFor } from '@/lib/plans';
+import { BACKSTOP_GRACE_SECONDS, listenLimitStatusFor } from '@/lib/listen-limit';
 
 export interface StageParticipantSummary {
   identity: string;
@@ -572,8 +573,11 @@ export async function declineStageInvite(
  * stage seat can call this (security review: this route is reachable by
  * any signed-in caller and mints a fresh token, so it must never become a
  * side door around the join route's own gates — the weekly listen limit,
- * blocks, invite-only audiences, a full room). Revokes LiveKit publish
- * rights live and returns an audience token.
+ * blocks, invite-only audiences, a full room). A capped listener never
+ * gets refused here (a stage guest is never checked against their
+ * allowance), but the token's TTL is still capped the join route's own way
+ * (issue #580), or a backstop removal could be walked back in on it.
+ * Revokes LiveKit publish rights live and returns an audience token.
  */
 export async function leaveStage(
   input: LeaveStageInput
@@ -589,12 +593,22 @@ export async function leaveStage(
   // steps down during the pre-show hold would keep hearing host-only audio.
   await muteParticipant(space.roomName, input.userDid, true, space.isLive);
 
+  // A capped listener's token must not outlive their remaining listening
+  // time by more than the backstop's grace period (issue #535's fix for the
+  // join route; this is the same hole via leaveStage, issue #580).
+  const listenLimit = await listenLimitStatusFor(input.userDid);
+  const ttlSeconds =
+    listenLimit.secondsLeft != null
+      ? Math.min(60 * 60, listenLimit.secondsLeft + BACKSTOP_GRACE_SECONDS)
+      : undefined;
+
   const { token, wsUrl } = await generateToken({
     room: space.roomName,
     identity: input.userDid,
     role: 'audience',
     name: input.displayName,
     canSubscribe: space.isLive,
+    ttlSeconds,
   });
 
   await broadcastRoomData(space.roomName, {

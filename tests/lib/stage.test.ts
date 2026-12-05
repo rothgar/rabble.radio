@@ -15,6 +15,7 @@ const {
   mockClaimHostSpace,
   mockPushHostFollowersOnAir,
   mockLimitsFor,
+  mockListenLimitStatusFor,
 } = vi.hoisted(() => ({
   mockGetLiveKitClient: vi.fn(),
   mockGenerateToken: vi.fn(),
@@ -25,6 +26,14 @@ const {
   mockClaimHostSpace: vi.fn(),
   mockPushHostFollowersOnAir: vi.fn(async () => ({ users: 0, delivered: 0 })),
   mockLimitsFor: vi.fn(async () => ({ maxStageSize: null as number | null })),
+  mockListenLimitStatusFor: vi.fn(async () => ({
+    limitSeconds: null as number | null,
+    secondsUsed: 0,
+    secondsLeft: null as number | null,
+    overLimit: false,
+    overBySeconds: 0,
+    resetsAt: null as Date | null,
+  })),
 }));
 
 vi.mock('@/lib/metrics', () => ({
@@ -41,6 +50,11 @@ vi.mock('@/lib/push', () => ({
 
 vi.mock('@/lib/plans', () => ({
   limitsFor: mockLimitsFor,
+}));
+
+vi.mock('@/lib/listen-limit', () => ({
+  BACKSTOP_GRACE_SECONDS: 5 * 60,
+  listenLimitStatusFor: mockListenLimitStatusFor,
 }));
 
 // In-memory stand-in for the D1 tables that hold stage state.
@@ -227,6 +241,15 @@ beforeEach(() => {
   mockGetSpaceBySlug.mockResolvedValue(null);
   // No stage cap unless a test says otherwise (issue #485).
   mockLimitsFor.mockResolvedValue({ maxStageSize: null });
+  // Unlimited weekly listen allowance unless a test says otherwise (issue #580).
+  mockListenLimitStatusFor.mockResolvedValue({
+    limitSeconds: null,
+    secondsUsed: 0,
+    secondsLeft: null,
+    overLimit: false,
+    overBySeconds: 0,
+    resetsAt: null,
+  });
 });
 
 /** Seeds an active speaker straight into the fake D1 table, for stage-cap tests. */
@@ -763,6 +786,48 @@ describe('leaveStage', () => {
       stage.leaveStage({ spaceId: 'sp1', userDid: 'did:plc:over-limit-listener' })
     ).rejects.toMatchObject({ code: 'not_on_stage', status: 409 });
     expect(mockGenerateToken).not.toHaveBeenCalled();
+  });
+
+  it('caps the audience token TTL for a weekly-capped listener (issue #580)', async () => {
+    const stage = await import('@/lib/stage');
+    fakeDb.reset();
+    mockListenLimitStatusFor.mockResolvedValueOnce({
+      limitSeconds: 4 * 3600,
+      secondsUsed: 4 * 3600 - 30 * 60,
+      secondsLeft: 30 * 60,
+      overLimit: false,
+      overBySeconds: 0,
+      resetsAt: null,
+    });
+    await seedPendingInvite();
+    await stage.acceptStageInvite({ spaceId: 'sp1', userDid: 'did:plc:listener' });
+    mockGenerateToken.mockClear();
+
+    await stage.leaveStage({ spaceId: 'sp1', userDid: 'did:plc:listener' });
+
+    // The token must not outlive the listener's remaining weekly time plus
+    // the backstop grace, or a backstop removal could be walked back in on
+    // a still-valid token (the #535 hole, via leaveStage).
+    expect(mockGenerateToken).toHaveBeenCalledWith(
+      expect.objectContaining({
+        role: 'audience',
+        ttlSeconds: 30 * 60 + 5 * 60,
+      })
+    );
+  });
+
+  it('keeps the default TTL for an unlimited-plan listener', async () => {
+    const stage = await import('@/lib/stage');
+    fakeDb.reset();
+    await seedPendingInvite();
+    await stage.acceptStageInvite({ spaceId: 'sp1', userDid: 'did:plc:listener' });
+    mockGenerateToken.mockClear();
+
+    await stage.leaveStage({ spaceId: 'sp1', userDid: 'did:plc:listener' });
+
+    expect(mockGenerateToken).toHaveBeenCalledWith(
+      expect.objectContaining({ role: 'audience', ttlSeconds: undefined })
+    );
   });
 });
 

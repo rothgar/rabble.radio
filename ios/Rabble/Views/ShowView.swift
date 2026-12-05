@@ -637,6 +637,13 @@ private struct AudiencePanel: View {
         VStack(alignment: .leading, spacing: 12) {
             if let onInvite, !hands.isEmpty {
                 SectionLabel(text: Text("RAISED HANDS · \(hands.count)"))
+                if let stageCap = room.stageCap {
+                    (stageCap.isFreeHost
+                        ? Text("Stage is full (up to \(stageCap.limit) on stage).") + Text(" ") + Text("Upgrade your plan to raise the cap.")
+                        : Text("Stage is full (up to \(stageCap.limit) on stage)."))
+                        .font(RabbleFont.style(.caption))
+                        .foregroundStyle(RabbleColors.textSecondary)
+                }
                 ForEach(hands) { member in
                     HStack(spacing: 10) {
                         Avatar(name: member.name, avatarUrl: member.avatarUrl, size: 36)
@@ -651,6 +658,7 @@ private struct AudiencePanel: View {
                             Button("Invite") { onInvite(member.identity) }
                                 .buttonStyle(.borderedProminent)
                                 .controlSize(.small)
+                                .disabled(room.stageCap != nil)
                         }
                     }
                     .padding(10)

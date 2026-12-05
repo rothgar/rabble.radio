@@ -145,6 +145,25 @@ data class RoomMember(
 /** The ON STAGE grid: every on-stage member except the host, who already has their own row in the header. */
 internal fun stageMembers(members: List<RoomMember>): List<RoomMember> = members.filter { it.onStage && !it.isHost }
 
+/**
+ * The host's plan stage cap is reached (issue #485/#526): disables every
+ * Invite button (accepting a raised hand is the same action) and explains
+ * why, with an upgrade hint only when the host is on Free — Plus and Pro
+ * share the same cap. Mirrors `SpaceRoom.tsx`'s own `stageCap`: occupancy is
+ * on-stage members (which already includes the host) plus this session's
+ * pending invites, a live proxy for `src/lib/stage.ts`'s host-plus-speakers-
+ * plus-invites count — this is only ever a soft, client-side gate, and the
+ * server enforces the real cap regardless of what this adds up to.
+ */
+internal data class StageCap(val limit: Int, val isFreeHost: Boolean)
+
+internal fun stageCapFor(room: RoomState.Connected): StageCap? {
+    val limit = room.join.maxStageSize ?: return null
+    val occupancy = room.members.count { it.onStage } + room.invited.size
+    if (occupancy < limit) return null
+    return StageCap(limit, room.join.hostPlan == "free")
+}
+
 /** Which prompt a non-live, non-host viewer sees, from the show's status alone (issue #396). */
 internal enum class OffAirPrompt { SCHEDULED, JOIN, NOTIFY }
 
@@ -1174,9 +1193,18 @@ private fun RoomPanel(
 private fun RaisedHandsPanel(room: RoomState.Connected, onInvite: (String) -> Unit) {
     val hands = room.members.filter { !it.onStage && it.handRaised }
     if (hands.isEmpty()) return
+    val stageCap = stageCapFor(room)
     Card {
         Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
             Text(stringResource(R.string.show_raised_hands_section, hands.size), style = MaterialTheme.typography.labelSmall, color = RabbleColors.Accent2Dark, fontWeight = FontWeight.SemiBold)
+            if (stageCap != null) {
+                Text(
+                    stringResource(R.string.show_stage_full, stageCap.limit) +
+                        if (stageCap.isFreeHost) " " + stringResource(R.string.show_stage_full_upgrade_hint) else "",
+                    color = RabbleColors.TextSecondary,
+                    style = MaterialTheme.typography.bodySmall,
+                )
+            }
             hands.forEach { m ->
                 Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
                     Avatar(name = m.name, avatarUrl = m.avatarUrl, size = 36)
@@ -1192,7 +1220,7 @@ private fun RaisedHandsPanel(room: RoomState.Connected, onInvite: (String) -> Un
                     if (m.identity in room.invited) {
                         Text(stringResource(R.string.show_invited_status), color = RabbleColors.TextSecondary, style = MaterialTheme.typography.labelMedium)
                     } else {
-                        Button(onClick = { onInvite(m.identity) }, modifier = Modifier.height(44.dp)) { Text(stringResource(R.string.action_invite)) }
+                        Button(onClick = { onInvite(m.identity) }, enabled = stageCap == null, modifier = Modifier.height(44.dp)) { Text(stringResource(R.string.action_invite)) }
                     }
                 }
             }

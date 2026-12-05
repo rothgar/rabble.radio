@@ -482,8 +482,14 @@ struct JoinResponse: Decodable {
     var endsAt: String?
     /// The cap behind `endsAt`, for the "reached its N-minute limit" message.
     var maxShowMinutes: Int?
+    /// Host only: how many people the host's plan allows on stage at once
+    /// (issue #485), or nil if uncapped (a platform admin). Drives the
+    /// Invite button's own disable at the cap (issue #526).
+    var maxStageSize: Int?
+    /// Host only: the plan behind `maxStageSize`, for the Free-only upgrade hint.
+    var hostPlan: String?
 
-    enum CodingKeys: String, CodingKey { case token, wsUrl, role, roomName, identity, handle, displayName, avatarUrl, anonymous, iceServers, endsAt, maxShowMinutes }
+    enum CodingKeys: String, CodingKey { case token, wsUrl, role, roomName, identity, handle, displayName, avatarUrl, anonymous, iceServers, endsAt, maxShowMinutes, maxStageSize, hostPlan }
 
     init(from decoder: Decoder) throws {
         let c = try decoder.container(keyedBy: CodingKeys.self)
@@ -499,6 +505,8 @@ struct JoinResponse: Decodable {
         iceServers = c.opt(.iceServers, [])
         endsAt = c.optional(.endsAt)
         maxShowMinutes = c.optional(.maxShowMinutes)
+        maxStageSize = c.optional(.maxStageSize)
+        hostPlan = c.optional(.hostPlan)
     }
 
     /// Whether the person this token was minted for can publish audio.

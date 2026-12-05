@@ -23,6 +23,18 @@ func stageMembers(_ members: [RoomMember]) -> [RoomMember] {
     members.filter { $0.onStage && !$0.isHost }
 }
 
+/// The host's plan stage cap is reached (issue #485/#526): disables every
+/// Invite button (accepting a raised hand is the same action) and explains
+/// why, with an upgrade hint only when the host is on Free — Plus and Pro
+/// share the same cap. Mirrors `SpaceRoom.tsx`'s own `stageCap`: occupancy
+/// is on-stage members (which already includes the host) plus this
+/// session's pending invites — only ever a soft, client-side gate, since
+/// the server enforces the real cap regardless of what this adds up to.
+struct StageCap: Equatable {
+    let limit: Int
+    let isFreeHost: Bool
+}
+
 /// A reaction in flight. `origin` is the top centre of the sender's avatar
 /// in the show's coordinate space; nil when their tile is not on screen, in
 /// which case it rises from the bottom centre.
@@ -86,6 +98,12 @@ struct ConnectedRoom {
     var onStage: Bool { join.onStage }
     var listening: Int { members.filter { !$0.onStage }.count + anonymousListeners }
     var raisedHands: [RoomMember] { members.filter { !$0.onStage && $0.handRaised } }
+    var stageCap: StageCap? {
+        guard let limit = join.maxStageSize else { return nil }
+        let occupancy = members.filter(\.onStage).count + invited.count
+        guard occupancy >= limit else { return nil }
+        return StageCap(limit: limit, isFreeHost: join.hostPlan == "free")
+    }
     /// No one else is left on stage in a show the LiveKit webhook would act
     /// on if we left — live, or off air (whether or not it ever aired): only
     /// a still-`scheduled` show is excluded, since the webhook never ends or

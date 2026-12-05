@@ -684,7 +684,8 @@ class ModelsTest {
         "avatarUrl":"https://example.com/a.png","anonymous":true,
         "iceServers":[{"urls":["turn:turn.rabble.radio:443"],"username":"u","credential":"c"}],
         "endsAt":"2026-12-04T13:15:00.000Z","maxShowMinutes":75,
-        "maxStageSize":3,"hostPlan":"free"
+        "maxStageSize":3,"hostPlan":"free",
+        "listenSecondsLeft":120,"listenLimitResetsAt":"2026-12-10T00:00:00.000Z"
     }"""
 
     private fun joinResponseJsonWithout(key: String): JSONObject =
@@ -707,6 +708,8 @@ class ModelsTest {
         assertEquals(75, join.maxShowMinutes)
         assertEquals(3, join.maxStageSize)
         assertEquals("free", join.hostPlan)
+        assertEquals(120, join.listenSecondsLeft)
+        assertEquals("2026-12-10T00:00:00.000Z", join.listenLimitResetsAt)
     }
 
     @Test
@@ -781,6 +784,22 @@ class ModelsTest {
         assertNull(JoinResponse.fromJson(joinResponseJsonWithout("hostPlan")).hostPlan)
     }
 
+    @Test
+    fun `JoinResponse defaults a missing listenSecondsLeft to null`() {
+        assertNull(JoinResponse.fromJson(joinResponseJsonWithout("listenSecondsLeft")).listenSecondsLeft)
+    }
+
+    @Test
+    fun `JoinResponse defaults a null listenSecondsLeft to null`() {
+        val json = JSONObject(fullJoinResponseJson).put("listenSecondsLeft", JSONObject.NULL)
+        assertNull(JoinResponse.fromJson(json).listenSecondsLeft)
+    }
+
+    @Test
+    fun `JoinResponse defaults a missing listenLimitResetsAt to null`() {
+        assertNull(JoinResponse.fromJson(joinResponseJsonWithout("listenLimitResetsAt")).listenLimitResetsAt)
+    }
+
     // OnAirResult
 
     @Test
@@ -805,9 +824,18 @@ class ModelsTest {
 
     @Test
     fun `ApiError parses a full payload`() {
+        val error = ApiError.fromJson(
+            JSONObject("""{"error":"weekly_listen_limit","message":"You've used your listening time this week.","resetsAt":"2026-12-10T00:00:00.000Z"}""")
+        )
+        assertEquals("weekly_listen_limit", error.error)
+        assertEquals("You've used your listening time this week.", error.message)
+        assertEquals("2026-12-10T00:00:00.000Z", error.resetsAt)
+    }
+
+    @Test
+    fun `ApiError defaults a missing resetsAt to null`() {
         val error = ApiError.fromJson(JSONObject("""{"error":"not_found","message":"Show not found"}"""))
-        assertEquals("not_found", error.error)
-        assertEquals("Show not found", error.message)
+        assertNull(error.resetsAt)
     }
 
     @Test

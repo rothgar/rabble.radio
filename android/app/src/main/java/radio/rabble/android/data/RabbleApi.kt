@@ -12,7 +12,7 @@ import org.json.JSONObject
 import radio.rabble.android.Tags
 import java.io.IOException
 
-class ApiException(val status: Int, val code: String, message: String?) :
+class ApiException(val status: Int, val code: String, message: String?, val resetsAt: String? = null) :
     IOException(message ?: code)
 
 /** Header POST /api/crashes checks against the server's CRASH_REPORT_SECRET (issue #184). */
@@ -340,7 +340,7 @@ class RabbleApi(
                         "${req.method} ${req.url.encodedPath} -> ${res.code} ${err.error}",
                         JSONObject().put("message", err.message ?: JSONObject.NULL),
                     )
-                    throw ApiException(res.code, err.error, err.message)
+                    throw ApiException(res.code, err.error, err.message, err.resetsAt)
                 }
                 JSONObject(body)
             }

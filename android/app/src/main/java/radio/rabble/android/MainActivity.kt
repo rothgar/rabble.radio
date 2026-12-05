@@ -159,6 +159,7 @@ fun RabbleNav(app: RabbleApp, pendingShowId: androidx.compose.runtime.MutableSta
                 sessionVersion = sessionVersion,
                 onLogin = { nav.navigate(Routes.LOGIN) },
                 onBack = { nav.popBackStack() },
+                onOpenMe = { nav.navigate(Routes.ME) },
             )
         }
         composable(Routes.LOGIN) {

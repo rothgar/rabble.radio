@@ -223,6 +223,10 @@
     <string name="show_duration_ends_in">この番組は%1$s後に終了します</string>
     <string name="show_duration_reached_limit">この番組は制限時間に達しました。</string>
     <string name="show_limit_reached">番組は%1$d分の上限に達しました。</string>
+    <string name="listen_limit_remaining">今週の視聴時間は残り%1$sです</string>
+    <string name="listen_limit_reached">今週の視聴時間を使い切りました。</string>
+    <string name="listen_limit_resets_at">%1$s にリセットされます。</string>
+    <string name="listen_limit_upgrade_link">無制限に聴くにはアップグレード</string>
     <string name="show_mute_mic">ミュート</string>
     <string name="show_unmute_mic">ミュート解除</string>
     <string name="show_step_down">ステージを降りる</string>

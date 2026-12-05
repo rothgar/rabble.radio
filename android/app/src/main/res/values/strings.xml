@@ -223,6 +223,10 @@
     <string name="show_duration_ends_in">This show ends in %1$s</string>
     <string name="show_duration_reached_limit">This show has reached its time limit.</string>
     <string name="show_limit_reached">Your show reached its %1$d-minute limit.</string>
+    <string name="listen_limit_remaining">You have %1$s of listening time left this week</string>
+    <string name="listen_limit_reached">You\'ve used your listening time this week.</string>
+    <string name="listen_limit_resets_at">Resets %1$s.</string>
+    <string name="listen_limit_upgrade_link">Upgrade for unlimited listening</string>
     <string name="show_mute_mic">Mute mic</string>
     <string name="show_unmute_mic">Unmute mic</string>
     <string name="show_step_down">Step down</string>

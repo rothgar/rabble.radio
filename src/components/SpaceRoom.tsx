@@ -1093,8 +1093,9 @@ function Inner({
             const id = resolveIdentity(p);
             const isLocal = isLocalParticipant(p);
             // The host's own on-stage avatar becomes a follow toggle for a
-            // signed-in, non-host viewer (issue #615); the host's own view
-            // of it, like mobile, stays a plain avatar.
+            // signed-in, non-host viewer (issue #615), and the host's own
+            // self-mute toggle for the host themself (issue #631), mirroring
+            // Android's `HostSelfMicAvatarButton`.
             const isHostAvatar = Boolean(host.did) && id === host.did;
             return (
               <SpeakerCard
@@ -1119,6 +1120,7 @@ function Inner({
                       }
                     : undefined
                 }
+                onSelfMuteToggle={isHost && isLocal ? onMicToggle : undefined}
                 onMuteToggle={
                   hostActions?.onMuteToggle
                     ? () =>

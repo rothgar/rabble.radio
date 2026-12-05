@@ -367,6 +367,43 @@ struct HostAvatarButton: View {
     }
 }
 
+/// The host's own avatar while they're on stage, standing in for the "Mute
+/// mic"/"Unmute mic" button (issue #617, mirroring Android's
+/// `HostSelfMicAvatarButton`): tapping calls the same `onToggleMic`, and the
+/// muted state shows as the same 🔇 badge [MemberTile] uses for other
+/// on-stage members. Off stage there's nothing to toggle, so it falls back
+/// to a plain [Avatar]. The accessibility label lives on the tap target
+/// itself, not the badge, so VoiceOver doesn't announce it twice.
+struct HostSelfMicAvatarButton: View {
+    let host: PublicHost
+    let onStage: Bool
+    let micOn: Bool
+    let onToggleMic: () -> Void
+    var size: CGFloat = 36
+
+    var body: some View {
+        if onStage {
+            ZStack(alignment: .bottomTrailing) {
+                Avatar(name: host.label, avatarUrl: host.avatarUrl, size: max(size, 44))
+                if !micOn {
+                    Text("🔇")
+                        .font(RabbleFont.sans(10))
+                        .frame(width: 18, height: 18)
+                        .background(RabbleColors.surface)
+                        .clipShape(Circle())
+                }
+            }
+            .contentShape(Circle())
+            .highPriorityGesture(TapGesture().onEnded(onToggleMic))
+            .accessibilityElement(children: .ignore)
+            .accessibilityAddTraits(.isButton)
+            .accessibilityLabel(micOn ? "Mute mic" : "Unmute mic")
+        } else {
+            Avatar(name: host.label, avatarUrl: host.avatarUrl, size: size)
+        }
+    }
+}
+
 /// A [HostAvatarButton] with its own local follow state, posting through
 /// `env.api.followHost`: for a list row (`ShowCard`, the joined-show row)
 /// that has no view model of its own to hang shared state on, unlike the

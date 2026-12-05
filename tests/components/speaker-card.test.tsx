@@ -152,3 +152,34 @@ describe('<SpeakerCard /> host avatar follow toggle (issue #615)', () => {
     expect(screen.queryByTestId('speaker-follow-host-did:plc:guest')).not.toBeInTheDocument();
   });
 });
+
+describe('<SpeakerCard /> host self-mute avatar (issue #631)', () => {
+  it('renders the host\'s own avatar as a self-mute toggle', () => {
+    const onSelfMuteToggle = vi.fn();
+    render(<SpeakerCard {...baseProps()} isMuted={false} onSelfMuteToggle={onSelfMuteToggle} />);
+    const button = screen.getByTestId('speaker-self-mute-did:plc:guest');
+    expect(button).toHaveAttribute('aria-label', 'Mute mic');
+
+    fireEvent.click(button);
+    expect(onSelfMuteToggle).toHaveBeenCalledTimes(1);
+  });
+
+  it('labels the toggle for unmuting once muted', () => {
+    render(<SpeakerCard {...baseProps()} isMuted onSelfMuteToggle={vi.fn()} />);
+    expect(screen.getByTestId('speaker-self-mute-did:plc:guest')).toHaveAttribute(
+      'aria-label',
+      'Unmute mic'
+    );
+  });
+
+  it('does not render the self-mute toggle without onSelfMuteToggle', () => {
+    render(<SpeakerCard {...baseProps()} />);
+    expect(screen.queryByTestId('speaker-self-mute-did:plc:guest')).not.toBeInTheDocument();
+  });
+
+  it('prefers the kebab menu over the self-mute toggle when both apply', () => {
+    render(<SpeakerCard {...baseProps()} isHostCard onSelfMuteToggle={vi.fn()} />);
+    expect(screen.getByTestId('speaker-menu-trigger-did:plc:guest')).toBeInTheDocument();
+    expect(screen.queryByTestId('speaker-self-mute-did:plc:guest')).not.toBeInTheDocument();
+  });
+});

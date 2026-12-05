@@ -1977,19 +1977,17 @@ to edge.
   and never flips back to `false` once true, so it is the one signal safe
   to centralize: a caller ending a session has no way to get this wrong if
   it never has to compute it at all.
-- One known edge this centralizing doesn't close, accepted rather than
-  fixed here: `markSessionClaimed` (this file) is already documented as
-  best-effort -- a failure there leaves a session permanently `claimed:
-  false` even though its `claimWeeklyShowSlot` call already succeeded
-  moments before (route.ts's `created && !claimedUpfront` branch), so the
-  show it belongs to genuinely airs. Before this fix that cost nothing more
-  than the existing doc says ("a redundant claim attempt on the next
-  start"); after it, `endShowSession` reads that same `claimed: false` as
-  an orphan and discards the real show's metrics at close, which is new.
-  This requires two back-to-back writes where the first succeeds and the
-  second fails, already an accepted rare case for the reuse-prevention
-  `claimed` was first added for (issue #555) -- worth knowing if a future
-  report turns up a show with no metrics despite clearly having aired, but
-  not worth a bigger redesign (e.g. an atomic claim+mark, or treating a
-  `ShowAiring` row as a second source of truth) for a two-write race this
-  narrow.
+- The edge this centralizing didn't close was found and fixed by issue
+  #603: `markSessionClaimed` failing after its `claimWeeklyShowSlot` call
+  already succeeded (route.ts's `created && !claimedUpfront` branch) used
+  to be swallowed as best-effort, leaving a session permanently `claimed:
+  false` even though the show genuinely aired -- which `endOverlongShows`
+  then read as an unclaimed orphan and killed within one cron sweep,
+  cutting a paid, airing show short. `markSessionClaimed` now throws
+  instead of swallowing, and its one caller fails the start on that throw:
+  discards the session, releases the weekly slot via
+  `releaseWeeklyShowSlot` (`src/lib/weekly-show-limit.ts`) so the host
+  isn't charged for a show that never aired, and lets the 500 stand. A
+  session under a live Space is therefore always `claimed: true` now --
+  check that invariant, not `markSessionClaimed`'s old "best-effort" doc,
+  before treating a live-but-unclaimed session as reachable again.

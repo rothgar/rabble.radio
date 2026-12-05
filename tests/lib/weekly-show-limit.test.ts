@@ -2,26 +2,36 @@
 
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 
-const { mockShowLimitsFor, mockCount, mockFindFirst, mockCreate, mockExecuteRaw } = vi.hoisted(() => ({
-  mockShowLimitsFor: vi.fn(),
-  mockCount: vi.fn(),
-  mockFindFirst: vi.fn(),
-  mockCreate: vi.fn(),
-  mockExecuteRaw: vi.fn(),
-}));
+const { mockShowLimitsFor, mockCount, mockFindFirst, mockCreate, mockExecuteRaw, mockDeleteMany, mockWarn } =
+  vi.hoisted(() => ({
+    mockShowLimitsFor: vi.fn(),
+    mockCount: vi.fn(),
+    mockFindFirst: vi.fn(),
+    mockCreate: vi.fn(),
+    mockExecuteRaw: vi.fn(),
+    mockDeleteMany: vi.fn(),
+    mockWarn: vi.fn(),
+  }));
 
 vi.mock('@/lib/show-limits', () => ({ showLimitsFor: mockShowLimitsFor }));
 vi.mock('@/lib/db', () => ({
   prisma: {
-    showAiring: { count: mockCount, findFirst: mockFindFirst, create: mockCreate },
+    showAiring: {
+      count: mockCount,
+      findFirst: mockFindFirst,
+      create: mockCreate,
+      deleteMany: mockDeleteMany,
+    },
     $executeRaw: mockExecuteRaw,
   },
   toSqliteIso: (d: Date) => d.toISOString().replace('Z', '+00:00'),
 }));
+vi.mock('@/lib/logger', () => ({ logger: { warn: mockWarn } }));
 
 import {
   atWeeklyShowLimit,
   claimWeeklyShowSlot,
+  releaseWeeklyShowSlot,
   weeklyShowLimitMessage,
   weeklyShowUsage,
 } from '@/lib/weekly-show-limit';
@@ -149,6 +159,22 @@ describe('claimWeeklyShowSlot', () => {
     await expect(claimWeeklyShowSlot('did:plc:a', 'sp1', NOW)).rejects.toThrow(
       'D1 transient failure'
     );
+  });
+});
+
+describe('releaseWeeklyShowSlot', () => {
+  it('deletes the ShowAiring row the matching claim wrote (issue #603)', async () => {
+    mockDeleteMany.mockResolvedValueOnce({ count: 1 });
+    await releaseWeeklyShowSlot('did:plc:a', 'sp1', NOW);
+    expect(mockDeleteMany).toHaveBeenCalledWith({
+      where: { hostDid: 'did:plc:a', spaceId: 'sp1', startedAt: NOW },
+    });
+  });
+
+  it('never throws when the database is down', async () => {
+    mockDeleteMany.mockRejectedValueOnce(new Error('D1 transient failure'));
+    await expect(releaseWeeklyShowSlot('did:plc:a', 'sp1', NOW)).resolves.toBeUndefined();
+    expect(mockWarn).toHaveBeenCalledWith('weekly_show_limit.release_failed', expect.anything());
   });
 });
 

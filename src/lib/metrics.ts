@@ -8,7 +8,10 @@
 //
 // Everything here is best-effort from the caller's point of view: a metrics
 // failure must never stop someone joining, reacting or going live, so the
-// public entry points swallow and log Prisma errors.
+// public entry points swallow and log Prisma errors. `markSessionClaimed`
+// (issue #603) is the one exception: it throws, because its caller is the
+// one place a swallowed failure here is not harmless (see its own doc
+// comment).
 //
 // Sources of truth for presence:
 //   - POST /api/spaces/[id]/join records the intent to join (so metrics work
@@ -103,14 +106,12 @@ export async function getOpenSession(spaceId: string): Promise<OpenSession | nul
  * is never under an `isLive` Space by the time `startShowSession` itself
  * walked away from it, so it's never mistaken for a show actually in
  * progress here -- join/leave/stage/like, which must not accrue anything
- * against an orphan, whatever `getOpenSession` above would say. (The one
- * exception -- `markSessionClaimed` itself failing after its
- * `claimWeeklyShowSlot` succeeded, route.ts's own `created && !claimedUpfront`
- * branch -- leaves a session that is genuinely live, under a Space this same
- * request still goes on to flip `isLive` true, with `claimed` permanently
- * `false`; `getLiveSession` correctly keeps counting it live here, since it
- * is -- `endShowSession`'s own `!session.claimed` check is what pays for that
- * failure later, at close, not this read.)
+ * against an orphan, whatever `getOpenSession` above would say. A session
+ * under a live Space is always claimed (issue #603: route.ts's own
+ * `created && !claimedUpfront` branch fails the start rather than flip
+ * `isLive` true behind a claim mark that didn't land), so there is no
+ * window left where this read would need to tell a genuinely airing,
+ * unclaimed show apart from the orphan.
  */
 async function getLiveSession(spaceId: string): Promise<OpenSession | null> {
   const row = await prisma.showSession.findFirst({
@@ -216,16 +217,20 @@ export async function discardShowSession(sessionId: string): Promise<void> {
 /**
  * Mark a session's weekly show slot as claimed (issue #555), once the claim
  * `startShowSession` deferred to the caller (because the session didn't
- * exist yet to key it off) has actually succeeded. Best-effort: a failure
- * here leaves the session unclaimed, which only costs a redundant claim
- * attempt on the next start (same session, re-created), never a free show.
+ * exist yet to key it off) has actually succeeded.
+ *
+ * Throws on failure, unlike the rest of this file (issue #603): the caller's
+ * weekly slot was already charged by `claimWeeklyShowSlot`, so a session
+ * left `claimed: false` here is not harmless bookkeeping debt — it looks
+ * exactly like the orphan an unclaimed, failed-rollback session is
+ * (issue #588), and `endOverlongShows` (src/lib/live.ts) ends it as one
+ * within one cron sweep, cutting a genuinely airing, already-paid-for show
+ * short. The caller (route.ts's own `created && !claimedUpfront` branch)
+ * must fail the start and release the slot rather than let that happen, and
+ * can only do that if this throws instead of swallowing.
  */
 export async function markSessionClaimed(sessionId: string): Promise<void> {
-  try {
-    await prisma.showSession.update({ where: { id: sessionId }, data: { claimed: true } });
-  } catch (err) {
-    swallow('metrics.session.claim_mark_failed', { sessionId })(err);
-  }
+  await prisma.showSession.update({ where: { id: sessionId }, data: { claimed: true } });
 }
 
 export interface EndShowSessionInput {

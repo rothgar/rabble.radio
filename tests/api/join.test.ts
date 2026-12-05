@@ -64,6 +64,7 @@ const {
 
 vi.mock('@/lib/listen-limit', () => ({
   listenLimitStatusFor: mockListenLimitStatusFor,
+  BACKSTOP_GRACE_SECONDS: 5 * 60,
 }));
 
 vi.mock('@/lib/stage', () => ({
@@ -656,6 +657,55 @@ describe('POST /api/spaces/[id]/join', () => {
       const body = await res.json();
       expect(body.listenSecondsLeft).toBe(3 * 3600);
       expect(body.listenLimitResetsAt).toBe('2026-12-08T00:00:00.000Z');
+    });
+
+    it('caps the token TTL at the capped listener\'s remaining time plus the backstop grace', async () => {
+      mockGetCurrentUser.mockResolvedValueOnce({ did: 'did:plc:listener', handle: 'bob.bsky.social' });
+      mockGetSpaceById.mockResolvedValueOnce(makeSpace());
+      mockListenLimitStatusFor.mockResolvedValueOnce({
+        limitSeconds: 4 * 3600,
+        secondsUsed: 3 * 3600,
+        secondsLeft: 30 * 60,
+        overLimit: false,
+        overBySeconds: 0,
+        resetsAt: new Date('2026-12-08T00:00:00Z'),
+      });
+
+      const { POST } = await import('@/app/api/spaces/[id]/join/route');
+      const res = await POST(jsonRequest('POST', 'http://localhost/api/spaces/sp1/join'), {
+        params: Promise.resolve({ id: 'sp1' }),
+      });
+      expect(res.status).toBe(200);
+      // 30 minutes of listening left + the 5-minute backstop grace
+      // (BACKSTOP_GRACE_SECONDS in src/lib/listen-limit.ts), capped at the
+      // 1-hour token maximum.
+      expect(mockGenerateToken).toHaveBeenCalledWith(
+        expect.objectContaining({ ttlSeconds: 30 * 60 + 300 })
+      );
+    });
+
+    it('caps the token TTL at the 1-hour maximum when plenty of listening time is left', async () => {
+      mockGetCurrentUser.mockResolvedValueOnce({ did: 'did:plc:listener', handle: 'bob.bsky.social' });
+      mockGetSpaceById.mockResolvedValueOnce(makeSpace());
+      mockListenLimitStatusFor.mockResolvedValueOnce({
+        limitSeconds: 4 * 3600,
+        secondsUsed: 3600,
+        secondsLeft: 3 * 3600,
+        overLimit: false,
+        overBySeconds: 0,
+        resetsAt: new Date('2026-12-08T00:00:00Z'),
+      });
+
+      const { POST } = await import('@/app/api/spaces/[id]/join/route');
+      const res = await POST(jsonRequest('POST', 'http://localhost/api/spaces/sp1/join'), {
+        params: Promise.resolve({ id: 'sp1' }),
+      });
+      expect(res.status).toBe(200);
+      // 3 hours left + the 5-minute grace exceeds the 1-hour token maximum,
+      // so the Math.min caps it there instead.
+      expect(mockGenerateToken).toHaveBeenCalledWith(
+        expect.objectContaining({ ttlSeconds: 60 * 60 })
+      );
     });
 
     it('is null for an unlimited plan', async () => {

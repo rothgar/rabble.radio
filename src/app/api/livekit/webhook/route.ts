@@ -13,8 +13,10 @@
 // kept and reconnected on for up to an hour: a blocked or kicked identity is
 // evicted outright, and a non-host connection's publish permission is
 // synced to the StageSpeaker roster (restored for a seated speaker's
-// reconnect, revoked for anything else still carrying it). A failed sync
-// answers non-2xx so LiveKit retries the event.
+// reconnect, revoked for anything else still carrying it), with an
+// unseated connection's subscribe permission synced to the audience rule
+// so a demoted speaker's kept token cannot go on hearing an off-air stage.
+// A failed sync answers non-2xx so LiveKit retries the event.
 //
 // A show otherwise starts and ends through POST /api/spaces/[id]/live, not
 // when the LiveKit room is created or torn down. The exception, reached only
@@ -103,7 +105,7 @@ function getReceiver(): WebhookReceiver {
 
 interface ParticipantLike {
   identity?: string;
-  permission?: { canPublish?: boolean } | null;
+  permission?: { canPublish?: boolean; canSubscribe?: boolean } | null;
 }
 
 export async function POST(request: NextRequest): Promise<NextResponse> {
@@ -143,7 +145,10 @@ export async function POST(request: NextRequest): Promise<NextResponse> {
 
   if (name === 'participant_joined') {
     const isHost = identity === space.hostId;
+    // LiveKit's webhook JSON omits permission booleans that are false
+    // (proto3 default), so a missing flag means false.
     const canPublish = participant?.permission?.canPublish === true;
+    const canSubscribe = participant?.permission?.canSubscribe === true;
 
     // A blocked or kicked listener's token stays valid for up to an hour, so
     // they can reconnect straight to LiveKit without ever hitting the join
@@ -164,11 +169,16 @@ export async function POST(request: NextRequest): Promise<NextResponse> {
     // from the token (issue #540): a seated speaker's reconnect carries no
     // canPublish of its own and needs the mic restored here; anyone else
     // whose connection still carries canPublish — a kept pre-fix token, or
-    // one demoted after it was minted — needs it revoked. A seated
-    // reconnect whose permission is already in sync (the common case) skips
-    // the LiveKit call entirely.
+    // one demoted after it was minted — needs it revoked. The subscribe
+    // side is a kept grant too: a demoted speaker reconnects on a token
+    // that already reads canPublish:false, so the publish check alone
+    // leaves it untouched and its canSubscribe:true keeps the off-air
+    // stage audible while every real listener is held off. For a
+    // non-host without a seat, an audience-rule disagreement syncs as
+    // well; a reconnect already in sync (the common case) skips the
+    // LiveKit call entirely.
     const seated = !isHost && (await isSpeaker(space.id, identity));
-    if (!isHost && seated !== canPublish) {
+    if (!isHost && (seated !== canPublish || (!seated && canSubscribe !== space.isLive))) {
       // canSubscribe follows muteParticipant's own rule (src/lib/livekit.ts):
       // restoring a seated speaker's mic is an unmute of someone staying on
       // stage, so it keeps the default `true` (hosts and speakers hear each

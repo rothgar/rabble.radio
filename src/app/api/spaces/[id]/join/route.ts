@@ -102,19 +102,23 @@ interface JoinResponseBody {
   listenLimitResetsAt: string | null;
   /**
    * The host's plan's cap on people on stage, host included (issue #485);
-   * null = no cap (a platform admin). The host's own client uses this to
-   * disable "Invite to stage" and accepting a raised hand once the stage,
-   * plus its pending invites, already reach it — `inviteToStage` and
-   * `acceptStageInvite` (src/lib/stage.ts) enforce the same cap server-side
-   * regardless of what this client believes.
+   * null = no cap (a platform admin). Only the host's own client uses this
+   * to disable "Invite to stage" and accepting a raised hand once the
+   * stage, plus its pending invites, already reach it — `inviteToStage` and
+   * `acceptStageInvite` (src/lib/stage.ts) enforce the same cap
+   * server-side regardless of what this client believes. Omitted for
+   * everyone else: it reveals the host's plan tier (issue #529).
    */
-  maxStageSize: number | null;
+  maxStageSize?: number | null;
   /**
    * The host's resolved plan, so the host's own client can show an upgrade
    * hint only when it's "free" — Plus and Pro share `maxStageSize`, so
-   * reaching it isn't itself a sign that upgrading would raise it.
+   * reaching it isn't itself a sign that upgrading would raise it. Omitted
+   * for everyone but the host: it would otherwise tell every listener the
+   * host's plan tier, including whether they're a platform admin (issue
+   * #529).
    */
-  hostPlan: EffectivePlan;
+  hostPlan?: EffectivePlan;
   /**
    * STUN/TURN servers minted for this participant (Cloudflare TURN). Absent
    * when no relay is configured or the credential request failed; clients
@@ -309,8 +313,7 @@ export async function POST(
         maxShowMinutes: limits.maxShowMinutes,
         listenSecondsLeft: listenLimit?.secondsLeft ?? null,
         listenLimitResetsAt: listenLimit?.resetsAt?.toISOString() ?? null,
-        maxStageSize: limits.maxStageSize,
-        hostPlan: limits.plan,
+        ...(role === 'host' ? { maxStageSize: limits.maxStageSize, hostPlan: limits.plan } : {}),
         ...(iceServers ? { iceServers } : {}),
       } satisfies JoinResponseBody,
       { status: 200 }

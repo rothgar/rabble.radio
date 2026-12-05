@@ -434,6 +434,33 @@ describe('POST /api/spaces/[id]/join', () => {
     expect(body).toMatchObject({ maxStageSize: 3, hostPlan: 'free' });
   });
 
+  it('does not send the host plan to a non-host listener (issue #529)', async () => {
+    mockGetCurrentUser.mockResolvedValueOnce({
+      did: 'did:plc:listener',
+      handle: 'bob.bsky.social',
+    });
+    mockGetSpaceById.mockResolvedValueOnce(makeSpace());
+
+    const { POST } = await import('@/app/api/spaces/[id]/join/route');
+    const req = jsonRequest('POST', 'http://localhost/api/spaces/sp1/join');
+    const res = await POST(req, { params: Promise.resolve({ id: 'sp1' }) });
+    const body = await res.json();
+    expect(body.hostPlan).toBeUndefined();
+    expect(body.maxStageSize).toBeUndefined();
+  });
+
+  it('does not send the host plan to an anonymous listener (issue #529)', async () => {
+    mockGetCurrentUser.mockResolvedValueOnce(null);
+    mockGetSpaceById.mockResolvedValueOnce(makeSpace());
+
+    const { POST } = await import('@/app/api/spaces/[id]/join/route');
+    const req = jsonRequest('POST', 'http://localhost/api/spaces/sp1/join');
+    const res = await POST(req, { params: Promise.resolve({ id: 'sp1' }) });
+    const body = await res.json();
+    expect(body.hostPlan).toBeUndefined();
+    expect(body.maxStageSize).toBeUndefined();
+  });
+
   it('issues an audience token for non-host users', async () => {
     mockGetCurrentUser.mockResolvedValueOnce({
       did: 'did:plc:listener',

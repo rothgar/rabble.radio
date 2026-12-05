@@ -269,7 +269,13 @@
     "modActionBan": "Banned",
     "modActionUnban": "Unbanned",
     "modActionKick": "Kicked",
-    "modLogNoReason": "(no reason given)"
+    "modLogNoReason": "(no reason given)",
+    "searchLabel": "Search users by handle or DID",
+    "searchPlaceholder": "Search by handle or DID",
+    "searchButton": "Search",
+    "clearSearch": "Clear",
+    "searchResultsCount": "{count, plural, one {# result} other {# results}} for \"{query}\"",
+    "noSearchResults": "No users match \"{query}\"."
   },
   "ShowPage": {
     "onAir": "On air",

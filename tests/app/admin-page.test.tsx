@@ -86,6 +86,10 @@ vi.mock('@/components/AdminUsersTable', async (importOriginal) => {
 
 import AdminPage from '@/app/admin/page';
 
+function pageProps(q?: string): { searchParams: Promise<{ q?: string | string[] }> } {
+  return { searchParams: Promise.resolve({ q }) };
+}
+
 beforeEach(() => {
   vi.clearAllMocks();
   cleanup();
@@ -138,7 +142,7 @@ beforeEach(() => {
 describe('/admin', () => {
   it('404s for non-admins', async () => {
     mockIsAdmin.mockReturnValue(false);
-    await expect(AdminPage()).rejects.toThrow('NEXT_NOT_FOUND');
+    await expect(AdminPage(pageProps())).rejects.toThrow('NEXT_NOT_FOUND');
     expect(mockListUsersForAdmin).not.toHaveBeenCalled();
     expect(mockGetPlatformActivity).not.toHaveBeenCalled();
   });
@@ -146,7 +150,7 @@ describe('/admin', () => {
   it('renders the overview counts and the build id', async () => {
     mockIsAdmin.mockReturnValue(true);
     mockListUsersForAdmin.mockResolvedValue([]);
-    render(await AdminPage());
+    render(await AdminPage(pageProps()));
     expect(screen.getByText(/abc1234/)).toBeTruthy();
     expect(screen.getByTestId('admin-stat-users').textContent).toContain('5');
     expect(screen.getByTestId('admin-stat-banned').textContent).toContain('1');
@@ -156,7 +160,7 @@ describe('/admin', () => {
   it('renders the activity tiles with their trailing-week trend and the weekly table', async () => {
     mockIsAdmin.mockReturnValue(true);
     mockListUsersForAdmin.mockResolvedValue([]);
-    render(await AdminPage());
+    render(await AdminPage(pageProps()));
     expect(screen.getByTestId('admin-stat-new-sign-ups').textContent).toContain('5');
     expect(screen.getByTestId('admin-stat-new-sign-ups').textContent).toContain('3');
     expect(screen.getByTestId('admin-stat-peak-concurrent-listeners').textContent).toContain('10');
@@ -172,7 +176,7 @@ describe('/admin', () => {
       { locale: 'en', users: 8, hoursListened: 12.5 },
       { locale: 'ja', users: 3, hoursListened: 4 },
     ]);
-    render(await AdminPage());
+    render(await AdminPage(pageProps()));
     const table = screen.getByTestId('admin-locale-stats');
     expect(within(table).getByTestId('admin-locale-stats-row-en').textContent).toContain('8');
     expect(within(table).getByTestId('admin-locale-stats-row-ja').textContent).toContain('3');
@@ -204,7 +208,7 @@ describe('/admin', () => {
         ],
       ])
     );
-    render(await AdminPage());
+    render(await AdminPage(pageProps()));
 
     // Mobile stacked list (scoped: the desktop table repeats the same data).
     const list = within(screen.getByTestId('admin-users-list'));
@@ -224,8 +228,60 @@ describe('/admin', () => {
   it('shows an empty state', async () => {
     mockIsAdmin.mockReturnValue(true);
     mockListUsersForAdmin.mockResolvedValue([]);
-    render(await AdminPage());
+    render(await AdminPage(pageProps()));
     expect(screen.getByTestId('admin-users-empty')).toBeTruthy();
+  });
+
+  it('loads the default 100-row list with no query', async () => {
+    mockIsAdmin.mockReturnValue(true);
+    mockListUsersForAdmin.mockResolvedValue([]);
+    render(await AdminPage(pageProps()));
+    expect(mockListUsersForAdmin).toHaveBeenCalledWith(100, undefined);
+  });
+
+  it('passes a trimmed query through to listUsersForAdmin with a raised limit, so a search is not quietly truncated at the default 100 (issue #556)', async () => {
+    mockIsAdmin.mockReturnValue(true);
+    mockListUsersForAdmin.mockResolvedValue([
+      {
+        did: 'did:plc:old',
+        handle: 'oldtimer.test',
+        displayName: null,
+        createdAt: new Date('2020-01-01T00:00:00Z'),
+        bannedAt: null,
+        banReason: null,
+      },
+    ]);
+    render(await AdminPage(pageProps('  oldtimer  ')));
+    expect(mockListUsersForAdmin).toHaveBeenCalledWith(500, 'oldtimer');
+    expect(screen.getByTestId('admin-users-search-summary').textContent).toContain('oldtimer');
+    expect(screen.getAllByText('@oldtimer.test').length).toBeGreaterThan(0);
+  });
+
+  it('takes the first value when ?q is repeated, instead of throwing on an array (issue #556 review)', async () => {
+    mockIsAdmin.mockReturnValue(true);
+    mockListUsersForAdmin.mockResolvedValue([]);
+    await expect(
+      AdminPage({ searchParams: Promise.resolve({ q: ['alice', 'bob'] }) })
+    ).resolves.toBeTruthy();
+    expect(mockListUsersForAdmin).toHaveBeenCalledWith(500, 'alice');
+  });
+
+  it('shows a search-specific empty state when a query matches nothing', async () => {
+    mockIsAdmin.mockReturnValue(true);
+    mockListUsersForAdmin.mockResolvedValue([]);
+    render(await AdminPage(pageProps('nobody')));
+    expect(screen.getByTestId('admin-users-empty').textContent).toContain('nobody');
+  });
+
+  it('offers to clear the search only when one is active', async () => {
+    mockIsAdmin.mockReturnValue(true);
+    mockListUsersForAdmin.mockResolvedValue([]);
+    render(await AdminPage(pageProps()));
+    expect(screen.queryByTestId('admin-users-search-clear')).toBeNull();
+
+    cleanup();
+    render(await AdminPage(pageProps('alice')));
+    expect(screen.getByTestId('admin-users-search-clear').getAttribute('href')).toBe('/admin');
   });
 
   it('renders the hosting and listening leaderboards for the default window', async () => {
@@ -244,7 +300,7 @@ describe('/admin', () => {
       hasParticipationData: true,
     });
 
-    render(await AdminPage());
+    render(await AdminPage(pageProps()));
 
     expect(screen.getByTestId('admin-leaderboard-hosting').textContent).toContain('Alice');
     expect(screen.getByTestId('admin-leaderboard-listening').textContent).toContain('@bob.test');
@@ -254,7 +310,7 @@ describe('/admin', () => {
   it('shows an explanatory empty state when there is no participation data at all', async () => {
     mockIsAdmin.mockReturnValue(true);
     mockListUsersForAdmin.mockResolvedValue([]);
-    render(await AdminPage());
+    render(await AdminPage(pageProps()));
     expect(screen.getByTestId('admin-stats-empty')).toBeTruthy();
     expect(screen.queryByTestId('admin-stats-totals')).toBeNull();
   });
@@ -262,7 +318,7 @@ describe('/admin', () => {
   it('links to the Feedback and Reports pages near the top', async () => {
     mockIsAdmin.mockReturnValue(true);
     mockListUsersForAdmin.mockResolvedValue([]);
-    render(await AdminPage());
+    render(await AdminPage(pageProps()));
     expect(screen.getByTestId('admin-nav-feedback').getAttribute('href')).toBe('/admin/feedback');
     expect(screen.getByTestId('admin-nav-reports').getAttribute('href')).toBe('/admin/reports');
   });
@@ -271,7 +327,7 @@ describe('/admin', () => {
     mockIsAdmin.mockReturnValue(true);
     mockIsFeedbackAdmin.mockReturnValue(false);
     mockListUsersForAdmin.mockResolvedValue([]);
-    render(await AdminPage());
+    render(await AdminPage(pageProps()));
     expect(screen.queryByTestId('admin-nav-feedback')).toBeNull();
     expect(screen.getByTestId('admin-nav-reports')).toBeTruthy();
   });
@@ -280,7 +336,7 @@ describe('/admin', () => {
     mockIsAdmin.mockReturnValue(true);
     mockIsReportAdmin.mockReturnValue(false);
     mockListUsersForAdmin.mockResolvedValue([]);
-    render(await AdminPage());
+    render(await AdminPage(pageProps()));
     expect(screen.getByTestId('admin-nav-reports')).toBeTruthy();
     expect(screen.getByTestId('admin-nav-feedback')).toBeTruthy();
   });
@@ -290,7 +346,7 @@ describe('/admin', () => {
     mockIsFeedbackAdmin.mockReturnValue(false);
     mockIsReportAdmin.mockReturnValue(false);
     mockListUsersForAdmin.mockResolvedValue([]);
-    render(await AdminPage());
+    render(await AdminPage(pageProps()));
     expect(screen.queryByTestId('admin-nav-feedback')).toBeNull();
     expect(screen.getByTestId('admin-nav-reports')).toBeTruthy();
   });
@@ -304,17 +360,17 @@ describe('/admin', () => {
 
     it('404s someone who is neither an admin nor a moderator', async () => {
       mockCanModerate.mockReturnValue(false);
-      await expect(AdminPage()).rejects.toThrow('NEXT_NOT_FOUND');
+      await expect(AdminPage(pageProps())).rejects.toThrow('NEXT_NOT_FOUND');
     });
 
     it('renders for a moderator', async () => {
       mockListUsersForAdmin.mockResolvedValue([]);
-      await expect(AdminPage()).resolves.toBeTruthy();
+      await expect(AdminPage(pageProps())).resolves.toBeTruthy();
     });
 
     it('fetches the user list and moderation log, but no admin-only data', async () => {
       mockListUsersForAdmin.mockResolvedValue([]);
-      render(await AdminPage());
+      render(await AdminPage(pageProps()));
       expect(mockListUsersForAdmin).toHaveBeenCalled();
       expect(mockListModerationActions).toHaveBeenCalled();
       expect(mockGetPlatformOverview).not.toHaveBeenCalled();
@@ -325,7 +381,7 @@ describe('/admin', () => {
 
     it('shows neither the overview, activity, leaderboards, locale stats nor Feedback', async () => {
       mockListUsersForAdmin.mockResolvedValue([]);
-      render(await AdminPage());
+      render(await AdminPage(pageProps()));
       expect(screen.queryByTestId('admin-overview')).toBeNull();
       expect(screen.queryByTestId('admin-activity-overview')).toBeNull();
       expect(screen.queryByTestId('admin-locale-stats')).toBeNull();
@@ -361,7 +417,7 @@ describe('/admin', () => {
           createdAt: new Date('2026-11-20T00:00:00Z'),
         },
       ]);
-      render(await AdminPage());
+      render(await AdminPage(pageProps()));
       expect(screen.queryByTestId('admin-user-plan-did:plc:a')).toBeNull();
       const log = screen.getByTestId('admin-moderation-log');
       expect(log.textContent).toContain('mod.test');
@@ -370,7 +426,7 @@ describe('/admin', () => {
 
     it('shows an empty state for the moderation log when there are no actions yet', async () => {
       mockListUsersForAdmin.mockResolvedValue([]);
-      render(await AdminPage());
+      render(await AdminPage(pageProps()));
       expect(screen.getByTestId('admin-moderation-log-empty')).toBeTruthy();
     });
 
@@ -390,7 +446,7 @@ describe('/admin', () => {
           giftPlanUntil: new Date('2027-03-01T00:00:00Z'),
         },
       ]);
-      render(await AdminPage());
+      render(await AdminPage(pageProps()));
       const row = mockAdminUsersTableProps.mock.calls[0][0].users[0];
       expect(row.maxListeners).toBeNull();
       expect(row.maxShowMinutes).toBeNull();
@@ -419,7 +475,7 @@ describe('/admin', () => {
         giftPlanUntil: new Date('2027-03-01T00:00:00Z'),
       },
     ]);
-    render(await AdminPage());
+    render(await AdminPage(pageProps()));
     const row = mockAdminUsersTableProps.mock.calls[0][0].users[0];
     expect(row.maxListeners).toBe(777);
     expect(row.maxShowMinutes).toBe(555);

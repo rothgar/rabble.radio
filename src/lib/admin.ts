@@ -616,8 +616,18 @@ const userSelect = {
   giftPlanUntil: true,
 } as const;
 
-export async function listUsersForAdmin(limit = 50): Promise<AdminUserRow[]> {
+/**
+ * `limit` newest accounts, or, with `query` set, up to `limit` accounts
+ * (still capped at 500) whose handle or DID contains it (issue #556: the
+ * default list is capped, so an older account is otherwise unreachable from
+ * `/admin` however well an admin knows its handle) — callers that want an
+ * exhaustive search should pass a higher `limit` when `query` is set. A
+ * leading `@` is stripped so a pasted handle still matches.
+ */
+export async function listUsersForAdmin(limit = 50, query?: string): Promise<AdminUserRow[]> {
+  const needle = query?.trim().replace(/^@/, '');
   return prisma.user.findMany({
+    where: needle ? { OR: [{ handle: { contains: needle } }, { did: { contains: needle } }] } : undefined,
     orderBy: { createdAt: 'desc' },
     take: Math.max(1, Math.min(limit, 500)),
     select: userSelect,

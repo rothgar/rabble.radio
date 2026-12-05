@@ -269,7 +269,13 @@
     "modActionBan": "BAN",
     "modActionUnban": "BAN解除",
     "modActionKick": "退出",
-    "modLogNoReason": "(理由なし)"
+    "modLogNoReason": "(理由なし)",
+    "searchLabel": "ハンドルまたはDIDでユーザーを検索",
+    "searchPlaceholder": "ハンドルまたはDIDで検索",
+    "searchButton": "検索",
+    "clearSearch": "クリア",
+    "searchResultsCount": "「{query}」の検索結果 {count, plural, one {# 件} other {# 件}}",
+    "noSearchResults": "「{query}」に一致するユーザーはいません。"
   },
   "ShowPage": {
     "onAir": "配信中",

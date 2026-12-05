@@ -185,15 +185,24 @@ function ModerationLogTable({ rows }: { rows: ModerationActionRow[] }): ReactEle
   );
 }
 
-export default async function AdminPage(): Promise<ReactElement> {
+export default async function AdminPage({
+  searchParams,
+}: {
+  searchParams: Promise<{ q?: string | string[] }>;
+}): Promise<ReactElement> {
   const t = await getTranslations('AdminPage');
   const user = await getCurrentUser();
   if (!canModerate(user)) notFound();
   const admin = isAdmin(user);
+  const rawQ = (await searchParams).q;
+  const q = (Array.isArray(rawQ) ? rawQ[0] : rawQ)?.trim() ?? '';
   const now = new Date();
 
   const userStatsByDidPromise = getUserStatsForAdmin(now);
-  const usersPromise = listUsersForAdmin(100);
+  // A query searches every account (up to listUsersForAdmin's own 500-row
+  // cap), not just the 100-row default list — it would otherwise miss an
+  // account past the 100th newest match (issue #556 review).
+  const usersPromise = listUsersForAdmin(q ? 500 : 100, q || undefined);
   const moderationLogPromise = listModerationActions(100);
   const adminDataPromise = admin
     ? Promise.all([
@@ -408,9 +417,33 @@ export default async function AdminPage(): Promise<ReactElement> {
         ) : null}
         <section className="flex flex-col gap-3">
           <h2 className="text-title font-display font-bold">{t('usersHeading')}</h2>
+          <form action="/admin" method="GET" className="flex gap-2" data-testid="admin-users-search">
+            <input
+              type="search"
+              name="q"
+              defaultValue={q}
+              placeholder={t('searchPlaceholder')}
+              aria-label={t('searchLabel')}
+              data-testid="admin-users-search-input"
+              className="h-11 min-h-touch w-full max-w-sm rounded-sm border border-[var(--color-border-strong)] bg-[var(--color-bg)] px-3 text-body text-[var(--color-text)] placeholder-[var(--color-text-tertiary)] focus:border-[var(--color-accent)] focus:outline-none focus:ring-1 focus:ring-[var(--color-accent)]"
+            />
+            <Button type="submit" variant="secondary" size="md" data-testid="admin-users-search-submit">
+              {t('searchButton')}
+            </Button>
+            {q ? (
+              <Button href="/admin" variant="ghost" size="md" data-testid="admin-users-search-clear">
+                {t('clearSearch')}
+              </Button>
+            ) : null}
+          </form>
+          {q ? (
+            <p className="text-caption text-[var(--color-text-secondary)]" data-testid="admin-users-search-summary">
+              {t('searchResultsCount', { count: users.length, query: q })}
+            </p>
+          ) : null}
           {users.length === 0 ? (
             <p className="text-body text-[var(--color-text-secondary)]" data-testid="admin-users-empty">
-              {t('noUsersYet')}
+              {q ? t('noSearchResults', { query: q }) : t('noUsersYet')}
             </p>
           ) : (
             <AdminUsersTable users={userStatsRows} isAdminView={admin} />

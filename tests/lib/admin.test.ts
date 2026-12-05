@@ -462,7 +462,7 @@ describe('kickFromPlatform', () => {
 
   it('records a kick row, naming the actor and target', async () => {
     mockFindUnique.mockResolvedValueOnce({ handle: 'alice.test' });
-    mockParticipationFindMany.mockResolvedValueOnce([]);
+    mockParticipationFindMany.mockResolvedValueOnce([{ spaceId: 'sp1' }]);
     await kickFromPlatform('did:plc:a', ACTOR);
     expect(mockModerationActionCreate).toHaveBeenCalledWith({
       data: {
@@ -480,6 +480,19 @@ describe('kickFromPlatform', () => {
     mockParticipationFindMany.mockResolvedValueOnce([{ id: 'p0' }]).mockResolvedValueOnce([]);
     expect(await kickFromPlatform('did:plc:a', ACTOR)).toBe(0);
     expect(mockRemoveParticipant).not.toHaveBeenCalled();
+    expect(mockModerationActionCreate).not.toHaveBeenCalled();
+  });
+
+  it('writes no moderation row when a repeated kick disconnects nothing (issue #645)', async () => {
+    mockFindUnique
+      .mockResolvedValueOnce({ handle: 'alice.test' })
+      .mockResolvedValueOnce({ handle: 'alice.test' });
+    mockParticipationFindMany.mockResolvedValueOnce([]).mockResolvedValueOnce([]);
+    await kickFromPlatform('did:plc:a', ACTOR);
+    const rowsAfterFirstKick = mockModerationActionCreate.mock.calls.length;
+    await kickFromPlatform('did:plc:a', ACTOR);
+    expect(mockModerationActionCreate).toHaveBeenCalledTimes(rowsAfterFirstKick);
+    expect(rowsAfterFirstKick).toBe(0);
   });
 
   it('ends any show the identity currently hosts live', async () => {
@@ -522,6 +535,16 @@ describe('listModerationActions', () => {
     expect(mockModerationActionFindMany).toHaveBeenCalledWith({
       orderBy: { createdAt: 'desc' },
       take: 500,
+    });
+  });
+
+  it('narrows to one action when asked (issue #645)', async () => {
+    mockModerationActionFindMany.mockResolvedValueOnce([]);
+    await listModerationActions(100, 'ban');
+    expect(mockModerationActionFindMany).toHaveBeenCalledWith({
+      where: { action: 'ban' },
+      orderBy: { createdAt: 'desc' },
+      take: 100,
     });
   });
 });

@@ -28,6 +28,7 @@ import {
   STATS_WINDOWS,
   type LocaleStatsRow,
   type ModerationActionRow,
+  type ModerationActionType,
   type PlatformActivity,
   type StatsWindow,
 } from '@/lib/admin';
@@ -138,7 +139,7 @@ function LocaleStatsTable({ rows }: { rows: LocaleStatsRow[] }): ReactElement {
   );
 }
 
-function ModerationLogTable({ rows }: { rows: ModerationActionRow[] }): ReactElement {
+function ModerationLogTable({ rows, filtered }: { rows: ModerationActionRow[]; filtered: boolean }): ReactElement {
   const t = useTranslations('AdminPage');
   const actionLabel = (action: string): string => {
     if (action === 'ban') return t('modActionBan');
@@ -149,7 +150,7 @@ function ModerationLogTable({ rows }: { rows: ModerationActionRow[] }): ReactEle
   if (rows.length === 0) {
     return (
       <p className="text-body text-[var(--color-text-secondary)]" data-testid="admin-moderation-log-empty">
-        {t('moderationLogEmpty')}
+        {filtered ? t('moderationLogEmptyFiltered') : t('moderationLogEmpty')}
       </p>
     );
   }
@@ -185,17 +186,24 @@ function ModerationLogTable({ rows }: { rows: ModerationActionRow[] }): ReactEle
   );
 }
 
+const MODERATION_ACTIONS: readonly ModerationActionType[] = ['ban', 'unban', 'kick'];
+
 export default async function AdminPage({
   searchParams,
 }: {
-  searchParams: Promise<{ q?: string | string[] }>;
+  searchParams: Promise<{ q?: string | string[]; modAction?: string | string[] }>;
 }): Promise<ReactElement> {
   const t = await getTranslations('AdminPage');
   const user = await getCurrentUser();
   if (!canModerate(user)) notFound();
   const admin = isAdmin(user);
-  const rawQ = (await searchParams).q;
+  const params = await searchParams;
+  const rawQ = params.q;
   const q = (Array.isArray(rawQ) ? rawQ[0] : rawQ)?.trim() ?? '';
+  const rawModAction = (Array.isArray(params.modAction) ? params.modAction[0] : params.modAction)?.trim();
+  const modAction = MODERATION_ACTIONS.includes(rawModAction as ModerationActionType)
+    ? (rawModAction as ModerationActionType)
+    : undefined;
   const now = new Date();
 
   const userStatsByDidPromise = getUserStatsForAdmin(now);
@@ -203,7 +211,7 @@ export default async function AdminPage({
   // cap), not just the 100-row default list — it would otherwise miss an
   // account past the 100th newest match (issue #556 review).
   const usersPromise = listUsersForAdmin(q ? 500 : 100, q || undefined);
-  const moderationLogPromise = listModerationActions(100);
+  const moderationLogPromise = listModerationActions(100, modAction);
   const adminDataPromise = admin
     ? Promise.all([
         getPlatformOverview(),
@@ -418,6 +426,7 @@ export default async function AdminPage({
         <section className="flex flex-col gap-3">
           <h2 className="text-title font-display font-bold">{t('usersHeading')}</h2>
           <form action="/admin" method="GET" className="flex gap-2" data-testid="admin-users-search">
+            {modAction ? <input type="hidden" name="modAction" value={modAction} /> : null}
             <input
               type="search"
               name="q"
@@ -451,7 +460,36 @@ export default async function AdminPage({
         </section>
         <section className="flex flex-col gap-3">
           <h2 className="text-title font-display font-bold">{t('moderationLogHeading')}</h2>
-          <ModerationLogTable rows={moderationLog} />
+          <form
+            action="/admin"
+            method="GET"
+            className="flex flex-wrap items-center gap-2"
+            data-testid="admin-moderation-filter"
+          >
+            {q ? <input type="hidden" name="q" value={q} /> : null}
+            <label
+              htmlFor="admin-moderation-filter-select"
+              className="text-caption text-[var(--color-text-secondary)]"
+            >
+              {t('modLogFilterLabel')}
+            </label>
+            <select
+              id="admin-moderation-filter-select"
+              name="modAction"
+              defaultValue={modAction ?? ''}
+              data-testid="admin-moderation-filter-select"
+              className="h-11 min-h-touch rounded-sm border border-[var(--color-border-strong)] bg-[var(--color-bg)] px-3 text-body text-[var(--color-text)] focus:border-[var(--color-accent)] focus:outline-none focus:ring-1 focus:ring-[var(--color-accent)]"
+            >
+              <option value="">{t('modLogFilterAll')}</option>
+              <option value="ban">{t('modActionBan')}</option>
+              <option value="unban">{t('modActionUnban')}</option>
+              <option value="kick">{t('modActionKick')}</option>
+            </select>
+            <Button type="submit" variant="secondary" size="md" data-testid="admin-moderation-filter-submit">
+              {t('modLogFilterSubmit')}
+            </Button>
+          </form>
+          <ModerationLogTable rows={moderationLog} filtered={modAction !== undefined} />
         </section>
       </PageLayout>
     </>

@@ -86,8 +86,11 @@ vi.mock('@/components/AdminUsersTable', async (importOriginal) => {
 
 import AdminPage from '@/app/admin/page';
 
-function pageProps(q?: string): { searchParams: Promise<{ q?: string | string[] }> } {
-  return { searchParams: Promise.resolve({ q }) };
+function pageProps(
+  q?: string,
+  modAction?: string
+): { searchParams: Promise<{ q?: string | string[]; modAction?: string | string[] }> } {
+  return { searchParams: Promise.resolve({ q, modAction }) };
 }
 
 beforeEach(() => {
@@ -428,6 +431,29 @@ describe('/admin', () => {
       mockListUsersForAdmin.mockResolvedValue([]);
       render(await AdminPage(pageProps()));
       expect(screen.getByTestId('admin-moderation-log-empty')).toBeTruthy();
+    });
+
+    it('passes a modAction filter to listModerationActions and preserves it across the user search form (issue #645)', async () => {
+      mockListUsersForAdmin.mockResolvedValue([]);
+      render(await AdminPage(pageProps('alice', 'ban')));
+      expect(mockListModerationActions).toHaveBeenCalledWith(100, 'ban');
+      const searchForm = screen.getByTestId('admin-users-search');
+      expect((within(searchForm).getByDisplayValue('ban') as HTMLInputElement).type).toBe('hidden');
+    });
+
+    it('ignores an unrecognized modAction value', async () => {
+      mockListUsersForAdmin.mockResolvedValue([]);
+      render(await AdminPage(pageProps(undefined, 'not-a-real-action')));
+      expect(mockListModerationActions).toHaveBeenCalledWith(100, undefined);
+    });
+
+    it('shows the filtered empty state when a filter matches nothing', async () => {
+      mockListUsersForAdmin.mockResolvedValue([]);
+      mockListModerationActions.mockResolvedValue([]);
+      render(await AdminPage(pageProps(undefined, 'ban')));
+      expect(screen.getByTestId('admin-moderation-log-empty').textContent).toBe(
+        'No moderation actions match this filter.'
+      );
     });
 
     it('sends none of a gifted plan or show-limit override in a moderator render (audit finding on #589)', async () => {

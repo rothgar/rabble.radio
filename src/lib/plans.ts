@@ -182,6 +182,26 @@ export async function activeSubscriptionFor(did: string, now: Date = new Date())
 }
 
 /**
+ * The provider behind a user's active subscription plan, for the mobile
+ * Plans screen (issue #484): a subscriber who bought through one store
+ * shouldn't be offered a second purchase through another. Same ranking as
+ * `subscriptionPlanFor` (the highest plan across providers wins); its
+ * provider rides along.
+ */
+export async function activeSubscriptionFor(
+  did: string,
+  now: Date = new Date()
+): Promise<{ plan: Plan; provider: string } | null> {
+  const rows = await prisma.subscription.findMany({
+    where: { did, ...activePlanWhere(now) },
+    select: { plan: true, provider: true },
+  });
+  const valid = rows.filter((r): r is { plan: Plan; provider: string } => isPlan(r.plan));
+  if (valid.length === 0) return null;
+  return valid.sort((a, b) => PLAN_RANK[b.plan] - PLAN_RANK[a.plan])[0];
+}
+
+/**
  * Resolve the effective plan from already-loaded fields and a subscription
  * lookup done by the caller, so `showLimitsFor` (src/lib/show-limits.ts)
  * can share one `User` row between plan and legacy-override resolution

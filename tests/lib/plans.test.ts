@@ -92,6 +92,19 @@ describe('activeSubscriptionFor', () => {
     mockFindManySubscriptions.mockResolvedValueOnce([{ plan: 'plus', provider: 'app_store' }]);
     await expect(activeSubscriptionFor('did:plc:a')).resolves.toEqual({ plan: 'plus', provider: 'app_store' });
   });
+
+  it("carries the row's provider along with its plan", async () => {
+    mockFindManySubscriptions.mockResolvedValueOnce([{ plan: 'plus', provider: 'play' }]);
+    await expect(activeSubscriptionFor('did:plc:a')).resolves.toEqual({ plan: 'plus', provider: 'play' });
+  });
+
+  it('picks the highest plan across two providers, keeping that row\'s provider', async () => {
+    mockFindManySubscriptions.mockResolvedValueOnce([
+      { plan: 'plus', provider: 'play' },
+      { plan: 'pro', provider: 'stripe' },
+    ]);
+    await expect(activeSubscriptionFor('did:plc:a')).resolves.toEqual({ plan: 'pro', provider: 'stripe' });
+  });
 });
 
 describe('resolvePlan', () => {

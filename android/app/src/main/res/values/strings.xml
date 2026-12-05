@@ -218,9 +218,6 @@
     <string name="show_join_live_body">The show is on air. Joining puts you in the audience.</string>
     <string name="show_join_offair_body">The host is off air. You can join and wait in the studio; audio starts when they go on air.</string>
     <string name="show_status_anonymous">Listening anonymously</string>
-    <string name="show_status_hosting">You\'re hosting</string>
-    <string name="show_status_on_stage">You\'re on stage</string>
-    <string name="show_status_audience">You\'re in the audience</string>
     <string name="show_offair_host_body">Off air: only the stage can hear each other. Invite co-hosts from the web, name the show with Edit, then go on air to broadcast and record.</string>
     <string name="show_offair_stage_body">Off air: only the stage can hear each other right now.</string>
     <string name="show_offair_audience_body">Off air: you\'ll hear audio as soon as the host goes on air.</string>

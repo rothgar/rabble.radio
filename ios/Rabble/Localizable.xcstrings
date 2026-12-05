@@ -2388,28 +2388,6 @@
         }
       }
     },
-    "You're hosting": {
-      "extractionState": "manual",
-      "localizations": {
-        "ja": {
-          "stringUnit": {
-            "state": "needs_review",
-            "value": "ホスト中"
-          }
-        }
-      }
-    },
-    "You're in the audience": {
-      "extractionState": "manual",
-      "localizations": {
-        "ja": {
-          "stringUnit": {
-            "state": "needs_review",
-            "value": "視聴者です"
-          }
-        }
-      }
-    },
     "You're on air. Listeners can hear the stage now.": {
       "extractionState": "manual",
       "localizations": {
@@ -2417,17 +2395,6 @@
           "stringUnit": {
             "state": "needs_review",
             "value": "配信中です。リスナーにステージの声が聞こえています。"
-          }
-        }
-      }
-    },
-    "You're on stage": {
-      "extractionState": "manual",
-      "localizations": {
-        "ja": {
-          "stringUnit": {
-            "state": "needs_review",
-            "value": "ステージ上です"
           }
         }
       }

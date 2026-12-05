@@ -72,6 +72,7 @@ import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
@@ -754,7 +755,7 @@ fun ShowScreen(app: RabbleApp, showId: String, sessionVersion: Int, onLogin: () 
                     val showReplay = replay != null && connected == null && !(connected?.onAir ?: s.show.isLive)
                     // Top box: title, host, on-air state and the stage.
                     val topBox: @Composable () -> Unit = {
-                        ShowHeader(
+                        StudioBox(
                             s.show,
                             onAir = connected?.onAir ?: s.show.isLive,
                             room = connected,
@@ -770,6 +771,8 @@ fun ShowScreen(app: RabbleApp, showId: String, sessionVersion: Int, onLogin: () 
                             onToggleMic = ::toggleMic,
                             onShare = { share(s.show) },
                             onInvite = ::invite,
+                            onToggleOnAir = { setOnAir(!(connected?.onAir ?: false)) },
+                            onStepDown = { stage("leave") },
                         )
                         // Host-only, pre-air: choose who may join (issue #331 / #506).
                         if (isHostOfShow && !(connected?.onAir ?: s.show.isLive)) {
@@ -812,9 +815,6 @@ fun ShowScreen(app: RabbleApp, showId: String, sessionVersion: Int, onLogin: () 
                             claiming = claiming,
                             onClaim = ::claimHost,
                             onJoin = ::joinShow,
-                            onToggleMic = ::toggleMic,
-                            onStepDown = { stage("leave") },
-                            onToggleOnAir = { setOnAir(!(connected?.onAir ?: false)) },
                             onDurationLimitReached = ::endShowForDurationLimit,
                             onListenLimitReached = ::leaveForListenLimit,
                             onLogin = onLogin,
@@ -883,9 +883,18 @@ fun ShowScreen(app: RabbleApp, showId: String, sessionVersion: Int, onLogin: () 
     }
 }
 
+/**
+ * The stage box — called the studio in the app's own copy ("Open the
+ * studio", "wait in the studio") since issue #618, which gave it the on-air
+ * control and the mute/step-down row that used to sit in a separate "You're
+ * hosting" panel below, and an outline that itself carries the show's on-air
+ * state: `live` at 2dp on air, the ordinary `border` at 1.5dp off air. Only
+ * the colour cross-fades (`state-change`, 150ms); the width snaps, since it
+ * is not one of the three ambient animations DESIGN.md allows.
+ */
 @OptIn(androidx.compose.foundation.layout.ExperimentalLayoutApi::class)
 @Composable
-private fun ShowHeader(
+private fun StudioBox(
     show: Show,
     onAir: Boolean,
     room: RoomState.Connected?,
@@ -901,8 +910,15 @@ private fun ShowHeader(
     onToggleMic: () -> Unit,
     onShare: () -> Unit,
     onInvite: (String) -> Unit,
+    onToggleOnAir: () -> Unit,
+    onStepDown: () -> Unit,
 ) {
-    Card {
+    val outlineColor by androidx.compose.animation.animateColorAsState(
+        targetValue = if (onAir) RabbleColors.Live else RabbleColors.Border,
+        animationSpec = tween(150),
+        label = "studio_outline_color",
+    )
+    Card(outlineColor = outlineColor, outlineWidth = if (onAir) 2.dp else 1.5.dp) {
         Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
             Row(verticalAlignment = Alignment.CenterVertically) {
                 if (onAir) LiveBadge() else Pill(if (show.status == "active" || show.status == "live") stringResource(R.string.pill_off_air) else show.status.replaceFirstChar { it.uppercase() })
@@ -981,6 +997,47 @@ private fun ShowHeader(
                             invited = room.invited,
                             onInvite = onInvite,
                         )
+                    }
+                }
+            }
+
+            // The studio's own controls: only once connected (issue #618).
+            // The divider is what keeps the on-air toggle from reading as a
+            // caption on the last stage tile.
+            if (room != null) {
+                HorizontalDivider(color = RabbleColors.Divider)
+                if (room.join.role == "host") {
+                    Button(
+                        onClick = onToggleOnAir,
+                        enabled = !room.stageBusy,
+                        modifier = Modifier.fillMaxWidth().height(52.dp),
+                        colors = ButtonDefaults.buttonColors(
+                            containerColor = if (room.onAir) RabbleColors.SurfaceRaised else RabbleColors.Live,
+                            contentColor = RabbleColors.Text,
+                        ),
+                    ) {
+                        SignalMark(moment = rememberSignalMoment(active = room.onAir), size = 20.dp)
+                        Spacer(Modifier.width(8.dp))
+                        Text(
+                            when {
+                                room.stageBusy -> stringResource(R.string.action_working_ellipsis)
+                                room.onAir -> stringResource(R.string.show_go_off_air)
+                                else -> stringResource(R.string.show_go_on_air)
+                            },
+                            fontWeight = FontWeight.SemiBold,
+                        )
+                    }
+                }
+                if (room.join.role != "audience") {
+                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        OutlinedButton(onClick = onToggleMic, modifier = Modifier.weight(1f).height(48.dp)) {
+                            Text(if (room.micOn) stringResource(R.string.show_mute_mic) else stringResource(R.string.show_unmute_mic))
+                        }
+                        if (room.join.role == "speaker") {
+                            OutlinedButton(onClick = onStepDown, enabled = !room.stageBusy, modifier = Modifier.weight(1f).height(48.dp)) {
+                                Text(stringResource(R.string.show_step_down))
+                            }
+                        }
                     }
                 }
             }
@@ -1124,6 +1181,27 @@ private fun StageInviteDialog(
     )
 }
 
+/**
+ * Whether the room panel has anything left to show for a connected room
+ * (issue #618): now that the on-air control and the mute/step-down row live
+ * in the studio box, what's left is notices — the anonymous line, the
+ * duration and listen-limit countdowns once they're inside their own
+ * 10-minute window, the off-air body (and, with it, the limit-reached line
+ * and the weekly usage notice, both off-air only), and any server notice.
+ * [now] is the caller's own clock rather than the system clock, so this
+ * stays pure and unit-testable on the JVM, the same as [stageMembers] and
+ * [offAirPromptFor].
+ */
+internal fun roomPanelHasContent(room: RoomState.Connected, now: Long): Boolean {
+    val onStage = room.join.role != "audience"
+    if (room.join.anonymous) return true
+    if (room.onAir && room.endsAt != null && room.endsAt - now <= DURATION_COUNTDOWN_MS) return true
+    if (!onStage && room.listenLimitEndsAt != null && room.listenLimitEndsAt - now <= LISTEN_LIMIT_COUNTDOWN_MS) return true
+    if (!room.onAir) return true
+    if (room.notice != null) return true
+    return false
+}
+
 @Composable
 private fun RoomPanel(
     show: Show,
@@ -1143,9 +1221,6 @@ private fun RoomPanel(
     claiming: Boolean,
     onClaim: () -> Unit,
     onJoin: () -> Unit,
-    onToggleMic: () -> Unit,
-    onStepDown: () -> Unit,
-    onToggleOnAir: () -> Unit,
     onDurationLimitReached: () -> Unit,
     onListenLimitReached: () -> Unit,
     onLogin: () -> Unit,
@@ -1155,6 +1230,18 @@ private fun RoomPanel(
     val offDescription = stringResource(R.string.state_off)
     // "you are tuned in": fires once, the moment the join/listen button is pressed.
     var joinTapped by remember { mutableStateOf(false) }
+    // The panel is notices only now that the on-air control and the stage
+    // row live in the studio box (issue #618): ticked so a countdown banner
+    // entering its last-10-minutes window still shows the card, not just a
+    // recomposition triggered by something else.
+    var now by remember { mutableStateOf(System.currentTimeMillis()) }
+    LaunchedEffect(room is RoomState.Connected) {
+        while (room is RoomState.Connected) {
+            now = System.currentTimeMillis()
+            delay(1000)
+        }
+    }
+    if (room is RoomState.Connected && !roomPanelHasContent(room, now)) return
     Card {
         Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
             when (room) {
@@ -1304,13 +1391,17 @@ private fun RoomPanel(
                 is RoomState.Joining -> Text(stringResource(R.string.status_connecting_ellipsis), color = RabbleColors.TextSecondary)
                 is RoomState.Connected -> {
                     val onStage = room.join.role != "audience"
-                    val status = when {
-                        room.join.anonymous -> stringResource(R.string.show_status_anonymous)
-                        room.join.role == "host" -> stringResource(R.string.show_status_hosting)
-                        onStage -> stringResource(R.string.show_status_on_stage)
-                        else -> stringResource(R.string.show_status_audience)
+                    // The only one of the four status lines that carries information
+                    // the rest of the screen does not: everyone else's role now reads
+                    // from the studio's own controls and their tile on stage or in
+                    // LISTENING (issue #618).
+                    if (room.join.anonymous) {
+                        Text(
+                            stringResource(R.string.show_status_anonymous),
+                            color = RabbleColors.TextSecondary,
+                            style = MaterialTheme.typography.bodySmall,
+                        )
                     }
-                    Text(status, color = RabbleColors.SuccessText, fontWeight = FontWeight.SemiBold)
                     if (room.onAir) {
                         ShowDurationBanner(
                             endsAtMillis = room.endsAt,
@@ -1342,40 +1433,6 @@ private fun RoomPanel(
                         }
                     }
                     room.notice?.let { Text(it, color = RabbleColors.TextSecondary, style = MaterialTheme.typography.bodySmall) }
-                    if (room.join.role == "host") {
-                        Button(
-                            onClick = onToggleOnAir,
-                            enabled = !room.stageBusy,
-                            modifier = Modifier.fillMaxWidth().height(52.dp),
-                            colors = ButtonDefaults.buttonColors(
-                                containerColor = if (room.onAir) RabbleColors.SurfaceRaised else RabbleColors.Live,
-                                contentColor = RabbleColors.Text,
-                            ),
-                        ) {
-                            SignalMark(moment = rememberSignalMoment(active = room.onAir), size = 20.dp)
-                            Spacer(Modifier.width(8.dp))
-                            Text(
-                                when {
-                                    room.stageBusy -> stringResource(R.string.action_working_ellipsis)
-                                    room.onAir -> stringResource(R.string.show_go_off_air)
-                                    else -> stringResource(R.string.show_go_on_air)
-                                },
-                                fontWeight = FontWeight.SemiBold,
-                            )
-                        }
-                    }
-                    if (onStage) {
-                        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                            OutlinedButton(onClick = onToggleMic, modifier = Modifier.weight(1f).height(48.dp)) {
-                                Text(if (room.micOn) stringResource(R.string.show_mute_mic) else stringResource(R.string.show_unmute_mic))
-                            }
-                            if (room.join.role == "speaker") {
-                                OutlinedButton(onClick = onStepDown, enabled = !room.stageBusy, modifier = Modifier.weight(1f).height(48.dp)) {
-                                    Text(stringResource(R.string.show_step_down))
-                                }
-                            }
-                        }
-                    }
                 }
             }
         }

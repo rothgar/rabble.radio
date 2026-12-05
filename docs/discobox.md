@@ -438,7 +438,7 @@ front of Aperture. It runs in the wrtk8s cluster (homelab-flux
 the original Docker setup for the factory host, kept as a fallback, and its
 `switchyard.toml` is not what the boxes hit. A box asks for the model
 `switchyard`; that route has a judge (qwen3.8-flash-next on Aperture,
-limit-free) pick a tier per user turn, capable (claude-opus-5-5) or efficient
+limit-free) pick a tier per user turn, capable (claude-opus-5) or efficient
 (qwen3.8-27b-qb2 on qb2 since 2026-12-03, qwen3.8-flash-next before), and
 Switchyard's stage router moves between the tiers on tool-activity signals. No
 Claude quota is spent on deciding.
@@ -449,6 +449,14 @@ settings Opus 5.5 rejects (thinking disabled or with a budget, forced
 `tool_choice`). The capable target now drops `thinking` and `tool_choice` and
 sends adaptive thinking at effort high (`omit_body_fields`, `extra_body`,
 `reasoning_effort`).
+
+It still failed until 2026-12-05, quietly: the subscription answered
+`claude-opus-5-5` with HTTP 429 on 766 of 769 calls, Switchyard retried three
+times and failed over to efficient, and the box never saw an error. The capable
+target is `claude-opus-5` now, the Opus the `aperture-design` boxes use. The
+failed attempts show only in `/metrics` (`switchyard_errors_total` per model,
+`switchyard_upstream_attempts_total{code="429"}`), not in the log or in
+`routing.jsonl`.
 
 ```bash
 curl -s https://switchyard.gerbil-dragon.ts.net/v1/stats | jq '.models'   # per-model calls, errors, cache_hit_rate (one replica per request)
@@ -503,6 +511,14 @@ same Switchyard 500 as above. Read its
 load from `/metrics` on the `qwen38-flash-next-api` service (Prometheus
 doesn't scrape it): `vllm:num_requests_running`, `g6:s2_queued`,
 `g6:s2_admission_stalls_total`.
+
+Since 2026-12-05 the `qwen3.8-27b-qb2` route also splits subagents between
+the two pools (`[routes.qb2.subagents]`, an `llm_classifier` on the flash-next
+judge, decided once per subagent from Claude Code's `x-claude-code-agent-id`).
+Reviews, critiques, audits and checks against a checklist go to flash-next on
+the spark pair, and everything else stays on qb2, giving subagents 16 slots.
+Both pools were mostly idle when this was set up: qb2 averaged 1.2 busy slots
+of 8, and the sparks had nothing queued.
 
 Both harnesses set `CLAUDE_CODE_MAX_CONTEXT_TOKENS=200000`. Claude Code doesn't
 know the model name `switchyard`, assumes a 1M-token window and so never

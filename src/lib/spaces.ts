@@ -22,6 +22,8 @@ export interface SpaceModel {
   description: string | null;
   hostId: string;
   isLive: boolean;
+  /** Bumped by every isLive flip (setSpaceLive); see src/lib/live.ts#endLiveShow (issue #557). */
+  liveGeneration: number;
   scheduledAt: Date | null;
   expiresAt: Date | null;
   emptySince: Date | null;
@@ -521,6 +523,12 @@ export async function getSpaceBySlug(slug: string): Promise<SpaceWithHost | null
  * Update the scheduling state of a space (used by the live API to transition
  * between active/scheduled/live/ended). The host column is always kept in sync
  * with `status`/`isLive` for backwards compatibility.
+ *
+ * Also bumps `liveGeneration` on every call: `endLiveShow` (src/lib/live.ts)
+ * reads the value this returns and hands it to `endShowSession` as the
+ * generation its own late close must still match, so a concurrent "start"
+ * that reuses the session (issue #557) wins the race instead of being
+ * closed out from under it.
  */
 export async function setSpaceLive(
   id: string,
@@ -550,6 +558,7 @@ export async function setSpaceLive(
       status,
       expiresAt,
       emptySince,
+      liveGeneration: { increment: 1 },
     },
     include: spaceInclude,
   });

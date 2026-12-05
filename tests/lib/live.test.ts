@@ -54,7 +54,7 @@ import { endLiveShow, endOverlongShows } from '@/lib/live';
 
 beforeEach(() => {
   vi.clearAllMocks();
-  mockSetSpaceLive.mockResolvedValue({ id: 'sp1', isLive: false });
+  mockSetSpaceLive.mockResolvedValue({ id: 'sp1', isLive: false, liveGeneration: 3 });
   mockDeleteLiveStatus.mockResolvedValue({ ok: true });
   mockFindActiveRecordingForSpace.mockResolvedValue(null);
   mockShowLimitsFor.mockResolvedValue({ maxListeners: 100, maxShowMinutes: 75 });
@@ -64,7 +64,7 @@ describe('endLiveShow', () => {
   it('flips isLive off, ends the session, deletes the status record and closes the audience', async () => {
     const out = await endLiveShow('sp1', { did: 'did:plc:host' });
     expect(mockSetSpaceLive).toHaveBeenCalledWith('sp1', false);
-    expect(mockEndShowSession).toHaveBeenCalledWith({ spaceId: 'sp1' });
+    expect(mockEndShowSession).toHaveBeenCalledWith({ spaceId: 'sp1', expectedGeneration: 3 });
     expect(mockDeleteLiveStatus).toHaveBeenCalledWith({ session: { did: 'did:plc:host' } });
     expect(mockSetAudienceSubscriptions).toHaveBeenCalledWith('space-sp1', false);
     expect(mockBroadcastRoomData).toHaveBeenCalledWith('space-sp1', {
@@ -75,7 +75,7 @@ describe('endLiveShow', () => {
       maxShowMinutes: null,
     });
     expect(out.atproto).toEqual({ ok: true });
-    expect(out.space).toEqual({ id: 'sp1', isLive: false });
+    expect(out.space).toEqual({ id: 'sp1', isLive: false, liveGeneration: 3 });
   });
 
   it('stops an active recording', async () => {

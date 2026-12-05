@@ -94,6 +94,12 @@ model Space {
   description String?
   hostId      String
   isLive      Boolean   @default(false)
+  /// Bumped by every isLive flip (src/lib/spaces.ts#setSpaceLive). An "end"
+  /// still working through its slow teardown (src/lib/metrics.ts#endShowSession)
+  /// guards its late close of the ShowSession against this value, so a
+  /// concurrent "start" that reused the session (issue #557) wins instead of
+  /// being closed out from under it.
+  liveGeneration Int    @default(0)
   scheduledAt DateTime?
   /// When an unscheduled empty space should be considered expired.
   expiresAt   DateTime?

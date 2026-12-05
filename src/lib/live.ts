@@ -37,7 +37,12 @@ export async function endLiveShow(
 ): Promise<EndLiveShowResult> {
   const roomName = roomNameForSpace(spaceId);
   const updated = await setSpaceLive(spaceId, false);
-  await endShowSession({ spaceId });
+  // The generation setSpaceLive just bumped guards endShowSession's own
+  // late close of the session (issue #557): a "start" reusing it while
+  // endShowSession is still working through it (one query per participant
+  // still in the room) bumps the generation again, so that close backs off
+  // instead of orphaning the Space live with no open session.
+  await endShowSession({ spaceId, expectedGeneration: updated.liveGeneration });
   const atproto = await deleteLiveStatus({ session });
 
   // Back to the green room: only the stage hears itself.

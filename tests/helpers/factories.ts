@@ -42,6 +42,7 @@ export function makeSpace(
     description: null,
     hostId: host.did,
     isLive: false,
+    liveGeneration: 0,
     scheduledAt: null,
     expiresAt: null,
     emptySince: null,

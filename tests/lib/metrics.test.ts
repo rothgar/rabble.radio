@@ -34,6 +34,7 @@ const m = vi.hoisted(() => {
     topicFindMany: vi.fn(),
     userFindMany: vi.fn(),
     transaction: vi.fn(async (ops: unknown[]) => ops),
+    executeRaw: vi.fn(),
     warn: vi.fn(),
     flushSpaceReactions: vi.fn(async () => undefined),
   };
@@ -79,7 +80,9 @@ vi.mock('@/lib/db', () => ({
     },
     user: { findMany: m.userFindMany },
     $transaction: m.transaction,
+    $executeRaw: m.executeRaw,
   },
+  toSqliteIso: (d: Date) => d.toISOString().replace('Z', '+00:00'),
 }));
 
 vi.mock('@/lib/logger', () => ({
@@ -553,8 +556,11 @@ describe('endShowSession', () => {
     });
     const anon = participation({ id: 'pa', identity: 'anon:1', anonymous: true, leftAt: at(500) });
     const listener = participation({ id: 'pl', identity: 'did:plc:bob' });
-    m.partFindMany.mockResolvedValueOnce([host, guest, listener]); // still present
-    m.partFindMany.mockResolvedValueOnce([host, guest, anon, listener]); // everyone
+    // One read of everyone in the session; stillPresent (host, guest,
+    // listener — anon already left) is derived from it in-memory, not a
+    // second query (issue #557 review: no mutation before the generation
+    // guard below has a chance to run).
+    m.partFindMany.mockResolvedValueOnce([host, guest, anon, listener]);
 
     const result = await endShowSession({ spaceId: 'sp1', now });
 
@@ -611,7 +617,13 @@ describe('endShowSession', () => {
     expect(topicRows.map((o) => (o.args.where as { tag: string }).tag)).toEqual(['Music', 'Comedy']);
     expect(topicRows[0].args.update).toMatchObject({ shows: { increment: 1 }, listeners: { increment: 3 } });
 
-    expect(result).toEqual({ ...sent[0], tags: ['Music', 'Comedy'] });
+    expect(result).toEqual({
+      ...session({ reactionCount: 7, likeCount: 2 }),
+      endedAt: now,
+      durationSeconds: 3600,
+      uniqueListeners: 3,
+      guestCount: 1,
+    });
   });
 
   it('skips the per-host and per-topic leaderboard rows for a restricted show (issue #331)', async () => {
@@ -619,7 +631,6 @@ describe('endShowSession', () => {
     m.sessionFindFirst.mockResolvedValueOnce(session({ reactionCount: 7, likeCount: 2 }));
     m.spaceFindUnique.mockResolvedValueOnce({ audience: 'invited' });
     const host = participation({ id: 'ph', identity: 'did:plc:host', role: 'host', stageSince: T0 });
-    m.partFindMany.mockResolvedValueOnce([host]);
     m.partFindMany.mockResolvedValueOnce([host]);
 
     await endShowSession({ spaceId: 'sp1', now });
@@ -637,6 +648,44 @@ describe('endShowSession', () => {
     m.partFindMany.mockRejectedValueOnce(new Error('db down'));
     await expect(endShowSession({ spaceId: 'sp1' })).resolves.toBeUndefined();
     expect(m.warn).toHaveBeenCalledWith('metrics.session.end_failed', expect.anything());
+  });
+
+  describe('expectedGeneration (issue #557)', () => {
+    it('closes the session through one conditional UPDATE when the Space is still at that generation', async () => {
+      const now = at(3600);
+      m.sessionFindFirst.mockResolvedValueOnce(session({ reactionCount: 7, likeCount: 2 }));
+      const host = participation({ id: 'ph', identity: 'did:plc:host', role: 'host', stageSince: T0 });
+      m.partFindMany.mockResolvedValueOnce([host]);
+      m.executeRaw.mockResolvedValueOnce(1);
+
+      const result = await endShowSession({ spaceId: 'sp1', now, expectedGeneration: 5 });
+
+      expect(m.executeRaw).toHaveBeenCalledTimes(1);
+      // The close already happened through $executeRaw, so the transaction
+      // never gets its own showSession.update.
+      const sent = m.transaction.mock.calls[0][0] as { op: string }[];
+      expect(sent.some((o) => o.op === 'showSession.update')).toBe(false);
+      expect(sent[0].op).toBe('space.update');
+      expect(result).toMatchObject({ id: 'sess1', endedAt: now, durationSeconds: 3600 });
+    });
+
+    it('backs off, closing nor rolling anything up, when a concurrent start reused the session', async () => {
+      const now = at(3600);
+      m.sessionFindFirst.mockResolvedValueOnce(session({ reactionCount: 7, likeCount: 2 }));
+      const host = participation({ id: 'ph', identity: 'did:plc:host', role: 'host', stageSince: T0 });
+      m.partFindMany.mockResolvedValueOnce([host]);
+      m.executeRaw.mockResolvedValueOnce(0);
+
+      const result = await endShowSession({ spaceId: 'sp1', now, expectedGeneration: 5 });
+
+      expect(result).toBeUndefined();
+      expect(m.transaction).not.toHaveBeenCalled();
+      // Review finding (issue #557): a losing end must not touch
+      // ShowParticipation at all — doing so before the guard would freeze
+      // the stage/listen clocks of everyone the winning "start" is about to
+      // keep metering in this same, still-open session.
+      expect(m.partUpdate).not.toHaveBeenCalled();
+    });
   });
 });
 

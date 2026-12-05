@@ -49,7 +49,10 @@ const config = {
     name: 'rabble-ios',
     version: '1.0.0',
     type: 'streamable-http',
-    options: { logEnabled: true, authTokens: [token] },
+    // Without this, mcp-proxy never respawns a dead stdio child (#642): one
+    // crash of mobilebuildmcp wedges /xcode/mcp until the proxy itself is
+    // restarted. Set at this level so both servers inherit it.
+    options: { logEnabled: true, authTokens: [token], autoReconnect: true },
   },
   mcpServers: {
     xcode: {

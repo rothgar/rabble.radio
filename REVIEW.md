@@ -1996,3 +1996,24 @@ to edge.
   session under a live Space is therefore always `claimed: true` now --
   check that invariant, not `markSessionClaimed`'s old "best-effort" doc,
   before treating a live-but-unclaimed session as reachable again.
+
+## scripts/ios-mcp/checkout-server.mjs (DerivedData pruning depends on an unverified plist format)
+
+- `pruneBuildCaches` (issue #628) decides whether to delete a
+  `DerivedData/Rabble-*` folder by regex-matching `WorkspacePath` out of its
+  `info.plist`, a format this repo cannot observe directly — nothing here
+  can reach the Mac mini's filesystem, only the `checkout` and MobileBuildMCP
+  tools over MCP, so the regex was written against the issue's own
+  description of the file, never against a real one. If MobileBuildMCP ever
+  writes a different shape (a binary plist, a renamed key), the regex finds
+  no `WorkspacePath` in every folder at once; `workspacePathOf` returns
+  `present: true, path: undefined` for that case specifically (not the same
+  as a missing file) so `pruneBuildCaches` logs `format mismatch?` and skips
+  the folder instead of silently deleting every warm build cache on the next
+  checkout — caught in issue #628's review, round 1, before a conflation
+  with "no info.plist" could have made that mistake. Confirm the real format
+  against `~ai/rabble-mcp/logs/prune.log` on m1 after this deploys (a
+  `skipped build cache … format mismatch?` line there is the regex, not
+  MobileBuildMCP, being wrong), and keep the two cases — file truly absent
+  vs. present but unparsed — distinct in any future change to this
+  function.

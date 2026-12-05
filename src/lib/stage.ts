@@ -19,7 +19,7 @@
 // (broadcastRoomData, src/lib/livekit.ts) so connected clients can show a
 // toast or refresh their participant list. Data messages are best-effort.
 
-import { getLiveKitClient, generateToken, roomNameForSpace, muteParticipant, removeParticipant, broadcastRoomData, type SpaceRole } from '@/lib/livekit';
+import { getLiveKitClient, generateToken, roomNameForSpace, muteParticipant, removeParticipant, broadcastRoomData, isParticipantConnected, type SpaceRole } from '@/lib/livekit';
 import {
   getSpaceById,
   getSpaceBySlug,
@@ -833,7 +833,24 @@ export async function muteSpeaker(
     });
   }
 
-  await muteParticipant(space.roomName, input.targetIdentity, input.muted);
+  const revoked = await muteParticipant(space.roomName, input.targetIdentity, input.muted);
+
+  // A failed revoke must not read as a completed mute while the target is
+  // still connected (issue #592): the D1 flag above already reads muted,
+  // but the mic itself is still live. Only skip the error when the target
+  // has actually left — then the D1 flag alone is the mute, same as it is
+  // for a never-connected or already-disconnected speaker, and there's
+  // nothing left in the room to revoke.
+  if (input.muted && !revoked) {
+    const connected = await isParticipantConnected(space.roomName, input.targetIdentity);
+    if (connected !== false) {
+      throw new StageError(
+        'livekit_unavailable',
+        502,
+        'The mute could not be confirmed. Try again.'
+      );
+    }
+  }
 
   // A concurrent clearStageForSpace/removeFromStage/kickFromSpace/
   // blockFromSpace/leaveStage can have deleted the seat between the check

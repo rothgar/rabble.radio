@@ -97,6 +97,7 @@ import {
   getRoomListenerIdentities,
   getRoomSpeakerIdentities,
   getRoomParticipantSummary,
+  isParticipantConnected,
   muteParticipant,
   ROOM_MAX_PARTICIPANTS,
   setAudienceSubscriptions,
@@ -632,6 +633,53 @@ describe('getRoomSpeakerIdentities (issue #539)', () => {
     );
     const identities = await getRoomSpeakerIdentities('space-x');
     expect(identities).toBeNull();
+  });
+});
+
+describe('isParticipantConnected (issue #592)', () => {
+  it('is true when the identity holds a connection in the room', async () => {
+    getLiveKitClient();
+    const client = lastRoomClient();
+    client.listParticipants.mockResolvedValueOnce([
+      { identity: 'did:plc:host', permission: { canPublish: true, canSubscribe: true } },
+      { identity: 'did:plc:a', permission: { canPublish: false, canSubscribe: true } },
+    ]);
+    expect(await isParticipantConnected('space-x', 'did:plc:a')).toBe(true);
+  });
+
+  it('is false when the identity is not in the room', async () => {
+    getLiveKitClient();
+    const client = lastRoomClient();
+    client.listParticipants.mockResolvedValueOnce([
+      { identity: 'did:plc:host', permission: { canPublish: true, canSubscribe: true } },
+    ]);
+    expect(await isParticipantConnected('space-x', 'did:plc:a')).toBe(false);
+  });
+
+  it('reads a room LiveKit no longer has as empty, without listing participants', async () => {
+    getLiveKitClient();
+    const client = lastRoomClient();
+    client.listRooms.mockResolvedValueOnce([]);
+    expect(await isParticipantConnected('space-closed', 'did:plc:a')).toBe(false);
+    expect(client.listParticipants).not.toHaveBeenCalled();
+  });
+
+  it('reads a not_found answer as not connected', async () => {
+    getLiveKitClient();
+    const client = lastRoomClient();
+    client.listParticipants.mockRejectedValueOnce(
+      Object.assign(new Error('requested room does not exist'), { code: 'not_found', status: 404 })
+    );
+    expect(await isParticipantConnected('space-x', 'did:plc:a')).toBe(false);
+  });
+
+  it('returns null (fail safe) on any other LiveKit error', async () => {
+    getLiveKitClient();
+    const client = lastRoomClient();
+    client.listRooms.mockRejectedValueOnce(
+      Object.assign(new Error('invalid token'), { code: 'unauthenticated', status: 401 })
+    );
+    expect(await isParticipantConnected('space-x', 'did:plc:a')).toBeNull();
   });
 });
 

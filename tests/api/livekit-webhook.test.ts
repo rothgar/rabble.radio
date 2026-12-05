@@ -15,6 +15,7 @@ const {
   mockRecordLeave,
   mockGetOpenSession,
   mockGetRoomParticipantSummary,
+  mockGetRoomSpeakerIdentities,
   mockEndLiveShow,
   mockRunInBackground,
   mockSpaceDelete,
@@ -32,6 +33,7 @@ const {
   mockRecordLeave: vi.fn(async () => undefined),
   mockGetOpenSession: vi.fn(),
   mockGetRoomParticipantSummary: vi.fn(),
+  mockGetRoomSpeakerIdentities: vi.fn(async () => [] as string[]),
   mockEndLiveShow: vi.fn(async () => undefined),
   mockRunInBackground: vi.fn((task: Promise<unknown>) => {
     task.catch(() => undefined);
@@ -39,7 +41,9 @@ const {
   mockSpaceDelete: vi.fn(async () => undefined),
   mockStageSpeakerDeleteMany: vi.fn(async () => ({ count: 1 })),
   mockRemoveParticipant: vi.fn(async () => true),
-  mockMuteParticipant: vi.fn(async () => true),
+  mockMuteParticipant: vi.fn<
+    (roomName: string, identity: string, muted: boolean, canSubscribe?: boolean) => Promise<boolean>
+  >(async () => true),
   mockIsBlocked: vi.fn(async () => false),
   mockIsSpeaker: vi.fn(async () => false),
   mockIsSpeakerMuted: vi.fn(async () => false),
@@ -57,6 +61,7 @@ vi.mock('@/lib/livekit', () => ({
   spaceIdFromRoomName: (room: string) => (room.startsWith('space-') ? room.slice(6) : null),
   roomNameForSpace: (spaceId: string) => `space-${spaceId}`,
   getRoomParticipantSummary: mockGetRoomParticipantSummary,
+  getRoomSpeakerIdentities: mockGetRoomSpeakerIdentities,
   removeParticipant: mockRemoveParticipant,
   muteParticipant: mockMuteParticipant,
 }));
@@ -429,6 +434,54 @@ describe('POST /api/livekit/webhook', () => {
     const res = await POST(post({}));
     expect(res.status).toBeGreaterThanOrEqual(500);
     expect(mockRecordJoin).not.toHaveBeenCalled();
+  });
+
+  it('retries the revoke when LiveKit redelivers the join after a failed revoke (issue #592)', async () => {
+    // A seated speaker reconnects (their token carries no canPublish of
+    // its own). The restore grant lands, the post-grant re-check finds a
+    // host mute that landed during the grant, and the revoke behind it
+    // fails: the first delivery answers 502.
+    mockIsSpeaker.mockResolvedValue(true);
+    mockIsSpeakerMuted
+      .mockResolvedValueOnce(false) // first delivery: roster read
+      .mockResolvedValueOnce(true) // first delivery: post-grant re-check
+      .mockResolvedValue(true); // redelivery reads
+    mockMuteParticipant
+      .mockResolvedValueOnce(true) // first delivery: restore grant
+      .mockResolvedValueOnce(false); // first delivery: the revoke fails
+    // The redelivery's own event body still reads canPublish:false — the
+    // same stale snapshot LiveKit captured before the first delivery's
+    // restore ever ran — so only a roster read taken now can tell this
+    // stuck grant apart from a seat that was never granted in the first
+    // place (issue #592).
+    mockGetRoomSpeakerIdentities.mockResolvedValueOnce(['did:plc:muted-race']);
+    mockReceive.mockResolvedValue({
+      event: 'participant_joined',
+      room: { name: 'space-sp1' },
+      participant: { identity: 'did:plc:muted-race', permission: { canPublish: false } },
+    });
+    const { POST } = await import('@/app/api/livekit/webhook/route');
+
+    try {
+      const first = await POST(post({}));
+      expect(first.status).toBe(502);
+
+      // LiveKit redelivers the same event. Its join-time snapshot already
+      // reads canPublish: false, so a sync that only compares the snapshot
+      // to the roster skips it — but the grant from the first delivery is
+      // still live, so the redelivery must retry the revoke.
+      const revokesBefore = mockMuteParticipant.mock.calls.filter((c) => c[2] === true).length;
+      await POST(post({}));
+      const revokesAfter = mockMuteParticipant.mock.calls.filter((c) => c[2] === true).length;
+      expect(revokesAfter).toBeGreaterThan(revokesBefore);
+    } finally {
+      // This test needs persistent mock state across the two deliveries,
+      // which clearAllMocks in beforeEach does not remove: restore the
+      // base implementations so later tests see a clean slate.
+      mockIsSpeaker.mockImplementation(async () => false);
+      mockIsSpeakerMuted.mockImplementation(async () => false);
+      mockReceive.mockReset();
+    }
   });
 
   it('records leaves', async () => {

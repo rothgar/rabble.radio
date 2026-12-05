@@ -84,7 +84,11 @@ vi.mock('@/lib/db', () => ({
     stageBlock: { findUnique: vi.fn(async () => null) },
     // The join route checks StageSpeaker; nobody is on stage in this flow.
     // deleteMany is endLiveShow's stage cleanup (issue #549).
-    stageSpeaker: { findUnique: vi.fn(async () => null), deleteMany: vi.fn(async () => ({ count: 0 })) },
+    stageSpeaker: {
+      findUnique: vi.fn(async () => null),
+      findMany: vi.fn(async () => []),
+      deleteMany: vi.fn(async () => ({ count: 0 })),
+    },
     stageInvite: { deleteMany: vi.fn(async () => ({ count: 0 })) },
     // The per-hour create limit (issue #265): well under it throughout.
     space: { count: vi.fn(async () => 0) },

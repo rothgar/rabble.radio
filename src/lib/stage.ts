@@ -300,8 +300,26 @@ async function unmarkSpeaker(spaceId: string, identity: string): Promise<number>
  * calls this on every way a show ends), so without it the next show on the
  * same station starts with the previous show's seats already taken against
  * the plan cap (issue #549).
+ *
+ * The plan cap is enforced against the `StageSpeaker` rows, not against who
+ * LiveKit still lets publish, so deleting the rows alone would let a
+ * speaker still connected from the ended show keep their mic live — a host
+ * could end and restart a show to park more simultaneous publishers than
+ * their plan allows (security audit, issue #549). Revoke each cleared
+ * speaker's publish grant first, so there's no window where the row is
+ * gone but the grant isn't.
  */
 export async function clearStageForSpace(spaceId: string): Promise<void> {
+  const identities = await listActiveSpeakers(spaceId);
+  const roomName = roomNameForSpace(spaceId);
+  for (const identity of identities) {
+    await muteParticipant(roomName, identity, true, false);
+    await broadcastRoomData(
+      roomName,
+      { type: 'stage_role_changed', spaceId, identity, role: 'audience' },
+      [identity]
+    );
+  }
   await prisma.stageSpeaker.deleteMany({ where: { spaceId } });
   await prisma.stageInvite.deleteMany({ where: { spaceId } });
 }

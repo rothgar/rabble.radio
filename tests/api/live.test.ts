@@ -20,7 +20,10 @@ vi.mock('@/lib/metrics', () => ({
 vi.mock('@/lib/db', () => ({
   prisma: {
     // endLiveShow's stage cleanup (issue #549).
-    stageSpeaker: { deleteMany: vi.fn(async () => ({ count: 0 })) },
+    stageSpeaker: {
+      findMany: vi.fn(async () => []),
+      deleteMany: vi.fn(async () => ({ count: 0 })),
+    },
     stageInvite: { deleteMany: vi.fn(async () => ({ count: 0 })) },
   },
 }));

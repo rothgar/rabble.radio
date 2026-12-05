@@ -821,6 +821,29 @@ describe('clearStageForSpace (issue #549)', () => {
     expect(await stage.listActiveSpeakers('sp2')).toContain('did:plc:other-space-speaker');
     expect(await stage.listPendingInvites('sp2')).toHaveLength(1);
   });
+
+  it('revokes each cleared speaker\'s LiveKit publish grant, not just the row (security audit, issue #549)', async () => {
+    const stage = await import('@/lib/stage');
+    fakeDb.reset();
+    await seedSpeaker('did:plc:speaker1');
+    await seedSpeaker('did:plc:speaker2');
+    await seedSpeaker('did:plc:other-space-speaker', 'sp2');
+
+    await stage.clearStageForSpace('sp1');
+
+    // A speaker still connected from the ended show must lose canPublish
+    // live, not just the StageSpeaker row the plan cap counts — otherwise
+    // ending and restarting a show lets a host park more publishers than
+    // their plan allows.
+    expect(mockMuteParticipant).toHaveBeenCalledWith('space-sp1', 'did:plc:speaker1', true, false);
+    expect(mockMuteParticipant).toHaveBeenCalledWith('space-sp1', 'did:plc:speaker2', true, false);
+    expect(mockMuteParticipant).not.toHaveBeenCalledWith(
+      expect.anything(),
+      'did:plc:other-space-speaker',
+      expect.anything(),
+      expect.anything()
+    );
+  });
 });
 
 describe('muteSpeaker (security audit, issue #485)', () => {

@@ -119,7 +119,7 @@ const { db, prisma, mocks, limits } = vi.hoisted(() => {
     },
     // endLiveShow's stage cleanup (issue #549): no rows in this fixture, and
     // no tick, so it does not perturb the race's pinned interleaving.
-    stageSpeaker: { deleteMany: async () => ({ count: 0 }) },
+    stageSpeaker: { findMany: async () => [], deleteMany: async () => ({ count: 0 }) },
     stageInvite: { deleteMany: async () => ({ count: 0 }) },
     // The atomic claim from src/lib/weekly-show-limit.ts:
     // INSERT INTO "ShowAiring" (...) SELECT ... WHERE (COUNT in window) < limit

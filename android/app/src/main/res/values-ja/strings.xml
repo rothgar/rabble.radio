@@ -299,6 +299,13 @@
     <string name="audience_invite_remove">%1$sを削除</string>
     <string name="show_audience_scheduled_note">予約した番組は誰でも参加できます。参加者を制限するには、今すぐ番組を開始してください。</string>
 
+    <!-- 週間配信回数の上限(issue #479/#517)、ウェブのCreateSpaceFormと同じ文言 -->
+    <string name="weekly_show_limit_message">今週は%1$d回配信し、プランの上限に達しました。</string>
+    <string name="weekly_show_limit_next_slot">次に配信できるのは%1$sです。</string>
+    <plurals name="weekly_shows_left">
+        <item quantity="other">今週はあと %1$d 回配信できます。</item>
+    </plurals>
+
     <plurals name="session_count">
         <item quantity="other">%1$d回のセッション</item>
     </plurals>

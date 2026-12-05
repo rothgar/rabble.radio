@@ -12,6 +12,7 @@ const m = vi.hoisted(() => ({
   toPublicReplay: vi.fn(),
   checkHostEligibility: vi.fn(),
   canUsePaidFeatures: vi.fn(),
+  weeklyShowUsage: vi.fn(),
   setUserLocale: vi.fn(),
 }));
 
@@ -28,6 +29,7 @@ vi.mock('@/lib/host-eligibility', () => ({
   MIN_FOLLOWS: 20,
 }));
 vi.mock('@/lib/paid-features', () => ({ canUsePaidFeatures: m.canUsePaidFeatures }));
+vi.mock('@/lib/weekly-show-limit', () => ({ weeklyShowUsage: m.weeklyShowUsage }));
 vi.mock('@/lib/users', () => ({ setUserLocale: m.setUserLocale }));
 
 import type { NextRequest } from 'next/server';
@@ -58,6 +60,7 @@ beforeEach(() => {
   m.getPublishedEpisodesForFollowedHosts.mockResolvedValue([]);
   m.canUsePaidFeatures.mockResolvedValue(false);
   m.checkHostEligibility.mockResolvedValue({ eligible: true, followers: 500, follows: 500 });
+  m.weeklyShowUsage.mockResolvedValue({ limit: null, used: 0, resetsAt: null });
   m.setUserLocale.mockResolvedValue(undefined);
   process.env.ADMIN_DIDS = 'did:plc:admin';
 });
@@ -168,6 +171,25 @@ describe('GET /api/me', () => {
     const res = await GET(req());
     expect(res.status).toBe(200);
     await expect(res.json()).resolves.toMatchObject({ paidFeatures: false });
+  });
+
+  it("carries the host's weekly show usage for the mobile app (issue #517)", async () => {
+    m.weeklyShowUsage.mockResolvedValueOnce({ limit: 3, used: 3, resetsAt: '2026-01-15T19:30:00.000Z' });
+    const res = await GET(req());
+    expect(res.status).toBe(200);
+    await expect(res.json()).resolves.toMatchObject({
+      weeklyShowUsage: { limit: 3, used: 3, resetsAt: '2026-01-15T19:30:00.000Z' },
+    });
+    expect(m.weeklyShowUsage).toHaveBeenCalledWith('did:plc:admin');
+  });
+
+  it('shows nothing when the weekly show usage lookup fails', async () => {
+    m.weeklyShowUsage.mockRejectedValueOnce(new Error('db down'));
+    const res = await GET(req());
+    expect(res.status).toBe(200);
+    await expect(res.json()).resolves.toMatchObject({
+      weeklyShowUsage: { limit: null, used: 0, resetsAt: null },
+    });
   });
 
   describe('locale (issue #500)', () => {

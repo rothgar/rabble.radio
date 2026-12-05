@@ -25,6 +25,7 @@ import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
 import radio.rabble.android.data.Music
 import radio.rabble.android.data.Replay
+import radio.rabble.android.data.WeeklyShowUsage
 import radio.rabble.android.Reminders
 import androidx.compose.material.icons.filled.Album
 import androidx.compose.material.icons.filled.AutoAwesome
@@ -746,6 +747,7 @@ fun ShowScreen(app: RabbleApp, showId: String, sessionVersion: Int, onLogin: () 
                             room = room,
                             signedIn = signedIn,
                             isHost = isHostOfShow,
+                            weeklyShowUsage = me?.weeklyShowUsage,
                             reminded = reminded,
                             remindBusy = remindBusy,
                             onToggleRemind = ::toggleRemind,
@@ -936,6 +938,7 @@ private fun RoomPanel(
     room: RoomState,
     signedIn: Boolean,
     isHost: Boolean,
+    weeklyShowUsage: WeeklyShowUsage?,
     reminded: Boolean,
     remindBusy: Boolean,
     onToggleRemind: () -> Unit,
@@ -1121,6 +1124,9 @@ private fun RoomPanel(
                             color = RabbleColors.TextSecondary,
                             style = MaterialTheme.typography.bodySmall,
                         )
+                        if (room.join.role == "host") {
+                            weeklyShowUsage?.let { WeeklyShowUsageNotice(it) }
+                        }
                     }
                     room.notice?.let { Text(it, color = RabbleColors.TextSecondary, style = MaterialTheme.typography.bodySmall) }
                     if (room.join.role == "host") {

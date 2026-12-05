@@ -65,6 +65,7 @@ import radio.rabble.android.data.Diagnostics
 import radio.rabble.android.data.PublicHost
 import radio.rabble.android.data.RabbleApi
 import radio.rabble.android.data.Show
+import radio.rabble.android.data.WeeklyShowUsage
 
 @Composable
 fun Loading() {
@@ -394,4 +395,30 @@ fun isReduceMotionEnabled(): Boolean {
         onDispose { resolver.unregisterContentObserver(observer) }
     }
     return enabled
+}
+
+/**
+ * "N shows left this week" near the start-show action, or the web's
+ * at-the-limit message once there (issue #479/#517), shared by Home's
+ * "Go live" card and the Show screen's on-air control. Nothing renders for
+ * an unlimited plan ([WeeklyShowUsage.limit] null).
+ */
+@Composable
+fun WeeklyShowUsageNotice(usage: WeeklyShowUsage) {
+    val limit = usage.limit ?: return
+    Text(
+        if (usage.atLimit) {
+            buildString {
+                append(stringResource(R.string.weekly_show_limit_message, limit))
+                usage.resetsAt?.let {
+                    append(' ')
+                    append(stringResource(R.string.weekly_show_limit_next_slot, formatWhen(it)))
+                }
+            }
+        } else {
+            pluralStringResource(R.plurals.weekly_shows_left, usage.showsLeft ?: 0, usage.showsLeft ?: 0)
+        },
+        color = RabbleColors.TextSecondary,
+        style = MaterialTheme.typography.bodySmall,
+    )
 }

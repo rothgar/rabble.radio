@@ -181,6 +181,7 @@
 			);
 			fileSystemSynchronizedGroups = (
 				A10000000000000000000013 /* RabbleUITests */,
+				A20000000000000000000011 /* RabbleShared */,
 			);
 			name = RabbleUITests;
 			packageProductDependencies = (

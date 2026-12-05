@@ -548,6 +548,9 @@ private struct RoomPanel: View {
                  : room.onStage ? "Off air: only the stage can hear each other right now."
                  : "Off air: you'll hear audio as soon as the host goes on air.")
                 .font(RabbleFont.style(.caption)).foregroundStyle(RabbleColors.textSecondary)
+            if room.isHost {
+                WeeklyShowUsageNotice(usage: model.me?.weeklyShowUsage ?? WeeklyShowUsage())
+            }
         }
         if let notice = room.notice {
             Text(notice).font(RabbleFont.style(.caption)).foregroundStyle(RabbleColors.textSecondary)

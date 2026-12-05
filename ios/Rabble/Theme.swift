@@ -263,6 +263,35 @@ struct PaidTag: View {
     }
 }
 
+/// "N shows left this week" near the start-show action, or the web's
+/// at-the-limit message once there (issue #479/#518), shared by Home's "Go
+/// live" card and the Show screen's on-air control. Renders nothing for an
+/// unlimited plan (`WeeklyShowUsage.limit` nil).
+struct WeeklyShowUsageNotice: View {
+    let usage: WeeklyShowUsage
+
+    var body: some View {
+        if let limit = usage.limit {
+            Text(message(limit: limit))
+                .font(RabbleFont.style(.caption))
+                .foregroundStyle(RabbleColors.textSecondary)
+        }
+    }
+
+    private func message(limit: Int) -> String {
+        if usage.atLimit {
+            let limitMessage = String(localized: "You've aired \(limit) shows this week, the most your plan allows.")
+            guard let resetsAt = usage.resetsAt else { return limitMessage }
+            let nextSlot = String(localized: "Your next slot opens \(formatWhen(resetsAt)).")
+            return String(localized: "\(limitMessage) \(nextSlot)")
+        }
+        let left = usage.showsLeft ?? 0
+        return left == 1
+            ? String(localized: "\(left) show left this week.")
+            : String(localized: "\(left) shows left this week.")
+    }
+}
+
 /// Round avatar: the Bluesky picture when there is one, initials otherwise.
 struct Avatar: View {
     let name: String

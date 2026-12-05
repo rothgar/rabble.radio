@@ -358,13 +358,17 @@ struct Me: Decodable, Hashable {
     /// tier (src/lib/paid-features.ts). The create screen reads this before a
     /// show exists, where GET /api/spaces/[id]'s hostPaidFeatures is unavailable.
     var paidFeatures: Bool = false
+    /// The viewer's weekly show allowance (issue #479/#518), read before a
+    /// show exists since there's no mobile equivalent of /stations/new to
+    /// read it from otherwise.
+    var weeklyShowUsage: WeeklyShowUsage = WeeklyShowUsage()
 
     var label: String {
         if let displayName, !displayName.trimmingCharacters(in: .whitespaces).isEmpty { return displayName }
         return "@\(handle)"
     }
 
-    enum CodingKeys: String, CodingKey { case id, did, handle, displayName, avatarUrl, isAdmin, followingFeedUrl, episodes, hostEligibility, paidFeatures }
+    enum CodingKeys: String, CodingKey { case id, did, handle, displayName, avatarUrl, isAdmin, followingFeedUrl, episodes, hostEligibility, paidFeatures, weeklyShowUsage }
 
     init(from decoder: Decoder) throws {
         let c = try decoder.container(keyedBy: CodingKeys.self)
@@ -378,6 +382,7 @@ struct Me: Decodable, Hashable {
         episodes = c.opt(.episodes, [])
         hostEligibility = c.optional(.hostEligibility)
         paidFeatures = c.opt(.paidFeatures, false)
+        weeklyShowUsage = c.opt(.weeklyShowUsage, WeeklyShowUsage())
     }
 }
 

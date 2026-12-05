@@ -221,7 +221,8 @@ struct HomeView: View {
                      : "Sign in to host a show. Listening never needs an account.")
                     .font(RabbleFont.style(.caption))
                     .foregroundStyle(RabbleColors.textSecondary)
-                if me != nil {
+                if let me {
+                    WeeklyShowUsageNotice(usage: me.weeklyShowUsage)
                     Button {
                         nav.push(.createShow)
                     } label: {

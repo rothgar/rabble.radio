@@ -172,3 +172,52 @@ export interface ShowInviteEntry {
   did: string;
   handle: string | null;
 }
+
+/** One plan's display name, price and limits — GET /api/subscriptions/status's
+ *  `plans`, so the limits table lives only on the server (issue #483's iOS
+ *  Plans screen has no server-rendered page of its own, unlike /plans on
+ *  the web). Mirrors src/lib/plans.ts#PlanLimits plus the display name and
+ *  price those limits don't carry. */
+export interface PlanInfo {
+  displayName: string;
+  priceCents: number;
+  maxListeners: number | null;
+  maxStageSize: number | null;
+  maxShowMinutes: number | null;
+  maxShowsPerWeek: number | null;
+  maxListenSecondsPerWeek: number | null;
+  canRecord: boolean;
+  hasPodcastFeed: boolean;
+  /** The App Store Connect product id this plan's auto-renewable
+   *  subscription is configured as (src/lib/app-store.ts#appStoreProductIdForPlan);
+   *  null for Free, and for Plus/Pro until the owner sets it
+   *  (issue #483) — the iOS app needs the actual id to call StoreKit 2's
+   *  `Product.products(for:)`, so the server is this value's one source of
+   *  truth rather than a copy hardcoded into the app. */
+  appStoreProductId: string | null;
+}
+
+/** The signed-in viewer's resolved plan (src/lib/plans.ts#resolvePlan) plus,
+ *  for an active subscription, which store granted it — so a subscriber
+ *  from Stripe or Play sees where to manage it instead of a second
+ *  purchase (issue #483). Null `provider` for a gift or Free. */
+export interface CurrentSubscriptionInfo {
+  plan: 'free' | 'plus' | 'pro' | 'admin';
+  source: 'subscription' | 'gift' | 'free';
+  provider: string | null;
+}
+
+/** GET /api/subscriptions/status's body (issue #483): the Plus/Pro iOS
+ *  Plans screen's only source for plan limits and the viewer's current
+ *  plan — there is no server-rendered page on mobile to read them from the
+ *  way /plans does on the web. */
+export interface SubscriptionStatusResponse {
+  plans: { free: PlanInfo; plus: PlanInfo; pro: PlanInfo };
+  /** Null when signed out. */
+  current: CurrentSubscriptionInfo | null;
+  /** Whether the App Store product ids are configured yet
+   *  (src/lib/app-store.ts#appStoreProductsConfigured) — the Plans screen
+   *  hides Subscribe until true, like Stripe's subscriptionsEnabled on the
+   *  web. */
+  appStoreEnabled: boolean;
+}

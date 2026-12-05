@@ -237,14 +237,14 @@ describe('startShowSession', () => {
 });
 
 describe('discardShowSession', () => {
-  it('deletes the session row', async () => {
-    await discardShowSession('sess1');
+  it('deletes the session row and reports it happened', async () => {
+    await expect(discardShowSession('sess1')).resolves.toBe(true);
     expect(m.sessionDelete).toHaveBeenCalledWith({ where: { id: 'sess1' } });
   });
 
-  it('never throws when the database is down', async () => {
+  it('never throws when the database is down, and reports the delete did not happen (issue #607)', async () => {
     m.sessionDelete.mockRejectedValueOnce(new Error('db down'));
-    await expect(discardShowSession('sess1')).resolves.toBeUndefined();
+    await expect(discardShowSession('sess1')).resolves.toBe(false);
     expect(m.warn).toHaveBeenCalledWith('metrics.session.discard_failed', expect.anything());
   });
 });

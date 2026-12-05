@@ -58,7 +58,7 @@ const {
   mockGetOpenSession: vi.fn(),
   mockGetSpaceById: vi.fn(),
   mockStartShowSession: vi.fn(),
-  mockDiscardShowSession: vi.fn(async () => undefined),
+  mockDiscardShowSession: vi.fn(async () => true),
   mockWeeklyShowUsage: vi.fn(),
   mockClaimWeeklyShowSlot: vi.fn(),
   mockReleaseWeeklyShowSlot: vi.fn(async () => undefined),
@@ -225,7 +225,7 @@ beforeEach(() => {
   mockGetSpaceById.mockResolvedValue(makeSpace());
   mockStartShowSession.mockResolvedValue({ session: OPEN_SESSION, created: true });
   mockWeeklyShowUsage.mockResolvedValue({ limit: null, used: 0, resetsAt: null });
-  mockClaimWeeklyShowSlot.mockResolvedValue(true);
+  mockClaimWeeklyShowSlot.mockResolvedValue({ claimed: true, id: 'air-1' });
   // The transient D1 failure: every attempt to write the claim mark fails.
   mockSessionUpdate.mockRejectedValue(new Error('D1 transient: request timed out'));
 });
@@ -259,14 +259,27 @@ describe('POST /api/spaces/[id]/live with a failed claim-mark write (#603)', () 
     // The session the failed mark would have left behind as a phantom
     // orphan is torn down...
     expect(mockDiscardShowSession).toHaveBeenCalledWith('sess1');
-    // ...and the weekly slot already charged for it is handed back: the
+    // ...and the weekly slot already charged for it is handed back, by the
+    // id `claimWeeklyShowSlot` reported, not the `(hostDid, spaceId,
+    // startedAt)` triple (issue #607: that triple isn't unique, so deleting
+    // by it could also refund a different, still-airing show's claim): the
     // host must not be billed for a show that never aired.
-    expect(mockReleaseWeeklyShowSlot).toHaveBeenCalledWith(
-      'did:plc:host123',
-      'sp1',
-      expect.any(Date)
-    );
+    expect(mockReleaseWeeklyShowSlot).toHaveBeenCalledWith('air-1');
 
     expect(res.status).toBe(500);
+  });
+
+  it('does not release the slot when the discard fails (issue #607)', async () => {
+    // The session can't be confirmed gone, so it may still be open and
+    // unclaimed — releasing the slot behind it would let the next "start"
+    // reuse it for a show that's still charged for nothing.
+    mockDiscardShowSession.mockResolvedValue(false);
+    const { POST } = await import('@/app/api/spaces/[id]/live/route');
+    await POST(makeRequest({ action: 'start' }), {
+      params: Promise.resolve({ id: 'sp1' }),
+    });
+
+    expect(mockDiscardShowSession).toHaveBeenCalledWith('sess1');
+    expect(mockReleaseWeeklyShowSlot).not.toHaveBeenCalled();
   });
 });

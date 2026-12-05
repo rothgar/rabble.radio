@@ -202,15 +202,22 @@ export async function startShowSession(
  * never actually aired, so either would leave a phantom `ShowSession` with no
  * `ShowAiring` behind it, exactly the inconsistency this issue closes.
  *
- * A failed delete (issue #555) leaves the row behind unclaimed, which is
- * enough on its own: `startShowSession` never reuses an unclaimed session,
- * so it can't be replayed for a free show even though it's still open.
+ * Returns whether the delete actually happened. A failed delete (issue #555)
+ * leaves the row behind unclaimed, which is enough on its own:
+ * `startShowSession` never reuses an unclaimed session, so it can't be
+ * replayed for a free show even though it's still open — but a caller that
+ * also released something else on the session's behalf (issue #607: the
+ * weekly-show-limit route releasing the slot behind it) must not do so
+ * unless this reports the session is actually gone, since the session,
+ * still open and still charged, is the fail-closed state.
  */
-export async function discardShowSession(sessionId: string): Promise<void> {
+export async function discardShowSession(sessionId: string): Promise<boolean> {
   try {
     await prisma.showSession.delete({ where: { id: sessionId } });
+    return true;
   } catch (err) {
     swallow('metrics.session.discard_failed', { sessionId })(err);
+    return false;
   }
 }
 

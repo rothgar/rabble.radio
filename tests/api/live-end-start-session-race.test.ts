@@ -223,7 +223,7 @@ beforeEach(() => {
   });
   mockDeleteLiveStatus.mockResolvedValue({ ok: true });
   mockWeeklyShowUsage.mockResolvedValue({ limit: null, used: 0, resetsAt: null });
-  mockClaimWeeklyShowSlot.mockResolvedValue(true);
+  mockClaimWeeklyShowSlot.mockResolvedValue({ claimed: true, id: 'air-1' });
   mockFindActiveRecordingForSpace.mockResolvedValue(null);
 
   // Faithful model of the persisted state, shared by every mocked leaf.

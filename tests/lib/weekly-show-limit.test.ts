@@ -94,30 +94,32 @@ describe('atWeeklyShowLimit', () => {
 });
 
 describe('claimWeeklyShowSlot', () => {
-  it('claims straight through, with no count, for an unlimited plan', async () => {
+  it('claims straight through, with no count, for an unlimited plan, and returns the row id it wrote', async () => {
     mockShowLimitsFor.mockResolvedValueOnce({ maxShowsPerWeek: null });
-    const claimed = await claimWeeklyShowSlot('did:plc:a', 'sp1', NOW);
-    expect(claimed).toBe(true);
+    const claim = await claimWeeklyShowSlot('did:plc:a', 'sp1', NOW);
+    expect(claim.claimed).toBe(true);
     expect(mockCreate).toHaveBeenCalledWith({
-      data: { hostDid: 'did:plc:a', spaceId: 'sp1', startedAt: NOW },
+      data: { id: expect.any(String), hostDid: 'did:plc:a', spaceId: 'sp1', startedAt: NOW },
     });
     expect(mockExecuteRaw).not.toHaveBeenCalled();
+    expect(claim).toMatchObject({ id: mockCreate.mock.calls[0][0].data.id });
   });
 
-  it('claims a slot for a capped plan under the limit via one conditional insert', async () => {
+  it('claims a slot for a capped plan under the limit via one conditional insert, and returns the row id it wrote', async () => {
     mockShowLimitsFor.mockResolvedValueOnce({ maxShowsPerWeek: 3 });
     mockExecuteRaw.mockResolvedValueOnce(1);
-    const claimed = await claimWeeklyShowSlot('did:plc:a', 'sp1', NOW);
-    expect(claimed).toBe(true);
+    const claim = await claimWeeklyShowSlot('did:plc:a', 'sp1', NOW);
+    expect(claim.claimed).toBe(true);
     expect(mockCreate).not.toHaveBeenCalled();
     expect(mockExecuteRaw).toHaveBeenCalledTimes(1);
+    expect(claim).toMatchObject({ id: expect.any(String) });
   });
 
   it('refuses the claim when the conditional insert matches no row', async () => {
     mockShowLimitsFor.mockResolvedValueOnce({ maxShowsPerWeek: 3 });
     mockExecuteRaw.mockResolvedValueOnce(0);
-    const claimed = await claimWeeklyShowSlot('did:plc:a', 'sp1', NOW);
-    expect(claimed).toBe(false);
+    const claim = await claimWeeklyShowSlot('did:plc:a', 'sp1', NOW);
+    expect(claim).toEqual({ claimed: false });
   });
 
   it('admits exactly one of two concurrent claims for the last slot (issue #531)', async () => {
@@ -141,7 +143,7 @@ describe('claimWeeklyShowSlot', () => {
       claimWeeklyShowSlot('did:plc:a', 'sp1', NOW),
       claimWeeklyShowSlot('did:plc:a', 'sp2', NOW),
     ]);
-    expect([a, b].sort()).toEqual([false, true]);
+    expect([a.claimed, b.claimed].sort()).toEqual([false, true]);
     expect(sessionsInWindow).toBe(3);
   });
 
@@ -163,18 +165,39 @@ describe('claimWeeklyShowSlot', () => {
 });
 
 describe('releaseWeeklyShowSlot', () => {
-  it('deletes the ShowAiring row the matching claim wrote (issue #603)', async () => {
+  it('deletes the ShowAiring row by the id the matching claim wrote (issue #603, #607)', async () => {
     mockDeleteMany.mockResolvedValueOnce({ count: 1 });
-    await releaseWeeklyShowSlot('did:plc:a', 'sp1', NOW);
-    expect(mockDeleteMany).toHaveBeenCalledWith({
-      where: { hostDid: 'did:plc:a', spaceId: 'sp1', startedAt: NOW },
-    });
+    await releaseWeeklyShowSlot('air-1');
+    expect(mockDeleteMany).toHaveBeenCalledWith({ where: { id: 'air-1' } });
   });
 
   it('never throws when the database is down', async () => {
     mockDeleteMany.mockRejectedValueOnce(new Error('D1 transient failure'));
-    await expect(releaseWeeklyShowSlot('did:plc:a', 'sp1', NOW)).resolves.toBeUndefined();
+    await expect(releaseWeeklyShowSlot('air-1')).resolves.toBeUndefined();
     expect(mockWarn).toHaveBeenCalledWith('weekly_show_limit.release_failed', expect.anything());
+  });
+
+  it('releasing one claim leaves a sibling row with the same triple in place (issue #607)', async () => {
+    // Two concurrent claims in the same millisecond leave two rows with the
+    // same (hostDid, spaceId, startedAt) -- ShowAiring has no unique
+    // constraint on that triple (prisma/schema.prisma). Releasing one of the
+    // two claims by its own id must not delete the other show's row, or that
+    // show airs uncounted against the host's weekly allowance.
+    const rows = [
+      { id: 'air-1', hostDid: 'did:plc:a', spaceId: 'sp1', startedAt: NOW },
+      { id: 'air-2', hostDid: 'did:plc:a', spaceId: 'sp1', startedAt: NOW },
+    ];
+    mockDeleteMany.mockImplementationOnce(({ where }: { where: { id: string } }) => {
+      const before = rows.length;
+      for (let i = rows.length - 1; i >= 0; i--) {
+        if (rows[i].id === where.id) rows.splice(i, 1);
+      }
+      return Promise.resolve({ count: before - rows.length });
+    });
+    await releaseWeeklyShowSlot('air-1');
+    expect(rows, 'releasing one claim deleted the sibling row with the same triple').toEqual([
+      { id: 'air-2', hostDid: 'did:plc:a', spaceId: 'sp1', startedAt: NOW },
+    ]);
   });
 });
 

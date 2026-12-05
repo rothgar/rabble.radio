@@ -1985,9 +1985,14 @@ to edge.
   then read as an unclaimed orphan and killed within one cron sweep,
   cutting a paid, airing show short. `markSessionClaimed` now throws
   instead of swallowing, and its one caller fails the start on that throw:
-  discards the session, releases the weekly slot via
-  `releaseWeeklyShowSlot` (`src/lib/weekly-show-limit.ts`) so the host
-  isn't charged for a show that never aired, and lets the 500 stand. A
+  discards the session and, only once `discardShowSession` confirms it is
+  actually gone (issue #607: `discardShowSession` now reports whether its
+  delete happened), releases the weekly slot via `releaseWeeklyShowSlot`
+  (`src/lib/weekly-show-limit.ts`, by the claim's own row id, not the
+  non-unique `(hostDid, spaceId, startedAt)` triple) so the host isn't
+  charged for a show that never aired -- a discard that fails instead
+  leaves the slot charged, which fails closed rather than refund a slot
+  behind a session that might still be open. Either way the 500 stands. A
   session under a live Space is therefore always `claimed: true` now --
   check that invariant, not `markSessionClaimed`'s old "best-effort" doc,
   before treating a live-but-unclaimed session as reachable again.

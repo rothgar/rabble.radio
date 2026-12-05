@@ -185,7 +185,7 @@ beforeEach(() => {
   mockGetSpaceById.mockResolvedValue(null);
   mockDiscardShowSession.mockResolvedValue(undefined);
   mockWeeklyShowUsage.mockResolvedValue({ limit: null, used: 0, resetsAt: null });
-  mockClaimWeeklyShowSlot.mockResolvedValue(true);
+  mockClaimWeeklyShowSlot.mockResolvedValue({ claimed: true, id: 'air-1' });
   // A default so a rollback's second setSpaceLive call (issue #541: the
   // weekly-claim refusal, and the pre-existing atproto-failure refusal)
   // resolves instead of throwing when a test hasn't queued its own
@@ -477,7 +477,7 @@ describe('POST /api/spaces/[id]/live', () => {
       space: makeSpace({ isLive: false }),
       isHost: true,
     });
-    mockClaimWeeklyShowSlot.mockResolvedValueOnce(false);
+    mockClaimWeeklyShowSlot.mockResolvedValueOnce({ claimed: false });
     mockWeeklyShowUsage.mockResolvedValueOnce({
       limit: 3,
       used: 3,
@@ -542,7 +542,7 @@ describe('POST /api/spaces/[id]/live', () => {
       session: { id: 'sess-fresh', startedAt: new Date('2026-12-04T00:00:00Z') } as never,
       created: true,
     });
-    mockClaimWeeklyShowSlot.mockResolvedValueOnce(false);
+    mockClaimWeeklyShowSlot.mockResolvedValueOnce({ claimed: false });
     mockWeeklyShowUsage.mockResolvedValueOnce({
       limit: 1,
       used: 1,
@@ -587,7 +587,7 @@ describe('POST /api/spaces/[id]/live', () => {
       session: { id: 'sess-fresh', startedAt: new Date('2026-12-04T00:00:00Z') } as never,
       created: true,
     });
-    mockClaimWeeklyShowSlot.mockResolvedValueOnce(false);
+    mockClaimWeeklyShowSlot.mockResolvedValueOnce({ claimed: false });
     mockWeeklyShowUsage.mockResolvedValueOnce({
       limit: 1,
       used: 1,
@@ -702,7 +702,7 @@ describe('POST /api/spaces/[id]/live', () => {
         session: { id: 'sess-fresh', startedAt: new Date() } as never,
         created: true,
       });
-    mockClaimWeeklyShowSlot.mockResolvedValueOnce(true);
+    mockClaimWeeklyShowSlot.mockResolvedValueOnce({ claimed: true, id: 'air-1' });
     mockSetSpaceLive.mockResolvedValue(makeSpace({ isLive: true }));
     mockPublishLiveStatus.mockResolvedValueOnce({ ok: true, uri: 'at://x', record: {} });
 
@@ -741,7 +741,7 @@ describe('POST /api/spaces/[id]/live', () => {
       session: { id: 'sess-stale', startedAt: sessStaleStartedAt } as never,
       created: false,
     });
-    mockClaimWeeklyShowSlot.mockResolvedValueOnce(false);
+    mockClaimWeeklyShowSlot.mockResolvedValueOnce({ claimed: false });
     mockWeeklyShowUsage.mockResolvedValueOnce({
       limit: 1,
       used: 1,

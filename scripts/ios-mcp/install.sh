@@ -13,7 +13,7 @@ HOST="${IOS_MCP_HOST:-m1-ai}"
 MCP_PROXY_VERSION=1.6.0
 
 if [ "$(uname)" != Darwin ]; then
-  here="$(cd "$(dirname "$0")" && pwd)"
+  here="$(CDPATH= cd -- "$(dirname -- "$0")" && pwd)"
   ssh "$HOST" 'mkdir -p ~/rabble-mcp'
   scp -q "$here/install.sh" "$here/checkout-server.mjs" "$here/radio.rabble.ios-mcp.plist" "$HOST:rabble-mcp/"
   exec ssh "$HOST" 'bash ~/rabble-mcp/install.sh'

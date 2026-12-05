@@ -2045,3 +2045,18 @@ to edge.
   for its icon on an `Accent`-filled circle, which renders dark-teal on red
   in dark mode — caught in review before merge. Check which fill a token is
   paired with before reusing it on a different one.
+
+## scripts/ios-mcp/install.sh (CDPATH-induced `cd` output)
+
+- Never capture a `cd` command substitution without neutralising `CDPATH`:
+  with `CDPATH` set in the caller's environment, bash's `cd` prints the
+  directory it resolved through `CDPATH` as an extra line, so
+  `here="$(cd "$(dirname "$0")" && pwd)"` (issue #656) captured two lines
+  and every consumer of `$here` silently got a corrupted, two-line value
+  (here, `scp` read it as two bogus filenames). Write it as `here="$(CDPATH=
+  cd -- "$(dirname -- "$0")" && pwd)"` instead — the prefixed `CDPATH=`
+  assignment only affects that one builtin call, not the rest of the
+  script. A test that executes this script must also force the non-Darwin
+  branch (stub `uname` to print `Linux` on `$PATH`, the way
+  `tests/scripts/ios-mcp-install-cdpath.test.ts` does), or it silently runs
+  the Mac install body instead on a contributor's own Mac.

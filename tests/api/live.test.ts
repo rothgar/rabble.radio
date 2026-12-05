@@ -310,6 +310,24 @@ describe('POST /api/spaces/[id]/live', () => {
     );
   });
 
+  it("start: publishes the live status in the host's own stored locale (issue #500)", async () => {
+    mockGetCurrentUser.mockResolvedValueOnce({
+      did: 'did:plc:host123',
+      handle: 'alice.bsky.social',
+      locale: 'ja',
+    });
+    mockResolveSpaceForUser.mockResolvedValueOnce({
+      space: makeSpace({ isLive: false }),
+      isHost: true,
+    });
+    mockSetSpaceLive.mockResolvedValueOnce(makeSpace({ isLive: true }));
+    mockPublishLiveStatus.mockResolvedValueOnce({ ok: true, uri: 'at://x', record: {} });
+
+    const { POST } = await import('@/app/api/spaces/[id]/live/route');
+    await POST(makeRequest({ action: 'start' }), { params: Promise.resolve({ id: 'sp1' }) });
+    expect(mockPublishLiveStatus.mock.calls[0][0].locale).toBe('ja');
+  });
+
   it('start: backfills recordJoin for listeners already in the room from the pre-show hold (issue #480 security audit)', async () => {
     mockGetCurrentUser.mockResolvedValueOnce({
       did: 'did:plc:host123',

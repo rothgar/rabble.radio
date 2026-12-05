@@ -9,6 +9,7 @@
 // VAPID_PRIVATE_KEY (secret).
 
 import { buildPushPayload, type PushSubscription as WirePushSubscription } from '@block65/webcrypto-web-push';
+import { getTranslations } from 'next-intl/server';
 import { prisma } from '@/lib/db';
 import { logger } from '@/lib/logger';
 import { resetHostFollowNotifications } from '@/lib/host-follows';
@@ -16,6 +17,8 @@ import { resetShowFollowNotifications } from '@/lib/show-follows';
 import { getPresentIdentities } from '@/lib/follows';
 import { chunk, BIND_CHUNK_SIZE } from '@/lib/bind-limit';
 import { fcmConfigured, sendFcmMessage, type DevicePlatform } from '@/lib/fcm';
+import { DEFAULT_LOCALE, SUPPORTED_LOCALES, type Locale } from '@/lib/locale';
+import { getUserLocales } from '@/lib/users';
 
 export type PushPayload = {
   title: string;
@@ -295,6 +298,25 @@ export async function sendPushToUser(
   return results.filter(Boolean).length;
 }
 
+type OnAirText = Pick<PushPayload, 'title' | 'body'>;
+
+/**
+ * Builds one notification text per supported locale (issue #500) — every
+ * recipient's own stored locale (src/lib/users.ts#getUserLocales) picks
+ * which one they get, so this never does per-recipient translation work: at
+ * most `SUPPORTED_LOCALES.length` calls into next-intl regardless of how
+ * many people are in the fan-out.
+ */
+async function onAirTextByLocale(build: (t: Awaited<ReturnType<typeof getTranslations>>) => OnAirText) {
+  const entries = await Promise.all(
+    SUPPORTED_LOCALES.map(async (locale) => {
+      const t = await getTranslations({ locale, namespace: 'Push' });
+      return [locale, build(t)] as const;
+    })
+  );
+  return new Map<Locale, OnAirText>(entries);
+}
+
 /**
  * A show went on air: push to everyone with a reminder on it and mark those
  * reminders notified so the polling clients don't repeat the alert.
@@ -313,14 +335,21 @@ export async function pushRemindersOnAir(
     });
     if (reminders.length === 0) return { users: 0, delivered: 0 };
     const hostName = space.host.displayName?.trim() || `@${space.host.handle}`;
-    const payload: PushPayload = {
-      title: `${space.title} is on air`,
-      body: `${hostName} just went live on Rabble Radio.`,
-      url: `${origin}/show/${encodeURIComponent(space.id)}`,
-      showId: space.id,
-      tag: `rabble-${space.id}`,
-    };
-    const counts = await Promise.all(reminders.map((r) => sendPushToUser(r.did, payload, env, fetchImpl)));
+    const url = `${origin}/show/${encodeURIComponent(space.id)}`;
+    const tag = `rabble-${space.id}`;
+    const [locales, textByLocale] = await Promise.all([
+      getUserLocales(reminders.map((r) => r.did)),
+      onAirTextByLocale((t) => ({
+        title: t('showOnAirTitle', { title: space.title }),
+        body: t('hostLiveBody', { hostName }),
+      })),
+    ]);
+    const counts = await Promise.all(
+      reminders.map((r) => {
+        const text = textByLocale.get(locales.get(r.did) ?? DEFAULT_LOCALE)!;
+        return sendPushToUser(r.did, { ...text, url, showId: space.id, tag }, env, fetchImpl);
+      })
+    );
     const notified = reminders.filter((_, i) => counts[i] > 0).map((r) => r.did);
     if (notified.length > 0) {
       // Chunked under D1's 98-bind-parameter limit (BIND_CHUNK_SIZE):
@@ -387,14 +416,21 @@ export async function pushHostFollowersOnAir(
     const follows = allFollows.filter((f) => !present.has(f.did));
     if (follows.length === 0) return { users: 0, delivered: 0 };
     const hostName = space.host.displayName?.trim() || `@${space.host.handle}`;
-    const payload: PushPayload = {
-      title: `${hostName} is on air`,
-      body: `${space.title} just went live on Rabble Radio.`,
-      url: `${origin}/show/${encodeURIComponent(space.id)}`,
-      showId: space.id,
-      tag: `rabble-host-${space.host.did}`,
-    };
-    const counts = await Promise.all(follows.map((f) => sendPushToUser(f.did, payload, env, fetchImpl)));
+    const url = `${origin}/show/${encodeURIComponent(space.id)}`;
+    const tag = `rabble-host-${space.host.did}`;
+    const [locales, textByLocale] = await Promise.all([
+      getUserLocales(follows.map((f) => f.did)),
+      onAirTextByLocale((t) => ({
+        title: t('hostOnAirTitle', { hostName }),
+        body: t('showLiveBody', { title: space.title }),
+      })),
+    ]);
+    const counts = await Promise.all(
+      follows.map((f) => {
+        const text = textByLocale.get(locales.get(f.did) ?? DEFAULT_LOCALE)!;
+        return sendPushToUser(f.did, { ...text, url, showId: space.id, tag }, env, fetchImpl);
+      })
+    );
     const notified = follows.filter((_, i) => counts[i] > 0).map((f) => f.did);
     if (notified.length > 0) {
       // Chunked under D1's 98-bind-parameter limit — see pushRemindersOnAir.
@@ -517,14 +553,21 @@ export async function pushShowFollowersOnAir(
     const follows = allFollows.filter((f) => !present.has(f.did));
     if (follows.length === 0) return { users: 0, delivered: 0 };
     const hostName = space.host.displayName?.trim() || `@${space.host.handle}`;
-    const payload: PushPayload = {
-      title: `${space.title} is on air`,
-      body: `${hostName} just went live on Rabble Radio.`,
-      url: `${origin}/show/${encodeURIComponent(space.id)}`,
-      showId: space.id,
-      tag: `rabble-show-${space.id}`,
-    };
-    const counts = await Promise.all(follows.map((f) => sendPushToUser(f.did, payload, env, fetchImpl)));
+    const url = `${origin}/show/${encodeURIComponent(space.id)}`;
+    const tag = `rabble-show-${space.id}`;
+    const [locales, textByLocale] = await Promise.all([
+      getUserLocales(follows.map((f) => f.did)),
+      onAirTextByLocale((t) => ({
+        title: t('showOnAirTitle', { title: space.title }),
+        body: t('hostLiveBody', { hostName }),
+      })),
+    ]);
+    const counts = await Promise.all(
+      follows.map((f) => {
+        const text = textByLocale.get(locales.get(f.did) ?? DEFAULT_LOCALE)!;
+        return sendPushToUser(f.did, { ...text, url, showId: space.id, tag }, env, fetchImpl);
+      })
+    );
     const notified = follows.filter((_, i) => counts[i] > 0).map((f) => f.did);
     if (notified.length > 0) {
       // Chunked under D1's 98-bind-parameter limit — see pushRemindersOnAir.

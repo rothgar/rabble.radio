@@ -12,6 +12,7 @@ const m = vi.hoisted(() => ({
   saveDeviceToken: vi.fn(),
   removeDeviceToken: vi.fn(),
   countDeviceTokens: vi.fn(),
+  setUserLocale: vi.fn(),
 }));
 
 vi.mock('@/lib/session', () => ({ getCurrentUser: m.getCurrentUser }));
@@ -28,6 +29,7 @@ vi.mock('@/lib/push', async () => {
     countDeviceTokens: m.countDeviceTokens,
   };
 });
+vi.mock('@/lib/users', () => ({ setUserLocale: m.setUserLocale }));
 vi.mock('@/lib/db', () => ({ prisma: {} }));
 
 import { GET as vapidGet } from '@/app/api/push/vapid/route';
@@ -44,10 +46,12 @@ function req(method: string, body?: unknown): NextRequest {
   });
 }
 
-function deviceReq(method: string, body?: unknown): NextRequest {
+function deviceReq(method: string, body?: unknown, extraHeaders?: Record<string, string>): NextRequest {
   return new NextRequest('http://localhost/api/push/device', {
     method,
-    ...(body !== undefined ? { body: JSON.stringify(body), headers: { 'content-type': 'application/json' } } : {}),
+    ...(body !== undefined
+      ? { body: JSON.stringify(body), headers: { 'content-type': 'application/json', ...extraHeaders } }
+      : {}),
   });
 }
 
@@ -59,6 +63,7 @@ beforeEach(() => {
   m.saveSubscription.mockResolvedValue({ id: 's1' });
   m.countDeviceTokens.mockResolvedValue(1);
   m.saveDeviceToken.mockResolvedValue({ id: 'd1' });
+  m.setUserLocale.mockResolvedValue(undefined);
 });
 
 describe('GET /api/push/vapid', () => {
@@ -127,5 +132,26 @@ describe('/api/push/device', () => {
     m.removeDeviceToken.mockResolvedValue(1);
     expect(await (await deviceDelete(deviceReq('DELETE', { token: 't' }))).json()).toEqual({ removed: 1 });
     expect(m.removeDeviceToken).toHaveBeenCalledWith(USER.did, 't');
+  });
+
+  describe('locale (issue #500)', () => {
+    it('stores an explicit locale field over Accept-Language', async () => {
+      await devicePost(
+        deviceReq('POST', { token: 't', platform: 'android', locale: 'ja' }, { 'accept-language': 'en' })
+      );
+      expect(m.setUserLocale).toHaveBeenCalledWith(USER.did, 'ja');
+    });
+
+    it("falls back to the app's Accept-Language with no explicit locale", async () => {
+      await devicePost(deviceReq('POST', { token: 't', platform: 'android' }, { 'accept-language': 'ja,en;q=0.5' }));
+      expect(m.setUserLocale).toHaveBeenCalledWith(USER.did, 'ja');
+    });
+
+    it('ignores an unsupported explicit locale and an unrecognizable Accept-Language', async () => {
+      await devicePost(
+        deviceReq('POST', { token: 't', platform: 'android', locale: 'fr' }, { 'accept-language': 'fr' })
+      );
+      expect(m.setUserLocale).not.toHaveBeenCalled();
+    });
   });
 });

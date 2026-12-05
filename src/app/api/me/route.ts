@@ -16,7 +16,7 @@
 // whether scheduling and restricted audiences unlock, before any show
 // exists to carry GET /api/spaces/[id]'s host-only `hostPaidFeatures`.
 
-import { NextResponse } from 'next/server';
+import { NextResponse, type NextRequest } from 'next/server';
 import { prisma } from '@/lib/db';
 import { getSession, renewSessionIfStale } from '@/lib/session';
 import { isAdmin } from '@/lib/admin';
@@ -27,12 +27,14 @@ import { toPublicReplay } from '@/lib/space-extras';
 import { defaultPublicOrigin } from '@/lib/spaces';
 import { checkHostEligibility, MIN_FOLLOWERS, MIN_FOLLOWS } from '@/lib/host-eligibility';
 import { canUsePaidFeatures } from '@/lib/paid-features';
+import { negotiateLocale } from '@/lib/locale';
+import { setUserLocale } from '@/lib/users';
 import type { FollowingFeedEpisode, MeResponse } from '@/types';
 
 export const dynamic = 'force-dynamic';
 export const runtime = 'nodejs';
 
-export async function GET(): Promise<NextResponse<MeResponse | { error: string }>> {
+export async function GET(request: NextRequest): Promise<NextResponse<MeResponse | { error: string }>> {
   const session = await getSession();
   const did = session.bluesky?.did;
   if (!did) {
@@ -49,6 +51,17 @@ export async function GET(): Promise<NextResponse<MeResponse | { error: string }
   // Rolling session: an active user is never signed out mid-use (and the QA
   // account's stored cookie renews itself through this call).
   await renewSessionIfStale();
+
+  // The Android/iOS apps' own, frequently-polled way of keeping their
+  // stored locale (issue #500) current: every call carries the device's
+  // current Accept-Language, so a person's language change on their phone
+  // reaches us even with no explicit "set my locale" call. Best-effort and
+  // never blocks the response; a header this doesn't recognize leaves the
+  // stored value (the web switcher's, or an earlier one) alone.
+  const negotiated = negotiateLocale(request.headers.get('accept-language'));
+  if (negotiated && negotiated !== user.locale) {
+    await setUserLocale(did, negotiated).catch(() => undefined);
+  }
 
   const [followingFeedToken, hostDids, eligibility, paidFeatures] = await Promise.all([
     getOrCreateFollowingFeedToken(did),

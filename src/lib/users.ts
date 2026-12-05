@@ -7,6 +7,8 @@
 
 import { prisma } from '@/lib/db';
 import { resolveDidMigrationTarget } from '@/lib/atproto-runtime';
+import { chunk, BIND_CHUNK_SIZE } from '@/lib/bind-limit';
+import { DEFAULT_LOCALE, isLocale, type Locale } from '@/lib/locale';
 
 export interface UserSummary {
   did: string;
@@ -68,6 +70,38 @@ export async function getUsersByDid(
     displayName: row.displayName ?? null,
     avatarUrl: row.avatarUrl ?? null,
   }));
+}
+
+/**
+ * Set the preferred locale for server-written text (push, Bluesky live
+ * status; issue #500) this DID gets addressed in. Never cleared, only
+ * overwritten — the last value set is the one used.
+ */
+export async function setUserLocale(did: string, locale: Locale): Promise<void> {
+  await prisma.user.update({ where: { did }, data: { locale } });
+}
+
+/**
+ * Bulk variant: every DID's stored locale, defaulting to
+ * {@link DEFAULT_LOCALE} for a DID with no `User` row or an unsupported
+ * stored value. Chunked under D1's bind-parameter limit, unlike
+ * `getUsersByDid`, which is not — this is called with fan-out lists
+ * (host/show followers) that can cross it (issue #334).
+ */
+export async function getUserLocales(dids: string[]): Promise<Map<string, Locale>> {
+  const result = new Map<string, Locale>();
+  const unique = Array.from(new Set(dids.filter((d) => typeof d === 'string' && d.length > 0)));
+  if (unique.length === 0) return result;
+  for (const batch of chunk(unique, BIND_CHUNK_SIZE)) {
+    const rows = await prisma.user.findMany({
+      where: { did: { in: batch } },
+      select: { did: true, locale: true },
+    });
+    for (const row of rows) {
+      result.set(row.did, isLocale(row.locale) ? row.locale : DEFAULT_LOCALE);
+    }
+  }
+  return result;
 }
 
 /**

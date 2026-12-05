@@ -254,7 +254,11 @@
     "statSignedInListeners": "サインイン済みリスナー数",
     "statPeakConcurrentListeners": "同時リスナー数ピーク",
     "statReactions": "リアクション",
-    "statLikes": "いいね"
+    "statLikes": "いいね",
+    "localeHeading": "言語",
+    "localeColumn": "言語",
+    "localeUsersColumn": "ユーザー数",
+    "localeHoursColumn": "視聴時間"
   },
   "ShowPage": {
     "onAir": "配信中",
@@ -804,5 +808,14 @@
   },
   "PaidTag": {
     "label": "有料"
+  },
+  "Push": {
+    "showOnAirTitle": "{title}が配信中です",
+    "hostLiveBody": "{hostName}がRabble Radioで配信を始めました。",
+    "hostOnAirTitle": "{hostName}が配信中です",
+    "showLiveBody": "{title}がRabble Radioで配信を始めました。"
+  },
+  "LiveStatus": {
+    "description": "Rabble Radioで配信中"
   }
 }

@@ -8,11 +8,13 @@
 
 import { NextResponse } from 'next/server';
 import { getCurrentUser } from '@/lib/session';
+import type { Locale } from '@/lib/locale';
 
 export interface CurrentUser {
   did: string;
   handle: string;
   displayName: string | null;
+  locale: Locale;
 }
 
 /** Build the `{ error, message? }` envelope (merging in any extra fields) used across routes. */

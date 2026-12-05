@@ -510,6 +510,39 @@ export async function getUserStatsForAdmin(now: Date = new Date()): Promise<Map<
   );
 }
 
+export interface LocaleStatsRow {
+  locale: string;
+  users: number;
+  hoursListened: number;
+}
+
+/**
+ * How many users have each stored locale (`User.locale`, src/lib/locale.ts)
+ * and their all-time listening hours (issue #500: judging whether the
+ * Japanese trial works). Takes `getUserStatsForAdmin`'s per-user totals as
+ * an input rather than recomputing them — the admin page already runs that
+ * query once for its own user table, and it's the heaviest one on the page.
+ */
+export async function getLocaleStats(
+  statsByDid: Map<string, AdminUserStatsRow>
+): Promise<LocaleStatsRow[]> {
+  const users = await prisma.user.findMany({ select: { did: true, locale: true } });
+  const byLocale = new Map<string, { users: number; hours: number }>();
+  for (const u of users) {
+    const entry = byLocale.get(u.locale) ?? { users: 0, hours: 0 };
+    entry.users += 1;
+    entry.hours += statsByDid.get(u.did)?.hoursListened ?? 0;
+    byLocale.set(u.locale, entry);
+  }
+  return Array.from(byLocale.entries())
+    .map(([locale, { users: userCount, hours }]) => ({
+      locale,
+      users: userCount,
+      hoursListened: Math.round(hours * 10) / 10,
+    }))
+    .sort((a, b) => b.users - a.users);
+}
+
 export interface AdminUserRow {
   did: string;
   handle: string;

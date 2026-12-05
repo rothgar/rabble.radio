@@ -67,6 +67,15 @@ model User {
   /// Checkout session and the Customer Portal, so upgrading or managing
   /// billing never creates a second Stripe customer for the same person.
   stripeCustomerId String? @unique
+  /// Preferred locale for server-written text sent outside a page — push
+  /// notifications and the Bluesky live status (issue #500), one of
+  /// src/lib/locale.ts's `SUPPORTED_LOCALES`. Set from the web language
+  /// switcher (POST /api/me/locale) and from the apps' Accept-Language
+  /// header (POST /api/push/device, GET /api/me); never cleared, only
+  /// overwritten, so it always holds the last language seen for this
+  /// person. Unrelated to `NEXT_LOCALE`, the cookie that drives the web
+  /// app's own rendering for the browser making the current request.
+  locale      String   @default("en")
   createdAt   DateTime @default(now())
   updatedAt   DateTime @updatedAt
 

@@ -53,6 +53,7 @@ import {
   clearGiftPlan,
   getHostingLeaderboard,
   getListeningLeaderboard,
+  getLocaleStats,
   clearShowLimits,
   getPlatformActivity,
   getPlatformOverview,
@@ -602,6 +603,36 @@ describe('hosting and listening leaderboards and stats (issue #477)', () => {
         lastActiveAt: null,
       });
       expect(stats.has('did:plc:ghost')).toBe(false);
+    });
+  });
+
+  describe('getLocaleStats', () => {
+    it("groups users by stored locale with each group's total listening hours (issue #500), from a precomputed stats map", async () => {
+      mockFindMany.mockResolvedValueOnce([
+        { did: 'did:plc:a', locale: 'en' },
+        { did: 'did:plc:b', locale: 'ja' },
+        { did: 'did:plc:c', locale: 'ja' },
+      ]);
+      const statsByDid = new Map([
+        ['did:plc:a', { hoursHosted: 0, hoursGuested: 0, hoursListened: 1, showsHosted: 0, lastActiveAt: null }],
+        ['did:plc:b', { hoursHosted: 0, hoursGuested: 0, hoursListened: 2, showsHosted: 0, lastActiveAt: null }],
+        // did:plc:c never appears in the aggregate — no participation rows.
+      ]);
+
+      const stats = await getLocaleStats(statsByDid);
+
+      expect(stats).toEqual([
+        { locale: 'ja', users: 2, hoursListened: 2 },
+        { locale: 'en', users: 1, hoursListened: 1 },
+      ]);
+      // getLocaleStats takes the per-user totals as an input: it must not
+      // run its own copy of getUserStatsForAdmin's raw-SQL aggregate.
+      expect(mockQueryRaw).not.toHaveBeenCalled();
+    });
+
+    it('reports a zero-user, zero-hour locale as absent, not a bogus row', async () => {
+      mockFindMany.mockResolvedValueOnce([]);
+      expect(await getLocaleStats(new Map())).toEqual([]);
     });
   });
 });

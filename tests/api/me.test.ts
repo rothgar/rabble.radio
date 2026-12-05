@@ -12,6 +12,7 @@ const m = vi.hoisted(() => ({
   toPublicReplay: vi.fn(),
   checkHostEligibility: vi.fn(),
   canUsePaidFeatures: vi.fn(),
+  setUserLocale: vi.fn(),
 }));
 
 vi.mock('@/lib/session', () => ({ getSession: m.getSession, renewSessionIfStale: m.renewSessionIfStale }));
@@ -27,8 +28,16 @@ vi.mock('@/lib/host-eligibility', () => ({
   MIN_FOLLOWS: 20,
 }));
 vi.mock('@/lib/paid-features', () => ({ canUsePaidFeatures: m.canUsePaidFeatures }));
+vi.mock('@/lib/users', () => ({ setUserLocale: m.setUserLocale }));
 
+import type { NextRequest } from 'next/server';
 import { GET } from '@/app/api/me/route';
+
+function req(acceptLanguage?: string): NextRequest {
+  const headers = new Headers();
+  if (acceptLanguage) headers.set('accept-language', acceptLanguage);
+  return { headers } as unknown as NextRequest;
+}
 
 const row = {
   id: 'u1',
@@ -37,6 +46,7 @@ const row = {
   displayName: 'Admin',
   avatarUrl: null,
   bannedAt: null,
+  locale: 'en',
 };
 
 beforeEach(() => {
@@ -48,6 +58,7 @@ beforeEach(() => {
   m.getPublishedEpisodesForFollowedHosts.mockResolvedValue([]);
   m.canUsePaidFeatures.mockResolvedValue(false);
   m.checkHostEligibility.mockResolvedValue({ eligible: true, followers: 500, follows: 500 });
+  m.setUserLocale.mockResolvedValue(undefined);
   process.env.ADMIN_DIDS = 'did:plc:admin';
 });
 
@@ -57,23 +68,23 @@ afterEach(() => {
 
 describe('GET /api/me', () => {
   it('renews the session of a signed-in, unbanned user', async () => {
-    const res = await GET();
+    const res = await GET(req());
     expect(res.status).toBe(200);
     expect(m.renewSessionIfStale).toHaveBeenCalledTimes(1);
   });
 
   it('never renews a signed-out, unknown or banned session', async () => {
     m.getSession.mockResolvedValueOnce({});
-    expect((await GET()).status).toBe(401);
+    expect((await GET(req())).status).toBe(401);
     m.findUnique.mockResolvedValueOnce(null);
-    expect((await GET()).status).toBe(404);
+    expect((await GET(req())).status).toBe(404);
     m.findUnique.mockResolvedValueOnce({ ...row, bannedAt: new Date('2026-11-18T00:00:00Z') });
-    expect((await GET()).status).toBe(401);
+    expect((await GET(req())).status).toBe(401);
     expect(m.renewSessionIfStale).not.toHaveBeenCalled();
   });
 
   it('tells an admin that they are one', async () => {
-    const res = await GET();
+    const res = await GET(req());
     expect(res.status).toBe(200);
     await expect(res.json()).resolves.toMatchObject({
       did: 'did:plc:admin',
@@ -84,13 +95,13 @@ describe('GET /api/me', () => {
   it('says everyone else is not an admin', async () => {
     m.getSession.mockResolvedValue({ bluesky: { did: 'did:plc:guest' } });
     m.findUnique.mockResolvedValue({ ...row, did: 'did:plc:guest', handle: 'guest.test' });
-    const res = await GET();
+    const res = await GET(req());
     expect(res.status).toBe(200);
     await expect(res.json()).resolves.toMatchObject({ isAdmin: false });
   });
 
   it('carries the listener\'s following-feed URL', async () => {
-    const res = await GET();
+    const res = await GET(req());
     expect(res.status).toBe(200);
     await expect(res.json()).resolves.toMatchObject({
       followingFeedUrl: 'https://rabble.test/podcast/following/tok123/feed.xml',
@@ -106,7 +117,7 @@ describe('GET /api/me', () => {
       { recording, space: { id: 'space1', title: 'The Daily Show', description: null, tags: [] } },
     ]);
     m.toPublicReplay.mockReturnValue(replay);
-    const res = await GET();
+    const res = await GET(req());
     expect(res.status).toBe(200);
     await expect(res.json()).resolves.toMatchObject({
       episodes: [{ replay, showId: 'space1', showTitle: 'The Daily Show' }],
@@ -117,7 +128,7 @@ describe('GET /api/me', () => {
 
   it('carries host eligibility (issue #475)', async () => {
     m.checkHostEligibility.mockResolvedValueOnce({ eligible: false, followers: 42, follows: 18 });
-    const res = await GET();
+    const res = await GET(req());
     expect(res.status).toBe(200);
     await expect(res.json()).resolves.toMatchObject({
       hostEligibility: { eligible: false, followers: 42, follows: 18, minFollowers: 100, minFollows: 20 },
@@ -130,7 +141,7 @@ describe('GET /api/me', () => {
 
   it('carries paidFeatures for the mobile create screen', async () => {
     m.canUsePaidFeatures.mockResolvedValueOnce(true);
-    const res = await GET();
+    const res = await GET(req());
     expect(res.status).toBe(200);
     await expect(res.json()).resolves.toMatchObject({ paidFeatures: true });
     expect(m.canUsePaidFeatures).toHaveBeenCalledWith(expect.objectContaining({ did: 'did:plc:admin' }));
@@ -138,8 +149,28 @@ describe('GET /api/me', () => {
 
   it('shows the free, locked UI when the paid-features lookup fails', async () => {
     m.canUsePaidFeatures.mockRejectedValueOnce(new Error('db down'));
-    const res = await GET();
+    const res = await GET(req());
     expect(res.status).toBe(200);
     await expect(res.json()).resolves.toMatchObject({ paidFeatures: false });
+  });
+
+  describe('locale (issue #500)', () => {
+    it("updates the stored locale from the app's Accept-Language when it differs", async () => {
+      const res = await GET(req('ja,en;q=0.5'));
+      expect(res.status).toBe(200);
+      expect(m.setUserLocale).toHaveBeenCalledWith('did:plc:admin', 'ja');
+    });
+
+    it('leaves the stored locale alone when Accept-Language already matches it', async () => {
+      const res = await GET(req('en-US'));
+      expect(res.status).toBe(200);
+      expect(m.setUserLocale).not.toHaveBeenCalled();
+    });
+
+    it('leaves the stored locale alone with no recognizable Accept-Language', async () => {
+      const res = await GET(req('fr'));
+      expect(res.status).toBe(200);
+      expect(m.setUserLocale).not.toHaveBeenCalled();
+    });
   });
 });

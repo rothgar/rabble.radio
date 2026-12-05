@@ -324,6 +324,7 @@ export async function POST(
             spaceUrl,
             title: space.title,
             thumb,
+            locale: user.locale,
           });
       if (!result.ok) {
         // Roll back the flag if ATProto publish failed so the UI does not

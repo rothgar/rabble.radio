@@ -50,20 +50,33 @@ describe('getCurrentUser', () => {
 
   it('returns the session user when not banned', async () => {
     cookieJar.set('bs_spaces_session', JSON.stringify({ bluesky: { did: 'did:plc:a', handle: 'alice.test' } }));
-    mockFindUnique.mockResolvedValueOnce({ bannedAt: null, displayName: null });
+    mockFindUnique.mockResolvedValueOnce({ bannedAt: null, displayName: null, locale: 'en' });
     const { getCurrentUser } = await import('@/lib/session');
-    expect(await getCurrentUser()).toEqual({ did: 'did:plc:a', handle: 'alice.test', displayName: null });
+    expect(await getCurrentUser()).toEqual({
+      did: 'did:plc:a',
+      handle: 'alice.test',
+      displayName: null,
+      locale: 'en',
+    });
   });
 
   it('includes the display name when the user row has one', async () => {
     cookieJar.set('bs_spaces_session', JSON.stringify({ bluesky: { did: 'did:plc:a', handle: 'alice.test' } }));
-    mockFindUnique.mockResolvedValueOnce({ bannedAt: null, displayName: 'Alice Example' });
+    mockFindUnique.mockResolvedValueOnce({ bannedAt: null, displayName: 'Alice Example', locale: 'ja' });
     const { getCurrentUser } = await import('@/lib/session');
     expect(await getCurrentUser()).toEqual({
       did: 'did:plc:a',
       handle: 'alice.test',
       displayName: 'Alice Example',
+      locale: 'ja',
     });
+  });
+
+  it('falls back to the default locale when the row has none or an unsupported value', async () => {
+    cookieJar.set('bs_spaces_session', JSON.stringify({ bluesky: { did: 'did:plc:a', handle: 'alice.test' } }));
+    mockFindUnique.mockResolvedValueOnce({ bannedAt: null, displayName: null, locale: 'fr' });
+    const { getCurrentUser } = await import('@/lib/session');
+    expect((await getCurrentUser())?.locale).toBe('en');
   });
 
   it('returns null for a banned did even with a valid session cookie', async () => {

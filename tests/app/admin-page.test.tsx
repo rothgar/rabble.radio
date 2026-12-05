@@ -12,6 +12,7 @@ const {
   mockGetListeningLeaderboard,
   mockGetPlatformStatsTotals,
   mockGetUserStatsForAdmin,
+  mockGetLocaleStats,
   mockIsAdmin,
   mockIsFeedbackAdmin,
   mockIsReportAdmin,
@@ -25,6 +26,7 @@ const {
   mockGetListeningLeaderboard: vi.fn(),
   mockGetPlatformStatsTotals: vi.fn(),
   mockGetUserStatsForAdmin: vi.fn(),
+  mockGetLocaleStats: vi.fn(),
   mockIsAdmin: vi.fn(),
   mockIsFeedbackAdmin: vi.fn(),
   mockIsReportAdmin: vi.fn(),
@@ -42,6 +44,7 @@ vi.mock('@/lib/admin', () => ({
   getListeningLeaderboard: mockGetListeningLeaderboard,
   getPlatformStatsTotals: mockGetPlatformStatsTotals,
   getUserStatsForAdmin: mockGetUserStatsForAdmin,
+  getLocaleStats: mockGetLocaleStats,
   isAdmin: mockIsAdmin,
   STATS_WINDOWS: ['7d', '30d', 'all'],
 }));
@@ -98,6 +101,7 @@ beforeEach(() => {
     hasParticipationData: false,
   });
   mockGetUserStatsForAdmin.mockResolvedValue(new Map());
+  mockGetLocaleStats.mockResolvedValue([]);
 });
 
 describe('/admin', () => {
@@ -128,6 +132,19 @@ describe('/admin', () => {
     expect(screen.getByTestId('admin-stat-signed-in-listeners').textContent).toContain('8');
     const table = screen.getByTestId('admin-activity-weekly');
     expect(table.textContent).toContain('2026-09-01');
+  });
+
+  it('renders per-locale user counts and listening hours (issue #500)', async () => {
+    mockIsAdmin.mockReturnValue(true);
+    mockListUsersForAdmin.mockResolvedValue([]);
+    mockGetLocaleStats.mockResolvedValue([
+      { locale: 'en', users: 8, hoursListened: 12.5 },
+      { locale: 'ja', users: 3, hoursListened: 4 },
+    ]);
+    render(await AdminPage());
+    const table = screen.getByTestId('admin-locale-stats');
+    expect(within(table).getByTestId('admin-locale-stats-row-en').textContent).toContain('8');
+    expect(within(table).getByTestId('admin-locale-stats-row-ja').textContent).toContain('3');
   });
 
   it('renders users with their ban state, stats and actions', async () => {

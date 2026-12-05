@@ -3,6 +3,7 @@ import { expect, vi } from 'vitest';
 import { toHaveNoViolations } from 'jest-axe';
 import { createTranslator } from 'use-intl/core';
 import en from '../messages/en.json';
+import ja from '../messages/ja.json';
 
 expect.extend(toHaveNoViolations);
 
@@ -86,12 +87,54 @@ vi.mock('next-intl', () => {
 // the same per-namespace translator cache as the 'next-intl' mock via a
 // dynamic import, so a namespace built through either path is the same
 // `Translator` instance.
+//
+// `getTranslations({ locale, namespace })` (issue #500: server-written text
+// addressed to one person's own stored locale, not the request's) is a
+// second overload real next-intl supports alongside the plain-namespace
+// one above — a caller passing an explicit locale gets that locale's real
+// messages (messages/en.json or messages/ja.json), not the component
+// mock's English-only cache.
 vi.mock('next-intl/server', async () => {
   const nextIntl = (await import('next-intl')) as unknown as {
     __translatorFor: (namespace?: string) => unknown;
   };
+  // Same loose cast as the 'next-intl' mock above, for the same reason: a
+  // caller here can name any namespace/locale pair at runtime.
+  const createAnyTranslator = createTranslator as unknown as (config: {
+    locale: string;
+    namespace?: string;
+    messages: unknown;
+    onError: (error: unknown) => void;
+    getMessageFallback: (info: { namespace?: string; key: string }) => string;
+  }) => unknown;
+  const messagesByLocale: Record<string, unknown> = { en, ja };
+  const explicitLocaleCache = new Map<string, unknown>();
+  const translatorForLocale = (locale: string, namespace?: string): unknown => {
+    const cacheKey = `${locale}:${namespace ?? ''}`;
+    let t = explicitLocaleCache.get(cacheKey);
+    if (!t) {
+      t = createAnyTranslator({
+        locale,
+        namespace,
+        messages: messagesByLocale[locale] ?? en,
+        onError: (error: unknown) => {
+          throw error;
+        },
+        getMessageFallback: ({ namespace: ns, key }) => {
+          throw new Error(`next-intl mock: no message for "${ns ? `${ns}.${key}` : key}" in "${locale}"`);
+        },
+      });
+      explicitLocaleCache.set(cacheKey, t);
+    }
+    return t;
+  };
   return {
-    getTranslations: async (namespace?: string) => nextIntl.__translatorFor(namespace),
+    getTranslations: async (arg?: string | { locale?: string; namespace?: string }) => {
+      if (typeof arg === 'string' || arg === undefined) {
+        return nextIntl.__translatorFor(arg);
+      }
+      return translatorForLocale(arg.locale ?? 'en', arg.namespace);
+    },
     getLocale: async () => 'en',
     getMessages: async () => en,
   };

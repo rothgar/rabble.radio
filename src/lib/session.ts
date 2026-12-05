@@ -7,6 +7,7 @@
 import { cookies } from 'next/headers';
 import { getIronSession, type SessionOptions } from 'iron-session';
 import { prisma } from '@/lib/db';
+import { DEFAULT_LOCALE, isLocale, type Locale } from '@/lib/locale';
 
 export interface BlueskySession {
   did?: string;
@@ -163,6 +164,7 @@ export async function getCurrentUser(): Promise<{
   did: string;
   handle: string;
   displayName: string | null;
+  locale: Locale;
 } | null> {
   const session = await getSession();
   if (!session.bluesky?.did || !session.bluesky?.handle) {
@@ -170,7 +172,7 @@ export async function getCurrentUser(): Promise<{
   }
   const row = await prisma.user.findUnique({
     where: { did: session.bluesky.did },
-    select: { bannedAt: true, displayName: true },
+    select: { bannedAt: true, displayName: true, locale: true },
   });
   if (row?.bannedAt) {
     return null;
@@ -179,5 +181,6 @@ export async function getCurrentUser(): Promise<{
     did: session.bluesky.did,
     handle: session.bluesky.handle,
     displayName: row?.displayName ?? null,
+    locale: isLocale(row?.locale) ? row.locale : DEFAULT_LOCALE,
   };
 }

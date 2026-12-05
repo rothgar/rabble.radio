@@ -70,12 +70,19 @@ model User {
   /// Preferred locale for server-written text sent outside a page — push
   /// notifications and the Bluesky live status (issue #500), one of
   /// src/lib/locale.ts's `SUPPORTED_LOCALES`. Set from the web language
-  /// switcher (POST /api/me/locale) and from the apps' Accept-Language
-  /// header (POST /api/push/device, GET /api/me); never cleared, only
-  /// overwritten, so it always holds the last language seen for this
-  /// person. Unrelated to `NEXT_LOCALE`, the cookie that drives the web
-  /// app's own rendering for the browser making the current request.
+  /// switcher (POST /api/me/locale) and the apps' explicit choice (POST
+  /// /api/push/device's `locale` body field), which always win; an
+  /// Accept-Language header (POST /api/push/device, GET /api/me) only
+  /// bootstraps it while `localeSetAt` is null. Unrelated to `NEXT_LOCALE`,
+  /// the cookie that drives the web app's own rendering for the browser
+  /// making the current request.
   locale      String   @default("en")
+  /// When a person last made a deliberate choice of `locale` (the switcher,
+  /// or an explicit `locale` on POST /api/push/device), as opposed to it
+  /// being observed from a request header (issue #562). Null means nobody
+  /// ever chose it: the value is a header's guess, or the untouched
+  /// default. See `setUserLocale`/`observeUserLocale` (src/lib/users.ts).
+  localeSetAt DateTime?
   createdAt   DateTime @default(now())
   updatedAt   DateTime @updatedAt
 

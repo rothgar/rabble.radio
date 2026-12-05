@@ -13,7 +13,7 @@ const m = vi.hoisted(() => ({
   checkHostEligibility: vi.fn(),
   canUsePaidFeatures: vi.fn(),
   weeklyShowUsage: vi.fn(),
-  setUserLocale: vi.fn(),
+  observeUserLocale: vi.fn(),
 }));
 
 vi.mock('@/lib/session', () => ({ getSession: m.getSession, renewSessionIfStale: m.renewSessionIfStale }));
@@ -30,7 +30,7 @@ vi.mock('@/lib/host-eligibility', () => ({
 }));
 vi.mock('@/lib/paid-features', () => ({ canUsePaidFeatures: m.canUsePaidFeatures }));
 vi.mock('@/lib/weekly-show-limit', () => ({ weeklyShowUsage: m.weeklyShowUsage }));
-vi.mock('@/lib/users', () => ({ setUserLocale: m.setUserLocale }));
+vi.mock('@/lib/users', () => ({ observeUserLocale: m.observeUserLocale }));
 
 import type { NextRequest } from 'next/server';
 import { GET } from '@/app/api/me/route';
@@ -49,6 +49,7 @@ const row = {
   avatarUrl: null,
   bannedAt: null,
   locale: 'en',
+  localeSetAt: null,
 };
 
 beforeEach(() => {
@@ -61,7 +62,7 @@ beforeEach(() => {
   m.canUsePaidFeatures.mockResolvedValue(false);
   m.checkHostEligibility.mockResolvedValue({ eligible: true, followers: 500, follows: 500 });
   m.weeklyShowUsage.mockResolvedValue({ limit: null, used: 0, resetsAt: null });
-  m.setUserLocale.mockResolvedValue(undefined);
+  m.observeUserLocale.mockResolvedValue(undefined);
   process.env.ADMIN_DIDS = 'did:plc:admin';
 });
 
@@ -196,19 +197,28 @@ describe('GET /api/me', () => {
     it("updates the stored locale from the app's Accept-Language when it differs", async () => {
       const res = await GET(req('ja,en;q=0.5'));
       expect(res.status).toBe(200);
-      expect(m.setUserLocale).toHaveBeenCalledWith('did:plc:admin', 'ja');
+      expect(m.observeUserLocale).toHaveBeenCalledWith('did:plc:admin', 'ja');
     });
 
     it('leaves the stored locale alone when Accept-Language already matches it', async () => {
       const res = await GET(req('en-US'));
       expect(res.status).toBe(200);
-      expect(m.setUserLocale).not.toHaveBeenCalled();
+      expect(m.observeUserLocale).not.toHaveBeenCalled();
     });
 
     it('leaves the stored locale alone with no recognizable Accept-Language', async () => {
       const res = await GET(req('fr'));
       expect(res.status).toBe(200);
-      expect(m.setUserLocale).not.toHaveBeenCalled();
+      expect(m.observeUserLocale).not.toHaveBeenCalled();
+    });
+  });
+
+  describe('locale (issue #562)', () => {
+    it('does not clobber a stored switcher choice with the browser Accept-Language', async () => {
+      m.findUnique.mockResolvedValueOnce({ ...row, locale: 'ja', localeSetAt: new Date('2026-01-01T00:00:00Z') });
+      const res = await GET(req('en-US,en;q=0.9'));
+      expect(res.status).toBe(200);
+      expect(m.observeUserLocale).not.toHaveBeenCalled();
     });
   });
 });

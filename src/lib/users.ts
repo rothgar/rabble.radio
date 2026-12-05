@@ -73,12 +73,27 @@ export async function getUsersByDid(
 }
 
 /**
- * Set the preferred locale for server-written text (push, Bluesky live
- * status; issue #500) this DID gets addressed in. Never cleared, only
- * overwritten — the last value set is the one used.
+ * Record a deliberate choice of locale (the web switcher, or an explicit
+ * `locale` on POST /api/push/device) for server-written text (push,
+ * Bluesky live status; issue #500). Stamps `localeSetAt` so this value
+ * always wins over a later header observation (issue #562) — including
+ * when `locale` is unchanged, so choosing the default locale still pins it.
  */
 export async function setUserLocale(did: string, locale: Locale): Promise<void> {
-  await prisma.user.update({ where: { did }, data: { locale } });
+  await prisma.user.update({ where: { did }, data: { locale, localeSetAt: new Date() } });
+}
+
+/**
+ * Record a locale observed from a request header (GET /api/me, and the
+ * Accept-Language fallback on POST /api/push/device), never overriding a
+ * deliberate choice (issue #562). The guard is the write's own `where`
+ * clause, not a separate read, so a concurrent `setUserLocale` can't be
+ * lost to the race: a row already claimed by an explicit choice between
+ * the caller's read of `user.locale` and this call simply matches zero
+ * rows.
+ */
+export async function observeUserLocale(did: string, locale: Locale): Promise<void> {
+  await prisma.user.updateMany({ where: { did, localeSetAt: null }, data: { locale } });
 }
 
 /**

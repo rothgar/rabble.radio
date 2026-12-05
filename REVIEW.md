@@ -1922,3 +1922,64 @@ to edge.
   future caller of `endLiveShow` should default to omitting `hostInitiated`
   and only set it `true` with a clear argument for why that caller is
   equally privileged to the host's own request.
+
+## src/lib/metrics.ts (getOpenSession vs. getLiveSession: isLive must never gate a reuse decision)
+
+- `getOpenSession` (raw, any open row) and `getLiveSession` (null unless the
+  Space's `isLive` is also true, issue #588) look interchangeable but are
+  not: anything that decides whether *to reuse or close* the session —
+  `startShowSession`'s own check, the live route's "already open"/"still
+  open" reads (issue #541), `endShowSession`'s own close — must use the raw
+  `getOpenSession`. A session a "start" just created and claimed sits open
+  but not yet live for the few awaits between its own create and that same
+  request's `setSpaceLive(true)`; reading it through the `isLive`-guarded
+  version there made it invisible to a second, concurrent "start" in that
+  window, which then claimed a second weekly slot and opened a second,
+  orphaned session for the same show (caught in review before merge, never
+  shipped). `getLiveSession` is only for a caller that accrues something
+  against "is a show airing right now" — join/leave/stage/like — where
+  missing that same narrow window costs nothing (a join a moment before
+  `isLive` flips true is still live a moment later; a leave in the
+  equivalent window at teardown is already covered by `endShowSession`'s own
+  "everyone still present" sweep). A new caller of either should ask which
+  question it's actually asking before picking one.
+- `endOverlongShows` (`src/lib/live.ts`) is neither of the above: its own
+  candidates are already filtered to `isLive: true`, so an `isLive` guard on
+  its session read would be a no-op, and the raw `getOpenSession` call it
+  already makes would still read an unclaimed orphan under an `isLive=true`
+  Space as a real show and measure the duration cap against its stale
+  `startedAt` (issue #588's own acceptance case). Check `session.claimed`
+  directly in callers like this one, rather than reaching for a shared
+  helper that filters on `isLive` -- it has nothing left to filter here.
+- More generally (issue #588, a correctness bug an earlier version of this
+  same fix shipped with): `endShowSession` decides for itself, from
+  `session.claimed`, whether to roll a session up or discard it as an
+  orphan -- it takes no `wasLive`-shaped flag from any caller. An earlier
+  draft had every caller derive that from the Space's `isLive` flag (the
+  host's own "end", `expireStaleSpaces`) or hardcode it true (an admin's
+  kick/ban, the LiveKit webhook's auto-end) and pass it in, which looked
+  reasonable but is wrong: `isLive` being true says nothing about whether
+  the *session* underneath it ever secured its weekly show slot, so an
+  unclaimed orphan sitting under an `isLive=true` Space (exactly the
+  scenario issue #588's first acceptance bullet describes) was still rolled
+  up by every one of those callers except `endOverlongShows`, which checked
+  `claimed` itself. `claimed` is a property of the session, not the Space,
+  and never flips back to `false` once true, so it is the one signal safe
+  to centralize: a caller ending a session has no way to get this wrong if
+  it never has to compute it at all.
+- One known edge this centralizing doesn't close, accepted rather than
+  fixed here: `markSessionClaimed` (this file) is already documented as
+  best-effort -- a failure there leaves a session permanently `claimed:
+  false` even though its `claimWeeklyShowSlot` call already succeeded
+  moments before (route.ts's `created && !claimedUpfront` branch), so the
+  show it belongs to genuinely airs. Before this fix that cost nothing more
+  than the existing doc says ("a redundant claim attempt on the next
+  start"); after it, `endShowSession` reads that same `claimed: false` as
+  an orphan and discards the real show's metrics at close, which is new.
+  This requires two back-to-back writes where the first succeeds and the
+  second fails, already an accepted rare case for the reuse-prevention
+  `claimed` was first added for (issue #555) -- worth knowing if a future
+  report turns up a show with no metrics despite clearly having aired, but
+  not worth a bigger redesign (e.g. an atomic claim+mark, or treating a
+  `ShowAiring` row as a second source of truth) for a two-write race this
+  narrow.

@@ -19,7 +19,7 @@ const {
 } = vi.hoisted(() => ({
   mockSetSpaceLive: vi.fn(),
   mockEndShowSession: vi.fn(async () => undefined),
-  mockGetOpenSession: vi.fn(async (): Promise<{ startedAt: Date } | null> => null),
+  mockGetOpenSession: vi.fn(async (): Promise<{ startedAt: Date; claimed?: boolean } | null> => null),
   mockDeleteLiveStatus: vi.fn(),
   mockSetAudienceSubscriptions: vi.fn(async () => 0),
   mockBroadcastRoomData: vi.fn(async () => true),
@@ -70,7 +70,10 @@ describe('endLiveShow', () => {
     // sweep, admin kick/ban and the LiveKit webhook all call it this way.
     const out = await endLiveShow('sp1', { did: 'did:plc:host' });
     expect(mockSetSpaceLive).toHaveBeenCalledWith('sp1', false);
-    expect(mockEndShowSession).toHaveBeenCalledWith({ spaceId: 'sp1', expectedGeneration: undefined });
+    expect(mockEndShowSession).toHaveBeenCalledWith({
+      spaceId: 'sp1',
+      expectedGeneration: undefined,
+    });
     // Stage seats and pending invites are keyed by spaceId, not by show: the
     // next show on this station must not start with the last one's seats
     // already taken against the plan cap (issue #549).
@@ -121,14 +124,17 @@ describe('endLiveShow', () => {
 
   it('guards its close against a concurrent start only when told this is the host\'s own direct end (issue #557 security follow-up)', async () => {
     await endLiveShow('sp1', { did: 'did:plc:host' }, undefined, { hostInitiated: true });
-    expect(mockEndShowSession).toHaveBeenCalledWith({ spaceId: 'sp1', expectedGeneration: 3 });
+    expect(mockEndShowSession).toHaveBeenCalledWith({
+      spaceId: 'sp1',
+      expectedGeneration: 3,
+    });
   });
 });
 
 describe('endOverlongShows (issue #476)', () => {
   it('ends a live show whose open session has run past the host effective limit', async () => {
     mockSpaceFindMany.mockResolvedValueOnce([{ id: 'sp1', hostId: 'did:plc:host' }]);
-    mockGetOpenSession.mockResolvedValueOnce({ startedAt: new Date('2026-12-04T12:00:00Z') });
+    mockGetOpenSession.mockResolvedValueOnce({ startedAt: new Date('2026-12-04T12:00:00Z'), claimed: true });
     const now = new Date('2026-12-04T13:16:00Z'); // 76 minutes in, past the 75-minute default
     const ended = await endOverlongShows(now);
     expect(ended).toBe(1);
@@ -145,7 +151,7 @@ describe('endOverlongShows (issue #476)', () => {
 
   it('leaves a show alone while still inside its limit', async () => {
     mockSpaceFindMany.mockResolvedValueOnce([{ id: 'sp1', hostId: 'did:plc:host' }]);
-    mockGetOpenSession.mockResolvedValueOnce({ startedAt: new Date('2026-12-04T12:00:00Z') });
+    mockGetOpenSession.mockResolvedValueOnce({ startedAt: new Date('2026-12-04T12:00:00Z'), claimed: true });
     const now = new Date('2026-12-04T13:00:00Z'); // 60 minutes in, still under 75
     const ended = await endOverlongShows(now);
     expect(ended).toBe(0);
@@ -154,7 +160,7 @@ describe('endOverlongShows (issue #476)', () => {
 
   it('never ends an unlimited host (a platform admin) whose session is still properly open', async () => {
     mockSpaceFindMany.mockResolvedValueOnce([{ id: 'sp1', hostId: 'did:plc:admin' }]);
-    mockGetOpenSession.mockResolvedValueOnce({ startedAt: new Date('2026-12-04T12:00:00Z') });
+    mockGetOpenSession.mockResolvedValueOnce({ startedAt: new Date('2026-12-04T12:00:00Z'), claimed: true });
     mockShowLimitsFor.mockResolvedValueOnce({ maxListeners: null, maxShowMinutes: null });
     const ended = await endOverlongShows(new Date('2026-12-04T23:59:00Z'));
     expect(ended).toBe(0);
@@ -163,9 +169,9 @@ describe('endOverlongShows (issue #476)', () => {
 
   // The #541 follow-up audit: `isLive=true` with no open session is not a
   // legitimate show in progress for anyone -- it is the orphan a #541-class
-  // race leaves behind, and the only way to reach this state at all. This
-  // sweep is the backstop that cleans it up, independent of plan: even an
-  // unlimited host's Space gets ended, not skipped.
+  // race leaves behind. This sweep is the backstop that cleans it up,
+  // independent of plan: even an unlimited host's Space gets ended, not
+  // skipped.
   it('ends a live Space outright when no session is open, even for an unlimited host', async () => {
     mockSpaceFindMany.mockResolvedValueOnce([{ id: 'sp1', hostId: 'did:plc:admin' }]);
     mockGetOpenSession.mockResolvedValueOnce(null);
@@ -176,6 +182,7 @@ describe('endOverlongShows (issue #476)', () => {
     const ended = await endOverlongShows(new Date('2026-12-04T23:59:00Z'));
     expect(ended).toBe(1);
     expect(mockSetSpaceLive).toHaveBeenCalledWith('sp1', false);
+    expect(mockEndShowSession).toHaveBeenCalledWith({ spaceId: 'sp1', expectedGeneration: undefined });
     expect(mockBroadcastRoomData).toHaveBeenCalledWith('space-sp1', {
       type: 'on_air_changed',
       spaceId: 'sp1',
@@ -183,6 +190,25 @@ describe('endOverlongShows (issue #476)', () => {
       endsAt: null,
       maxShowMinutes: null,
     });
+    expect(mockShowLimitsFor).not.toHaveBeenCalled();
+  });
+
+  // The other way to reach the same "not a real show" state (issue #588): a
+  // failed claim rollback (#555) can leave an open session that is never
+  // `claimed` under a Space that is already `isLive=true`, not just under
+  // one with no session at all. Its `startedAt` is not a show's to measure
+  // a duration cap against, so this discards it the same way, rather than
+  // waiting out a cap measured from a row that never aired.
+  it('discards an unclaimed open session under a live Space instead of measuring its duration cap', async () => {
+    mockSpaceFindMany.mockResolvedValueOnce([{ id: 'sp1', hostId: 'did:plc:admin' }]);
+    mockGetOpenSession.mockResolvedValueOnce({
+      startedAt: new Date('2026-12-01T00:00:00Z'), // long enough ago it would otherwise trip the cap
+      claimed: false,
+    });
+    const ended = await endOverlongShows(new Date('2026-12-04T23:59:00Z'));
+    expect(ended).toBe(1);
+    expect(mockSetSpaceLive).toHaveBeenCalledWith('sp1', false);
+    expect(mockEndShowSession).toHaveBeenCalledWith({ spaceId: 'sp1', expectedGeneration: undefined });
     expect(mockShowLimitsFor).not.toHaveBeenCalled();
   });
 

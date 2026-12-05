@@ -60,7 +60,9 @@ export async function endLiveShow(
   // Only a host-initiated end passes the generation setSpaceLive just
   // bumped, so only it can back off to a concurrent "start" that reused the
   // session (issue #557); every other caller closes unconditionally (issue
-  // #557 security follow-up -- see EndLiveShowOptions above).
+  // #557 security follow-up -- see EndLiveShowOptions above). Either way,
+  // `endShowSession` itself decides whether to roll this session up or
+  // discard it as an orphan (issue #588) -- nothing to pass in here.
   await endShowSession({
     spaceId,
     expectedGeneration: opts.hostInitiated ? updated.liveGeneration : undefined,
@@ -125,10 +127,19 @@ export async function endOverlongShows(now: Date = new Date()): Promise<number> 
       // is no duration to measure it against, and a host's own plan (even
       // an unlimited one, checked below) is beside the point: end it
       // outright so the audience, the UI and this same sweep next time
-      // stop treating it as on air.
+      // stop treating it as on air. An open session that isn't `claimed`
+      // is the same orphan under a different shape (issue #588): a failed
+      // claim rollback (#555) can leave one open under an `isLive=true`
+      // Space just as easily as under none at all, and its `startedAt` is
+      // not a show's to measure a duration cap against either -- this
+      // candidate query is already `isLive: true`, so only `claimed` can
+      // tell the two apart here.
       const session = await getOpenSession(spaceId);
-      if (!session) {
+      if (!session || !session.claimed) {
         logger.warn('live.end_overlong.orphaned_session', { spaceId });
+        // endShowSession itself discards rather than rolls up when the
+        // session isn't claimed (issue #588), so there's nothing to pass
+        // through here for either case.
         await endLiveShow(spaceId, { did: hostId });
         ended += 1;
         continue;

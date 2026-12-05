@@ -166,6 +166,15 @@ describe('startShowSession', () => {
     expect(m.sessionCreate).not.toHaveBeenCalled();
   });
 
+  // A non-live Space with an open session is not this function's call to
+  // make (issue #588 follow-up, caught in review): `startShowSession` uses
+  // the raw `getOpenSession`, not the `isLive`-guarded `getLiveSession`, so
+  // a concurrent "start" that already created and claimed a session here
+  // converges on it rather than opening -- and paying for -- a second one,
+  // even in the window before that session's own `setSpaceLive(true)`
+  // lands. Reuse is gated on `claimed` alone (#555, tested above and in
+  // tests/api/live-orphaned-session.test.ts), not on `isLive`.
+
   it('creates a session with a snapshot of the tags, and reports it was created', async () => {
     m.sessionFindFirst.mockResolvedValueOnce(null);
     const { created } = await startShowSession({
@@ -262,6 +271,13 @@ describe('recordJoin', () => {
   it('does nothing when the space is not live', async () => {
     m.sessionFindFirst.mockResolvedValueOnce(null);
     await recordJoin({ spaceId: 'sp1', identity: 'did:plc:bob', role: 'listener' });
+    expect(m.partCreate).not.toHaveBeenCalled();
+    expect(m.partFindUnique).not.toHaveBeenCalled();
+  });
+
+  it('does not accrue a join on an orphan session left open on a non-live Space (issue #588)', async () => {
+    m.sessionFindFirst.mockResolvedValueOnce(session({ space: { isLive: false } }));
+    await recordJoin({ spaceId: 'sp1', identity: 'anon:abc', role: 'listener', now: T0 });
     expect(m.partCreate).not.toHaveBeenCalled();
     expect(m.partFindUnique).not.toHaveBeenCalled();
   });
@@ -575,6 +591,15 @@ describe('endShowSession', () => {
   it('is a no-op without an open session', async () => {
     m.sessionFindFirst.mockResolvedValueOnce(null);
     await expect(endShowSession({ spaceId: 'sp1' })).resolves.toBeUndefined();
+    expect(m.transaction).not.toHaveBeenCalled();
+  });
+
+  it('discards an orphan instead of rolling it up when its weekly show slot was never claimed (issue #588)', async () => {
+    m.sessionFindFirst.mockResolvedValueOnce(session({ claimed: false }));
+    m.partFindMany.mockResolvedValueOnce([]);
+    m.spaceFindUnique.mockResolvedValueOnce({ audience: 'public' });
+    await endShowSession({ spaceId: 'sp1', now: at(3600) });
+    expect(m.sessionDelete).toHaveBeenCalledWith({ where: { id: 'sess1' } });
     expect(m.transaction).not.toHaveBeenCalled();
   });
 

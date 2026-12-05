@@ -442,6 +442,7 @@ describe('expireStaleSpaces', () => {
     const count = await expireStaleSpaces(NOW);
 
     expect(count).toBe(1);
+    expect(mockEndShowSession).toHaveBeenCalledWith({ spaceId: 'sp1' });
     expect(mockSpaceUpdate).toHaveBeenCalledWith({
       where: { id: 'sp1' },
       data: { isLive: false, status: SPACE_STATUS.EXPIRED },
@@ -533,6 +534,7 @@ describe('expireStaleSpaces', () => {
     const count = await expireStaleSpaces(NOW);
 
     expect(count).toBe(1);
+    expect(mockEndShowSession).toHaveBeenCalledWith({ spaceId: 'sp-stuck' });
     expect(mockSpaceUpdate).toHaveBeenCalledWith({
       where: { id: 'sp-stuck' },
       data: { isLive: false, status: SPACE_STATUS.EXPIRED },
@@ -552,6 +554,8 @@ describe('expireStaleSpaces', () => {
     const count = await expireStaleSpaces(NOW);
 
     expect(count).toBe(2);
+    expect(mockEndShowSession).toHaveBeenCalledTimes(1);
+    expect(mockEndShowSession).toHaveBeenCalledWith({ spaceId: 'sp-live' });
     expect(mockSpaceUpdateMany).toHaveBeenNthCalledWith(1, {
       where: { id: 'sp-active', hostId: SYSTEM_HOST_DID },
       data: { isLive: false, status: SPACE_STATUS.EXPIRED },

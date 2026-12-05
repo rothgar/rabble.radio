@@ -28,6 +28,13 @@
 			remoteGlobalIDString = A20000000000000000000030;
 			remoteInfo = RabbleWidgets;
 		};
+		A30000000000000000000080 /* PBXContainerItemProxy */ = {
+			isa = PBXContainerItemProxy;
+			containerPortal = A10000000000000000000050 /* Project object */;
+			proxyType = 1;
+			remoteGlobalIDString = A10000000000000000000030;
+			remoteInfo = Rabble;
+		};
 /* End PBXContainerItemProxy section */
 
 /* Begin PBXCopyFilesBuildPhase section */
@@ -49,6 +56,7 @@
 		A10000000000000000000002 /* Info.plist */ = {isa = PBXFileReference; lastKnownFileType = text.plist.xml; name = Info.plist; path = Config/Info.plist; sourceTree = "<group>"; };
 		A10000000000000000000004 /* Rabble.entitlements */ = {isa = PBXFileReference; lastKnownFileType = text.plist.entitlements; name = Rabble.entitlements; path = Config/Rabble.entitlements; sourceTree = "<group>"; };
 		A10000000000000000000003 /* RabbleUITests.xctest */ = {isa = PBXFileReference; explicitFileType = wrapper.cfbundle; includeInIndex = 0; path = RabbleUITests.xctest; sourceTree = BUILT_PRODUCTS_DIR; };
+		A30000000000000000000001 /* RabbleTests.xctest */ = {isa = PBXFileReference; explicitFileType = wrapper.cfbundle; includeInIndex = 0; path = RabbleTests.xctest; sourceTree = BUILT_PRODUCTS_DIR; };
 		A20000000000000000000001 /* RabbleWidgets.appex */ = {isa = PBXFileReference; explicitFileType = "wrapper.app-extension"; includeInIndex = 0; path = RabbleWidgets.appex; sourceTree = BUILT_PRODUCTS_DIR; };
 		A20000000000000000000002 /* Info.plist */ = {isa = PBXFileReference; lastKnownFileType = text.plist.xml; name = Info.plist; path = "Config/RabbleWidgets-Info.plist"; sourceTree = "<group>"; };
 /* End PBXFileReference section */
@@ -56,6 +64,7 @@
 /* Begin PBXFileSystemSynchronizedRootGroup section */
 		A10000000000000000000010 /* Rabble */ = {isa = PBXFileSystemSynchronizedRootGroup; path = Rabble; sourceTree = "<group>"; };
 		A10000000000000000000013 /* RabbleUITests */ = {isa = PBXFileSystemSynchronizedRootGroup; path = RabbleUITests; sourceTree = "<group>"; };
+		A30000000000000000000010 /* RabbleTests */ = {isa = PBXFileSystemSynchronizedRootGroup; path = RabbleTests; sourceTree = "<group>"; };
 		A20000000000000000000010 /* RabbleWidgets */ = {isa = PBXFileSystemSynchronizedRootGroup; path = RabbleWidgets; sourceTree = "<group>"; };
 		A20000000000000000000011 /* RabbleShared */ = {isa = PBXFileSystemSynchronizedRootGroup; path = RabbleShared; sourceTree = "<group>"; };
 /* End PBXFileSystemSynchronizedRootGroup section */
@@ -85,6 +94,13 @@
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};
+		A30000000000000000000024 /* Frameworks */ = {
+			isa = PBXFrameworksBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
 /* End PBXFrameworksBuildPhase section */
 
 /* Begin PBXGroup section */
@@ -93,6 +109,7 @@
 			children = (
 				A10000000000000000000010 /* Rabble */,
 				A10000000000000000000013 /* RabbleUITests */,
+				A30000000000000000000010 /* RabbleTests */,
 				A20000000000000000000010 /* RabbleWidgets */,
 				A20000000000000000000011 /* RabbleShared */,
 				A10000000000000000000002 /* Info.plist */,
@@ -107,6 +124,7 @@
 			children = (
 				A10000000000000000000001 /* Rabble.app */,
 				A10000000000000000000003 /* RabbleUITests.xctest */,
+				A30000000000000000000001 /* RabbleTests.xctest */,
 				A20000000000000000000001 /* RabbleWidgets.appex */,
 			);
 			name = Products;
@@ -190,6 +208,29 @@
 			productReference = A10000000000000000000003 /* RabbleUITests.xctest */;
 			productType = "com.apple.product-type.bundle.ui-testing";
 		};
+		A30000000000000000000030 /* RabbleTests */ = {
+			isa = PBXNativeTarget;
+			buildConfigurationList = A30000000000000000000042 /* Build configuration list for PBXNativeTarget "RabbleTests" */;
+			buildPhases = (
+				A30000000000000000000023 /* Sources */,
+				A30000000000000000000024 /* Frameworks */,
+				A30000000000000000000025 /* Resources */,
+			);
+			buildRules = (
+			);
+			dependencies = (
+				A30000000000000000000081 /* PBXTargetDependency */,
+			);
+			fileSystemSynchronizedGroups = (
+				A30000000000000000000010 /* RabbleTests */,
+			);
+			name = RabbleTests;
+			packageProductDependencies = (
+			);
+			productName = RabbleTests;
+			productReference = A30000000000000000000001 /* RabbleTests.xctest */;
+			productType = "com.apple.product-type.bundle.unit-test";
+		};
 /* End PBXNativeTarget section */
 
 /* Begin PBXProject section */
@@ -209,6 +250,10 @@
 					};
 					A20000000000000000000030 = {
 						CreatedOnToolsVersion = 16.0;
+					};
+					A30000000000000000000030 = {
+						CreatedOnToolsVersion = 16.0;
+						TestTargetID = A10000000000000000000030;
 					};
 				};
 			};
@@ -233,6 +278,7 @@
 			targets = (
 				A10000000000000000000030 /* Rabble */,
 				A10000000000000000000031 /* RabbleUITests */,
+				A30000000000000000000030 /* RabbleTests */,
 				A20000000000000000000030 /* RabbleWidgets */,
 			);
 		};
@@ -254,6 +300,13 @@
 			runOnlyForDeploymentPostprocessing = 0;
 		};
 		A20000000000000000000022 /* Resources */ = {
+			isa = PBXResourcesBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+		A30000000000000000000025 /* Resources */ = {
 			isa = PBXResourcesBuildPhase;
 			buildActionMask = 2147483647;
 			files = (
@@ -284,6 +337,13 @@
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};
+		A30000000000000000000023 /* Sources */ = {
+			isa = PBXSourcesBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
 /* End PBXSourcesBuildPhase section */
 
 /* Begin PBXTargetDependency section */
@@ -296,6 +356,11 @@
 			isa = PBXTargetDependency;
 			target = A20000000000000000000030 /* RabbleWidgets */;
 			targetProxy = A20000000000000000000080 /* PBXContainerItemProxy */;
+		};
+		A30000000000000000000081 /* PBXTargetDependency */ = {
+			isa = PBXTargetDependency;
+			target = A10000000000000000000030 /* Rabble */;
+			targetProxy = A30000000000000000000080 /* PBXContainerItemProxy */;
 		};
 /* End PBXTargetDependency section */
 
@@ -430,6 +495,40 @@
 			};
 			name = Release;
 		};
+		A30000000000000000000064 /* Debug */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				BUNDLE_LOADER = "$(TEST_HOST)";
+				CODE_SIGN_STYLE = Automatic;
+				"CODE_SIGNING_ALLOWED[sdk=iphonesimulator*]" = NO;
+				DEVELOPMENT_TEAM = 9T45PRDLM6;
+				GENERATE_INFOPLIST_FILE = YES;
+				IPHONEOS_DEPLOYMENT_TARGET = 17.0;
+				PRODUCT_BUNDLE_IDENTIFIER = radio.rabble.ios.RabbleTests;
+				PRODUCT_NAME = "$(TARGET_NAME)";
+				SWIFT_EMIT_LOC_STRINGS = NO;
+				TEST_HOST = "$(BUILT_PRODUCTS_DIR)/Rabble.app/Rabble";
+				TEST_TARGET_NAME = Rabble;
+			};
+			name = Debug;
+		};
+		A30000000000000000000065 /* Release */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				BUNDLE_LOADER = "$(TEST_HOST)";
+				CODE_SIGN_STYLE = Automatic;
+				"CODE_SIGNING_ALLOWED[sdk=iphonesimulator*]" = NO;
+				DEVELOPMENT_TEAM = 9T45PRDLM6;
+				GENERATE_INFOPLIST_FILE = YES;
+				IPHONEOS_DEPLOYMENT_TARGET = 17.0;
+				PRODUCT_BUNDLE_IDENTIFIER = radio.rabble.ios.RabbleTests;
+				PRODUCT_NAME = "$(TARGET_NAME)";
+				SWIFT_EMIT_LOC_STRINGS = NO;
+				TEST_HOST = "$(BUILT_PRODUCTS_DIR)/Rabble.app/Rabble";
+				TEST_TARGET_NAME = Rabble;
+			};
+			name = Release;
+		};
 		A20000000000000000000060 /* Debug */ = {
 			isa = XCBuildConfiguration;
 			buildSettings = {
@@ -493,6 +592,15 @@
 			buildConfigurations = (
 				A10000000000000000000064 /* Debug */,
 				A10000000000000000000065 /* Release */,
+			);
+			defaultConfigurationIsVisible = 0;
+			defaultConfigurationName = Release;
+		};
+		A30000000000000000000042 /* Build configuration list for PBXNativeTarget "RabbleTests" */ = {
+			isa = XCConfigurationList;
+			buildConfigurations = (
+				A30000000000000000000064 /* Debug */,
+				A30000000000000000000065 /* Release */,
 			);
 			defaultConfigurationIsVisible = 0;
 			defaultConfigurationName = Release;

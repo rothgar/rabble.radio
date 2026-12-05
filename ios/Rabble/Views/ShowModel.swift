@@ -93,6 +93,18 @@ struct ConnectedRoom {
     var maxShowMinutes: Int?
     /// Set once this show just ended for hitting its duration cap (issue #488), cleared the moment it's back on air.
     var limitReachedMinutes: Int?
+    /// Weekly listen limit (issue #480/#520) deadline for this client:
+    /// `now + join.listenSecondsLeft`, fixed on the first connect and carried
+    /// unchanged across every reconnect in the same room visit — a stage
+    /// transition's `connect` reuses the original join's stale
+    /// `listenSecondsLeft`, so recomputing from it on every call would also
+    /// erase whatever audience time was already spent before going on stage,
+    /// not just the stage time (issue #520 review). Nil when unlimited,
+    /// host, or on stage.
+    var listenLimitAt: Date?
+    /// ISO string of when some of this window's usage ages out, for the
+    /// disconnect message; nil along with `listenLimitAt`.
+    var listenLimitResetsAt: String?
 
     var isHost: Bool { join.role == "host" }
     var onStage: Bool { join.onStage }
@@ -266,7 +278,9 @@ final class ShowModel: ObservableObject {
             scheduled: previous?.scheduled ?? (show?.status == "scheduled"),
             endsAt: parseISODate(join.endsAt) ?? previous?.endsAt,
             maxShowMinutes: join.maxShowMinutes ?? previous?.maxShowMinutes,
-            limitReachedMinutes: previous?.limitReachedMinutes
+            limitReachedMinutes: previous?.limitReachedMinutes,
+            listenLimitAt: previous?.listenLimitAt ?? join.listenSecondsLeft.map { Date().addingTimeInterval(TimeInterval($0)) },
+            listenLimitResetsAt: join.listenLimitResetsAt
         ))
         syncHostingShow()
         refreshMembers()
@@ -465,6 +479,19 @@ final class ShowModel: ObservableObject {
     /// does, but tagged so everyone sees why.
     func endShowForDurationLimit() {
         setOnAir(false, reason: "duration_limit")
+    }
+
+    /// Audience only: the room's own countdown (issue #480/#520) just
+    /// reached zero — disconnect and show the same refusal a join would,
+    /// with the reset time appended. Mirrors the web's
+    /// handleListenLimitReached (SpaceRoom.tsx) leaving the room, then
+    /// SpacePageClient.tsx's post-disconnect notice.
+    func disconnectForListenLimit() {
+        guard room.connected != nil else { return }
+        let resetsAt = room.connected?.listenLimitResetsAt
+        leave()
+        room = .failed(resetsAt.map { String(localized: "You've used your listening time this week. Resets \(formatWhen($0)).") }
+            ?? String(localized: "You've used your listening time this week."))
     }
 
     /// Host only. Rename the show from inside the room.

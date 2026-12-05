@@ -11,8 +11,15 @@
 // participant_joined is also where a kept token's grant is reconciled
 // against the server's own state (issue #540), since a minted token can be
 // kept and reconnected on for up to an hour: a blocked or kicked identity is
-// evicted outright, and a non-host connection's publish permission is
-// synced to the StageSpeaker roster (restored for a seated speaker's
+// evicted outright, same as an audience identity over its weekly listen
+// limit (issue #583) — the SFU mints every connected participant its own
+// refresh token good for several more minutes on every connection
+// regardless of the original token's TTL, so a removed listener can
+// reconnect past the cap without ever hitting the join route's own check
+// again; evicting here on arrival closes that gap, leaving the */5 cron
+// backstop (src/lib/listen-limit.ts) to catch only someone who crosses the
+// limit while already connected. A non-host connection's publish permission
+// is also synced to the StageSpeaker roster (restored for a seated speaker's
 // reconnect, revoked for anything else still carrying it), with an
 // unseated connection's subscribe permission synced to the audience rule
 // so a demoted speaker's kept token cannot go on hearing an off-air stage.
@@ -51,6 +58,7 @@ import {
 import { getOpenSession, recordJoin, recordLeave, type ParticipantRole } from '@/lib/metrics';
 import { expireSpace, getSpaceById, SPACE_STATUS } from '@/lib/spaces';
 import { endLiveShow } from '@/lib/live';
+import { listenLimitStatusFor } from '@/lib/listen-limit';
 import { isBlocked, isSpeaker, isSpeakerMuted } from '@/lib/stage';
 import { createLogger, correlationIdFromRequest } from '@/lib/logger';
 import { runInBackground } from '@/lib/background';
@@ -168,6 +176,27 @@ export async function POST(request: NextRequest): Promise<NextResponse> {
       return NextResponse.json({ ok: true, event: name, evicted: 'blocked' }, { status: 200 });
     }
 
+    const seated = !isHost && (await isSpeaker(space.id, identity));
+
+    // The weekly listen limit (issue #480) is otherwise enforced by the join
+    // route's 403 and the */5 cron backstop's removeParticipant, but the
+    // SFU mints every connected participant its own refresh token good for
+    // several more minutes on every new connection regardless of the
+    // original token's expiry, so an over-limit listener who kept a token
+    // can reconnect straight past both without ever going through the join
+    // route again (issue #583). Evict them here the same way a blocked
+    // identity is; hosts and seated speakers are never checked or refused
+    // for this, same as the join route (src/lib/listen-limit.ts).
+    if (!isHost && !seated && (await listenLimitStatusFor(identity)).overLimit) {
+      const evicted = await removeParticipant(roomName, identity);
+      if (!evicted) {
+        log.error('livekit.webhook.evict_listen_limited_failed', { spaceId: space.id, identity });
+        return NextResponse.json({ error: 'evict_failed' }, { status: 502 });
+      }
+      log.warn('livekit.webhook.evicted_listen_limited', { spaceId: space.id, identity });
+      return NextResponse.json({ ok: true, event: name, evicted: 'listen_limit' }, { status: 200 });
+    }
+
     // Publish rights for a non-host come only from this live grant, never
     // from the token (issue #540): a seated speaker's reconnect carries no
     // canPublish of its own and needs the mic restored here; anyone else
@@ -182,7 +211,6 @@ export async function POST(request: NextRequest): Promise<NextResponse> {
     // off. For a non-host without a seat, an audience-rule disagreement
     // syncs as well; a reconnect already in sync (the common case) skips
     // the LiveKit call entirely.
-    const seated = !isHost && (await isSpeaker(space.id, identity));
     const canPublishNow = seated && !(await isSpeakerMuted(space.id, identity));
     if (!isHost && (canPublishNow !== canPublish || (!seated && canSubscribe !== space.isLive))) {
       // canSubscribe follows muteParticipant's own rule (src/lib/livekit.ts):

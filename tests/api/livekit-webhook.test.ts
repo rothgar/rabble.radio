@@ -6,6 +6,7 @@
 
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 import { NextRequest } from 'next/server';
+import type { ListenLimitStatus } from '@/lib/listen-limit';
 
 const {
   mockReceive,
@@ -24,6 +25,7 @@ const {
   mockIsBlocked,
   mockIsSpeaker,
   mockIsSpeakerMuted,
+  mockListenLimitStatus,
 } = vi.hoisted(() => ({
   mockReceive: vi.fn(),
   mockGetSpaceById: vi.fn(),
@@ -43,6 +45,16 @@ const {
   mockIsBlocked: vi.fn(async () => false),
   mockIsSpeaker: vi.fn(async () => false),
   mockIsSpeakerMuted: vi.fn(async () => false),
+  mockListenLimitStatus: vi.fn(
+    async (): Promise<ListenLimitStatus> => ({
+      limitSeconds: null,
+      secondsUsed: 0,
+      secondsLeft: null,
+      overLimit: false,
+      overBySeconds: 0,
+      resetsAt: null,
+    })
+  ),
 }));
 
 vi.mock('livekit-server-sdk', () => ({
@@ -65,6 +77,10 @@ vi.mock('@/lib/stage', () => ({
   isBlocked: mockIsBlocked,
   isSpeaker: mockIsSpeaker,
   isSpeakerMuted: mockIsSpeakerMuted,
+}));
+
+vi.mock('@/lib/listen-limit', () => ({
+  listenLimitStatusFor: mockListenLimitStatus,
 }));
 
 vi.mock('@/lib/spaces', () => ({
@@ -195,6 +211,73 @@ describe('POST /api/livekit/webhook', () => {
     const res = await POST(post({}));
     expect(res.status).toBeGreaterThanOrEqual(500);
     expect(mockRecordJoin).not.toHaveBeenCalled();
+  });
+
+  it('evicts an over-limit listener who reconnects on a kept token (issue #583)', async () => {
+    // The SFU mints a fresh refresh token for every connection, so a capped
+    // listener who ignored the in-room countdown can reconnect straight to
+    // LiveKit without ever re-hitting the join route's limit check. The
+    // webhook must evict them on arrival, the way it evicts a blocked one.
+    mockListenLimitStatus.mockResolvedValueOnce({
+      limitSeconds: 14400,
+      secondsUsed: 14401,
+      secondsLeft: 0,
+      overLimit: true,
+      overBySeconds: 1,
+      resetsAt: null,
+    });
+    mockReceive.mockResolvedValueOnce({
+      event: 'participant_joined',
+      room: { name: 'space-sp1' },
+      participant: { identity: 'anon:1', permission: { canPublish: false, canSubscribe: true } },
+    });
+    const { POST } = await import('@/app/api/livekit/webhook/route');
+    const res = await POST(post({}));
+    expect(res.status).toBe(200);
+    expect(mockRemoveParticipant).toHaveBeenCalledWith('space-sp1', 'anon:1');
+    expect(mockRecordJoin).not.toHaveBeenCalled();
+  });
+
+  it('answers non-2xx when evicting an over-limit reconnect fails, so LiveKit retries', async () => {
+    mockListenLimitStatus.mockResolvedValueOnce({
+      limitSeconds: 14400,
+      secondsUsed: 14401,
+      secondsLeft: 0,
+      overLimit: true,
+      overBySeconds: 1,
+      resetsAt: null,
+    });
+    mockRemoveParticipant.mockResolvedValueOnce(false);
+    mockReceive.mockResolvedValueOnce({
+      event: 'participant_joined',
+      room: { name: 'space-sp1' },
+      participant: { identity: 'anon:1', permission: { canPublish: false, canSubscribe: true } },
+    });
+    const { POST } = await import('@/app/api/livekit/webhook/route');
+    const res = await POST(post({}));
+    expect(res.status).toBeGreaterThanOrEqual(500);
+    expect(mockRecordJoin).not.toHaveBeenCalled();
+  });
+
+  it('never checks the listen limit for a seated speaker or the host', async () => {
+    mockIsSpeaker.mockResolvedValueOnce(true);
+    mockReceive.mockResolvedValueOnce({
+      event: 'participant_joined',
+      room: { name: 'space-sp1' },
+      participant: { identity: 'did:plc:speaker', permission: { canPublish: false, canSubscribe: true } },
+    });
+    mockReceive.mockResolvedValueOnce({
+      event: 'participant_joined',
+      room: { name: 'space-sp1' },
+      participant: { identity: 'did:plc:host', permission: { canPublish: true } },
+    });
+    const { POST } = await import('@/app/api/livekit/webhook/route');
+    await POST(post({}));
+    await POST(post({}));
+    expect(mockListenLimitStatus).not.toHaveBeenCalled();
+    expect(mockRemoveParticipant).not.toHaveBeenCalled();
+    expect(mockRecordJoin).toHaveBeenCalledWith({ spaceId: 'sp1', identity: 'did:plc:speaker', role: 'speaker' });
+    expect(mockRecordJoin).toHaveBeenCalledWith({ spaceId: 'sp1', identity: 'did:plc:host', role: 'host' });
   });
 
   it('never checks or evicts the host', async () => {

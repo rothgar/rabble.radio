@@ -21,6 +21,7 @@ const m = vi.hoisted(() => ({
   hostFollowUpdateMany: vi.fn(),
   showFollowFindMany: vi.fn(),
   showFollowUpdateMany: vi.fn(),
+  userFindMany: vi.fn(),
   resetHostFollowNotifications: vi.fn(async () => undefined),
   resetShowFollowNotifications: vi.fn(async () => undefined),
   getPresentIdentities: vi.fn(async () => new Map()),
@@ -50,6 +51,7 @@ vi.mock('@/lib/db', () => ({
     showReminder: { findMany: m.reminderFindMany, updateMany: m.reminderUpdateMany },
     hostFollow: { findMany: m.hostFollowFindMany, updateMany: m.hostFollowUpdateMany },
     showFollow: { findMany: m.showFollowFindMany, updateMany: m.showFollowUpdateMany },
+    user: { findMany: m.userFindMany },
   },
 }));
 vi.mock('@/lib/host-follows', () => ({ resetHostFollowNotifications: m.resetHostFollowNotifications }));
@@ -88,6 +90,10 @@ beforeEach(() => {
   m.deviceDeleteMany.mockResolvedValue({ count: 1 });
   m.fcmConfigured.mockReturnValue(true);
   m.deviceFindMany.mockResolvedValue([]);
+  // No stored locale by default: every recipient falls back to English
+  // (src/lib/locale.ts's DEFAULT_LOCALE), matching this file's plain-English
+  // assertions. Tests of the Japanese path (issue #500) set this per-test.
+  m.userFindMany.mockResolvedValue([]);
 });
 
 describe('vapidConfig / parseSubscription', () => {
@@ -316,6 +322,33 @@ describe('sendPushToUser / pushRemindersOnAir', () => {
       where: { spaceId: 'sp1', did: { in: ['did:a'] } },
       data: { notifiedAt: expect.any(Date) },
     });
+  });
+
+  it('addresses each recipient in their own stored locale (issue #500)', async () => {
+    m.reminderFindMany.mockResolvedValue([{ did: 'did:ja' }, { did: 'did:en' }]);
+    m.userFindMany.mockResolvedValue([{ did: 'did:ja', locale: 'ja' }]);
+    m.findMany.mockResolvedValue([SUB]);
+    const fetchImpl = vi.fn(async () => new Response(null, { status: 201 })) as unknown as typeof fetch;
+    await pushRemindersOnAir(
+      { id: 'sp1', title: 'Morning', host: { handle: 'h.test', displayName: 'Host' } },
+      'https://rabble.rodeo',
+      ENV,
+      fetchImpl
+    );
+    expect(m.buildPushPayload).toHaveBeenCalledWith(
+      expect.objectContaining({
+        data: expect.objectContaining({ title: 'Morningが配信中です', body: 'HostがRabble Radioで配信を始めました。' }),
+      }),
+      expect.anything(),
+      expect.anything()
+    );
+    expect(m.buildPushPayload).toHaveBeenCalledWith(
+      expect.objectContaining({
+        data: expect.objectContaining({ title: 'Morning is on air', body: 'Host just went live on Rabble Radio.' }),
+      }),
+      expect.anything(),
+      expect.anything()
+    );
   });
 
   it('marks a reminder notified for a device-token-only user with no browser subscription', async () => {

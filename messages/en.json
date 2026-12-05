@@ -254,7 +254,11 @@
     "statSignedInListeners": "Signed-in listeners",
     "statPeakConcurrentListeners": "Peak concurrent listeners",
     "statReactions": "Reactions",
-    "statLikes": "Likes"
+    "statLikes": "Likes",
+    "localeHeading": "Language",
+    "localeColumn": "Language",
+    "localeUsersColumn": "Users",
+    "localeHoursColumn": "Listening hours"
   },
   "ShowPage": {
     "onAir": "On air",
@@ -804,5 +808,14 @@
   },
   "PaidTag": {
     "label": "Paid"
+  },
+  "Push": {
+    "showOnAirTitle": "{title} is on air",
+    "hostLiveBody": "{hostName} just went live on Rabble Radio.",
+    "hostOnAirTitle": "{hostName} is on air",
+    "showLiveBody": "{title} just went live on Rabble Radio."
+  },
+  "LiveStatus": {
+    "description": "Live now on Rabble Radio"
   }
 }

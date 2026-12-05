@@ -6,15 +6,17 @@
 
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 
-const { mockFindFirst, mockExecuteRaw, mockResolveDidMigrationTarget } = vi.hoisted(() => ({
+const { mockFindFirst, mockFindMany, mockUpdate, mockExecuteRaw, mockResolveDidMigrationTarget } = vi.hoisted(() => ({
   mockFindFirst: vi.fn(),
+  mockFindMany: vi.fn(),
+  mockUpdate: vi.fn(),
   mockExecuteRaw: vi.fn(),
   mockResolveDidMigrationTarget: vi.fn(),
 }));
 
 vi.mock('@/lib/db', () => ({
   prisma: {
-    user: { findFirst: mockFindFirst },
+    user: { findFirst: mockFindFirst, findMany: mockFindMany, update: mockUpdate },
     $executeRaw: mockExecuteRaw,
   },
 }));
@@ -23,7 +25,7 @@ vi.mock('@/lib/atproto-runtime', () => ({
   resolveDidMigrationTarget: mockResolveDidMigrationTarget,
 }));
 
-import { findMigratedHostDid, reassignHostIdentity } from '@/lib/users';
+import { findMigratedHostDid, getUserLocales, reassignHostIdentity, setUserLocale } from '@/lib/users';
 
 beforeEach(() => {
   vi.clearAllMocks();
@@ -83,5 +85,41 @@ describe('reassignHostIdentity', () => {
   it('is a no-op when the DID did not actually change', async () => {
     await reassignHostIdentity('did:plc:same', 'did:plc:same');
     expect(mockExecuteRaw).not.toHaveBeenCalled();
+  });
+});
+
+describe('setUserLocale', () => {
+  it('writes the locale onto the User row', async () => {
+    mockUpdate.mockResolvedValue({});
+    await setUserLocale('did:plc:a', 'ja');
+    expect(mockUpdate).toHaveBeenCalledWith({ where: { did: 'did:plc:a' }, data: { locale: 'ja' } });
+  });
+});
+
+describe('getUserLocales', () => {
+  it('returns an empty map with no DIDs', async () => {
+    expect(await getUserLocales([])).toEqual(new Map());
+    expect(mockFindMany).not.toHaveBeenCalled();
+  });
+
+  it('maps every DID to its stored locale, defaulting a missing or unsupported value to English', async () => {
+    mockFindMany.mockResolvedValue([
+      { did: 'did:a', locale: 'ja' },
+      { did: 'did:b', locale: 'fr' },
+    ]);
+    const result = await getUserLocales(['did:a', 'did:b', 'did:c']);
+    expect(result.get('did:a')).toBe('ja');
+    expect(result.get('did:b')).toBe('en');
+    expect(result.has('did:c')).toBe(false);
+  });
+
+  it('de-duplicates and chunks past the bind-parameter limit', async () => {
+    mockFindMany.mockResolvedValue([]);
+    const dids = Array.from({ length: 150 }, (_, i) => `did:${i % 100}`);
+    await getUserLocales(dids);
+    expect(mockFindMany.mock.calls.length).toBeGreaterThan(1);
+    for (const call of mockFindMany.mock.calls) {
+      expect((call[0].where.did.in as string[]).length).toBeLessThanOrEqual(90);
+    }
   });
 });

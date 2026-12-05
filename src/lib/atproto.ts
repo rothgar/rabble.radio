@@ -6,6 +6,8 @@
 // session's) `fetchHandler`.
 
 import { Agent } from '@atproto/api';
+import { getTranslations } from 'next-intl/server';
+import { DEFAULT_LOCALE, type Locale } from '@/lib/locale';
 
 export interface BlueskySessionLike {
   did?: string;
@@ -18,6 +20,12 @@ export interface PublishLiveStatusInput {
   title: string;
   /** Optional thumbnail URL embedded under the external embed. */
   thumb?: string;
+  /**
+   * The host's own locale (issue #500): only the embed's `description` is
+   * built from it — `title` is the show's own title, user-written text the
+   * glossary (docs/i18n/ja-glossary.md) says is never translated.
+   */
+  locale?: Locale;
   /** Optional correlation ID for tracing. */
   correlationId?: string;
 }
@@ -44,7 +52,8 @@ export const PDS_SERVICE_URL = 'https://bsky.social';
  * Build the record payload for the `app.bsky.actor.status` self record.
  * Exported for tests.
  */
-export function buildLiveStatusRecord(input: PublishLiveStatusInput) {
+export async function buildLiveStatusRecord(input: PublishLiveStatusInput) {
+  const t = await getTranslations({ locale: input.locale ?? DEFAULT_LOCALE, namespace: 'LiveStatus' });
   const external: {
     uri: string;
     title: string;
@@ -53,7 +62,7 @@ export function buildLiveStatusRecord(input: PublishLiveStatusInput) {
   } = {
     uri: input.spaceUrl,
     title: input.title,
-    description: input.title,
+    description: t('description'),
   };
   if (input.thumb) {
     external.thumb = input.thumb;
@@ -144,7 +153,7 @@ export async function publishLiveStatus(
       repo: input.session.did,
       collection: COLLECTION,
       rkey: RKEY,
-      record: buildLiveStatusRecord(input),
+      record: await buildLiveStatusRecord(input),
     });
     log.info('atproto.publish.success', { uri: data.uri });
     return { ok: true, record: data, uri: data.uri };

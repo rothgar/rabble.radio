@@ -19,6 +19,20 @@ function writeLocaleCookie(next: Locale): void {
   document.cookie = `${LOCALE_COOKIE}=${next}; path=/; max-age=${ONE_YEAR_SECONDS}; SameSite=Lax`;
 }
 
+/**
+ * Best-effort: persists the pick as this account's stored locale (issue
+ * #500) for server-written text sent outside a page — push, the Bluesky
+ * live status. A signed-out visitor gets a 401, which this silently drops;
+ * they only ever get the cookie above.
+ */
+function persistLocale(next: Locale): void {
+  fetch('/api/me/locale', {
+    method: 'POST',
+    headers: { 'content-type': 'application/json' },
+    body: JSON.stringify({ locale: next }),
+  }).catch(() => undefined);
+}
+
 export function LanguageSwitcher({ className = '' }: { className?: string }): ReactElement {
   const locale = useLocale() as Locale;
   const t = useTranslations('LanguageSwitcher');
@@ -28,6 +42,7 @@ export function LanguageSwitcher({ className = '' }: { className?: string }): Re
   const setLocale = (next: Locale): void => {
     if (next === locale || pending) return;
     writeLocaleCookie(next);
+    persistLocale(next);
     startTransition(() => {
       router.refresh();
     });

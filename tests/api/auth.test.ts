@@ -571,7 +571,7 @@ describe('GET /api/me', () => {
     });
 
     const { GET } = await import('@/app/api/me/route');
-    const res = await GET();
+    const res = await GET(new NextRequest('http://localhost/api/me'));
     expect(res.status).toBe(200);
     const body = await res.json();
     expect(body).toMatchObject({
@@ -599,13 +599,13 @@ describe('GET /api/me', () => {
     });
 
     const { GET } = await import('@/app/api/me/route');
-    const res = await GET();
+    const res = await GET(new NextRequest('http://localhost/api/me'));
     expect(res.status).toBe(401);
   });
 
   it('returns 401 when no session', async () => {
     const { GET } = await import('@/app/api/me/route');
-    const res = await GET();
+    const res = await GET(new NextRequest('http://localhost/api/me'));
     expect(res.status).toBe(401);
   });
 });

@@ -67,8 +67,8 @@ beforeEach(() => {
 });
 
 describe('buildLiveStatusRecord', () => {
-  it('includes external embed with title and uri', () => {
-    const record = buildLiveStatusRecord({
+  it('includes external embed with title and uri', async () => {
+    const record = await buildLiveStatusRecord({
       session,
       spaceUrl: 'https://example.com/spaces/abc',
       title: 'My space',
@@ -81,14 +81,41 @@ describe('buildLiveStatusRecord', () => {
     expect(typeof record.createdAt).toBe('string');
   });
 
-  it('attaches thumb when supplied', () => {
-    const record = buildLiveStatusRecord({
+  it('attaches thumb when supplied', async () => {
+    const record = await buildLiveStatusRecord({
       session,
       spaceUrl: 'https://example.com/spaces/x',
       title: 'Room',
       thumb: 'https://example.com/thumb.jpg',
     });
     expect(record.embed.external.thumb).toBe('https://example.com/thumb.jpg');
+  });
+
+  it('never translates the title (user-written show content)', async () => {
+    const record = await buildLiveStatusRecord({
+      session,
+      spaceUrl: 'https://example.com/spaces/y',
+      title: 'タイトル',
+      locale: 'ja',
+    });
+    expect(record.embed.external.title).toBe('タイトル');
+  });
+
+  it("describes the embed in the host's locale (issue #500)", async () => {
+    const en = await buildLiveStatusRecord({
+      session,
+      spaceUrl: 'https://example.com/spaces/z',
+      title: 'Room',
+    });
+    expect(en.embed.external.description).toBe('Live now on Rabble Radio');
+
+    const ja = await buildLiveStatusRecord({
+      session,
+      spaceUrl: 'https://example.com/spaces/z',
+      title: 'Room',
+      locale: 'ja',
+    });
+    expect(ja.embed.external.description).toBe('Rabble Radioで配信中');
   });
 });
 

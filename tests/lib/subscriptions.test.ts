@@ -296,6 +296,15 @@ describe('syncSubscription', () => {
     expect(mockUpsertSubscription).not.toHaveBeenCalled();
   });
 
+  it('applies a terminal payload even when its own timestamp is older than the row\'s last-applied event', async () => {
+    const { syncSubscription } = await import('@/lib/subscriptions');
+    mockFindUniqueSubscription.mockResolvedValueOnce({ status: 'active', lastEventAt: T2 });
+    await syncSubscription(stripeSubscription({ status: 'canceled' }), T1, ENV);
+    expect(mockUpsertSubscription).toHaveBeenCalledWith(
+      expect.objectContaining({ update: expect.objectContaining({ status: 'canceled' }) })
+    );
+  });
+
   it('never moves a row out of a terminal status, even for a newer-timestamped event', async () => {
     const { syncSubscription } = await import('@/lib/subscriptions');
     mockFindUniqueSubscription.mockResolvedValueOnce({ status: 'canceled', lastEventAt: T0 });
@@ -340,11 +349,18 @@ describe('activeStripeSubscriptionFor', () => {
         did: 'did:plc:alice',
         provider: 'stripe',
         status: { in: ['active', 'trialing', 'past_due'] },
-        OR: [
-          { currentPeriodEnd: null },
-          { currentPeriodEnd: { gte: new Date(T1.getTime() - 3 * 24 * 60 * 60 * 1000) } },
-        ],
+        currentPeriodEnd: { gte: new Date(T1.getTime() - 3 * 24 * 60 * 60 * 1000) },
       },
+    });
+  });
+});
+
+describe('activePlanWhere', () => {
+  it('does not match a row with no known period end (issue #534: fail closed, not open-ended)', async () => {
+    const { activePlanWhere } = await import('@/lib/subscriptions');
+    expect(activePlanWhere(T1)).toEqual({
+      status: { in: ['active', 'trialing', 'past_due'] },
+      currentPeriodEnd: { gte: new Date(T1.getTime() - 3 * 24 * 60 * 60 * 1000) },
     });
   });
 });

@@ -46,6 +46,44 @@ export const ACTIVE_SUBSCRIPTION_STATUSES = ['active', 'trialing', 'past_due'] a
  * never a legitimate resurrection (security review, issue #482). */
 const TERMINAL_SUBSCRIPTION_STATUSES = new Set<string>(['canceled', 'incomplete_expired']);
 
+/** Serializes `syncSubscription` calls for the same Stripe subscription id:
+ * two deliveries for the same subscription (e.g. a retried `updated` racing
+ * a `deleted`) each read the row before either writes, so comparing
+ * timestamps against that read is not enough — D1 has no transaction to
+ * make the read-then-write atomic (issue #534). Queuing same-id calls in
+ * this isolate closes that window for the common case (a retry landing on
+ * the same warm isolate); it can't reach across isolates, which the
+ * terminal-status and period-end-grace guards below still bound. */
+const subscriptionLocks = new Map<string, Promise<void>>();
+
+function withSubscriptionLock<T>(key: string, fn: () => Promise<T>): Promise<T> {
+  const previous = subscriptionLocks.get(key) ?? Promise.resolve();
+  const settledPrevious = previous.then(
+    () => undefined,
+    () => undefined
+  );
+  const result = settledPrevious.then(fn);
+  const tracked = result.then(
+    () => undefined,
+    () => undefined
+  );
+  subscriptionLocks.set(key, tracked);
+  void tracked.finally(() => {
+    if (subscriptionLocks.get(key) === tracked) subscriptionLocks.delete(key);
+  });
+  return result;
+}
+
+/** Whether `a` is strictly older than `b` at one-second precision — Stripe's
+ * own event timestamps are whole seconds, but an in-place change
+ * (changeSubscriptionPlan's caller) stamps `eventCreatedAt` with
+ * `new Date()` (milliseconds), so a straight `<` compares a millisecond
+ * remainder that was never meaningful and can call a same-second event
+ * stale (issue #534). */
+function isOlderEvent(a: Date, b: Date): boolean {
+  return Math.floor(a.getTime() / 1000) < Math.floor(b.getTime() / 1000);
+}
+
 /** How long an "active"/"trialing"/"past_due" row is still trusted past its
  * own `currentPeriodEnd` before plan resolution stops granting it — a
  * safety net for a webhook that never arrived, not a billing grace period.
@@ -55,14 +93,18 @@ const TERMINAL_SUBSCRIPTION_STATUSES = new Set<string>(['canceled', 'incomplete_
 export const SUBSCRIPTION_GRACE_MS = 3 * 24 * 60 * 60 * 1000;
 
 /** The Prisma where-fragment selecting subscription rows that still
- * actively grant their plan right now: an active-ish status, and either no
- * known expiry or still within the grace window past it. Shared by plan
- * resolution (src/lib/plans.ts#subscriptionPlanFor) and the checkout
- * route's upgrade decision (activeStripeSubscriptionFor below). */
+ * actively grant their plan right now: an active-ish status and a known
+ * expiry still within the grace window past it. A row with no period end
+ * at all doesn't match — syncSubscription now fills it from the item or,
+ * failing that, the subscription itself, so `null` here means neither
+ * arrived, and granting indefinitely on that is exactly the unbounded gap
+ * this guards against (issue #534). Shared by plan resolution
+ * (src/lib/plans.ts#subscriptionPlanFor) and the checkout route's upgrade
+ * decision (activeStripeSubscriptionFor below). */
 export function activePlanWhere(now: Date = new Date()) {
   return {
     status: { in: [...ACTIVE_SUBSCRIPTION_STATUSES] },
-    OR: [{ currentPeriodEnd: null }, { currentPeriodEnd: { gte: new Date(now.getTime() - SUBSCRIPTION_GRACE_MS) } }],
+    currentPeriodEnd: { gte: new Date(now.getTime() - SUBSCRIPTION_GRACE_MS) },
   };
 }
 
@@ -226,50 +268,63 @@ export async function syncSubscription(
     return;
   }
 
-  const existing = await prisma.subscription.findUnique({
-    where: { provider_externalId: { provider: 'stripe', externalId: subscription.id } },
-    select: { status: true, lastEventAt: true },
-  });
-  if (existing && TERMINAL_SUBSCRIPTION_STATUSES.has(existing.status)) {
-    logger.warn('subscriptions.webhook.ignored_terminal_row', {
-      stripeSubscriptionId: subscription.id,
-      status: existing.status,
-    });
-    return;
-  }
-  if (existing?.lastEventAt && eventCreatedAt < existing.lastEventAt) {
-    logger.warn('subscriptions.webhook.ignored_stale_event', {
-      stripeSubscriptionId: subscription.id,
-      eventCreatedAt,
-      lastEventAt: existing.lastEventAt,
-    });
-    return;
-  }
+  const isTerminalPayload = TERMINAL_SUBSCRIPTION_STATUSES.has(subscription.status);
 
-  // `current_period_end` lives on the subscription item, not the
-  // subscription itself, as of this Stripe API version.
-  const currentPeriodEnd = item?.current_period_end ? new Date(item.current_period_end * 1000) : null;
+  await withSubscriptionLock(`stripe:${subscription.id}`, async () => {
+    const existing = await prisma.subscription.findUnique({
+      where: { provider_externalId: { provider: 'stripe', externalId: subscription.id } },
+      select: { status: true, lastEventAt: true },
+    });
+    if (existing && TERMINAL_SUBSCRIPTION_STATUSES.has(existing.status)) {
+      logger.warn('subscriptions.webhook.ignored_terminal_row', {
+        stripeSubscriptionId: subscription.id,
+        status: existing.status,
+      });
+      return;
+    }
+    // A payload whose own status is terminal always applies, whatever its
+    // timestamp: Stripe never resurrects a subscription once it reports
+    // canceled/incomplete_expired, so there's no legitimate newer event
+    // left for a stale check to protect against (issue #534).
+    if (!isTerminalPayload && existing?.lastEventAt && isOlderEvent(eventCreatedAt, existing.lastEventAt)) {
+      logger.warn('subscriptions.webhook.ignored_stale_event', {
+        stripeSubscriptionId: subscription.id,
+        eventCreatedAt,
+        lastEventAt: existing.lastEventAt,
+      });
+      return;
+    }
 
-  await prisma.subscription.upsert({
-    where: { provider_externalId: { provider: 'stripe', externalId: subscription.id } },
-    create: {
-      did,
-      provider: 'stripe',
-      externalId: subscription.id,
-      plan,
-      status: subscription.status,
-      currentPeriodEnd,
-      cancelAtPeriodEnd: subscription.cancel_at_period_end,
-      lastEventAt: eventCreatedAt,
-    },
-    update: {
-      did,
-      plan,
-      status: subscription.status,
-      currentPeriodEnd,
-      cancelAtPeriodEnd: subscription.cancel_at_period_end,
-      lastEventAt: eventCreatedAt,
-    },
+    // `current_period_end` lives on the subscription item as of this
+    // Stripe API version; a webhook endpoint pinned to an older version
+    // sends it on the subscription itself instead (issue #534).
+    const periodEndSeconds =
+      item?.current_period_end ??
+      (subscription as unknown as { current_period_end?: number | null }).current_period_end ??
+      null;
+    const currentPeriodEnd = periodEndSeconds ? new Date(periodEndSeconds * 1000) : null;
+
+    await prisma.subscription.upsert({
+      where: { provider_externalId: { provider: 'stripe', externalId: subscription.id } },
+      create: {
+        did,
+        provider: 'stripe',
+        externalId: subscription.id,
+        plan,
+        status: subscription.status,
+        currentPeriodEnd,
+        cancelAtPeriodEnd: subscription.cancel_at_period_end,
+        lastEventAt: eventCreatedAt,
+      },
+      update: {
+        did,
+        plan,
+        status: subscription.status,
+        currentPeriodEnd,
+        cancelAtPeriodEnd: subscription.cancel_at_period_end,
+        lastEventAt: eventCreatedAt,
+      },
+    });
   });
 
   const customerId = typeof subscription.customer === 'string' ? subscription.customer : subscription.customer?.id;

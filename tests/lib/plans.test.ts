@@ -40,10 +40,7 @@ describe('subscriptionPlanFor', () => {
       where: {
         did: 'did:plc:a',
         status: { in: ['active', 'trialing', 'past_due'] },
-        OR: [
-          { currentPeriodEnd: null },
-          { currentPeriodEnd: { gte: new Date(NOW.getTime() - 3 * 24 * 60 * 60 * 1000) } },
-        ],
+        currentPeriodEnd: { gte: new Date(NOW.getTime() - 3 * 24 * 60 * 60 * 1000) },
       },
       select: { plan: true },
     });

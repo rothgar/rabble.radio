@@ -1859,3 +1859,22 @@ to edge.
   was previously private to `src/lib/admin.ts`'s raw aggregate queries;
   hoisted to `src/lib/db.ts` as part of this fix so every raw-SQL call site
   shares one implementation instead of a second copy drifting from it.
+
+## src/lib/subscriptions.ts (syncSubscription's lock is per-isolate, not a D1 transaction)
+
+- `withSubscriptionLock` (issue #534) closes the check-then-write race
+  between two concurrent `syncSubscription` calls for the same Stripe
+  subscription id only within one isolate's event loop: it is a plain
+  in-process `Map`-chained queue, not a database lock, because D1 has no
+  transaction to make the read-then-write atomic (same constraint as the
+  `src/lib/host-follows.ts` note above). A delivery and a retry landing on
+  two different isolates at once can still race past each other. That
+  residual window is accepted, not an oversight, and it is bounded by the
+  guards already in this file: a stale write can only ever resurrect a row
+  up to `currentPeriodEnd` plus `SUBSCRIPTION_GRACE_MS` (a period the
+  subscriber already paid for), and once a row reaches a terminal status
+  (`TERMINAL_SUBSCRIPTION_STATUSES`) no stale or replayed event — terminal
+  or not — can move it again. Don't re-flag this as unfixed, and don't
+  "fix" it by wrapping the read and write in `prisma.$transaction`: D1 runs
+  that statement by statement, same as it does everywhere else in this
+  codebase, so it would not close the window either.

@@ -342,6 +342,7 @@ export async function PATCH(
         session: { did: user.did, handle: user.handle },
         spaceUrl: `${defaultPublicOrigin()}/show/${updated.id}`,
         title: updated.title,
+        locale: user.locale,
       });
       if (!result.ok) {
         logger.warn('space.patch.atproto_failed', { spaceId: updated.id, error: result.error });

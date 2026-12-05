@@ -84,9 +84,9 @@ export async function setUserLocale(did: string, locale: Locale): Promise<void> 
 /**
  * Bulk variant: every DID's stored locale, defaulting to
  * {@link DEFAULT_LOCALE} for a DID with no `User` row or an unsupported
- * stored value. Chunked under D1's bind-parameter limit the same way
- * `getUsersByDid` isn't — this is called with fan-out lists (host/show
- * followers) that can cross it (issue #334).
+ * stored value. Chunked under D1's bind-parameter limit, unlike
+ * `getUsersByDid`, which is not — this is called with fan-out lists
+ * (host/show followers) that can cross it (issue #334).
  */
 export async function getUserLocales(dids: string[]): Promise<Map<string, Locale>> {
   const result = new Map<string, Locale>();

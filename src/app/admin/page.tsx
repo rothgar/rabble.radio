@@ -135,6 +135,7 @@ export default async function AdminPage(): Promise<ReactElement> {
   const user = await getCurrentUser();
   if (!isAdmin(user)) notFound();
   const now = new Date();
+  const userStatsByDidPromise = getUserStatsForAdmin(now);
   const [overview, activity, users, windowStats, userStatsByDid, localeStats] = await Promise.all([
     getPlatformOverview(),
     getPlatformActivity(),
@@ -149,8 +150,8 @@ export default async function AdminPage(): Promise<ReactElement> {
         return [w, { hosting, listening, totals }] as const;
       })
     ),
-    getUserStatsForAdmin(now),
-    getLocaleStats(now),
+    userStatsByDidPromise,
+    userStatsByDidPromise.then((statsByDid) => getLocaleStats(statsByDid)),
   ]);
   const statsByWindow = Object.fromEntries(
     windowStats.map(([w, stats]) => [

@@ -48,4 +48,10 @@ describe('POST /api/me/locale', () => {
     expect((await POST(new NextRequest('http://localhost/x', { method: 'POST', body: '{' }))).status).toBe(400);
     expect(m.setUserLocale).not.toHaveBeenCalled();
   });
+
+  it('rejects a JSON null body as a validation error, not a crash', async () => {
+    const res = await POST(req(null));
+    expect(res.status).toBe(400);
+    expect(m.setUserLocale).not.toHaveBeenCalled();
+  });
 });

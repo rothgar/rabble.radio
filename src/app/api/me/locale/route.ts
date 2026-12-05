@@ -23,9 +23,10 @@ export async function POST(request: NextRequest): Promise<NextResponse> {
   if (user instanceof NextResponse) return user;
   const body = await readJson<{ locale?: unknown }>(request, 'Body must be JSON.');
   if (body instanceof NextResponse) return body;
-  if (typeof body.locale !== 'string' || !isLocale(body.locale)) {
+  const { locale } = body ?? {};
+  if (typeof locale !== 'string' || !isLocale(locale)) {
     return jsonError(400, 'validation_error', 'locale must be "en" or "ja".');
   }
-  await setUserLocale(user.did, body.locale);
-  return NextResponse.json({ locale: body.locale }, { status: 200 });
+  await setUserLocale(user.did, locale);
+  return NextResponse.json({ locale }, { status: 200 });
 }

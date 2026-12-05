@@ -114,7 +114,7 @@ const ctx = { params: Promise.resolve({ id: 'sp1' }) };
 
 beforeEach(() => {
   vi.clearAllMocks();
-  m.getCurrentUser.mockResolvedValue({ did: 'did:plc:host', handle: 'alice.bsky.social' });
+  m.getCurrentUser.mockResolvedValue({ did: 'did:plc:host', handle: 'alice.bsky.social', locale: 'ja' });
   m.resolveSpaceForUser.mockResolvedValue({ space: space(), isHost: true });
   m.updateSpace.mockImplementation(async (_id: string, input: Record<string, unknown>) =>
     space({ ...input, tags: (input.tags as string[]) ?? [] })
@@ -225,7 +225,7 @@ describe('PATCH /api/spaces/[id]', () => {
     const res = await PATCH(patch({ title: 'Renamed' }), ctx);
     expect(res.status).toBe(200);
     expect(m.publishLiveStatus).toHaveBeenCalledWith(
-      expect.objectContaining({ title: 'Renamed', spaceUrl: 'https://rabble.invalid/show/sp1' })
+      expect.objectContaining({ title: 'Renamed', spaceUrl: 'https://rabble.invalid/show/sp1', locale: 'ja' })
     );
   });
 

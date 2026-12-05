@@ -23,19 +23,27 @@ import XCTest
 final class StoreKitPurchaseTests: XCTestCase {
     private var session: SKTestSession!
 
-    override func setUpWithError() throws {
-        guard let url = Bundle(for: Self.self).url(forResource: "Rabble", withExtension: "storekit")
-            ?? Bundle.main.url(forResource: "Rabble", withExtension: "storekit") else {
-            throw XCTSkip("Rabble.storekit not found in any loaded bundle")
+    /// `async` so the whole session lifecycle -- not just the calls inside
+    /// each test -- goes through `guarded`. `SKTestSession(contentsOf:)`
+    /// and `resetToDefaultState()`/`clearTransactions()` talk to the
+    /// simulator's `storekitd` the same way `Product.products(for:)` does,
+    /// and can hang the same way before a single test method ever runs.
+    override func setUp() async throws {
+        try await guarded {
+            guard let url = Bundle(for: Self.self).url(forResource: "Rabble", withExtension: "storekit")
+                ?? Bundle.main.url(forResource: "Rabble", withExtension: "storekit") else {
+                throw XCTSkip("Rabble.storekit not found in any loaded bundle")
+            }
+            let session = try SKTestSession(contentsOf: url)
+            session.resetToDefaultState()
+            session.disableDialogs = true
+            session.clearTransactions()
+            self.session = session
         }
-        session = try SKTestSession(contentsOf: url)
-        session.resetToDefaultState()
-        session.disableDialogs = true
-        session.clearTransactions()
     }
 
-    override func tearDownWithError() throws {
-        session.clearTransactions()
+    override func tearDown() async throws {
+        try await guarded { self.session?.clearTransactions() }
         session = nil
     }
 

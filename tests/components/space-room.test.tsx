@@ -395,6 +395,24 @@ describe('<SpaceRoom /> avatars for everyone in the room', () => {
   });
 });
 
+describe('<SpaceRoom /> studio box outline carries on-air state (issue #639)', () => {
+  it('gives the stage section the live outline while on air', () => {
+    render(<SpaceRoom {...baseProps({ isLive: true })} />);
+    const studio = document.querySelector('[data-testid="on-stage-section"]');
+    expect(studio?.getAttribute('data-on-air')).toBe('true');
+    expect(studio?.className).toContain('border-2');
+    expect(studio?.className).toContain('border-[var(--color-live-border)]');
+  });
+
+  it('gives the stage section the ordinary card outline off air', () => {
+    render(<SpaceRoom {...baseProps({ isLive: false })} />);
+    const studio = document.querySelector('[data-testid="on-stage-section"]');
+    expect(studio?.getAttribute('data-on-air')).toBe('false');
+    expect(studio?.className).toContain('border-[var(--color-border)]');
+    expect(studio?.className).not.toContain('border-2');
+  });
+});
+
 describe('<SpaceRoom /> stage invite accept/decline (issue #238)', () => {
   /** Every request the room makes, as `[url, body]`. */
   let requests: Array<[string, string | undefined]> = [];

@@ -1059,10 +1059,20 @@ function Inner({
     handRaised: handFor(p),
   }));
 
+  // The studio: the stage section's own container, whose outline carries
+  // on-air state the way the mobile apps' studio box does (issue #618,
+  // DESIGN.md Elevation & Depth) — live at 2px while on air, the ordinary
+  // 1.5px card outline off air. The on-air toggle itself stays in the
+  // sticky BottomControlBar (design #618 section 5); only the outline
+  // moves here.
   const onStageSection = (
     <section
-      className="flex flex-col gap-3"
+      className={[
+        'flex flex-col gap-3 rounded-[var(--radius-md)] bg-[var(--color-surface)] p-4 transition-colors',
+        isLive ? 'border-2 border-[var(--color-live-border)]' : 'border border-[var(--color-border)]',
+      ].join(' ')}
       data-testid="on-stage-section"
+      data-on-air={isLive ? 'true' : 'false'}
     >
       <h2 className="text-sm font-semibold uppercase tracking-wide text-[var(--color-text-tertiary)]">
         {t('onStage.heading')}

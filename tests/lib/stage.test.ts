@@ -898,7 +898,7 @@ describe('muteSpeaker (security audit, issue #485)', () => {
         targetIdentity: 'did:plc:listener',
         muted: false,
       })
-    ).rejects.toMatchObject({ code: 'not_speaker', status: 403 });
+    ).rejects.toMatchObject({ code: 'not_on_stage', status: 409 });
     expect(mockMuteParticipant).not.toHaveBeenCalled();
   });
 
@@ -956,17 +956,63 @@ describe('muteSpeaker (security audit, issue #485)', () => {
     expect(mockMuteParticipant).toHaveBeenCalledWith('space-sp1', 'did:plc:host123', false);
   });
 
-  it('allows muting anyone, speaker or not', async () => {
+  it('refuses to mute an identity that is not a current stage speaker (issue #545)', async () => {
+    const stage = await import('@/lib/stage');
+    fakeDb.reset();
+
+    await expect(
+      stage.muteSpeaker({
+        spaceId: 'sp1',
+        hostDid: 'did:plc:host123',
+        targetIdentity: 'did:plc:listener',
+        muted: true,
+      })
+    ).rejects.toMatchObject({ code: 'not_on_stage', status: 409 });
+    expect(mockMuteParticipant).not.toHaveBeenCalled();
+  });
+
+  it('refuses to mute an anon listener with no stage seat (issue #545)', async () => {
+    const stage = await import('@/lib/stage');
+    fakeDb.reset();
+
+    await expect(
+      stage.muteSpeaker({
+        spaceId: 'sp1',
+        hostDid: 'did:plc:host123',
+        targetIdentity: 'anon:abc123',
+        muted: true,
+      })
+    ).rejects.toMatchObject({ code: 'not_on_stage', status: 409 });
+    expect(mockMuteParticipant).not.toHaveBeenCalled();
+  });
+
+  it('mutes a current stage speaker', async () => {
+    const stage = await import('@/lib/stage');
+    fakeDb.reset();
+    await seedSpeaker('did:plc:speaker1');
+
+    const result = await stage.muteSpeaker({
+      spaceId: 'sp1',
+      hostDid: 'did:plc:host123',
+      targetIdentity: 'did:plc:speaker1',
+      muted: true,
+    });
+    expect(result).toEqual({ ok: true, muted: true });
+    expect(mockMuteParticipant).toHaveBeenCalledWith('space-sp1', 'did:plc:speaker1', true);
+  });
+
+  it('lets the host mute themselves, even though the host is never a StageSpeaker row', async () => {
     const stage = await import('@/lib/stage');
     fakeDb.reset();
 
     const result = await stage.muteSpeaker({
       spaceId: 'sp1',
       hostDid: 'did:plc:host123',
-      targetIdentity: 'did:plc:listener',
+      targetIdentity: 'did:plc:host123',
       muted: true,
     });
     expect(result).toEqual({ ok: true, muted: true });
+    expect(mockMuteParticipant).toHaveBeenCalledWith('space-sp1', 'did:plc:host123', true);
   });
 
   it("persists a seated speaker's mute on the seat, so a reconnect can be told apart from a normal one (issue #554)", async () => {
@@ -1017,7 +1063,7 @@ describe('muteSpeaker (security audit, issue #485)', () => {
     expect(order).toEqual(['db-write', 'livekit-revoke']);
   });
 
-  it('does not try to persist a mute for the host or a non-seated listener, who have no seat to persist it on', async () => {
+  it('does not try to persist a mute for the host, who has no seat to persist it on', async () => {
     const stage = await import('@/lib/stage');
     fakeDb.reset();
 
@@ -1026,14 +1072,6 @@ describe('muteSpeaker (security audit, issue #485)', () => {
         spaceId: 'sp1',
         hostDid: 'did:plc:host123',
         targetIdentity: 'did:plc:host123',
-        muted: true,
-      })
-    ).resolves.toEqual({ ok: true, muted: true });
-    await expect(
-      stage.muteSpeaker({
-        spaceId: 'sp1',
-        hostDid: 'did:plc:host123',
-        targetIdentity: 'did:plc:listener',
         muted: true,
       })
     ).resolves.toEqual({ ok: true, muted: true });

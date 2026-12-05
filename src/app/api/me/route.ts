@@ -15,6 +15,11 @@
 // `paidFeatures` (src/lib/paid-features.ts) tells the mobile create screen
 // whether scheduling and restricted audiences unlock, before any show
 // exists to carry GET /api/spaces/[id]'s host-only `hostPaidFeatures`.
+//
+// `weeklyShowUsage` (src/lib/weekly-show-limit.ts, issue #517) is the same
+// allowance /stations/new reads on the web, for the Android/iOS home and
+// show screens, which have no server-rendered page of their own to read it
+// from.
 
 import { NextResponse, type NextRequest } from 'next/server';
 import { prisma } from '@/lib/db';
@@ -27,6 +32,7 @@ import { toPublicReplay } from '@/lib/space-extras';
 import { defaultPublicOrigin } from '@/lib/spaces';
 import { checkHostEligibility, MIN_FOLLOWERS, MIN_FOLLOWS } from '@/lib/host-eligibility';
 import { canUsePaidFeatures } from '@/lib/paid-features';
+import { weeklyShowUsage } from '@/lib/weekly-show-limit';
 import { negotiateLocale } from '@/lib/locale';
 import { setUserLocale } from '@/lib/users';
 import type { FollowingFeedEpisode, MeResponse } from '@/types';
@@ -63,7 +69,7 @@ export async function GET(request: NextRequest): Promise<NextResponse<MeResponse
     await setUserLocale(did, negotiated).catch(() => undefined);
   }
 
-  const [followingFeedToken, hostDids, eligibility, paidFeatures] = await Promise.all([
+  const [followingFeedToken, hostDids, eligibility, paidFeatures, showUsage] = await Promise.all([
     getOrCreateFollowingFeedToken(did),
     getAllFollowedHostDids(did),
     // Display only: a lookup failure here shows the create flow rather than
@@ -74,6 +80,10 @@ export async function GET(request: NextRequest): Promise<NextResponse<MeResponse
     // hostPaidFeatures: a lookup failure shows the free, locked UI, never a
     // false unlock.
     canUsePaidFeatures(user).catch(() => false),
+    // Display only, same as /stations/new on the web: a lookup failure
+    // shows nothing rather than a false "at the limit" (POST .../live
+    // re-checks and fails closed on its own terms).
+    weeklyShowUsage(user.did).catch(() => ({ limit: null, used: 0, resetsAt: null })),
   ]);
   const publishedEpisodes = await getPublishedEpisodesForFollowedHosts(hostDids);
   const episodes: FollowingFeedEpisode[] = publishedEpisodes.map((e) => ({
@@ -101,6 +111,7 @@ export async function GET(request: NextRequest): Promise<NextResponse<MeResponse
       minFollows: MIN_FOLLOWS,
     },
     paidFeatures,
+    weeklyShowUsage: showUsage,
   };
   return NextResponse.json(body, { status: 200 });
 }

@@ -465,7 +465,8 @@ class ModelsTest {
     private val fullMeJson = """{"id":"user-1","did":"did:plc:abc","handle":"alice.bsky.social","displayName":"Alice","avatarUrl":"https://example.com/a.png","isAdmin":true,"paidFeatures":true,
         "followingFeedUrl":"https://rabble.radio/podcast/following/tok123/feed.xml",
         "episodes":[{"replay":{"recordingId":"rec-1","audioUrl":"/replays/rec-1.m4a"},"showId":"space-1","showTitle":"The Daily Show"}],
-        "hostEligibility":{"eligible":false,"followers":42,"follows":18,"minFollowers":100,"minFollows":20}}"""
+        "hostEligibility":{"eligible":false,"followers":42,"follows":18,"minFollowers":100,"minFollows":20},
+        "weeklyShowUsage":{"limit":3,"used":2,"resetsAt":"2026-01-15T19:30:00.000Z"}}"""
 
     @Test
     fun `Me parses a full payload`() {
@@ -487,12 +488,21 @@ class ModelsTest {
         assertEquals(18, me.hostEligibility.follows)
         assertEquals(100, me.hostEligibility.minFollowers)
         assertEquals(20, me.hostEligibility.minFollows)
+        assertEquals(3, me.weeklyShowUsage.limit)
+        assertEquals(2, me.weeklyShowUsage.used)
+        assertEquals("2026-01-15T19:30:00.000Z", me.weeklyShowUsage.resetsAt)
     }
 
     @Test
     fun `Me defaults a missing hostEligibility to eligible`() {
         val o = JSONObject(fullMeJson).apply { remove("hostEligibility") }
         assertEquals(HostEligibility(), Me.fromJson(o).hostEligibility)
+    }
+
+    @Test
+    fun `Me defaults a missing weeklyShowUsage to unlimited`() {
+        val o = JSONObject(fullMeJson).apply { remove("weeklyShowUsage") }
+        assertEquals(WeeklyShowUsage(), Me.fromJson(o).weeklyShowUsage)
     }
 
     @Test
@@ -557,6 +567,52 @@ class ModelsTest {
             "Hosting needs 100 followers and 20 follows on Bluesky; you have 42 and 18.",
             eligibility.ineligibleMessage(),
         )
+    }
+
+    // WeeklyShowUsage (issue #479/#517)
+
+    @Test
+    fun `WeeklyShowUsage parses a full payload`() {
+        val usage = WeeklyShowUsage.fromJson(
+            JSONObject("""{"limit":3,"used":2,"resetsAt":"2026-01-15T19:30:00.000Z"}""")
+        )
+        assertEquals(3, usage.limit)
+        assertEquals(2, usage.used)
+        assertEquals("2026-01-15T19:30:00.000Z", usage.resetsAt)
+    }
+
+    @Test
+    fun `WeeklyShowUsage parses a null limit as unlimited`() {
+        val usage = WeeklyShowUsage.fromJson(
+            JSONObject("""{"limit":null,"used":5,"resetsAt":null}""")
+        )
+        assertNull(usage.limit)
+        assertFalse(usage.atLimit)
+        assertNull(usage.showsLeft)
+    }
+
+    @Test
+    fun `WeeklyShowUsage defaults a missing object to unlimited`() {
+        assertEquals(WeeklyShowUsage(), WeeklyShowUsage.fromJson(null))
+    }
+
+    @Test
+    fun `WeeklyShowUsage defaults missing fields`() {
+        assertEquals(WeeklyShowUsage(), WeeklyShowUsage.fromJson(JSONObject("{}")))
+    }
+
+    @Test
+    fun `WeeklyShowUsage is at the limit once used reaches limit`() {
+        assertTrue(WeeklyShowUsage(limit = 3, used = 3).atLimit)
+        assertTrue(WeeklyShowUsage(limit = 3, used = 4).atLimit)
+        assertFalse(WeeklyShowUsage(limit = 3, used = 2).atLimit)
+    }
+
+    @Test
+    fun `WeeklyShowUsage computes shows left, never below zero`() {
+        assertEquals(1, WeeklyShowUsage(limit = 3, used = 2).showsLeft)
+        assertEquals(0, WeeklyShowUsage(limit = 3, used = 3).showsLeft)
+        assertEquals(0, WeeklyShowUsage(limit = 3, used = 4).showsLeft)
     }
 
     // FollowingFeedEpisode

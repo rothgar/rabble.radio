@@ -65,6 +65,7 @@ import radio.rabble.android.data.RabbleApi
 import radio.rabble.android.data.SessionStore
 import radio.rabble.android.data.Show
 import radio.rabble.android.data.Station
+import radio.rabble.android.data.WeeklyShowUsage
 
 sealed interface HomeState {
     data object Loading : HomeState
@@ -167,6 +168,7 @@ fun HomeScreen(
                 signedIn = me != null,
                 viewerDid = me?.did,
                 hostEligibility = me?.hostEligibility,
+                weeklyShowUsage = me?.weeklyShowUsage,
                 padding = padding,
                 isRefreshing = isRefreshing,
                 onRefresh = { reload++ },
@@ -191,6 +193,7 @@ private fun HomeContent(
     signedIn: Boolean,
     viewerDid: String?,
     hostEligibility: HostEligibility?,
+    weeklyShowUsage: WeeklyShowUsage?,
     padding: PaddingValues,
     isRefreshing: Boolean,
     onRefresh: () -> Unit,
@@ -270,7 +273,7 @@ private fun HomeContent(
             }
         }
         item(span = { GridItemSpan(maxLineSpan) }) {
-            StartShowCard(signedIn, hostEligibility, onCreateShow, onLogin)
+            StartShowCard(signedIn, hostEligibility, weeklyShowUsage, onCreateShow, onLogin)
         }
         if (shows.isEmpty()) {
             item(span = { GridItemSpan(maxLineSpan) }) {
@@ -350,6 +353,7 @@ private fun SearchField(query: String, onQueryChange: (String) -> Unit) {
 private fun StartShowCard(
     signedIn: Boolean,
     hostEligibility: HostEligibility?,
+    weeklyShowUsage: WeeklyShowUsage?,
     onCreateShow: () -> Unit,
     onLogin: () -> Unit,
 ) {
@@ -367,6 +371,7 @@ private fun StartShowCard(
                 // /stations/new (issue #475/#489).
                 Text(hostEligibility.ineligibleMessage(), color = RabbleColors.LiveText, style = MaterialTheme.typography.bodySmall)
             } else if (signedIn) {
+                weeklyShowUsage?.let { WeeklyShowUsageNotice(it) }
                 Button(onClick = onCreateShow, modifier = Modifier.fillMaxWidth().height(48.dp)) {
                     SignalMark(moment = SignalMoment.Quiet, size = 18.dp)
                     Spacer(Modifier.width(8.dp))

@@ -299,6 +299,14 @@
     <string name="audience_invite_remove">Remove %1$s</string>
     <string name="show_audience_scheduled_note">A scheduled show is open to everyone. Start a show now to restrict who can join.</string>
 
+    <!-- Weekly show allowance (issue #479/#517), matching the web's CreateSpaceForm copy -->
+    <string name="weekly_show_limit_message">You\'ve aired %1$d shows this week, the most your plan allows.</string>
+    <string name="weekly_show_limit_next_slot">Your next slot opens %1$s.</string>
+    <plurals name="weekly_shows_left">
+        <item quantity="one">%1$d show left this week.</item>
+        <item quantity="other">%1$d shows left this week.</item>
+    </plurals>
+
     <plurals name="session_count">
         <item quantity="one">%1$d session</item>
         <item quantity="other">%1$d sessions</item>

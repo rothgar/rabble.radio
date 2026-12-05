@@ -37,6 +37,15 @@ export interface HostEligibility {
   minFollows: number;
 }
 
+/** The host's weekly show allowance (src/lib/weekly-show-limit.ts, issue
+ *  #479/#517): how many of their plan's shows-per-week they've used. Null
+ *  `limit` is unlimited. */
+export interface WeeklyShowUsageInfo {
+  limit: number | null;
+  used: number;
+  resetsAt: string | null;
+}
+
 /**
  * GET /api/me's body: PublicUser plus the listener's following-feed link
  * and episode list, for the Android/iOS podcatcher-import flow. The feed
@@ -51,6 +60,9 @@ export interface MeResponse extends PublicUser {
    *  before a show exists, where GET /api/spaces/[id]'s hostPaidFeatures
    *  isn't available yet. */
   paidFeatures: boolean;
+  /** Mobile has no server-rendered equivalent of /stations/new, so it reads
+   *  the host's weekly show allowance here instead (issue #517). */
+  weeklyShowUsage: WeeklyShowUsageInfo;
 }
 
 export interface PublicHost {

@@ -382,6 +382,39 @@ posting, anything needing a *real* Bluesky identity) are still verified by:
 2. Reading the handler to confirm the session check and the call path.
 3. Saying in the PR's Evidence which flow was not driven live and why.
 
+## Driving a seeded host's LiveKit room from the Android emulator (issue #517)
+
+The "Signing in without Bluesky login" WebView-cookie trick (Android section
+below, "Out of reach in a box") isn't only for `/login`: the same CDP
+`Network.setCookie` + `Page.navigate` lands a `GET /json/list` page's
+WebView on any seeded host's own session — open the account's shows,
+toggle on-air, trigger a 403 — not just the login screen. One WebView page
+exists per app session, so re-sign-in (log out, tap Sign in) after
+switching the sealed DID gets a fresh page to target.
+
+LiveKit's join response carries `wsUrl: ws://localhost:7880`, a literal
+`localhost`, not `127.0.0.1` — joining a room over the `127.0.0.1` fallback
+(below) still throws `CLEARTEXT communication to localhost not permitted`
+until `localhost` is *also* added to
+`network_security_config.xml`'s cleartext domains. Same rule as the
+`127.0.0.1` entry: verification-only, revert before finishing.
+
+To put a seeded demo host "at the cap" for a plan limit (`maxShowsPerWeek`,
+src/lib/plans.ts), insert `ShowAiring` rows directly — there's no UI path
+to backdate a go-live:
+
+```bash
+pnpm exec wrangler d1 execute rabble-dev --local --command \
+  "insert into ShowAiring (id, hostDid, spaceId, startedAt) values
+   ('verify-airing-1','did:plc:demo00000000000000000003','demo_space_3','$(date -u +%Y-%m-%dT%H:%M:%S.000+00:00)')"
+```
+
+(`spaceId` just needs to belong to that host; `Space.hostId` is the DID
+itself, not the `User.id`). Delete the rows afterwards — they're not seed
+data — and if a demo show's `status` changed during the drive (e.g.
+toggling it off air), set it back to what `select id, status from Space`
+showed before you started.
+
 ## Checks (CI's job, not verification)
 
 `pnpm typecheck && pnpm lint && pnpm test` must be green before a PR opens;

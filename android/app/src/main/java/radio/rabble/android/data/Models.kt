@@ -299,6 +299,31 @@ data class HostEligibility(
     }
 }
 
+/**
+ * The host's weekly show allowance (issue #479/#517), mirrors
+ * WeeklyShowUsageInfo from GET /api/me. A null [limit] is unlimited.
+ */
+data class WeeklyShowUsage(
+    val limit: Int? = null,
+    val used: Int = 0,
+    val resetsAt: String? = null,
+) {
+    /** Always false when unlimited, mirroring atWeeklyShowLimit in src/lib/weekly-show-limit.ts. */
+    val atLimit: Boolean get() = limit != null && used >= limit
+    val showsLeft: Int? get() = limit?.let { (it - used).coerceAtLeast(0) }
+
+    companion object {
+        fun fromJson(o: JSONObject?): WeeklyShowUsage {
+            if (o == null) return WeeklyShowUsage()
+            return WeeklyShowUsage(
+                limit = if (o.has("limit") && !o.isNull("limit")) o.optInt("limit") else null,
+                used = o.optInt("used", 0),
+                resetsAt = o.optNullableString("resetsAt"),
+            )
+        }
+    }
+}
+
 data class Me(
     val id: String = "",
     val did: String,
@@ -315,6 +340,10 @@ data class Me(
     val hostEligibility: HostEligibility = HostEligibility(),
     /** Whether the viewer's plan unlocks the paid features (scheduling, audiences). */
     val paidFeatures: Boolean = false,
+    /** The viewer's weekly show allowance (issue #517), read before a show
+     *  exists since there's no mobile equivalent of /stations/new to read it
+     *  from otherwise. */
+    val weeklyShowUsage: WeeklyShowUsage = WeeklyShowUsage(),
 ) {
     companion object {
         fun fromJson(o: JSONObject) = Me(
@@ -328,6 +357,7 @@ data class Me(
             episodes = o.optJSONArray("episodes")?.let { FollowingFeedEpisode.listFromJson(it) } ?: emptyList(),
             hostEligibility = HostEligibility.fromJson(o.optJSONObject("hostEligibility")),
             paidFeatures = o.optBoolean("paidFeatures", false),
+            weeklyShowUsage = WeeklyShowUsage.fromJson(o.optJSONObject("weeklyShowUsage")),
         )
     }
 }

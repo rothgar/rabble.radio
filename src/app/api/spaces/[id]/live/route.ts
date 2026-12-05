@@ -74,6 +74,7 @@ import {
   discardShowSession,
   endShowSession,
   getOpenSession,
+  markSessionClaimed,
   recordJoin,
   startShowSession,
 } from '@/lib/metrics';
@@ -211,6 +212,7 @@ export async function POST(
         spaceId: space.id,
         hostDid: user.did,
         tags: space.tags,
+        claimed: claimedUpfront,
       });
 
       // Duration cap (issue #476), read once and reused for `endsAt` below.
@@ -271,6 +273,7 @@ export async function POST(
             resetsAt: usage.resetsAt,
           });
         }
+        if (openSession) await markSessionClaimed(openSession.id);
       }
 
       const updated = await setSpaceLive(space.id, true);
@@ -287,9 +290,19 @@ export async function POST(
       // created itself already has its own settled claim above, and its
       // disappearing afterward is just a legitimate concurrent "end", not
       // this bug.
+      //
+      // `created` is also `false` when `startShowSession` itself failed
+      // (a DB error on its own read or write, swallowed there) rather than
+      // because a session was genuinely found, so `confirmed` here is this
+      // branch's own first look, not a re-read of something already known
+      // open. It has to pass the same `claimed` check `startShowSession`
+      // does (issue #555): an orphan a failed claim rollback left behind is
+      // open but unclaimed, and reusing it here would be the exact free
+      // show this request's own hint/hint-of-a-hint above was built to
+      // refuse.
       if (!created) {
         const confirmed = await getOpenSession(space.id);
-        if (confirmed) {
+        if (confirmed?.claimed) {
           // Someone else's session is the one genuinely open now (another
           // concurrent "start" for this same host, racing a tab or a
           // flaky client). Converge onto it rather than keep operating on
@@ -325,6 +338,9 @@ export async function POST(
             spaceId: space.id,
             hostDid: user.did,
             tags: space.tags,
+            // Already claimed by this point: either claimedUpfront, or the
+            // claim just above this branch, which returns on failure.
+            claimed: true,
           });
           openSession = fresh.session;
           created = fresh.created;

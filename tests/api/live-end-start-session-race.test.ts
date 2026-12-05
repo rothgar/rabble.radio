@@ -94,6 +94,8 @@ vi.mock('@/lib/metrics', () => ({
   startShowSession: mockStartShowSession,
   endShowSession: mockEndShowSession,
   getOpenSession: mockGetOpenSession,
+  discardShowSession: vi.fn(async () => undefined),
+  markSessionClaimed: vi.fn(async () => undefined),
   recordJoin: vi.fn(async () => undefined),
   recordLeave: vi.fn(async () => undefined),
   recordStageChange: vi.fn(async () => undefined),
@@ -149,7 +151,11 @@ vi.mock('@/lib/host-eligibility', () => ({
 // which ShowSession (if any) is open, and the generation setSpaceLive bumps
 // on every flip (src/lib/spaces.ts). Every mocked leaf reads and writes this
 // single source of truth so the interleaving is real.
-const state: { isLive: boolean; session: { id: string; startedAt: Date } | null; generation: number } = {
+const state: {
+  isLive: boolean;
+  session: { id: string; startedAt: Date; claimed: boolean } | null;
+  generation: number;
+} = {
   isLive: false,
   session: null,
   generation: 0,
@@ -219,11 +225,15 @@ beforeEach(() => {
     return { id: 'sp1', isLive: live, title: 'Show sp1', liveGeneration: state.generation };
   });
   mockGetOpenSession.mockImplementation(async () => state.session);
+  // Every session this model ever holds is a legitimate, already-claimed
+  // show (issue #555's unclaimed-orphan case is a different test's job):
+  // `created` reflects whether this call is the one that opened it, same
+  // contract as the real startShowSession.
   mockStartShowSession.mockImplementation(async () => {
-    if (state.session) return state.session;
-    const s = { id: 'ss-new', startedAt: new Date() };
+    if (state.session) return { session: state.session, created: false };
+    const s = { id: 'ss-new', startedAt: new Date(), claimed: true };
     state.session = s;
-    return s;
+    return { session: s, created: true };
   });
   // endOverlongShows's own "which Spaces are live" read.
   mockSpaceFindMany.mockImplementation(async () =>
@@ -240,7 +250,7 @@ describe('POST /api/spaces/[id]/live — end/start race (#557)', () => {
     // (issue #557 security follow-up) never fires here -- this test is
     // about the end/start race, not the cap.
     state.isLive = true;
-    state.session = { id: 's1', startedAt: new Date(Date.now() - 5 * 60_000) };
+    state.session = { id: 's1', startedAt: new Date(Date.now() - 5 * 60_000), claimed: true };
 
     // The host's "end" is in flight: it has cleared isLive (bumping the
     // generation) and is now working through endShowSession (one query per
@@ -311,7 +321,7 @@ describe('endOverlongShows vs. a racing start (issue #557 security follow-up)', 
     // "end" legitimately can be.
     const staleStartedAt = new Date(Date.now() - 80 * 60_000);
     state.isLive = true;
-    state.session = { id: 's1', startedAt: staleStartedAt };
+    state.session = { id: 's1', startedAt: staleStartedAt, claimed: true };
 
     let releaseEnd!: () => void;
     const endReleased = new Promise<void>((res) => (releaseEnd = res));

@@ -14,21 +14,21 @@ const {
   mockSubscriptionsRetrieve,
   mockSubscriptionsUpdate,
   mockPortalCreate,
-  mockUpsertSubscription,
+  mockUpdateManySubscription,
+  mockCreateSubscription,
   mockUpdateManyUser,
   mockFindUniqueUser,
   mockFindFirstSubscription,
-  mockFindUniqueSubscription,
 } = vi.hoisted(() => ({
   mockCheckoutCreate: vi.fn(),
   mockSubscriptionsRetrieve: vi.fn(),
   mockSubscriptionsUpdate: vi.fn(),
   mockPortalCreate: vi.fn(),
-  mockUpsertSubscription: vi.fn(),
+  mockUpdateManySubscription: vi.fn(),
+  mockCreateSubscription: vi.fn(),
   mockUpdateManyUser: vi.fn(async () => ({ count: 1 })),
   mockFindUniqueUser: vi.fn(),
   mockFindFirstSubscription: vi.fn(),
-  mockFindUniqueSubscription: vi.fn(async (): Promise<{ status: string; lastEventAt: Date | null } | null> => null),
 }));
 
 vi.mock('stripe', () => {
@@ -46,9 +46,9 @@ vi.mock('stripe', () => {
 vi.mock('@/lib/db', () => ({
   prisma: {
     subscription: {
-      upsert: mockUpsertSubscription,
+      updateMany: mockUpdateManySubscription,
+      create: mockCreateSubscription,
       findFirst: mockFindFirstSubscription,
-      findUnique: mockFindUniqueSubscription,
     },
     user: { updateMany: mockUpdateManyUser, findUnique: mockFindUniqueUser },
   },
@@ -62,9 +62,46 @@ const ENV = {
   STRIPE_PRICE_PRO: 'price_pro',
 };
 
+interface FakeRow {
+  status: string;
+  lastEventAt: Date | null;
+}
+
+interface GuardedWhere {
+  status: { notIn: string[] };
+  OR?: Array<{ lastEventAt: null } | { lastEventAt: { lte: Date } }>;
+}
+
+/** A minimal in-memory stand-in for the one row syncSubscription's guarded
+ * `updateMany`/`create` pair acts on — evaluated fresh against `fakeRow` on
+ * every call, the way D1 evaluates a real `UPDATE ... WHERE ...` against
+ * whatever the row actually is, not an earlier read. */
+let fakeRow: FakeRow | null = null;
+
+function matchesGuard(row: FakeRow | null, where: GuardedWhere): boolean {
+  if (!row) return false;
+  if (where.status.notIn.includes(row.status)) return false;
+  if (where.OR) {
+    return where.OR.some(clause => {
+      if ('lastEventAt' in clause && clause.lastEventAt === null) return row.lastEventAt == null;
+      const lte = (clause as { lastEventAt: { lte: Date } }).lastEventAt?.lte;
+      return lte !== undefined && row.lastEventAt !== null && row.lastEventAt.getTime() <= lte.getTime();
+    });
+  }
+  return true;
+}
+
 beforeEach(() => {
   vi.clearAllMocks();
-  mockFindUniqueSubscription.mockResolvedValue(null);
+  fakeRow = null;
+  mockUpdateManySubscription.mockImplementation((args: { where: GuardedWhere; data: FakeRow }) =>
+    Promise.resolve(matchesGuard(fakeRow, args.where) ? ((fakeRow = { ...args.data }), { count: 1 }) : { count: 0 })
+  );
+  mockCreateSubscription.mockImplementation((args: { data: FakeRow }) => {
+    if (fakeRow) return Promise.reject(Object.assign(new Error('Unique constraint failed'), { code: 'P2002' }));
+    fakeRow = { ...args.data };
+    return Promise.resolve(undefined);
+  });
 });
 afterEach(() => {
   vi.resetModules();
@@ -212,23 +249,14 @@ const T2 = new Date('2026-12-02T00:00:00Z');
 const T0 = new Date('2026-11-30T00:00:00Z');
 
 describe('syncSubscription', () => {
-  it('upserts the row from the subscription object it is handed, recording the event timestamp', async () => {
+  it('creates the row from the subscription object it is handed, recording the event timestamp', async () => {
     const { syncSubscription } = await import('@/lib/subscriptions');
     await syncSubscription(stripeSubscription(), T1, ENV);
-    expect(mockUpsertSubscription).toHaveBeenCalledWith({
-      where: { provider_externalId: { provider: 'stripe', externalId: 'sub_1' } },
-      create: {
+    expect(mockCreateSubscription).toHaveBeenCalledWith({
+      data: {
         did: 'did:plc:alice',
         provider: 'stripe',
         externalId: 'sub_1',
-        plan: 'plus',
-        status: 'active',
-        currentPeriodEnd: new Date('2027-01-04T12:00:00Z'),
-        cancelAtPeriodEnd: false,
-        lastEventAt: T1,
-      },
-      update: {
-        did: 'did:plc:alice',
         plan: 'plus',
         status: 'active',
         currentPeriodEnd: new Date('2027-01-04T12:00:00Z'),
@@ -254,78 +282,92 @@ describe('syncSubscription', () => {
       T1,
       ENV
     );
-    expect(mockUpsertSubscription).toHaveBeenCalledWith(
-      expect.objectContaining({ create: expect.objectContaining({ plan: 'pro' }) })
+    expect(mockCreateSubscription).toHaveBeenCalledWith(
+      expect.objectContaining({ data: expect.objectContaining({ plan: 'pro' }) })
     );
   });
 
   it('records cancel-at-period-end', async () => {
     const { syncSubscription } = await import('@/lib/subscriptions');
     await syncSubscription(stripeSubscription({ cancel_at_period_end: true }), T1, ENV);
-    expect(mockUpsertSubscription).toHaveBeenCalledWith(
-      expect.objectContaining({ create: expect.objectContaining({ cancelAtPeriodEnd: true }) })
+    expect(mockCreateSubscription).toHaveBeenCalledWith(
+      expect.objectContaining({ data: expect.objectContaining({ cancelAtPeriodEnd: true }) })
     );
   });
 
   it('records a subscription Stripe has cancelled outright', async () => {
     const { syncSubscription } = await import('@/lib/subscriptions');
     await syncSubscription(stripeSubscription({ status: 'canceled' }), T1, ENV);
-    expect(mockUpsertSubscription).toHaveBeenCalledWith(
-      expect.objectContaining({ create: expect.objectContaining({ status: 'canceled' }) })
+    expect(mockCreateSubscription).toHaveBeenCalledWith(
+      expect.objectContaining({ data: expect.objectContaining({ status: 'canceled' }) })
     );
   });
 
   it('applies a newer event over an existing row (a past_due renewal failure, then recovering back to active)', async () => {
     const { syncSubscription } = await import('@/lib/subscriptions');
-    mockFindUniqueSubscription.mockResolvedValueOnce(null);
     await syncSubscription(stripeSubscription({ status: 'past_due' }), T1, ENV);
-    expect(mockUpsertSubscription).toHaveBeenLastCalledWith(
-      expect.objectContaining({ create: expect.objectContaining({ status: 'past_due' }) })
+    expect(mockCreateSubscription).toHaveBeenCalledWith(
+      expect.objectContaining({ data: expect.objectContaining({ status: 'past_due' }) })
     );
-    mockFindUniqueSubscription.mockResolvedValueOnce({ status: 'past_due', lastEventAt: T1 });
     await syncSubscription(stripeSubscription({ status: 'active' }), T2, ENV);
-    expect(mockUpsertSubscription).toHaveBeenLastCalledWith(
-      expect.objectContaining({ update: expect.objectContaining({ status: 'active' }) })
+    expect(mockUpdateManySubscription).toHaveBeenLastCalledWith(
+      expect.objectContaining({ data: expect.objectContaining({ status: 'active' }) })
     );
+    expect(fakeRow).toEqual(expect.objectContaining({ status: 'active' }));
   });
 
   it('skips a stale event older than the one already applied to the row', async () => {
     const { syncSubscription } = await import('@/lib/subscriptions');
-    mockFindUniqueSubscription.mockResolvedValueOnce({ status: 'canceled', lastEventAt: T2 });
+    fakeRow = { status: 'active', lastEventAt: T2 };
     await syncSubscription(stripeSubscription({ status: 'active' }), T1, ENV);
-    expect(mockUpsertSubscription).not.toHaveBeenCalled();
+    expect(fakeRow).toEqual({ status: 'active', lastEventAt: T2 });
   });
 
-  it('applies a terminal payload even when its own timestamp is older than the row\'s last-applied event', async () => {
+  it("applies a terminal payload even when its own timestamp is older than the row's last-applied event", async () => {
     const { syncSubscription } = await import('@/lib/subscriptions');
-    mockFindUniqueSubscription.mockResolvedValueOnce({ status: 'active', lastEventAt: T2 });
+    fakeRow = { status: 'active', lastEventAt: T2 };
     await syncSubscription(stripeSubscription({ status: 'canceled' }), T1, ENV);
-    expect(mockUpsertSubscription).toHaveBeenCalledWith(
-      expect.objectContaining({ update: expect.objectContaining({ status: 'canceled' }) })
+    expect(mockUpdateManySubscription).toHaveBeenCalledWith(
+      expect.objectContaining({ data: expect.objectContaining({ status: 'canceled' }) })
     );
+    expect(fakeRow).toEqual(expect.objectContaining({ status: 'canceled' }));
   });
 
   it('never moves a row out of a terminal status, even for a newer-timestamped event', async () => {
     const { syncSubscription } = await import('@/lib/subscriptions');
-    mockFindUniqueSubscription.mockResolvedValueOnce({ status: 'canceled', lastEventAt: T0 });
+    fakeRow = { status: 'canceled', lastEventAt: T0 };
     await syncSubscription(stripeSubscription({ status: 'active' }), T2, ENV);
-    expect(mockUpsertSubscription).not.toHaveBeenCalled();
+    expect(fakeRow).toEqual({ status: 'canceled', lastEventAt: T0 });
   });
 
-  it('is idempotent: redelivering the same event (same timestamp) upserts the same state again', async () => {
+  it('never lets a non-terminal write through once the row has gone terminal, even racing a create', async () => {
+    // Two isolates: one already wrote `canceled` (fakeRow is terminal); a
+    // second, older `active` delivery's updateMany misses (terminal excludes
+    // it), tries `create` next (loses the unique-constraint race since the
+    // row already exists), and must not resurrect the row on retry either.
     const { syncSubscription } = await import('@/lib/subscriptions');
-    mockFindUniqueSubscription.mockResolvedValueOnce(null);
+    fakeRow = { status: 'canceled', lastEventAt: T1 };
+    await syncSubscription(stripeSubscription({ status: 'active' }), T2, ENV);
+    expect(mockUpdateManySubscription).toHaveBeenCalledTimes(2); // initial attempt, then the retry after create's P2002
+    expect(mockCreateSubscription).toHaveBeenCalledTimes(1);
+    expect(fakeRow).toEqual({ status: 'canceled', lastEventAt: T1 });
+  });
+
+  it('is idempotent: redelivering the same event (same timestamp) writes the same state again', async () => {
+    const { syncSubscription } = await import('@/lib/subscriptions');
     await syncSubscription(stripeSubscription(), T1, ENV);
-    mockFindUniqueSubscription.mockResolvedValueOnce({ status: 'active', lastEventAt: T1 });
     await syncSubscription(stripeSubscription(), T1, ENV);
-    expect(mockUpsertSubscription).toHaveBeenCalledTimes(2);
-    expect(mockUpsertSubscription.mock.calls[0]).toEqual(mockUpsertSubscription.mock.calls[1]);
+    expect(mockCreateSubscription).toHaveBeenCalledTimes(1);
+    expect(mockUpdateManySubscription).toHaveBeenCalledTimes(2); // both calls attempt the guarded update first
+    expect(mockUpdateManySubscription.mock.calls[1][0]).toEqual(mockUpdateManySubscription.mock.calls[0][0]);
+    expect(fakeRow).toEqual(expect.objectContaining({ status: 'active', lastEventAt: T1 }));
   });
 
   it('skips a subscription with no did in its metadata', async () => {
     const { syncSubscription } = await import('@/lib/subscriptions');
     await syncSubscription(stripeSubscription({ metadata: {} }), T1, ENV);
-    expect(mockUpsertSubscription).not.toHaveBeenCalled();
+    expect(mockUpdateManySubscription).not.toHaveBeenCalled();
+    expect(mockCreateSubscription).not.toHaveBeenCalled();
   });
 
   it('skips a subscription on a price with no known plan', async () => {
@@ -335,7 +377,8 @@ describe('syncSubscription', () => {
       T1,
       ENV
     );
-    expect(mockUpsertSubscription).not.toHaveBeenCalled();
+    expect(mockUpdateManySubscription).not.toHaveBeenCalled();
+    expect(mockCreateSubscription).not.toHaveBeenCalled();
   });
 });
 

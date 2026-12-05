@@ -1860,21 +1860,31 @@ to edge.
   hoisted to `src/lib/db.ts` as part of this fix so every raw-SQL call site
   shares one implementation instead of a second copy drifting from it.
 
-## src/lib/subscriptions.ts (syncSubscription's lock is per-isolate, not a D1 transaction)
+## src/lib/subscriptions.ts (syncSubscription's guard has to be part of the write, not a prior read)
 
-- `withSubscriptionLock` (issue #534) closes the check-then-write race
-  between two concurrent `syncSubscription` calls for the same Stripe
-  subscription id only within one isolate's event loop: it is a plain
-  in-process `Map`-chained queue, not a database lock, because D1 has no
-  transaction to make the read-then-write atomic (same constraint as the
-  `src/lib/host-follows.ts` note above). A delivery and a retry landing on
-  two different isolates at once can still race past each other. That
-  residual window is accepted, not an oversight, and it is bounded by the
-  guards already in this file: a stale write can only ever resurrect a row
-  up to `currentPeriodEnd` plus `SUBSCRIPTION_GRACE_MS` (a period the
-  subscriber already paid for), and once a row reaches a terminal status
-  (`TERMINAL_SUBSCRIPTION_STATUSES`) no stale or replayed event — terminal
-  or not — can move it again. Don't re-flag this as unfixed, and don't
-  "fix" it by wrapping the read and write in `prisma.$transaction`: D1 runs
-  that statement by statement, same as it does everywhere else in this
-  codebase, so it would not close the window either.
+- `syncSubscription`'s first version (issue #534) guarded against a stale
+  Stripe event with a `findUnique` read followed by an unconditional
+  `upsert`. That's two separate statements: two deliveries for the same
+  subscription (a retried `updated` racing a `deleted`) can both read the
+  row before either writes, both pass the staleness check against the same
+  pre-write snapshot, and whichever writes last wins — an in-process lock
+  around the read+write only orders calls within one Worker isolate, and
+  does nothing for two isolates handling the two deliveries at once (caught
+  by this PR's own security audit; a first attempt shipped exactly that
+  lock and called the cross-isolate gap accepted, which it is not). D1 has
+  no transaction to make read-then-write atomic — same constraint as the
+  `src/lib/host-follows.ts` note above — but a single `UPDATE ... WHERE
+  ...` is itself atomic with no transaction needed, so the fix folds the
+  guard into the `where` of a conditional `updateMany` (status not
+  terminal, and for a non-terminal payload, `lastEventAt` null or not newer
+  than the event): the condition is re-evaluated against whatever the row
+  actually is at that statement, not an earlier read, so no isolate can act
+  on a stale snapshot. `updateMany` matching zero rows is ambiguous between
+  "no row yet" and "a row that failed the guard", so a miss always tries
+  `create` next, falling back to a second guarded `updateMany` if `create`
+  loses a unique-constraint race to a concurrent first delivery. Don't
+  reintroduce a lock (in-process or otherwise) in place of this — it brings
+  back the exact cross-isolate gap the audit flagged — and don't wrap the
+  conditional update in `prisma.$transaction`, which would not add atomicity
+  here either: D1 runs it statement by statement, same as everywhere else
+  in this codebase.

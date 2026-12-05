@@ -76,6 +76,18 @@ function swallow(event: string, fields: Record<string, unknown>): (err: unknown)
 // Sessions
 // ---------------------------------------------------------------------------
 
+/**
+ * The literal open session for a Space, regardless of whether it's
+ * currently live. Used by `startShowSession`'s own reuse check and the live
+ * route's "already open"/"still open" reads (issue #541): those decide
+ * whether *this* session is the one to converge on or close, which must not
+ * depend on `isLive` -- a session a concurrent "start" just created and
+ * claimed is still open here even in the narrow window before that same
+ * request's own `setSpaceLive(true)` lands, and treating it as absent there
+ * would let a second racing "start" claim a second weekly slot and open a
+ * second session for the same show. `getLiveSession` below is the
+ * `isLive`-aware read for everyone else.
+ */
 export async function getOpenSession(spaceId: string): Promise<OpenSession | null> {
   const row = await prisma.showSession.findFirst({
     where: { spaceId, endedAt: null },
@@ -83,6 +95,33 @@ export async function getOpenSession(spaceId: string): Promise<OpenSession | nul
     include: sessionInclude,
   });
   return row ? flattenSession(row) : null;
+}
+
+/**
+ * The open session, or null while the Space isn't on air (issue #588): an
+ * open row left behind by a failed claim rollback (the orphan, issue #555)
+ * is never under an `isLive` Space by the time `startShowSession` itself
+ * walked away from it, so it's never mistaken for a show actually in
+ * progress here -- join/leave/stage/like, which must not accrue anything
+ * against an orphan, whatever `getOpenSession` above would say. (The one
+ * exception -- `markSessionClaimed` itself failing after its
+ * `claimWeeklyShowSlot` succeeded, route.ts's own `created && !claimedUpfront`
+ * branch -- leaves a session that is genuinely live, under a Space this same
+ * request still goes on to flip `isLive` true, with `claimed` permanently
+ * `false`; `getLiveSession` correctly keeps counting it live here, since it
+ * is -- `endShowSession`'s own `!session.claimed` check is what pays for that
+ * failure later, at close, not this read.)
+ */
+async function getLiveSession(spaceId: string): Promise<OpenSession | null> {
+  const row = await prisma.showSession.findFirst({
+    where: { spaceId, endedAt: null },
+    orderBy: { startedAt: 'desc' },
+    include: { ...sessionInclude, space: { select: { isLive: true } } },
+  });
+  if (!row || row.space?.isLive === false) return null;
+  // eslint-disable-next-line @typescript-eslint/no-unused-vars -- drop the joined `space` before returning a flat OpenSession
+  const { space, ...rest } = row;
+  return flattenSession(rest);
 }
 
 export interface StartShowSessionInput {
@@ -214,7 +253,12 @@ export interface EndShowSessionInput {
  * Close the open session for a Space and roll its totals up. No-op when the
  * Space has no open session (e.g. the sweep expiring a never-live Space),
  * or when `expectedGeneration` no longer matches (a concurrent "start" beat
- * this end to the close, issue #557).
+ * this end to the close, issue #557). Discards rather than rolls up when the
+ * session itself was never `claimed` (issue #588): an unclaimed session is
+ * the orphan a failed claim rollback left behind (issue #555), and never
+ * aired regardless of what the Space's own `isLive` flag says — a caller has
+ * no need to work that out itself, this is the one place that has to get it
+ * right.
  */
 export async function endShowSession(
   input: EndShowSessionInput
@@ -228,6 +272,9 @@ export async function endShowSession(
     // per-isolate — so this narrows the window where a reaction is lost to
     // the roll-up, it doesn't close it.
     await flushSpaceReactions(input.spaceId);
+    // Not getLiveSession: its isLive guard (issue #588) would read even a
+    // show that was genuinely on air a moment ago as off air, since this
+    // same teardown already flipped the Space false before calling here.
     const session = await getOpenSession(input.spaceId);
     if (!session) return undefined;
 
@@ -279,6 +326,20 @@ export async function endShowSession(
         // roll up — that belongs to the show that's still running.
         return undefined;
       }
+    }
+
+    if (!session.claimed) {
+      // Only past the generation guard above is this end's to act on (issue
+      // #557), so this is the session it actually found, not one a racing
+      // "start" has since reclaimed. An unclaimed session is the orphan a
+      // failed claim rollback left behind (issue #555): it never secured its
+      // weekly show slot, so it never aired, whatever the Space's own
+      // `isLive` flag said when a caller found it (issue #588) -- discard it
+      // outright rather than count a show that never happened. No caller
+      // needs to work this out and pass it in; this is the one place that
+      // reads the session, so it's the one place that has to get it right.
+      await discardShowSession(session.id);
+      return undefined;
     }
 
     // Only past the guard above is this end's to act on: everyone still in
@@ -416,7 +477,7 @@ export interface JoinInput extends PresenceInput {
 export async function recordJoin(input: JoinInput): Promise<void> {
   const now = input.now ?? new Date();
   await (async () => {
-    const session = await getOpenSession(input.spaceId);
+    const session = await getLiveSession(input.spaceId);
     if (!session) return;
     const stage = onStage(input.role);
     const existing = await prisma.showParticipation.findUnique({
@@ -467,7 +528,7 @@ export async function recordJoin(input: JoinInput): Promise<void> {
 export async function recordLeave(input: PresenceInput): Promise<void> {
   const now = input.now ?? new Date();
   await (async () => {
-    const session = await getOpenSession(input.spaceId);
+    const session = await getLiveSession(input.spaceId);
     if (!session) return;
     const existing = await prisma.showParticipation.findUnique({
       where: { sessionId_identity: { sessionId: session.id, identity: input.identity } },
@@ -494,7 +555,7 @@ export interface StageChangeInput extends PresenceInput {
 export async function recordStageChange(input: StageChangeInput): Promise<void> {
   const now = input.now ?? new Date();
   await (async () => {
-    const session = await getOpenSession(input.spaceId);
+    const session = await getLiveSession(input.spaceId);
     if (!session) return;
     const existing = await prisma.showParticipation.findUnique({
       where: { sessionId_identity: { sessionId: session.id, identity: input.identity } },
@@ -700,7 +761,7 @@ export async function likeShow(input: LikeInput): Promise<LikeResult> {
     throw err;
   }
 
-  const session = await getOpenSession(space.id);
+  const session = await getLiveSession(space.id);
   const ops: Prisma.PrismaPromise<unknown>[] = [
     prisma.space.update({
       where: { id: space.id },
@@ -754,7 +815,7 @@ export async function unlikeShow(input: LikeInput): Promise<LikeResult> {
   });
   if (removed.count === 0) return { liked: false, likeCount: space.likeCount };
 
-  const session = await getOpenSession(space.id);
+  const session = await getLiveSession(space.id);
   const ops: Prisma.PrismaPromise<unknown>[] = [
     prisma.space.update({
       where: { id: space.id },

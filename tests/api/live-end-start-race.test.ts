@@ -40,6 +40,7 @@ const { db, prisma, mocks, limits } = vi.hoisted(() => {
       hostDid: string;
       startedAt: Date;
       endedAt: Date | null;
+      claimed: boolean;
     }>,
     airings: [] as Array<{ id: string; hostDid: string; spaceId: string; startedAt: Date }>,
   };
@@ -55,7 +56,11 @@ const { db, prisma, mocks, limits } = vi.hoisted(() => {
           db.sessions.find((s) => s.spaceId === where.spaceId && s.endedAt === null) ?? null
         );
       },
-      create: async ({ data }: { data: { spaceId: string; hostDid: string; startedAt: Date } }) => {
+      create: async ({
+        data,
+      }: {
+        data: { spaceId: string; hostDid: string; startedAt: Date; claimed?: boolean };
+      }) => {
         await tick();
         const row = {
           id: `ss${++sessionSeq}`,
@@ -63,6 +68,12 @@ const { db, prisma, mocks, limits } = vi.hoisted(() => {
           hostDid: data.hostDid,
           startedAt: data.startedAt,
           endedAt: null as Date | null,
+          // Mirrors the real schema (issue #584/#588): a session is claimed
+          // at creation only when the caller already secured the slot
+          // upfront, same as `startShowSession`'s own `claimed: input.claimed
+          // ?? false`. `update` below (`markSessionClaimed`) can still flip
+          // it true afterward.
+          claimed: data.claimed ?? false,
         };
         db.sessions.push(row);
         return { ...row, tags: [] };
@@ -302,6 +313,7 @@ beforeEach(() => {
     hostDid: HOST,
     startedAt: new Date('2026-12-04T12:00:00Z'),
     endedAt: null,
+    claimed: true,
   });
   db.airings.push({
     id: 'air-seed',
@@ -445,6 +457,7 @@ describe('POST /api/spaces/[id]/live, concurrent end and start (#541)', () => {
         hostDid: HOST,
         startedAt: new Date('2026-12-04T12:00:00Z'),
         endedAt: null,
+        claimed: true,
       });
       db.airings.push({
         id: 'air-seed',
@@ -491,6 +504,7 @@ describe('POST /api/spaces/[id]/live, concurrent end and start (#541)', () => {
         hostDid: HOST,
         startedAt: new Date('2026-12-04T12:00:00Z'),
         endedAt: null,
+        claimed: true,
       });
       db.airings.push({
         id: 'air-seed',
@@ -549,6 +563,7 @@ describe('POST /api/spaces/[id]/live, concurrent end and start (#541)', () => {
         hostDid: HOST,
         startedAt: new Date('2026-12-04T12:00:00Z'),
         endedAt: null,
+        claimed: true,
       });
       db.airings.push({
         id: 'air-seed',

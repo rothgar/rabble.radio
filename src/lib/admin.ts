@@ -617,15 +617,36 @@ const userSelect = {
 } as const;
 
 /**
+ * D1 throws `LIKE or GLOB pattern too complex` once `%<needle>%` passes 50
+ * bytes, so the needle itself is capped at 48 (issue #596). Measured in
+ * UTF-8 bytes, not UTF-16 code units: a pasted multibyte needle (CJK,
+ * emoji) can be 48 characters long and still over 48 bytes (REVIEW.md).
+ */
+const MAX_LIKE_NEEDLE_BYTES = 48;
+
+/** Truncates `s` to at most `maxBytes` of UTF-8, never splitting a multi-byte character. */
+function truncateToUtf8Bytes(s: string, maxBytes: number): string {
+  const bytes = new TextEncoder().encode(s);
+  if (bytes.length <= maxBytes) return s;
+  return new TextDecoder().decode(bytes.subarray(0, maxBytes), { stream: true });
+}
+
+/**
  * `limit` newest accounts, or, with `query` set, up to `limit` accounts
  * (still capped at 500) whose handle or DID contains it (issue #556: the
  * default list is capped, so an older account is otherwise unreachable from
  * `/admin` however well an admin knows its handle) — callers that want an
  * exhaustive search should pass a higher `limit` when `query` is set. A
- * leading `@` is stripped so a pasted handle still matches.
+ * leading `@` is stripped so a pasted handle still matches. `%` and `_`,
+ * `contains`'s LIKE wildcards, are stripped rather than escaped (Prisma's
+ * `contains` has no `ESCAPE` clause): an atproto handle or DID can never
+ * contain either, so a query made only of them matches nothing and one
+ * mixing them with other text is searched for without them (issue #596).
  */
 export async function listUsersForAdmin(limit = 50, query?: string): Promise<AdminUserRow[]> {
-  const needle = query?.trim().replace(/^@/, '');
+  const trimmed = query?.trim().replace(/^@/, '');
+  const needle = trimmed ? truncateToUtf8Bytes(trimmed.replace(/[%_]/g, ''), MAX_LIKE_NEEDLE_BYTES) : undefined;
+  if (trimmed && !needle) return [];
   return prisma.user.findMany({
     where: needle ? { OR: [{ handle: { contains: needle } }, { did: { contains: needle } }] } : undefined,
     orderBy: { createdAt: 'desc' },

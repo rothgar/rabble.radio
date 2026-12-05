@@ -838,6 +838,16 @@ to edge.
   lower bound, or a clamp where the array is built — the WHERE clause and
   the array's index range must agree exactly, not just be "close enough".
 
+## src/lib/admin.ts (listUsersForAdmin's search needle, LIKE-pattern limit)
+
+- D1 throws `LIKE or GLOB pattern too complex` once `%<needle>%` passes
+  ~50 **bytes**, not characters — a 48-character needle that is partly
+  multibyte (a pasted CJK string, an emoji) can still be over 48 UTF-8
+  bytes and hit the same limit a naive `.slice(0, 48)` (JS string length,
+  UTF-16 code units) was meant to avoid. Cap by encoding to UTF-8 first
+  (`truncateToUtf8Bytes`, `src/lib/admin.ts`) and never split a multi-byte
+  character when truncating (issue #596's review, round 1).
+
 ## src/lib/security-headers.ts (THEME_SCRIPT_HASH)
 
 - `THEME_SCRIPT_HASH` is a sha256 of the exact inline theme-bootstrap script

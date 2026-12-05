@@ -56,6 +56,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.unit.Dp
 import kotlinx.coroutines.launch
@@ -214,6 +215,50 @@ fun HostAvatarButton(
                 contentDescription = toggleDescription
             },
     )
+}
+
+/**
+ * The host's own avatar while they're on stage, standing in for the "Mute
+ * mic"/"Unmute mic" button (issue #617): tapping calls the same
+ * [onToggleMic], and the muted state shows as the same 🔇 badge
+ * [MemberTile][radio.rabble.android.ui.MemberTile] uses for other on-stage
+ * members. Off stage there's nothing to toggle, so it falls back to a plain
+ * [Avatar].
+ */
+@Composable
+fun HostSelfMicAvatarButton(
+    host: PublicHost,
+    onStage: Boolean,
+    micOn: Boolean,
+    onToggleMic: () -> Unit,
+    size: Int = 36,
+) {
+    if (!onStage) {
+        Avatar(host.displayName ?: host.handle, host.avatarUrl, size)
+        return
+    }
+    val toggleDescription = if (micOn) stringResource(R.string.show_mute_mic) else stringResource(R.string.show_unmute_mic)
+    Box(
+        contentAlignment = Alignment.BottomEnd,
+        modifier = Modifier
+            .clickable(role = Role.Button, onClick = onToggleMic)
+            .clearAndSetSemantics { contentDescription = toggleDescription },
+    ) {
+        Avatar(
+            name = host.displayName ?: host.handle,
+            avatarUrl = host.avatarUrl,
+            size = maxOf(size, 44),
+        )
+        if (!micOn) {
+            Box(
+                Modifier
+                    .size(18.dp)
+                    .clip(RoundedCornerShape(9.dp))
+                    .background(RabbleColors.Surface),
+                contentAlignment = Alignment.Center,
+            ) { Text("🔇", fontSize = 10.sp) }
+        }
+    }
 }
 
 /**

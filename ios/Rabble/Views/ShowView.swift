@@ -198,7 +198,7 @@ struct ShowView: View {
     /// Title, host, on-air state and the stage.
     @ViewBuilder
     private func topBox(show: Show, connected: ConnectedRoom?, onAir: Bool, showReplay: Bool) -> some View {
-        ShowHeader(
+        StudioBox(
             show: show,
             onAir: onAir,
             room: connected,
@@ -210,7 +210,9 @@ struct ShowView: View {
             hostFollowing: model.hostFollowing,
             hostFollowBusy: model.hostFollowBusy,
             onToggleHostFollow: { model.toggleHostFollow() },
+            onToggleOnAir: { model.setOnAir(!(connected?.onAir ?? false)) },
             onToggleMic: { model.toggleMic() },
+            onStepDown: { model.stage("leave") },
             shareURL: shareURL(show),
             onInvite: model.isHostOfShow ? { model.invite($0) } : nil
         )
@@ -269,7 +271,13 @@ struct ShowView: View {
 
 // MARK: - Top box
 
-private struct ShowHeader: View {
+/// The stage box — called the studio in the app's own copy ("Open the
+/// studio", "wait in the studio") since issue #618, which gave it the
+/// on-air control and the mute/step-down row that used to sit in a
+/// separate "You're hosting" panel below, and an outline that itself
+/// carries the show's on-air state: `live` at 2pt on air, the ordinary
+/// `border` at 1.5pt off air, crossfading over 150ms (`state-change`).
+private struct StudioBox: View {
     let show: Show
     let onAir: Bool
     let room: ConnectedRoom?
@@ -281,9 +289,19 @@ private struct ShowHeader: View {
     let hostFollowing: Bool
     let hostFollowBusy: Bool
     let onToggleHostFollow: () -> Void
+    let onToggleOnAir: () -> Void
     let onToggleMic: () -> Void
+    let onStepDown: () -> Void
     let shareURL: URL
     var onInvite: ((String) -> Void)?
+
+    // Only the outline's colour crossfades; the width snaps (mirrors
+    // Android, where only the colour goes through `animateColorAsState`).
+    // Tracked in its own unwatched `@State` so the `.animation(value:)`
+    // below — which is keyed on `onAir`, the colour's own input — never
+    // picks up the width's change: `onChange` assigns it in a separate,
+    // un-animated transaction.
+    @State private var outlineWidth: CGFloat = 1.5
 
     var body: some View {
         VStack(alignment: .leading, spacing: 10) {
@@ -377,8 +395,45 @@ private struct ShowHeader: View {
                     }
                 }
             }
+
+            // The studio's own controls: only once connected (issue #618).
+            // The divider is what keeps the on-air toggle from reading as a
+            // caption on the last stage tile.
+            if let room {
+                Rectangle().fill(RabbleColors.divider).frame(height: 1)
+                if room.isHost {
+                    Button {
+                        onToggleOnAir()
+                    } label: {
+                        HStack(spacing: 8) {
+                            SignalActiveMark(active: room.onAir, size: 20, tint: room.onAir ? RabbleColors.ink : RabbleColors.textOnAccent)
+                            Text(room.stageBusy ? "Working…" : (room.onAir ? "Go off air" : "Go on air"))
+                        }
+                    }
+                    .buttonStyle(.borderedProminent)
+                    .tint(room.onAir ? RabbleColors.surfaceRaised : RabbleColors.live)
+                    .disabled(room.stageBusy)
+                    .wideButton(height: 52)
+                }
+                if room.onStage {
+                    HStack(spacing: 8) {
+                        Button(room.micOn ? "Mute mic" : "Unmute mic") { onToggleMic() }
+                            .buttonStyle(.bordered).wideButton()
+                        if room.join.role == "speaker" {
+                            Button("Step down") { onStepDown() }
+                                .buttonStyle(.bordered).disabled(room.stageBusy).wideButton()
+                        }
+                    }
+                }
+            }
         }
-        .card()
+        .card(
+            outlineColor: onAir ? RabbleColors.live : RabbleColors.border,
+            outlineWidth: outlineWidth
+        )
+        .animation(.easeInOut(duration: 0.15), value: onAir)
+        .onAppear { outlineWidth = onAir ? 2 : 1.5 }
+        .onChange(of: onAir) { _, isOn in outlineWidth = isOn ? 2 : 1.5 }
     }
 }
 
@@ -521,24 +576,61 @@ private struct StageInviteSheet: View {
 
 // MARK: - Controls
 
+/// Whether the room panel has anything left to show for a connected room
+/// (issue #618): mirrors Android's `roomPanelHasContent` (ShowScreen.kt) —
+/// now that the on-air control and the mute/step-down row live in the
+/// studio box, what's left is notices: the anonymous line, the duration and
+/// listen-limit countdowns once they're inside their own 10-minute window
+/// (matching `ShowDurationBanner`/`ListenLimitBanner`'s own `countdown`),
+/// the off-air body (and, with it, the limit-reached line and the weekly
+/// usage notice, both off-air only), and any server notice. `now` is the
+/// caller's own clock rather than the system clock, so this stays pure.
+func roomPanelHasContent(_ room: ConnectedRoom, now: Date) -> Bool {
+    let countdown: TimeInterval = 10 * 60
+    if room.join.anonymous { return true }
+    if room.onAir, let endsAt = room.endsAt, endsAt.timeIntervalSince(now) <= countdown { return true }
+    if !room.onStage, let listenLimitAt = room.listenLimitAt, listenLimitAt.timeIntervalSince(now) <= countdown { return true }
+    if !room.onAir { return true }
+    if room.notice != nil { return true }
+    return false
+}
+
 private struct RoomPanel: View {
     @ObservedObject var model: ShowModel
     let show: Show
     let onLogin: () -> Void
     /// "you are tuned in": fires once, the moment the join/listen button is pressed.
     @State private var joinTapped = false
+    // The panel is notices only now that the on-air control and the stage
+    // row live in the studio box: ticked so a countdown banner entering its
+    // last-10-minutes window still shows the card, not just a redraw
+    // triggered by something else.
+    @State private var now = Date()
+
+    private var hasContent: Bool {
+        guard case .connected(let room) = model.room else { return true }
+        return roomPanelHasContent(room, now: now)
+    }
+
     var body: some View {
-        VStack(alignment: .leading, spacing: 12) {
-            switch model.room {
-            case .idle, .failed:
-                idle
-            case .joining:
-                Text("Connecting…").foregroundStyle(RabbleColors.textSecondary)
-            case .connected(let room):
-                connected(room)
+        Group {
+            if hasContent {
+                VStack(alignment: .leading, spacing: 12) {
+                    switch model.room {
+                    case .idle, .failed:
+                        idle
+                    case .joining:
+                        Text("Connecting…").foregroundStyle(RabbleColors.textSecondary)
+                    case .connected(let room):
+                        connected(room)
+                    }
+                }
+                .card()
             }
         }
-        .card()
+        .onReceive(Timer.publish(every: 1, on: .main, in: .common).autoconnect()) { date in
+            if case .connected = model.room { now = date }
+        }
     }
 
     @ViewBuilder
@@ -675,11 +767,14 @@ private struct RoomPanel: View {
 
     @ViewBuilder
     private func connected(_ room: ConnectedRoom) -> some View {
-        let status: LocalizedStringKey = room.join.anonymous ? "Listening anonymously"
-            : room.isHost ? "You're hosting"
-            : room.onStage ? "You're on stage"
-            : "You're in the audience"
-        Text(status).font(RabbleFont.style(.headline)).foregroundStyle(RabbleColors.successText)
+        // The only one of the four status lines that carries information the
+        // rest of the screen does not: everyone else's role now reads from
+        // the studio's own controls and their tile on stage or in LISTENING
+        // (issue #618).
+        if room.join.anonymous {
+            Text("Listening anonymously")
+                .font(RabbleFont.style(.caption)).foregroundStyle(RabbleColors.textSecondary)
+        }
         if room.onAir, let endsAt = room.endsAt {
             ShowDurationBanner(endsAt: endsAt, onLimitReached: room.isHost ? { model.endShowForDurationLimit() } : nil)
         }
@@ -702,30 +797,6 @@ private struct RoomPanel: View {
         }
         if let notice = room.notice {
             Text(notice).font(RabbleFont.style(.caption)).foregroundStyle(RabbleColors.textSecondary)
-        }
-        if room.isHost {
-            Button {
-                model.setOnAir(!room.onAir)
-            } label: {
-                HStack(spacing: 8) {
-                    SignalActiveMark(active: room.onAir, size: 20, tint: room.onAir ? RabbleColors.ink : RabbleColors.textOnAccent)
-                    Text(room.stageBusy ? "Working…" : (room.onAir ? "Go off air" : "Go on air"))
-                }
-            }
-            .buttonStyle(.borderedProminent)
-            .tint(room.onAir ? RabbleColors.surfaceRaised : RabbleColors.live)
-            .disabled(room.stageBusy)
-            .wideButton(height: 52)
-        }
-        if room.onStage {
-            HStack(spacing: 8) {
-                Button(room.micOn ? "Mute mic" : "Unmute mic") { model.toggleMic() }
-                    .buttonStyle(.bordered).wideButton()
-                if room.join.role == "speaker" {
-                    Button("Step down") { model.stage("leave") }
-                        .buttonStyle(.bordered).disabled(room.stageBusy).wideButton()
-                }
-            }
         }
     }
 }

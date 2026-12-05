@@ -525,6 +525,11 @@ hovered card (`surface-raised`). Modals sit over `scrim`. Teal
 (`ink`) blocks with cream text are the loudest layer and are reserved for a
 header fill or one inverted card per screen.
 
+The outline is otherwise constant: the one exception is the studio container
+in the room, whose outline goes to `live` at 2px while the show is on air and
+back to `outline` at 1.5px off air. No other container's outline carries
+state.
+
 ## Shapes
 
 Solid rounded rectangles with 8px corners. The scale is deliberately short:

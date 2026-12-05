@@ -169,6 +169,10 @@ class ShowScreenTest {
         maxStageSize: Int? = null,
         hostPlan: String? = null,
         invited: Set<String> = emptySet(),
+        anonymous: Boolean = false,
+        endsAt: Long? = null,
+        listenLimitEndsAt: Long? = null,
+        notice: String? = null,
     ) = RoomState.Connected(
         showId = showId,
         join = JoinResponse(
@@ -180,12 +184,16 @@ class ShowScreenTest {
             handle = "host",
             maxStageSize = maxStageSize,
             hostPlan = hostPlan,
+            anonymous = anonymous,
         ),
         onAir = onAir,
         scheduled = scheduled,
         members = members,
         anonymousListeners = anonymousListeners,
         invited = invited,
+        endsAt = endsAt,
+        listenLimitEndsAt = listenLimitEndsAt,
+        notice = notice,
     )
 
     private fun show(sessionCount: Int = 0, status: String = "active") = Show(
@@ -355,5 +363,61 @@ class ShowScreenTest {
             )
         )
         assertFalse(deletesShowOnLeave(RoomState.Idle, show(sessionCount = 0, status = "active")))
+    }
+
+    // roomPanelHasContent (issue #618: the on-air control and the
+    // mute/step-down row moved into the studio box, so an on-air listener
+    // with nothing else to say sees no panel at all instead of an empty card)
+
+    private val NOW = 1_700_000_000_000L
+
+    @Test
+    fun `roomPanelHasContent is true for an anonymous listener regardless of anything else`() {
+        assertTrue(roomPanelHasContent(connected(showId = "A", role = "audience", onAir = true, anonymous = true), NOW))
+    }
+
+    @Test
+    fun `roomPanelHasContent is false for an on-air audience member with nothing due`() {
+        assertFalse(roomPanelHasContent(connected(showId = "A", role = "audience", onAir = true), NOW))
+    }
+
+    @Test
+    fun `roomPanelHasContent is false for an on-air host or speaker with nothing due`() {
+        assertFalse(roomPanelHasContent(connected(showId = "A", role = "host", onAir = true), NOW))
+        assertFalse(roomPanelHasContent(connected(showId = "A", role = "speaker", onAir = true), NOW))
+    }
+
+    @Test
+    fun `roomPanelHasContent is true once the duration cap is within its last 10 minutes, only while on air`() {
+        val justInside = connected(showId = "A", role = "host", onAir = true, endsAt = NOW + 600_000)
+        val justOutside = connected(showId = "A", role = "host", onAir = true, endsAt = NOW + 600_001)
+        assertTrue(roomPanelHasContent(justInside, NOW))
+        assertFalse(roomPanelHasContent(justOutside, NOW))
+    }
+
+    @Test
+    fun `roomPanelHasContent ignores the duration cap off air, where the off-air body already has content`() {
+        assertTrue(roomPanelHasContent(connected(showId = "A", role = "host", onAir = false, endsAt = NOW + 600_001), NOW))
+    }
+
+    @Test
+    fun `roomPanelHasContent is true once the listen limit is within its last 10 minutes, only off stage`() {
+        val audience = connected(showId = "A", role = "audience", onAir = true, listenLimitEndsAt = NOW + 600_000)
+        val onStage = connected(showId = "A", role = "speaker", onAir = true, listenLimitEndsAt = NOW + 600_000)
+        assertTrue(roomPanelHasContent(audience, NOW))
+        assertFalse(roomPanelHasContent(onStage, NOW))
+    }
+
+    @Test
+    fun `roomPanelHasContent is true off air for every role, for the off-air body alone`() {
+        assertTrue(roomPanelHasContent(connected(showId = "A", role = "host", onAir = false), NOW))
+        assertTrue(roomPanelHasContent(connected(showId = "A", role = "speaker", onAir = false), NOW))
+        assertTrue(roomPanelHasContent(connected(showId = "A", role = "audience", onAir = false), NOW))
+    }
+
+    @Test
+    fun `roomPanelHasContent is true on air with a server notice, false without one`() {
+        assertTrue(roomPanelHasContent(connected(showId = "A", role = "host", onAir = true, notice = "Reconnecting…"), NOW))
+        assertFalse(roomPanelHasContent(connected(showId = "A", role = "host", onAir = true, notice = null), NOW))
     }
 }

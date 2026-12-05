@@ -189,18 +189,22 @@ extension EnvironmentValues {
 }
 
 struct CardStyle: ViewModifier {
+    var outlineColor: Color = RabbleColors.border
+    var outlineWidth: CGFloat = 1.5
     func body(content: Content) -> some View {
         content
             .padding(16)
             .frame(maxWidth: .infinity, alignment: .leading)
             .background(RabbleColors.surface)
             .clipShape(RoundedRectangle(cornerRadius: 8, style: .continuous))
-            .overlay(RoundedRectangle(cornerRadius: 8, style: .continuous).strokeBorder(RabbleColors.border, lineWidth: 1.5))
+            .overlay(RoundedRectangle(cornerRadius: 8, style: .continuous).strokeBorder(outlineColor, lineWidth: outlineWidth))
     }
 }
 
 extension View {
-    func card() -> some View { modifier(CardStyle()) }
+    func card(outlineColor: Color = RabbleColors.border, outlineWidth: CGFloat = 1.5) -> some View {
+        modifier(CardStyle(outlineColor: outlineColor, outlineWidth: outlineWidth))
+    }
 
     /// A full-width button that meets the 44pt touch target.
     func wideButton(height: CGFloat = 48) -> some View {

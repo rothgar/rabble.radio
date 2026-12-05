@@ -218,9 +218,6 @@
     <string name="show_join_live_body">番組は配信中です。参加すると視聴者になります。</string>
     <string name="show_join_offair_body">ホストはオフエアです。参加してスタジオで待つことができます。配信が始まると音声が流れます。</string>
     <string name="show_status_anonymous">匿名で視聴中</string>
-    <string name="show_status_hosting">ホストしています</string>
-    <string name="show_status_on_stage">ステージに出演中</string>
-    <string name="show_status_audience">視聴者です</string>
     <string name="show_offair_host_body">オフエア: ステージ同士だけ聞こえています。ウェブから共同ホストを招待し、「編集」で番組名を付けてから、配信を開始すると放送と録音が始まります。</string>
     <string name="show_offair_stage_body">オフエア: 現在はステージ同士だけ聞こえています。</string>
     <string name="show_offair_audience_body">オフエア: ホストが配信を始めるとすぐに音声が聞こえます。</string>

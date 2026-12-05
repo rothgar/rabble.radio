@@ -326,13 +326,18 @@ fun Pill(text: String) {
 }
 
 @Composable
-fun Card(modifier: Modifier = Modifier, content: @Composable () -> Unit) {
+fun Card(
+    modifier: Modifier = Modifier,
+    outlineColor: Color = RabbleColors.Border,
+    outlineWidth: Dp = 1.5.dp,
+    content: @Composable () -> Unit,
+) {
     Box(
         modifier
             .fillMaxWidth()
             .clip(RoundedCornerShape(8.dp))
             .background(RabbleColors.Surface)
-            .border(1.5.dp, RabbleColors.Border, RoundedCornerShape(8.dp))
+            .border(outlineWidth, outlineColor, RoundedCornerShape(8.dp))
             .padding(16.dp)
     ) { content() }
 }

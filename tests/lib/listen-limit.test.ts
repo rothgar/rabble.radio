@@ -13,7 +13,7 @@ const {
 } = vi.hoisted(() => ({
   mockLimitsFor: vi.fn(),
   mockGetListenWindowUsage: vi.fn(),
-  mockSpaceFindMany: vi.fn(async (): Promise<{ id: string }[]> => []),
+  mockSpaceFindMany: vi.fn(async (): Promise<{ id: string; hostId: string }[]> => []),
   mockGetRoomListenerIdentities: vi.fn(async (): Promise<string[] | null> => []),
   mockRemoveParticipant: vi.fn(async () => true),
   mockIsSpeaker: vi.fn(async () => false),
@@ -112,7 +112,7 @@ describe('listenLimitStatusFor', () => {
 
 describe('removeListenLimitedListeners', () => {
   it('removes a listener more than the grace period past their limit', async () => {
-    mockSpaceFindMany.mockResolvedValueOnce([{ id: 'sp1' }]);
+    mockSpaceFindMany.mockResolvedValueOnce([{ id: 'sp1', hostId: 'did:plc:host-other' }]);
     mockGetRoomListenerIdentities.mockResolvedValueOnce(['did:plc:over']);
     mockLimitsFor.mockResolvedValueOnce({ maxListenSecondsPerWeek: 4 * 3600 });
     mockGetListenWindowUsage.mockResolvedValueOnce({
@@ -125,7 +125,7 @@ describe('removeListenLimitedListeners', () => {
   });
 
   it('leaves a listener within the grace period alone', async () => {
-    mockSpaceFindMany.mockResolvedValueOnce([{ id: 'sp1' }]);
+    mockSpaceFindMany.mockResolvedValueOnce([{ id: 'sp1', hostId: 'did:plc:host-other' }]);
     mockGetRoomListenerIdentities.mockResolvedValueOnce(['did:plc:borderline']);
     mockLimitsFor.mockResolvedValueOnce({ maxListenSecondsPerWeek: 4 * 3600 });
     mockGetListenWindowUsage.mockResolvedValueOnce({
@@ -138,7 +138,7 @@ describe('removeListenLimitedListeners', () => {
   });
 
   it('never removes an unlimited-plan listener', async () => {
-    mockSpaceFindMany.mockResolvedValueOnce([{ id: 'sp1' }]);
+    mockSpaceFindMany.mockResolvedValueOnce([{ id: 'sp1', hostId: 'did:plc:host-other' }]);
     mockGetRoomListenerIdentities.mockResolvedValueOnce(['did:plc:pro']);
     mockLimitsFor.mockResolvedValueOnce({ maxListenSecondsPerWeek: null });
     const removed = await removeListenLimitedListeners(NOW);
@@ -147,7 +147,7 @@ describe('removeListenLimitedListeners', () => {
   });
 
   it('skips a room LiveKit could not be read for, rather than guessing', async () => {
-    mockSpaceFindMany.mockResolvedValueOnce([{ id: 'sp1' }]);
+    mockSpaceFindMany.mockResolvedValueOnce([{ id: 'sp1', hostId: 'did:plc:host-other' }]);
     mockGetRoomListenerIdentities.mockResolvedValueOnce(null);
     const removed = await removeListenLimitedListeners(NOW);
     expect(removed).toBe(0);
@@ -155,7 +155,7 @@ describe('removeListenLimitedListeners', () => {
   });
 
   it('never checks limits when a room has no listener identities', async () => {
-    mockSpaceFindMany.mockResolvedValueOnce([{ id: 'sp1' }]);
+    mockSpaceFindMany.mockResolvedValueOnce([{ id: 'sp1', hostId: 'did:plc:host-other' }]);
     mockGetRoomListenerIdentities.mockResolvedValueOnce([]);
     const removed = await removeListenLimitedListeners(NOW);
     expect(removed).toBe(0);
@@ -163,7 +163,7 @@ describe('removeListenLimitedListeners', () => {
   });
 
   it('does not remove a stage speaker who is over the limit, even when muted by the host', async () => {
-    mockSpaceFindMany.mockResolvedValueOnce([{ id: 'sp1' }]);
+    mockSpaceFindMany.mockResolvedValueOnce([{ id: 'sp1', hostId: 'did:plc:host-other' }]);
     // A muted speaker still shows up as a no-publish participant, so
     // getRoomListenerIdentities reports them.
     mockGetRoomListenerIdentities.mockResolvedValueOnce(['did:plc:muted-speaker']);
@@ -178,8 +178,24 @@ describe('removeListenLimitedListeners', () => {
     expect(mockRemoveParticipant).not.toHaveBeenCalled();
   });
 
+  it('does not remove a self-muted host from their own show, even over the limit', async () => {
+    // A self-muted host has canPublish false, so the room reports them as a
+    // listener; unlike a muted stage speaker, they hold no StageSpeaker row.
+    mockSpaceFindMany.mockResolvedValueOnce([{ id: 'sp1', hostId: 'did:plc:host' }]);
+    mockGetRoomListenerIdentities.mockResolvedValueOnce(['did:plc:host']);
+    mockIsSpeaker.mockResolvedValueOnce(false);
+    mockLimitsFor.mockResolvedValueOnce({ maxListenSecondsPerWeek: 4 * 3600 });
+    mockGetListenWindowUsage.mockResolvedValueOnce({
+      secondsUsed: 4 * 3600 + BACKSTOP_GRACE_SECONDS + 1,
+      oldestJoinedAt: NOW,
+    });
+    const removed = await removeListenLimitedListeners(NOW);
+    expect(removed).toBe(0);
+    expect(mockRemoveParticipant).not.toHaveBeenCalled();
+  });
+
   it('does not let one failing room stop the sweep over the rest', async () => {
-    mockSpaceFindMany.mockResolvedValueOnce([{ id: 'sp1' }, { id: 'sp2' }]);
+    mockSpaceFindMany.mockResolvedValueOnce([{ id: 'sp1', hostId: 'did:plc:host-other' }, { id: 'sp2', hostId: 'did:plc:host-other' }]);
     mockGetRoomListenerIdentities
       .mockRejectedValueOnce(new Error('livekit down'))
       .mockResolvedValueOnce(['did:plc:over']);

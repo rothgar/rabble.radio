@@ -377,6 +377,7 @@ private struct PlaceholderSeat: View {
 // MARK: - Controls
 
 private struct RoomPanel: View {
+    @EnvironmentObject private var nav: Navigator
     @ObservedObject var model: ShowModel
     let show: Show
     let onLogin: () -> Void

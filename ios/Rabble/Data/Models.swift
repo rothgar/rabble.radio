@@ -808,6 +808,11 @@ struct PlanInfo: Decodable {
         case maxShowsPerWeek, maxListenSecondsPerWeek, canRecord, hasPodcastFeed, appStoreProductId
     }
 
+    // Declaring init(from:) suppresses the synthesized memberwise init that
+    // the property defaults above would otherwise provide, so PlansByTier's
+    // `= PlanInfo()` defaults need this back explicitly.
+    init() {}
+
     init(from decoder: Decoder) throws {
         let c = try decoder.container(keyedBy: CodingKeys.self)
         displayName = c.opt(.displayName, "")
@@ -830,6 +835,11 @@ struct PlansByTier: Decodable {
     var pro = PlanInfo()
 
     enum CodingKeys: String, CodingKey { case free, plus, pro }
+
+    // Same reason as PlanInfo's: init(from:) below suppresses the
+    // synthesized no-arg init that SubscriptionStatusResponse's
+    // `= PlansByTier()` default needs.
+    init() {}
 
     init(from decoder: Decoder) throws {
         let c = try decoder.container(keyedBy: CodingKeys.self)

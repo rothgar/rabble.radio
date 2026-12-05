@@ -607,3 +607,11 @@ redelivery.
   screenshot is usually this (`.claude/skills/rabble-design-system`).
 - `pkill -f "next dev"` also matches your own shell; kill by pid.
 - D1 is SQLite: dates are text, booleans are 0/1 in raw queries.
+- Two CDP targets in the same headless Chromium instance share one cookie
+  jar by default (`Target.createTarget` alone), even from separate Node
+  scripts: a `Network.setCookie`'d session on one tab leaks into a second
+  tab's "anonymous" join and silently re-authenticates it as that session
+  (issue #579 verification: a second "anon" join actually reconnected as
+  the host, undoing a just-applied mute). Give each simulated identity its
+  own `Target.createBrowserContext` first, then `Target.createTarget` with
+  that `browserContextId`, for a real separate cookie jar.

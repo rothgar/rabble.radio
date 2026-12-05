@@ -168,6 +168,49 @@ describe('listUsersForAdmin', () => {
     await listUsersForAdmin(100, '   ');
     expect(mockFindMany).toHaveBeenCalledWith(expect.objectContaining({ where: undefined }));
   });
+
+  it('never passes a query longer than D1\'s LIKE limit to the database (issue #596)', async () => {
+    mockFindMany.mockResolvedValue([]);
+    await listUsersForAdmin(100, 'a'.repeat(200));
+    for (const [args] of mockFindMany.mock.calls) {
+      expect(args.where.OR[0].handle.contains.length).toBeLessThanOrEqual(48);
+    }
+  });
+
+  it('caps a multibyte query by UTF-8 bytes, not characters, and keeps it valid UTF-8 (issue #596 review)', async () => {
+    mockFindMany.mockResolvedValue([]);
+    await listUsersForAdmin(100, '\u{1F600}'.repeat(60)); // 4 bytes each: 240 bytes
+    const [args] = mockFindMany.mock.calls[0];
+    const needle: string = args.where.OR[0].handle.contains;
+    expect(new TextEncoder().encode(needle).length).toBeLessThanOrEqual(48);
+    expect(needle).toBe('\u{1F600}'.repeat(Math.floor(48 / 4)));
+  });
+
+  it('does not pass raw LIKE wildcards through to the database (issue #596)', async () => {
+    mockFindMany.mockResolvedValue([]);
+    await listUsersForAdmin(100, '%');
+    for (const [args] of mockFindMany.mock.calls) {
+      const needle = args.where.OR[0].handle.contains;
+      expect(needle).not.toBe('%');
+      expect(needle).not.toBe('_');
+    }
+  });
+
+  it('matches a mixed query with the wildcards stripped rather than erroring', async () => {
+    mockFindMany.mockResolvedValue([]);
+    await listUsersForAdmin(100, 'old%timer_');
+    expect(mockFindMany).toHaveBeenCalledWith(
+      expect.objectContaining({
+        where: { OR: [{ handle: { contains: 'oldtimer' } }, { did: { contains: 'oldtimer' } }] },
+      })
+    );
+  });
+
+  it('returns no results for a query made only of wildcards, without querying the database', async () => {
+    const out = await listUsersForAdmin(100, '%');
+    expect(mockFindMany).not.toHaveBeenCalled();
+    expect(out).toEqual([]);
+  });
 });
 
 describe('banUser', () => {

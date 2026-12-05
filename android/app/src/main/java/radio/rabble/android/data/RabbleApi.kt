@@ -330,6 +330,7 @@ class RabbleApi(
 
     private fun Request.Builder.withSession(cookieOverride: String? = null): Request.Builder = apply {
         header("Accept", "application/json")
+        header("Accept-Language", java.util.Locale.getDefault().toLanguageTag())
         (cookieOverride ?: session.cookieHeader())?.let { header("Cookie", it) }
     }
 

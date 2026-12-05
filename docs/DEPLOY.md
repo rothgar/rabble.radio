@@ -266,11 +266,17 @@ dry run. Before the first real deploy:
    | `STRIPE_SECRET_KEY` | The Stripe account's secret key (**Developers → API keys**). Until it is set, `POST /api/hosts/[did]/tip` 503s and everything else works (issue #260). |
    | `STRIPE_WEBHOOK_SECRET` | The signing secret for the webhook endpoint added in step 4 below (**Developers → Webhooks**, the endpoint's own page). |
    | `STRIPE_SUBSCRIPTIONS_WEBHOOK_SECRET` | The signing secret for the subscriptions webhook endpoint added in step 4 below — its own endpoint, its own secret, separate from the tips one above (issue #482). |
+   | `APPLE_IAP_KEY_ID`, `APPLE_IAP_ISSUER_ID`, `APPLE_IAP_PRIVATE_KEY` | An App Store Connect in-app purchase key (**Users and Access → Integrations → In-App Purchase**, Paid Apps agreement, tax and banking must be accepted first): the key id, the team's issuer id, and the downloaded `.p8` file's whole contents respectively. `src/lib/app-store-api.ts` signs its own JWT with these to call the App Store Server API ("Get All Subscription Statuses") for a client-submitted transaction's authoritative renewal state. Until all three (and `APPLE_BUNDLE_ID` below) are set, App Store verification falls back to the client's own transaction alone — see that file's own comment for what's lost. |
+   | `APPLE_BUNDLE_ID` | The iOS app's bundle id (e.g. `radio.rabble.ios`), committed in the Xcode project too; the secret here is what the Worker signs its App Store Server API JWTs with (`bid` claim). |
 
    Issue #482's two monthly products and prices are created in the Stripe
-   dashboard (test mode for `rabble-dev`, live mode for `rabble-prod`), named
-   for their on-site display name (`src/lib/plans.ts#PLAN_DISPLAY_NAMES`; the
-   internal plan ids — free, plus, pro — are unchanged everywhere else):
+   dashboard (test mode for `rabble-dev`, live mode for `rabble-prod`), and
+   issue #483's as one App Store Connect subscription group with two
+   auto-renewable products (Plus and Pro as levels, so an upgrade or
+   downgrade is a level change — the stores may not offer exactly $3 and
+   $7), named for their on-site display name
+   (`src/lib/plans.ts#PLAN_DISPLAY_NAMES`; the internal plan ids — free,
+   plus, pro — are unchanged everywhere else):
 
    - **DJ** ($3/mo) — 250 listeners, 2-hour shows, 10 shows/week, recordings.
      ("DJ" is only this tier's name — its description is the limits above,
@@ -278,11 +284,15 @@ dry run. Before the first real deploy:
    - **Producer** ($7/mo) — unlimited listeners and show length, plus a podcast feed.
 
    Their price ids are committed, not secret, like `VAPID_PUBLIC_KEY`: the
-   top-level `vars` in `wrangler.jsonc` carry the test-mode prices, and
-   `env.production.vars` the live-mode ones, both as
-   `STRIPE_PRICE_PLUS`/`STRIPE_PRICE_PRO`. Still owner-only setup: enable the
-   Customer Portal (**Settings → Billing → Customer portal**) — without it
-   "Manage subscription" 500s for a subscriber trying to open it.
+   top-level `vars` in `wrangler.jsonc` carry the test-mode Stripe prices and
+   the sandbox-tested App Store product ids, and `env.production.vars` the
+   live-mode/production ones, as `STRIPE_PRICE_PLUS`/`STRIPE_PRICE_PRO` and
+   `APPLE_PRODUCT_PLUS`/`APPLE_PRODUCT_PRO`. Still owner-only setup: enable
+   the Stripe Customer Portal (**Settings → Billing → Customer portal**) —
+   without it "Manage subscription" 500s for a subscriber trying to open
+   it — and, for the App Store, create a sandbox tester
+   (**Users and Access → Sandbox → Testers**) for verifying a purchase
+   before it ships.
 
    `wrangler secret list --env production` shows what is set.
 
@@ -314,6 +324,13 @@ dry run. Before the first real deploy:
    `customer.subscription.deleted` and `invoice.payment_failed`; its signing
    secret is `STRIPE_SUBSCRIPTIONS_WEBHOOK_SECRET` above. The dev project
    needs the same with `https://rabble.rodeo/api/subscriptions/webhook`.
+   In App Store Connect (**Users and Access → Integrations → App Store
+   Server Notifications**), set the production URL to
+   `https://rabble.radio/api/subscriptions/app-store/notifications` and the
+   sandbox URL to `https://rabble.rodeo/api/subscriptions/app-store/notifications`
+   (issue #483) — unlike Stripe's webhooks this isn't signed with a shared
+   secret; the notification's own certificate chain is what
+   `src/lib/app-store.ts#verifyAppleSignedPayload` checks.
 5. **Music.** The production bucket starts empty. Upload the pre-show tracks
    with `RECORDING_BUCKET=rabble-prod-recordings node scripts/upload-music.mjs
    <dir>`; the R2 token in `.env` must cover the production bucket.

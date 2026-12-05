@@ -5,7 +5,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 const { mockFindUnique, mockFindMany, mockFindManySubscriptions } = vi.hoisted(() => ({
   mockFindUnique: vi.fn(),
   mockFindMany: vi.fn(async (): Promise<Record<string, unknown>[]> => []),
-  mockFindManySubscriptions: vi.fn(async (): Promise<{ did?: string; plan: string }[]> => []),
+  mockFindManySubscriptions: vi.fn(async (): Promise<{ did?: string; plan: string; provider?: string }[]> => []),
 }));
 
 vi.mock('@/lib/db', () => ({
@@ -17,6 +17,7 @@ vi.mock('@/lib/db', () => ({
 
 import {
   PLAN_LIMITS,
+  activeSubscriptionFor,
   badgeForPlan,
   planBadgeFor,
   planBadgesFor,
@@ -52,16 +53,44 @@ describe('subscriptionPlanFor', () => {
     expect(mockFindManySubscriptions).toHaveBeenCalledWith({
       where: {
         did: 'did:plc:a',
-        status: { in: ['active', 'trialing', 'past_due'] },
-        currentPeriodEnd: { gte: new Date(NOW.getTime() - 3 * 24 * 60 * 60 * 1000) },
+        OR: [
+          {
+            status: { in: ['active', 'trialing', 'past_due', 'grace_period'] },
+            currentPeriodEnd: { gte: new Date(NOW.getTime() - 3 * 24 * 60 * 60 * 1000) },
+          },
+          {
+            status: 'billing_retry',
+            currentPeriodEnd: { gte: new Date(NOW.getTime() - 60 * 24 * 60 * 60 * 1000) },
+          },
+        ],
       },
-      select: { plan: true },
+      select: { plan: true, provider: true },
     });
   });
 
   it('picks the highest plan across two providers', async () => {
     mockFindManySubscriptions.mockResolvedValueOnce([{ plan: 'plus' }, { plan: 'pro' }]);
     await expect(subscriptionPlanFor('did:plc:a')).resolves.toBe('pro');
+  });
+});
+
+describe('activeSubscriptionFor', () => {
+  it('is null with no active subscription row', async () => {
+    mockFindManySubscriptions.mockResolvedValueOnce([]);
+    await expect(activeSubscriptionFor('did:plc:a')).resolves.toBeNull();
+  });
+
+  it('keeps the provider of the winning (highest-ranked) row', async () => {
+    mockFindManySubscriptions.mockResolvedValueOnce([
+      { plan: 'plus', provider: 'stripe' },
+      { plan: 'pro', provider: 'app_store' },
+    ]);
+    await expect(activeSubscriptionFor('did:plc:a')).resolves.toEqual({ plan: 'pro', provider: 'app_store' });
+  });
+
+  it('reads an App Store row the same as any other provider', async () => {
+    mockFindManySubscriptions.mockResolvedValueOnce([{ plan: 'plus', provider: 'app_store' }]);
+    await expect(activeSubscriptionFor('did:plc:a')).resolves.toEqual({ plan: 'plus', provider: 'app_store' });
   });
 });
 

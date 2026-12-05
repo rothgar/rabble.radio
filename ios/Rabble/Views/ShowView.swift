@@ -188,6 +188,13 @@ struct ShowView: View {
         .coordinateSpace(name: showSpace)
     }
 
+    /// Mirrors MeView's own `shareURL`: the show's public link, falling back
+    /// to the API's own show page when the server hasn't computed one yet.
+    private func shareURL(_ show: Show) -> URL {
+        if let url = URL(string: show.shareableUrl), !show.shareableUrl.isEmpty { return url }
+        return env.api.absolute("/show/\(show.id)")
+    }
+
     /// Title, host, on-air state and the stage.
     @ViewBuilder
     private func topBox(show: Show, connected: ConnectedRoom?, onAir: Bool, showReplay: Bool) -> some View {
@@ -203,7 +210,9 @@ struct ShowView: View {
             hostFollowing: model.hostFollowing,
             hostFollowBusy: model.hostFollowBusy,
             onToggleHostFollow: { model.toggleHostFollow() },
-            onToggleMic: { model.toggleMic() }
+            onToggleMic: { model.toggleMic() },
+            shareURL: shareURL(show),
+            onInvite: model.isHostOfShow ? { model.invite($0) } : nil
         )
         if model.isHostOfShow, !onAir {
             ShowAudienceCard(show: show) { newAudience, newInvitees in
@@ -273,6 +282,8 @@ private struct ShowHeader: View {
     let hostFollowBusy: Bool
     let onToggleHostFollow: () -> Void
     let onToggleMic: () -> Void
+    let shareURL: URL
+    var onInvite: ((String) -> Void)?
 
     var body: some View {
         VStack(alignment: .leading, spacing: 10) {
@@ -339,6 +350,9 @@ private struct ShowHeader: View {
                 Text(room == nil ? "Join to see who's on stage." : "No one on stage yet.")
                     .font(RabbleFont.style(.caption)).foregroundStyle(RabbleColors.textTertiary)
             } else {
+                // Pseudo-host tiles (issue #629, mirroring SpaceRoom.tsx's ShareEntry/
+                // StageInviteEntry): a share tile for everyone, and a host-only invite
+                // tile that disappears once the stage reaches the plan's cap.
                 FlowLayout(spacing: 12) {
                     if showMusicTile, let room {
                         MusicTile(
@@ -353,6 +367,14 @@ private struct ShowHeader: View {
                         )
                     }
                     ForEach(stage) { MemberTile(member: $0, large: true) }
+                    ShareStageTile(url: shareURL, title: show.title)
+                    if isHost, let onInvite, let room, room.stageCap == nil {
+                        InviteStageTile(
+                            audience: room.members.filter { !$0.onStage },
+                            invited: room.invited,
+                            onInvite: onInvite
+                        )
+                    }
                 }
             }
         }
@@ -385,6 +407,115 @@ private struct PlaceholderSeat: View {
             Text("Call in").font(RabbleFont.style(.caption)).foregroundStyle(RabbleColors.textTertiary)
         }
         .frame(width: 80)
+    }
+}
+
+/// Pseudo-host tile in the on-stage grid (issue #629/#616): a share action
+/// next to the speakers, discoverable without opening the Me screen.
+private struct ShareStageTile: View {
+    let url: URL
+    let title: String
+
+    var body: some View {
+        VStack(spacing: 4) {
+            ShareLink(item: url, subject: Text(title), message: Text("\(title) on Rabble Radio")) {
+                ZStack {
+                    Circle().fill(RabbleColors.accent)
+                    Image(systemName: "square.and.arrow.up").foregroundStyle(RabbleColors.textOnAccent)
+                }
+                .frame(width: 64, height: 64)
+            }
+            .accessibilityLabel("Share this show")
+            Text("Share").font(RabbleFont.style(.caption)).foregroundStyle(RabbleColors.text)
+        }
+        .frame(width: 80)
+    }
+}
+
+/// Host-only pseudo-host tile in the on-stage grid (issue #629/#616): search
+/// the current audience and invite one to the stage, without scrolling down
+/// to the raised-hands panel. The caller hides it once the stage reaches the
+/// plan's cap (the raised-hands panel's own Invite buttons stay, disabled).
+private struct InviteStageTile: View {
+    let audience: [RoomMember]
+    let invited: Set<String>
+    let onInvite: (String) -> Void
+    @State private var open = false
+
+    var body: some View {
+        VStack(spacing: 4) {
+            Button { open = true } label: {
+                ZStack {
+                    Circle().fill(RabbleColors.surface)
+                    Circle().strokeBorder(RabbleColors.border, lineWidth: 1)
+                    Image(systemName: "person.badge.plus").foregroundStyle(RabbleColors.text)
+                }
+                .frame(width: 64, height: 64)
+            }
+            .accessibilityLabel("Invite to stage")
+            Text("Invite").font(RabbleFont.style(.caption)).foregroundStyle(RabbleColors.text)
+        }
+        .frame(width: 80)
+        .sheet(isPresented: $open) {
+            StageInviteSheet(audience: audience, invited: invited) { identity in
+                onInvite(identity)
+                open = false
+            }
+        }
+    }
+}
+
+/// The invite tile's search dialog: filters the current audience by name,
+/// mirroring StageInviteEntry.tsx's own candidates/matches split.
+private struct StageInviteSheet: View {
+    @Environment(\.dismiss) private var dismiss
+    let audience: [RoomMember]
+    let invited: Set<String>
+    let onInvite: (String) -> Void
+    @State private var query = ""
+
+    private var candidates: [RoomMember] { audience.filter { !invited.contains($0.identity) } }
+    private var matches: [RoomMember] {
+        let q = query.trimmingCharacters(in: .whitespaces)
+        guard !q.isEmpty else { return candidates }
+        return candidates.filter { $0.name.localizedCaseInsensitiveContains(q) }
+    }
+
+    var body: some View {
+        NavigationStack {
+            VStack(alignment: .leading, spacing: 12) {
+                TextField("Search listeners", text: $query)
+                    .textFieldStyle(.roundedBorder)
+                    .padding(.horizontal)
+                    .padding(.top, 8)
+                if matches.isEmpty {
+                    Text(
+                        audience.isEmpty ? "No listeners yet."
+                            : candidates.isEmpty ? "Everyone's already invited."
+                            : "No listeners match that search."
+                    )
+                    .foregroundStyle(RabbleColors.textSecondary)
+                    .padding(.horizontal)
+                    Spacer()
+                } else {
+                    List(matches) { member in
+                        Button { onInvite(member.identity) } label: {
+                            HStack(spacing: 10) {
+                                Avatar(name: member.name, avatarUrl: member.avatarUrl, size: 32)
+                                Text(member.name).foregroundStyle(RabbleColors.text)
+                            }
+                        }
+                    }
+                    .listStyle(.plain)
+                }
+            }
+            .background(RabbleColors.bg.ignoresSafeArea())
+            .navigationTitle("Invite to stage")
+            .navigationBarTitleDisplayMode(.inline)
+            .toolbar {
+                ToolbarItem(placement: .topBarLeading) { Button("Cancel") { dismiss() } }
+            }
+        }
     }
 }
 

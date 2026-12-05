@@ -1,6 +1,7 @@
 package radio.rabble.android.ui
 
 import android.Manifest
+import android.content.Intent
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.animation.core.Animatable
@@ -10,6 +11,7 @@ import androidx.compose.animation.core.LinearOutSlowInEasing
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.fillMaxHeight
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.ui.draw.scale
@@ -32,7 +34,10 @@ import androidx.compose.material.icons.filled.AutoAwesome
 import androidx.compose.material.icons.filled.LocalBar
 import androidx.compose.material.icons.filled.MusicNote
 import androidx.compose.material.icons.filled.NotificationsActive
+import androidx.compose.material.icons.filled.PersonAdd
 import androidx.compose.material.icons.filled.Psychology
+import androidx.compose.material.icons.filled.Search
+import androidx.compose.material.icons.filled.Share
 import androidx.compose.material.icons.outlined.Notifications
 import androidx.compose.material.icons.filled.PlayArrow
 import androidx.compose.material.icons.filled.Pause
@@ -534,6 +539,17 @@ fun ShowScreen(app: RabbleApp, showId: String, sessionVersion: Int, onLogin: () 
         app.roomHolder.invite(showId, identity)
     }
 
+    /** The on-stage share tile (issue #629): same share sheet as the Me screen's. */
+    fun share(show: Show) {
+        val url = show.shareableUrl.ifEmpty { app.api.absolute("/show/${show.id}") }
+        val send = Intent(Intent.ACTION_SEND).apply {
+            type = "text/plain"
+            putExtra(Intent.EXTRA_SUBJECT, show.title)
+            putExtra(Intent.EXTRA_TEXT, context.getString(R.string.share_show_text, show.title, url))
+        }
+        context.startActivity(Intent.createChooser(send, context.getString(R.string.share_show_chooser_title)))
+    }
+
     /**
      * `leave`: step down from the stage, reconnecting with an audience
      * token. `accept`/`decline`: answer a pending stage invite; accept
@@ -752,6 +768,8 @@ fun ShowScreen(app: RabbleApp, showId: String, sessionVersion: Int, onLogin: () 
                             hostFollowBusy = hostFollowBusy,
                             onToggleHostFollow = { toggleHostFollow(s.show.host.did) },
                             onToggleMic = ::toggleMic,
+                            onShare = { share(s.show) },
+                            onInvite = ::invite,
                         )
                         // Host-only, pre-air: choose who may join (issue #331 / #506).
                         if (isHostOfShow && !(connected?.onAir ?: s.show.isLive)) {
@@ -881,6 +899,8 @@ private fun ShowHeader(
     hostFollowBusy: Boolean,
     onToggleHostFollow: () -> Unit,
     onToggleMic: () -> Unit,
+    onShare: () -> Unit,
+    onInvite: (String) -> Unit,
 ) {
     Card {
         Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
@@ -947,9 +967,21 @@ private fun ShowHeader(
                     style = MaterialTheme.typography.labelSmall,
                 )
             } else {
+                // Pseudo-host tiles (issue #629, mirroring SpaceRoom.tsx's ShareEntry/
+                // StageInviteEntry): a share tile for everyone, and a host-only invite
+                // tile that disappears once the stage reaches the plan's cap.
+                val cap = room?.let(::stageCapFor)
                 FlowRow(horizontalArrangement = Arrangement.spacedBy(12.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
                     musicTile?.invoke()
                     stage.forEach { m -> MemberTile(m, large = true, onAvatarCentre = { c -> avatarCentres[m.identity] = c }) }
+                    ShareStageTile(onShare = onShare)
+                    if (isHost && room != null && cap == null) {
+                        InviteStageTile(
+                            audience = room.members.filter { !it.onStage },
+                            invited = room.invited,
+                            onInvite = onInvite,
+                        )
+                    }
                 }
             }
         }
@@ -971,6 +1003,125 @@ private fun PlaceholderSeat() {
         Spacer(Modifier.height(4.dp))
         Text(stringResource(R.string.show_call_in), style = MaterialTheme.typography.labelSmall, color = RabbleColors.TextTertiary)
     }
+}
+
+/**
+ * Pseudo-host tile in the on-stage grid (issue #629/#616): a share action
+ * next to the speakers, discoverable without opening the Me screen.
+ */
+@Composable
+private fun ShareStageTile(onShare: () -> Unit) {
+    val desc = stringResource(R.string.show_share_tile_desc)
+    Column(horizontalAlignment = Alignment.CenterHorizontally, modifier = Modifier.width(80.dp)) {
+        Box(
+            modifier = Modifier
+                .size(64.dp)
+                .clip(CircleShape)
+                .background(RabbleColors.Accent)
+                .clickable(role = Role.Button, onClick = onShare)
+                .semantics { contentDescription = desc },
+            contentAlignment = Alignment.Center,
+        ) { Icon(Icons.Filled.Share, contentDescription = null, tint = RabbleColors.TextOnAccent) }
+        Spacer(Modifier.height(4.dp))
+        Text(stringResource(R.string.action_share), style = MaterialTheme.typography.labelSmall, color = RabbleColors.Text)
+    }
+}
+
+/**
+ * Host-only pseudo-host tile in the on-stage grid (issue #629/#616): search
+ * the current audience and invite one to the stage, without scrolling down
+ * to the raised-hands panel. The caller hides it once the stage reaches the
+ * plan's cap (the raised-hands panel's own Invite buttons stay, disabled).
+ */
+@Composable
+private fun InviteStageTile(audience: List<RoomMember>, invited: Set<String>, onInvite: (String) -> Unit) {
+    var open by remember { mutableStateOf(false) }
+    val desc = stringResource(R.string.show_invite_to_stage_title)
+    Column(horizontalAlignment = Alignment.CenterHorizontally, modifier = Modifier.width(80.dp)) {
+        Box(
+            modifier = Modifier
+                .size(64.dp)
+                .clip(CircleShape)
+                .background(RabbleColors.Surface)
+                .border(1.dp, RabbleColors.Border, CircleShape)
+                .clickable(role = Role.Button) { open = true }
+                .semantics { contentDescription = desc },
+            contentAlignment = Alignment.Center,
+        ) { Icon(Icons.Filled.PersonAdd, contentDescription = null, tint = RabbleColors.Text) }
+        Spacer(Modifier.height(4.dp))
+        Text(stringResource(R.string.action_invite), style = MaterialTheme.typography.labelSmall, color = RabbleColors.Text)
+    }
+    if (open) {
+        StageInviteDialog(
+            audience = audience,
+            invited = invited,
+            onInvite = { identity -> onInvite(identity); open = false },
+            onDismiss = { open = false },
+        )
+    }
+}
+
+@Composable
+private fun StageInviteDialog(
+    audience: List<RoomMember>,
+    invited: Set<String>,
+    onInvite: (String) -> Unit,
+    onDismiss: () -> Unit,
+) {
+    var query by remember { mutableStateOf("") }
+    val candidates = audience.filter { it.identity !in invited }
+    val matches = candidates.filter { it.name.contains(query.trim(), ignoreCase = true) }
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        containerColor = RabbleColors.Surface,
+        title = { Text(stringResource(R.string.show_invite_to_stage_title), color = RabbleColors.Text) },
+        text = {
+            Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                OutlinedTextField(
+                    value = query,
+                    onValueChange = { query = it },
+                    label = { Text(stringResource(R.string.show_invite_search_placeholder)) },
+                    placeholder = { Text(stringResource(R.string.show_invite_search_placeholder)) },
+                    leadingIcon = { Icon(Icons.Filled.Search, contentDescription = null) },
+                    singleLine = true,
+                    modifier = Modifier.fillMaxWidth(),
+                )
+                if (matches.isEmpty()) {
+                    Text(
+                        when {
+                            audience.isEmpty() -> stringResource(R.string.show_invite_no_listeners)
+                            candidates.isEmpty() -> stringResource(R.string.show_invite_all_invited)
+                            else -> stringResource(R.string.show_invite_no_matches)
+                        },
+                        color = RabbleColors.TextSecondary,
+                        style = MaterialTheme.typography.bodySmall,
+                    )
+                } else {
+                    Column(
+                        Modifier.heightIn(max = 280.dp).verticalScroll(rememberScrollState()),
+                        verticalArrangement = Arrangement.spacedBy(2.dp),
+                    ) {
+                        matches.forEach { m ->
+                            Row(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .heightIn(min = 44.dp)
+                                    .clickable(role = Role.Button) { onInvite(m.identity) }
+                                    .padding(horizontal = 4.dp, vertical = 6.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(10.dp),
+                            ) {
+                                Avatar(name = m.name, avatarUrl = m.avatarUrl, size = 32)
+                                Text(m.name, color = RabbleColors.Text, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                            }
+                        }
+                    }
+                }
+            }
+        },
+        confirmButton = {},
+        dismissButton = { TextButton(onClick = onDismiss, modifier = Modifier.height(44.dp)) { Text(stringResource(R.string.action_cancel)) } },
+    )
 }
 
 @Composable

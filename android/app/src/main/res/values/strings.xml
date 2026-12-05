@@ -109,6 +109,12 @@
     <string name="share_show_text">%1$s on Rabble Radio\n%2$s</string>
     <string name="share_show_chooser_title">Share show</string>
     <string name="share_show_link_desc">Share show link</string>
+    <string name="show_share_tile_desc">Share this show</string>
+    <string name="show_invite_to_stage_title">Invite to stage</string>
+    <string name="show_invite_search_placeholder">Search listeners</string>
+    <string name="show_invite_no_listeners">No listeners yet.</string>
+    <string name="show_invite_all_invited">Everyone\'s already invited.</string>
+    <string name="show_invite_no_matches">No listeners match that search.</string>
     <string name="following_feed_title">Your following feed</string>
     <string name="following_feed_description">Every published episode from a host you follow, in one feed. Keep this link to yourself — anyone who has it can read it.</string>
     <string name="share_feed_chooser_title">Share following feed</string>

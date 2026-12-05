@@ -109,6 +109,12 @@
     <string name="share_show_text">Rabble Radioの%1$s\n%2$s</string>
     <string name="share_show_chooser_title">番組をシェア</string>
     <string name="share_show_link_desc">番組リンクをシェア</string>
+    <string name="show_share_tile_desc">この番組をシェア</string>
+    <string name="show_invite_to_stage_title">ステージに招待</string>
+    <string name="show_invite_search_placeholder">リスナーを検索</string>
+    <string name="show_invite_no_listeners">まだリスナーがいません。</string>
+    <string name="show_invite_all_invited">全員招待済みです。</string>
+    <string name="show_invite_no_matches">一致するリスナーがいません。</string>
     <string name="following_feed_title">あなたのフォローフィード</string>
     <string name="following_feed_description">フォロー中のホストの公開されたエピソードがすべて1つのフィードに集まります。このリンクは秘匿してください — 持っている人は誰でも読めます。</string>
     <string name="share_feed_chooser_title">フォローフィードをシェア</string>

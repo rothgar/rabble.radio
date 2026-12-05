@@ -2017,3 +2017,14 @@ to edge.
   MobileBuildMCP, being wrong), and keep the two cases — file truly absent
   vs. present but unparsed — distinct in any future change to this
   function.
+
+## android/.../ui/ShowScreen.kt (icons/text on an accent fill need `TextOnAccent`, not `TextOnInk`)
+
+- `RabbleColors.TextOnInk` is paired with `Ink` fills and flips with the
+  theme (dark teal in dark mode); `RabbleColors.TextOnAccent` is fixed
+  white in both themes and is the token for a solid `Accent` fill, mirroring
+  iOS's `textOnAccent` and the web's `text-white` on `bg-[var(--color-accent)]`.
+  The on-stage grid's `ShareStageTile` (issue #629) first used `TextOnInk`
+  for its icon on an `Accent`-filled circle, which renders dark-teal on red
+  in dark mode — caught in review before merge. Check which fill a token is
+  paired with before reusing it on a different one.

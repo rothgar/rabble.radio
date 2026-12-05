@@ -16,6 +16,7 @@
 
 import { prisma } from '@/lib/db';
 import { chunk, BIND_CHUNK_SIZE } from '@/lib/bind-limit';
+import { SPACE_AUDIENCE } from '@/lib/audience';
 import {
   deleteObject,
   getObjectSize,
@@ -256,6 +257,61 @@ export async function getPublishedEpisodesForFollowedHosts(
   }
   episodes.sort((a, b) => b.recording.startedAt.getTime() - a.recording.startedAt.getTime());
   return episodes.slice(0, FOLLOWING_FEED_EPISODE_LIMIT);
+}
+
+export interface PodcastHost {
+  handle: string;
+}
+
+/**
+ * Every host with at least one published, playable recording from a public
+ * show (issue #502): drives the sitemap's `/podcast/[handle]/feed.xml`
+ * entries. Restricted to `audience: "public"` recordings so the sitemap
+ * doesn't advertise a host's feed on the strength of a restricted show's
+ * episode — the same invariant `visibleSpacesWhere` already applies to
+ * search and the show list (a restricted show "is never surfaced to anyone
+ * but its host", `prisma/schema.prisma`'s `Space.audience`). The feed itself
+ * still lists every published episode regardless of audience once someone
+ * reaches it; this only governs whether the sitemap points at it. `distinct`
+ * is on `hostDid`, not the included handle, so a host who has since changed
+ * their handle (space.host is the live row, not a snapshot) still lists
+ * once under their current one.
+ */
+export async function getPodcastHosts(): Promise<PodcastHost[]> {
+  const rows = await prisma.recording.findMany({
+    where: {
+      published: true,
+      status: 'available',
+      space: { audience: SPACE_AUDIENCE.PUBLIC },
+    },
+    distinct: ['hostDid'],
+    select: { space: { select: { host: { select: { handle: true } } } } },
+  });
+  return rows.map((r) => ({ handle: r.space.host.handle }));
+}
+
+export interface PodcastShow {
+  id: string;
+  handle: string;
+}
+
+/**
+ * Every public show with its own enabled podcast feed that actually has a
+ * published episode (issue #502): `podcastFeedEnabled` alone would list a
+ * feed that 404s (the route itself also requires the flag, but an empty
+ * feed with no episodes isn't worth a sitemap entry either). Excludes a
+ * restricted show for the same reason `getPodcastHosts` does.
+ */
+export async function getSpacesWithOwnPodcastFeeds(): Promise<PodcastShow[]> {
+  const rows = await prisma.space.findMany({
+    where: {
+      podcastFeedEnabled: true,
+      audience: SPACE_AUDIENCE.PUBLIC,
+      recordings: { some: { published: true, status: 'available' } },
+    },
+    select: { id: true, host: { select: { handle: true } } },
+  });
+  return rows.map((r) => ({ id: r.id, handle: r.host.handle }));
 }
 
 /**

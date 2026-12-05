@@ -83,6 +83,42 @@ describe('generateMetadata for /show/[id]', () => {
     expect(image.url).toBe('/og-default.png');
   });
 
+  it('adds an RSS alternate link when the show has its own podcast feed', async () => {
+    global.fetch = vi.fn(async () =>
+      new Response(
+        JSON.stringify({
+          space: space({
+            podcastFeedEnabled: true,
+            podcastFeedUrl: 'https://rabble.radio/podcast/alice.bsky.social/show/sp1/feed.xml',
+          }),
+        }),
+        { status: 200 }
+      )
+    ) as unknown as typeof fetch;
+
+    const { generateMetadata } = await import('@/app/show/[id]/layout');
+    const metadata = await generateMetadata({
+      params: Promise.resolve({ id: 'sp1' }),
+    });
+
+    expect(metadata.alternates?.types?.['application/rss+xml']).toBe(
+      'https://rabble.radio/podcast/alice.bsky.social/show/sp1/feed.xml'
+    );
+  });
+
+  it('has no RSS alternate link when the show has no podcast feed', async () => {
+    global.fetch = vi.fn(async () =>
+      new Response(JSON.stringify({ space: space({ podcastFeedUrl: null }) }), { status: 200 })
+    ) as unknown as typeof fetch;
+
+    const { generateMetadata } = await import('@/app/show/[id]/layout');
+    const metadata = await generateMetadata({
+      params: Promise.resolve({ id: 'sp1' }),
+    });
+
+    expect(metadata.alternates).toBeUndefined();
+  });
+
   it('falls back to a sentence naming the host when the description is blank', async () => {
     global.fetch = vi.fn(async () =>
       new Response(JSON.stringify({ space: space({ description: '' }) }), {

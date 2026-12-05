@@ -12,6 +12,7 @@ const m = vi.hoisted(() => ({
   findUnique: vi.fn(),
   update: vi.fn(),
   updateMany: vi.fn(),
+  spaceFindMany: vi.fn(),
   deleteObject: vi.fn(async () => true),
   getObjectSize: vi.fn(async () => 1234),
   getSignedDownloadUrl: vi.fn(async () => 'https://signed.example/file'),
@@ -27,6 +28,9 @@ vi.mock('@/lib/db', () => ({
       update: m.update,
       updateMany: m.updateMany,
     },
+    space: {
+      findMany: m.spaceFindMany,
+    },
   },
 }));
 
@@ -41,10 +45,12 @@ import {
   buildRecordingKey,
   createRecording,
   expireOldRecordings,
+  getPodcastHosts,
   getPublishedEpisodesForFollowedHosts,
   getPublishedEpisodesForHost,
   getPublishedEpisodesForSpace,
   getRecordingById,
+  getSpacesWithOwnPodcastFeeds,
   RecordingStateError,
   setRecordingPublished,
   toPublicRecording,
@@ -251,6 +257,46 @@ describe('getPublishedEpisodesForFollowedHosts', () => {
     // Merged across both chunks and re-sorted newest first, not left in
     // per-chunk order.
     expect(episodes.map((e) => e.space.id)).toEqual(['sp-newer', 'sp-older']);
+  });
+});
+
+describe('getPodcastHosts', () => {
+  it('returns one entry per host with a published episode', async () => {
+    m.findMany.mockResolvedValueOnce([
+      { space: { host: { handle: 'alice.bsky.social' } } },
+      { space: { host: { handle: 'bob.bsky.social' } } },
+    ]);
+    const hosts = await getPodcastHosts();
+    expect(hosts).toEqual([{ handle: 'alice.bsky.social' }, { handle: 'bob.bsky.social' }]);
+    expect(m.findMany).toHaveBeenCalledWith(
+      expect.objectContaining({
+        where: {
+          published: true,
+          status: 'available',
+          space: { audience: 'public' },
+        },
+        distinct: ['hostDid'],
+      })
+    );
+  });
+});
+
+describe('getSpacesWithOwnPodcastFeeds', () => {
+  it('returns shows with the feed flag on and a published episode', async () => {
+    m.spaceFindMany.mockResolvedValueOnce([
+      { id: 'sp1', host: { handle: 'alice.bsky.social' } },
+    ]);
+    const shows = await getSpacesWithOwnPodcastFeeds();
+    expect(shows).toEqual([{ id: 'sp1', handle: 'alice.bsky.social' }]);
+    expect(m.spaceFindMany).toHaveBeenCalledWith(
+      expect.objectContaining({
+        where: {
+          podcastFeedEnabled: true,
+          audience: 'public',
+          recordings: { some: { published: true, status: 'available' } },
+        },
+      })
+    );
   });
 });
 

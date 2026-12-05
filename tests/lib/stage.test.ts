@@ -527,6 +527,46 @@ describe('acceptStageInvite', () => {
     ).rejects.toMatchObject({ code: 'no_pending_invite', status: 404 });
     expect(mockGenerateToken).not.toHaveBeenCalled();
   });
+
+  it('does not let a remove that lands between the seat insert and the grant be superseded by the grant (issue #553)', async () => {
+    const stage = await import('@/lib/stage');
+    fakeDb.reset();
+    await seedPendingInvite();
+
+    // Hold acceptStageInvite between the seat insert and the mic grant so
+    // the host's remove can land in between (the interleaving of #553).
+    let releaseAccept: () => void;
+    const gated = new Promise<void>((resolve) => (releaseAccept = resolve));
+    const realUpsert = fakeDb.prisma.stageSpeaker.upsert.bind(fakeDb.prisma.stageSpeaker);
+    fakeDb.prisma.stageSpeaker.upsert = async (
+      args: Parameters<typeof realUpsert>[0]
+    ) => {
+      const row = await realUpsert(args);
+      await gated; // the seat row is in; the grant has not run yet
+      return row;
+    };
+
+    const accepting = stage.acceptStageInvite({ spaceId: 'sp1', userDid: 'did:plc:listener' });
+    await vi.waitFor(async () => {
+      expect(await fakeDb.prisma.stageSpeaker.findMany({ where: {} })).toHaveLength(1);
+    });
+
+    // The host removes the speaker while the grant is still in flight.
+    await stage.removeFromStage({
+      spaceId: 'sp1',
+      hostDid: 'did:plc:host123',
+      targetIdentity: 'did:plc:listener',
+    });
+
+    releaseAccept!();
+    await accepting;
+
+    // The seat is gone...
+    expect(await fakeDb.prisma.stageSpeaker.findMany({ where: {} })).toHaveLength(0);
+    // ...so the last word on their mic must be the remove's revoke, not the
+    // accept's stale grant.
+    expect(mockMuteParticipant.mock.calls.at(-1)).toEqual(['space-sp1', 'did:plc:listener', true, false]);
+  });
 });
 
 describe('acceptStageInvite stage size cap (issue #485)', () => {

@@ -711,13 +711,43 @@ async function recordModerationAction(
   });
 }
 
-/** Newest first, for /admin's moderation log (issue #459). */
-export async function listModerationActions(limit = 100): Promise<ModerationActionRow[]> {
+/**
+ * Newest first, for /admin's moderation log (issue #459), optionally narrowed
+ * to one `action` so a ban buried under newer rows from one actor's repeat
+ * kicks can still surface (issue #645).
+ */
+export async function listModerationActions(
+  limit = 100,
+  action?: ModerationActionType
+): Promise<ModerationActionRow[]> {
   const rows = await prisma.moderationAction.findMany({
+    where: action ? { action } : undefined,
     orderBy: { createdAt: 'desc' },
     take: Math.max(1, Math.min(limit, 500)),
   });
   return rows as unknown as ModerationActionRow[];
+}
+
+interface DisconnectTargets {
+  active: { spaceId: string }[];
+  hosted: { id: string }[];
+}
+
+/** The rooms `did` currently holds an open presence in, and any show they
+ * currently host live — what `disconnectFromPlatform` would act on. Split out
+ * so `kickFromPlatform` can look before it logs (issue #645). */
+async function findDisconnectTargets(did: string): Promise<DisconnectTargets> {
+  const [active, hosted] = await Promise.all([
+    prisma.showParticipation.findMany({
+      where: { identity: did, leftAt: null },
+      select: { spaceId: true },
+    }),
+    prisma.space.findMany({
+      where: { hostId: did, isLive: true },
+      select: { id: true },
+    }),
+  ]);
+  return { active, hosted };
 }
 
 /**
@@ -726,13 +756,11 @@ export async function listModerationActions(limit = 100): Promise<ModerationActi
  * kicked or banned host's Space would stay isLive forever, since the normal
  * "end show" route requires the host's own, no-longer-usable session. Not
  * recorded itself: `banUser` calls this directly so a ban writes one `ban`
- * row, never also the kick it performs internally.
+ * row, never also the kick it performs internally. `targets`, when the
+ * caller already looked (`kickFromPlatform`), skips fetching them again.
  */
-async function disconnectFromPlatform(did: string): Promise<number> {
-  const active = await prisma.showParticipation.findMany({
-    where: { identity: did, leftAt: null },
-    select: { spaceId: true },
-  });
+async function disconnectFromPlatform(did: string, targets?: DisconnectTargets): Promise<number> {
+  const { active, hosted } = targets ?? (await findDisconnectTargets(did));
   let kicked = 0;
   for (const { spaceId } of active) {
     const removed = await removeParticipant(roomNameForSpace(spaceId), did);
@@ -740,10 +768,6 @@ async function disconnectFromPlatform(did: string): Promise<number> {
     await recordLeave({ spaceId, identity: did });
   }
 
-  const hosted = await prisma.space.findMany({
-    where: { hostId: did, isLive: true },
-    select: { id: true },
-  });
   for (const { id: spaceId } of hosted) {
     try {
       await endLiveShow(spaceId, { did });
@@ -768,6 +792,9 @@ function clampReason(reason: string | null | undefined): string | null {
  * A kick's target must be a plausible identity — a known `User`, or one with
  * a `ShowParticipation` row (how an anonymous `anon:` listener is kicked) —
  * or the audit log would accept a kick of any made-up string (issue #591).
+ * A target with no open presence and no live show has nothing to disconnect,
+ * so it writes no row either: otherwise repeating a kick of a real, merely
+ * absent target floods the log without bound (issue #645).
  */
 export async function kickFromPlatform(did: string, actor: ModerationActor): Promise<number> {
   const target = await prisma.user.findUnique({ where: { did }, select: { handle: true } });
@@ -775,8 +802,10 @@ export async function kickFromPlatform(did: string, actor: ModerationActor): Pro
     const known = await prisma.showParticipation.findMany({ where: { identity: did }, select: { id: true }, take: 1 });
     if (known.length === 0) throw new AdminActionError('user_not_found');
   }
+  const targets = await findDisconnectTargets(did);
+  if (targets.active.length === 0 && targets.hosted.length === 0) return 0;
   await recordModerationAction(actor, 'kick', { did, handle: target?.handle ?? null });
-  return disconnectFromPlatform(did);
+  return disconnectFromPlatform(did, targets);
 }
 
 export async function banUser(did: string, reason: string | null, actor: ModerationActor): Promise<AdminUserRow> {

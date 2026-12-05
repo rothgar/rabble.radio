@@ -94,11 +94,13 @@ struct ConnectedRoom {
     /// Set once this show just ended for hitting its duration cap (issue #488), cleared the moment it's back on air.
     var limitReachedMinutes: Int?
     /// Weekly listen limit (issue #480/#520) deadline for this client:
-    /// `now + join.listenSecondsLeft`, fixed at connect time. Recomputed on
-    /// every reconnect — a stage transition's `connect` reuses the original
-    /// join's unchanged `listenSecondsLeft`, so stepping off stage pushes the
-    /// deadline out by however long was spent there, which never counts
-    /// against the limit. Nil when unlimited, host, or on stage.
+    /// `now + join.listenSecondsLeft`, fixed on the first connect and carried
+    /// unchanged across every reconnect in the same room visit — a stage
+    /// transition's `connect` reuses the original join's stale
+    /// `listenSecondsLeft`, so recomputing from it on every call would also
+    /// erase whatever audience time was already spent before going on stage,
+    /// not just the stage time (issue #520 review). Nil when unlimited,
+    /// host, or on stage.
     var listenLimitAt: Date?
     /// ISO string of when some of this window's usage ages out, for the
     /// disconnect message; nil along with `listenLimitAt`.
@@ -277,7 +279,7 @@ final class ShowModel: ObservableObject {
             endsAt: parseISODate(join.endsAt) ?? previous?.endsAt,
             maxShowMinutes: join.maxShowMinutes ?? previous?.maxShowMinutes,
             limitReachedMinutes: previous?.limitReachedMinutes,
-            listenLimitAt: join.listenSecondsLeft.map { Date().addingTimeInterval(TimeInterval($0)) },
+            listenLimitAt: previous?.listenLimitAt ?? join.listenSecondsLeft.map { Date().addingTimeInterval(TimeInterval($0)) },
             listenLimitResetsAt: join.listenLimitResetsAt
         ))
         syncHostingShow()

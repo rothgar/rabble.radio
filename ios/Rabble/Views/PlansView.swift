@@ -183,7 +183,7 @@ struct PlansView: View {
         }
     }
 
-    private func submit(_ verification: VerificationResult<Transaction>) async throws {
+    private func submit(_ verification: VerificationResult<StoreKit.Transaction>) async throws {
         guard case .verified(let transaction) = verification else {
             throw APIError(status: 0, code: "unverified_transaction", message: String(localized: "Apple could not verify this purchase."))
         }
@@ -213,7 +213,7 @@ struct PlansView: View {
     /// purchase. Best-effort: a failed submission here doesn't block
     /// loading the rest of the screen.
     private func reconcileCurrentEntitlements() async {
-        for await result in Transaction.currentEntitlements {
+        for await result in StoreKit.Transaction.currentEntitlements {
             guard case .verified(let transaction) = result, transaction.productType == .autoRenewable else { continue }
             try? await env.api.verifyAppStoreTransaction(signedTransaction: result.jwsRepresentation)
         }
@@ -224,7 +224,7 @@ struct PlansView: View {
     private func startTransactionListener() {
         guard transactionListener == nil else { return }
         transactionListener = Task {
-            for await update in Transaction.updates {
+            for await update in StoreKit.Transaction.updates {
                 guard case .verified(let transaction) = update else { continue }
                 try? await env.api.verifyAppStoreTransaction(signedTransaction: update.jwsRepresentation)
                 await transaction.finish()

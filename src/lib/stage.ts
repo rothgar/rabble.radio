@@ -100,6 +100,20 @@ export async function isSpeaker(spaceId: string, identity: string): Promise<bool
   return row !== null;
 }
 
+/**
+ * Whether a seated speaker's seat is currently host-muted (`muteSpeaker`
+ * below persists it there). Read by the webhook's reconnect restore
+ * (src/app/api/livekit/webhook/route.ts) so a host mute survives a reload
+ * instead of being undone by the normal seated-speaker restore (issue #554).
+ */
+export async function isSpeakerMuted(spaceId: string, identity: string): Promise<boolean> {
+  const row = await prisma.stageSpeaker.findUnique({
+    where: { spaceId_identity: { spaceId, identity } },
+    select: { muted: true },
+  });
+  return row?.muted === true;
+}
+
 export class StageError extends Error {
   status: number;
   code: string;
@@ -740,11 +754,9 @@ export async function muteSpeaker(
     );
   }
   const space = await requireHost(input.spaceId, input.hostDid, 'mute speakers');
-  if (
-    !input.muted &&
-    input.targetIdentity !== space.hostId &&
-    !(await isSpeaker(space.id, input.targetIdentity))
-  ) {
+  const seated =
+    input.targetIdentity !== space.hostId && (await isSpeaker(space.id, input.targetIdentity));
+  if (!input.muted && input.targetIdentity !== space.hostId && !seated) {
     throw new StageError(
       'not_speaker',
       403,
@@ -752,6 +764,18 @@ export async function muteSpeaker(
     );
   }
   await muteParticipant(space.roomName, input.targetIdentity, input.muted);
+
+  // Persist a seated speaker's mute (issue #554): only a seat has a
+  // StageSpeaker row for the webhook's reconnect restore to read, so the
+  // host's own mic and a muted-but-never-seated listener have nothing to
+  // persist here — their mute was always only ever the live LiveKit grant.
+  if (seated) {
+    await prisma.stageSpeaker.update({
+      where: { spaceId_identity: { spaceId: space.id, identity: input.targetIdentity } },
+      data: { muted: input.muted },
+    });
+  }
+
   return { ok: true, muted: input.muted };
 }
 

@@ -16,6 +16,9 @@
 // reconnect, revoked for anything else still carrying it), with an
 // unseated connection's subscribe permission synced to the audience rule
 // so a demoted speaker's kept token cannot go on hearing an off-air stage.
+// A seated speaker the host has muted (StageSpeaker.muted, issue #554) is
+// the one exception to the restore: the mute must survive the reconnect, so
+// their seat still keeps the full subscribe grant but not the mic.
 // A failed sync answers non-2xx so LiveKit retries the event.
 //
 // A show otherwise starts and ends through POST /api/spaces/[id]/live, not
@@ -48,7 +51,7 @@ import {
 import { getOpenSession, recordJoin, recordLeave, type ParticipantRole } from '@/lib/metrics';
 import { expireSpace, getSpaceById, SPACE_STATUS } from '@/lib/spaces';
 import { endLiveShow } from '@/lib/live';
-import { isBlocked, isSpeaker } from '@/lib/stage';
+import { isBlocked, isSpeaker, isSpeakerMuted } from '@/lib/stage';
 import { createLogger, correlationIdFromRequest } from '@/lib/logger';
 import { runInBackground } from '@/lib/background';
 import { prisma } from '@/lib/db';
@@ -169,37 +172,60 @@ export async function POST(request: NextRequest): Promise<NextResponse> {
     // from the token (issue #540): a seated speaker's reconnect carries no
     // canPublish of its own and needs the mic restored here; anyone else
     // whose connection still carries canPublish — a kept pre-fix token, or
-    // one demoted after it was minted — needs it revoked. The subscribe
-    // side is a kept grant too: a demoted speaker reconnects on a token
-    // that already reads canPublish:false, so the publish check alone
-    // leaves it untouched and its canSubscribe:true keeps the off-air
-    // stage audible while every real listener is held off. For a
-    // non-host without a seat, an audience-rule disagreement syncs as
-    // well; a reconnect already in sync (the common case) skips the
-    // LiveKit call entirely.
+    // one demoted after it was minted — needs it revoked. A seated speaker
+    // the host has muted (issue #554) is not restored either: the mute was
+    // recorded on the seat, so the reconnect must stay silent until the host
+    // unmutes them. The subscribe side is a kept grant too: a demoted
+    // speaker reconnects on a token that already reads canPublish:false, so
+    // the publish check alone leaves it untouched and its canSubscribe:true
+    // keeps the off-air stage audible while every real listener is held
+    // off. For a non-host without a seat, an audience-rule disagreement
+    // syncs as well; a reconnect already in sync (the common case) skips
+    // the LiveKit call entirely.
     const seated = !isHost && (await isSpeaker(space.id, identity));
-    if (!isHost && (seated !== canPublish || (!seated && canSubscribe !== space.isLive))) {
+    const canPublishNow = seated && !(await isSpeakerMuted(space.id, identity));
+    if (!isHost && (canPublishNow !== canPublish || (!seated && canSubscribe !== space.isLive))) {
       // canSubscribe follows muteParticipant's own rule (src/lib/livekit.ts):
       // restoring a seated speaker's mic is an unmute of someone staying on
       // stage, so it keeps the default `true` (hosts and speakers hear each
-      // other during the pre-show hold, same as the join route); only the
-      // revoke direction demotes to the audience rule.
-      const synced = await muteParticipant(roomName, identity, /* muted */ !seated, seated ? true : space.isLive);
+      // other during the pre-show hold, same as the join route) for any
+      // seated speaker, host-muted or not; only the revoke direction demotes
+      // to the audience rule.
+      const synced = await muteParticipant(
+        roomName,
+        identity,
+        /* muted */ !canPublishNow,
+        seated ? true : space.isLive
+      );
       if (!synced) {
         log.error('livekit.webhook.permission_sync_failed', { spaceId: space.id, identity, seated });
         return NextResponse.json({ error: 'permission_sync_failed' }, { status: 502 });
       }
 
-      // The grant above restored the mic from the `seated` read taken at
-      // the top of this handler. A concurrent remove/kick/block/leave can
-      // have deleted the seat between that read and this grant taking
-      // effect (issue #553), so re-read the roster and revoke behind a
-      // stale restore rather than let it outlive the remover's own revoke.
-      if (seated && !(await isSpeaker(space.id, identity))) {
-        const revoked = await muteParticipant(roomName, identity, /* muted */ true, space.isLive);
-        if (!revoked) {
-          log.error('livekit.webhook.permission_revoke_failed', { spaceId: space.id, identity });
-          return NextResponse.json({ error: 'permission_sync_failed' }, { status: 502 });
+      // The grant above restored the mic from the `canPublishNow` read taken
+      // at the top of this handler. A concurrent remove/kick/block/leave can
+      // have deleted the seat (issue #553), or the host can have muted it
+      // (issue #554), between that read and this grant taking effect, so
+      // re-read both and revoke behind a stale restore rather than let it
+      // outlive either. canSubscribe still follows whether the seat itself
+      // is gone, not just the mute: a speaker muted in this window is still
+      // seated, so — like the normal sync path above — they keep the full
+      // subscribe grant; only an actually-vacated seat demotes to the
+      // audience rule.
+      if (canPublishNow) {
+        const stillSeated = await isSpeaker(space.id, identity);
+        const nowMuted = stillSeated && (await isSpeakerMuted(space.id, identity));
+        if (!stillSeated || nowMuted) {
+          const revoked = await muteParticipant(
+            roomName,
+            identity,
+            /* muted */ true,
+            stillSeated ? true : space.isLive
+          );
+          if (!revoked) {
+            log.error('livekit.webhook.permission_revoke_failed', { spaceId: space.id, identity });
+            return NextResponse.json({ error: 'permission_sync_failed' }, { status: 502 });
+          }
         }
       }
     }

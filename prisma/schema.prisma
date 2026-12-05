@@ -256,6 +256,11 @@ model StageInvite {
 model StageSpeaker {
   spaceId  String
   identity String
+  /// Set when the host mutes this seat (src/lib/stage.ts#muteSpeaker), so a
+  /// reconnect's webhook restore (src/app/api/livekit/webhook/route.ts)
+  /// can tell a host mute apart from the normal seated-speaker case it
+  /// otherwise restores the mic for (issue #554).
+  muted    Boolean @default(false)
 
   space Space @relation(fields: [spaceId], references: [id], onDelete: Cascade)
 

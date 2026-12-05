@@ -53,6 +53,7 @@ import {
   clearGiftPlan,
   getHostingLeaderboard,
   getListeningLeaderboard,
+  getLocaleStats,
   clearShowLimits,
   getPlatformActivity,
   getPlatformOverview,
@@ -602,6 +603,34 @@ describe('hosting and listening leaderboards and stats (issue #477)', () => {
         lastActiveAt: null,
       });
       expect(stats.has('did:plc:ghost')).toBe(false);
+    });
+  });
+
+  describe('getLocaleStats', () => {
+    it("groups users by stored locale with each group's total listening hours (issue #500)", async () => {
+      mockFindMany.mockResolvedValueOnce([
+        { did: 'did:plc:a', locale: 'en' },
+        { did: 'did:plc:b', locale: 'ja' },
+        { did: 'did:plc:c', locale: 'ja' },
+      ]);
+      mockQueryRaw.mockResolvedValueOnce([
+        { did: 'did:plc:a', hostedSeconds: 0, showsHosted: 0, guestSeconds: 0, listenedSeconds: 3600, lastActiveAt: null },
+        { did: 'did:plc:b', hostedSeconds: 0, showsHosted: 0, guestSeconds: 0, listenedSeconds: 7200, lastActiveAt: null },
+        // did:plc:c never appears in the aggregate — no participation rows.
+      ]);
+
+      const stats = await getLocaleStats(now);
+
+      expect(stats).toEqual([
+        { locale: 'ja', users: 2, hoursListened: 2 },
+        { locale: 'en', users: 1, hoursListened: 1 },
+      ]);
+    });
+
+    it('reports a zero-user, zero-hour locale as absent, not a bogus row', async () => {
+      mockFindMany.mockResolvedValueOnce([]);
+      mockQueryRaw.mockResolvedValueOnce([]);
+      expect(await getLocaleStats(now)).toEqual([]);
     });
   });
 });

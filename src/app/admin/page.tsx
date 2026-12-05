@@ -12,6 +12,7 @@ import { getCurrentUser } from '@/lib/session';
 import {
   getHostingLeaderboard,
   getListeningLeaderboard,
+  getLocaleStats,
   getPlatformActivity,
   getPlatformOverview,
   getPlatformStatsTotals,
@@ -19,6 +20,7 @@ import {
   isAdmin,
   listUsersForAdmin,
   STATS_WINDOWS,
+  type LocaleStatsRow,
   type PlatformActivity,
   type StatsWindow,
 } from '@/lib/admin';
@@ -96,12 +98,44 @@ function WeeklyActivityTable({ series }: { series: PlatformActivity['weeklySerie
   );
 }
 
+function LocaleStatsTable({ rows }: { rows: LocaleStatsRow[] }): ReactElement {
+  const t = useTranslations('AdminPage');
+  const tLang = useTranslations('LanguageSwitcher');
+  const LOCALE_LABEL: Record<string, string> = { en: tLang('english'), ja: tLang('japanese') };
+  return (
+    <Card className="overflow-x-auto" data-testid="admin-locale-stats">
+      <table className="w-full text-left text-body">
+        <thead>
+          <tr className="border-b border-[var(--color-divider)] text-caption text-[var(--color-text-secondary)]">
+            <th className="py-2 pr-2 font-semibold">{t('localeColumn')}</th>
+            <th className="py-2 pr-2 font-semibold">{t('localeUsersColumn')}</th>
+            <th className="py-2 font-semibold">{t('localeHoursColumn')}</th>
+          </tr>
+        </thead>
+        <tbody>
+          {rows.map((row) => (
+            <tr
+              key={row.locale}
+              className="border-b border-[var(--color-divider)] last:border-0"
+              data-testid={`admin-locale-stats-row-${row.locale}`}
+            >
+              <td className="py-2 pr-2 text-[var(--color-text-secondary)]">{LOCALE_LABEL[row.locale] ?? row.locale}</td>
+              <td className="py-2 pr-2">{row.users}</td>
+              <td className="py-2">{row.hoursListened.toLocaleString(undefined, { maximumFractionDigits: 1 })}h</td>
+            </tr>
+          ))}
+        </tbody>
+      </table>
+    </Card>
+  );
+}
+
 export default async function AdminPage(): Promise<ReactElement> {
   const t = await getTranslations('AdminPage');
   const user = await getCurrentUser();
   if (!isAdmin(user)) notFound();
   const now = new Date();
-  const [overview, activity, users, windowStats, userStatsByDid] = await Promise.all([
+  const [overview, activity, users, windowStats, userStatsByDid, localeStats] = await Promise.all([
     getPlatformOverview(),
     getPlatformActivity(),
     listUsersForAdmin(100),
@@ -116,6 +150,7 @@ export default async function AdminPage(): Promise<ReactElement> {
       })
     ),
     getUserStatsForAdmin(now),
+    getLocaleStats(now),
   ]);
   const statsByWindow = Object.fromEntries(
     windowStats.map(([w, stats]) => [
@@ -257,6 +292,10 @@ export default async function AdminPage(): Promise<ReactElement> {
           <WeeklyActivityTable series={activity.weeklySeries} />
         </section>
         <AdminStatsPanel windows={statsByWindow} />
+        <section className="flex flex-col gap-3">
+          <h2 className="text-title font-display font-bold">{t('localeHeading')}</h2>
+          <LocaleStatsTable rows={localeStats} />
+        </section>
         <section className="flex flex-col gap-3">
           <h2 className="text-title font-display font-bold">{t('usersHeading')}</h2>
           {users.length === 0 ? (

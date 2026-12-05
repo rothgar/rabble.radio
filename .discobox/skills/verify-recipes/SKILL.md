@@ -289,6 +289,20 @@ mutate the real local D1 (insert a throwaway `Space` row — and a
 open session — then read the row back after the ~10s confirmation window).
 Delete the throwaway rows afterward; they're not seed data.
 
+To drive the over-limit eviction (`listenLimitStatusFor`, issue #583), join
+a live demo show for real (through the UI or `POST .../join`) so a genuine
+LiveKit participant connects, then hand-sign `participant_joined` once to
+get the `ShowParticipation` row created (needs an open `ShowSession`, as
+above — a live demo space's own session is already closed, so open a
+throwaway one first). Push that row over the free plan's weekly cap
+directly in D1 (`update ShowParticipation set listenSeconds=20000,
+listenSince=null where identity=...`; `20000` clears the 14400s/4h free cap
+regardless of plan tuning) and hand-sign `participant_joined` again: the
+response reads `{"evicted":"listen_limit"}`, and the real participant is
+gone from `RoomServiceClient.listParticipants` and sees a `client leave
+request` on its own connection. Delete the throwaway session/participation
+rows afterward.
+
 ## Driving custom-worker.ts (the deployed Worker entrypoint)
 
 `next dev` never runs `custom-worker.ts` — it only runs the Next.js app, so a

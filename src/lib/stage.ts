@@ -772,11 +772,13 @@ export interface MuteSpeakerInput {
  * Host mutes or unmutes a speaker (including themselves — the host's own
  * mic toggle goes through this same action). Delegates to the LiveKit
  * RoomServiceClient.updateParticipant permission update, which grants
- * publish rights on an unmute — so unmuting is restricted to identities
- * that already have them: the host, or a current stage seat
- * (`StageSpeaker`, the same roster the stage cap counts). Without this
- * check a host could grant any listener publish rights through `unmute`
- * with no invite, no accept and no cap.
+ * publish rights on an unmute — so both directions are restricted to
+ * identities that hold (or, muting, held) them: the host, or a current
+ * stage seat (`StageSpeaker`, the same roster the stage cap counts).
+ * Without this check a host could grant any listener publish rights
+ * through `unmute` with no invite, no accept and no cap, or make a
+ * LiveKit call against an identity with no seat to mute in the first
+ * place.
  */
 export async function muteSpeaker(
   input: MuteSpeakerInput
@@ -791,11 +793,11 @@ export async function muteSpeaker(
   const space = await requireHost(input.spaceId, input.hostDid, 'mute speakers');
   const isHost = input.targetIdentity === space.hostId;
   const seated = !isHost && (await isSpeaker(space.id, input.targetIdentity));
-  if (!input.muted && !isHost && !seated) {
+  if (!isHost && !seated) {
     throw new StageError(
-      'not_speaker',
-      403,
-      'Only the host or a current stage speaker can be unmuted.'
+      'not_on_stage',
+      409,
+      'Only the host or a current stage speaker can be muted or unmuted.'
     );
   }
   // Persist a seated speaker's mute (issue #554): only a seat has a

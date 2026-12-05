@@ -763,16 +763,31 @@ export async function muteSpeaker(
       'Only the host or a current stage speaker can be unmuted.'
     );
   }
-  await muteParticipant(space.roomName, input.targetIdentity, input.muted);
-
   // Persist a seated speaker's mute (issue #554): only a seat has a
   // StageSpeaker row for the webhook's reconnect restore to read, so the
   // host's own mic and a muted-but-never-seated listener have nothing to
   // persist here — their mute was always only ever the live LiveKit grant.
-  if (seated) {
+  //
+  // Muting writes D1 before revoking the LiveKit grant: the webhook's
+  // reconnect restore and its post-grant recheck only see the mute if it
+  // lands before (or during) the revoke, otherwise a `participant_joined`
+  // racing the revoke can read `muted=false` twice and restore a mic the
+  // host just took away. Unmuting keeps the old grant-then-write order —
+  // there's no restore to race, and a speaker shouldn't read as unmuted
+  // before LiveKit has actually granted them the mic back.
+  if (input.muted && seated) {
     await prisma.stageSpeaker.update({
       where: { spaceId_identity: { spaceId: space.id, identity: input.targetIdentity } },
-      data: { muted: input.muted },
+      data: { muted: true },
+    });
+  }
+
+  await muteParticipant(space.roomName, input.targetIdentity, input.muted);
+
+  if (!input.muted && seated) {
+    await prisma.stageSpeaker.update({
+      where: { spaceId_identity: { spaceId: space.id, identity: input.targetIdentity } },
+      data: { muted: false },
     });
   }
 

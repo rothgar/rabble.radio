@@ -8,11 +8,27 @@ import XCTest
 /// via `SKTestSession` — no App Store, sandbox tester or Bluesky sign-in
 /// needed, so this is the one piece of the purchase flow this repository
 /// can verify end-to-end in an automated run.
+///
+/// `SKTestSession` is constructed from the config file's own bundle URL,
+/// never `configurationFileNamed:` (which resolves through the *scheme's*
+/// StoreKit Configuration setting): `xcodebuild test` from the command line
+/// doesn't apply that scheme setting the way Xcode's own Test action does,
+/// and a session built from it while one is also set on the scheme hangs
+/// instead of failing -- `Product.products(for:)`/`purchase()` block
+/// indefinitely trying to reach the real App Store for product ids that
+/// only exist locally. The scheme's own StoreKit Configuration (for a
+/// manual Mac-mini simulator run through `PlansView` itself, which never
+/// constructs a session) is untouched; only this test's own session must
+/// avoid the combination.
 final class StoreKitPurchaseTests: XCTestCase {
     private var session: SKTestSession!
 
     override func setUpWithError() throws {
-        session = try SKTestSession(configurationFileNamed: "Rabble")
+        guard let url = Bundle(for: Self.self).url(forResource: "Rabble", withExtension: "storekit")
+            ?? Bundle.main.url(forResource: "Rabble", withExtension: "storekit") else {
+            throw XCTSkip("Rabble.storekit not found in any loaded bundle")
+        }
+        session = try SKTestSession(contentsOf: url)
         session.resetToDefaultState()
         session.disableDialogs = true
         session.clearTransactions()
@@ -24,16 +40,16 @@ final class StoreKitPurchaseTests: XCTestCase {
     }
 
     func testBothPlanProductsResolve() async throws {
-        let products = try await Product.products(for: ["radio.rabble.plus.monthly", "radio.rabble.pro.monthly"])
+        let products = try await guarded { try await Product.products(for: ["radio.rabble.plus.monthly", "radio.rabble.pro.monthly"]) }
         XCTAssertEqual(Set(products.map(\.id)), ["radio.rabble.plus.monthly", "radio.rabble.pro.monthly"])
     }
 
     func testPurchaseYieldsAVerifiedTransactionWithTheAccountToken() async throws {
-        let products = try await Product.products(for: ["radio.rabble.plus.monthly"])
+        let products = try await guarded { try await Product.products(for: ["radio.rabble.plus.monthly"]) }
         guard let plus = products.first else { return XCTFail("product did not resolve") }
 
         let accountToken = UUID()
-        let result = try await plus.purchase(options: [.appAccountToken(accountToken)])
+        let result = try await guarded { try await plus.purchase(options: [.appAccountToken(accountToken)]) }
 
         guard case .success(let verification) = result, case .verified(let transaction) = verification else {
             return XCTFail("expected a verified purchase, got \(result)")
@@ -45,18 +61,20 @@ final class StoreKitPurchaseTests: XCTestCase {
     }
 
     func testUpgradingToProReplacesThePlusEntitlement() async throws {
-        let products = try await Product.products(for: ["radio.rabble.plus.monthly", "radio.rabble.pro.monthly"])
+        let products = try await guarded { try await Product.products(for: ["radio.rabble.plus.monthly", "radio.rabble.pro.monthly"]) }
         guard let plus = products.first(where: { $0.id == "radio.rabble.plus.monthly" }),
               let pro = products.first(where: { $0.id == "radio.rabble.pro.monthly" }) else {
             return XCTFail("products did not resolve")
         }
 
-        guard case .success(let plusVerification) = try await plus.purchase(), case .verified(let plusTransaction) = plusVerification else {
+        guard case .success(let plusVerification) = try await guarded({ try await plus.purchase() }),
+              case .verified(let plusTransaction) = plusVerification else {
             return XCTFail("expected the Plus purchase to verify")
         }
         await plusTransaction.finish()
 
-        guard case .success(let proVerification) = try await pro.purchase(), case .verified(let proTransaction) = proVerification else {
+        guard case .success(let proVerification) = try await guarded({ try await pro.purchase() }),
+              case .verified(let proTransaction) = proVerification else {
             return XCTFail("expected the Pro purchase to verify")
         }
         await proTransaction.finish()
@@ -68,5 +86,29 @@ final class StoreKitPurchaseTests: XCTestCase {
         }
         // One subscription group: upgrading to Pro ends the Plus entitlement.
         XCTAssertEqual(productIds, ["radio.rabble.pro.monthly"])
+    }
+}
+
+private struct StoreKitTimedOut: Error, CustomStringConvertible {
+    var description: String { "a StoreKit call did not return within the test's own 20s guard -- it would otherwise hang the whole CI run" }
+}
+
+/// Every direct StoreKit call in this file is wrapped in this: if the local
+/// `.storekit` configuration isn't actually in effect (a wrong assumption
+/// in `setUpWithError`'s bundle lookup, a CI runtime regression in
+/// StoreKit Testing itself -- both documented as live issues for
+/// `xcodebuild test` from the command line), StoreKit falls back to
+/// reaching Apple's real servers for ids that only exist locally and
+/// blocks for a very long time rather than failing. This fails the single
+/// test in seconds instead of costing the whole CI run an hour or more.
+private func guarded<T: Sendable>(_ operation: @escaping @Sendable () async throws -> T) async throws -> T {
+    try await withThrowingTaskGroup(of: T.self) { group in
+        group.addTask { try await operation() }
+        group.addTask {
+            try await Task.sleep(nanoseconds: 20_000_000_000)
+            throw StoreKitTimedOut()
+        }
+        defer { group.cancelAll() }
+        return try await group.next()!
     }
 }

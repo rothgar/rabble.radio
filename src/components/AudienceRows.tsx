@@ -45,12 +45,16 @@ function Row({
   const t = useTranslations('AudienceRows');
   const [broken, setBroken] = useState(false);
   return (
+    // scroll-mb-32: NocturneShell's footer is a sticky, in-flow element, so a
+    // continuous scroll never covers this row — but a jump scroll (e.g.
+    // scrollIntoView) measures against the raw viewport and can land a row
+    // right where the stuck footer paints over it.
     <div
-      className="flex items-center gap-3 rounded-[var(--radius-md)] border border-[var(--color-divider)] bg-[var(--color-surface)] p-3"
+      className="scroll-mb-32 flex items-center gap-3 rounded-[var(--radius-md)] border border-[var(--color-divider)] bg-[var(--color-surface)] p-3"
       data-testid={`audience-row-${member.identity}`}
     >
       <div
-        className="flex h-9 w-9 shrink-0 items-center justify-center overflow-hidden rounded-full bg-[var(--color-ink)] ring-1 ring-[var(--color-border)]"
+        className="scroll-mb-32 flex h-9 w-9 shrink-0 items-center justify-center overflow-hidden rounded-full bg-[var(--color-ink)] ring-1 ring-[var(--color-border)]"
         data-testid={`audience-row-avatar-${member.identity}`}
       >
         {member.avatarUrl && !broken ? (

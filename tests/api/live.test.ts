@@ -50,6 +50,7 @@ const {
   mockCheckHostEligibility,
   mockCanUsePaidFeatures,
   mockGetOpenSession,
+  mockGetSpaceById,
   mockDiscardShowSession,
   mockWeeklyShowUsage,
   mockClaimWeeklyShowSlot,
@@ -73,6 +74,7 @@ const {
   // Paid by default; the plan gate has its own tests below.
   mockCanUsePaidFeatures: vi.fn(async () => true),
   mockGetOpenSession: vi.fn(),
+  mockGetSpaceById: vi.fn(),
   mockDiscardShowSession: vi.fn(async () => undefined),
   mockWeeklyShowUsage: vi.fn(),
   mockClaimWeeklyShowSlot: vi.fn(),
@@ -121,6 +123,7 @@ vi.mock('@/lib/spaces', () => ({
   resolveSpaceForUser: mockResolveSpaceForUser,
   setSpaceLive: mockSetSpaceLive,
   toPublicSpace: mockToPublicSpace,
+  getSpaceById: mockGetSpaceById,
 }));
 
 vi.mock('@/lib/atproto', () => ({
@@ -171,6 +174,7 @@ beforeEach(() => {
   mockCheckHostEligibility.mockResolvedValue({ eligible: true, followers: 500, follows: 500 });
   mockCanUsePaidFeatures.mockResolvedValue(true);
   mockGetOpenSession.mockResolvedValue(null);
+  mockGetSpaceById.mockResolvedValue(null);
   mockDiscardShowSession.mockResolvedValue(undefined);
   mockWeeklyShowUsage.mockResolvedValue({ limit: null, used: 0, resetsAt: null });
   mockClaimWeeklyShowSlot.mockResolvedValue(true);
@@ -630,10 +634,12 @@ describe('POST /api/spaces/[id]/live', () => {
       space: makeSpace({ isLive: false }),
       isHost: true,
     });
-    // Two `getOpenSession` reads see the same still-open session: the
-    // upfront hint, and the issue #541 follow-up's own re-check right after
-    // `setSpaceLive(true)` confirms it's still the one actually open.
+    // Three `getOpenSession` reads see the same still-open session: the
+    // upfront hint, the issue #541 follow-up's own re-check right after
+    // `setSpaceLive(true)`, and the issue #560 re-check right before the
+    // audience is opened, all confirming it's still the one actually open.
     mockGetOpenSession
+      .mockResolvedValueOnce({ id: 'sess1', startedAt: new Date('2026-12-04T00:00:00Z') })
       .mockResolvedValueOnce({ id: 'sess1', startedAt: new Date('2026-12-04T00:00:00Z') })
       .mockResolvedValueOnce({ id: 'sess1', startedAt: new Date('2026-12-04T00:00:00Z') });
     vi.mocked(startShowSession).mockResolvedValueOnce({
@@ -650,6 +656,7 @@ describe('POST /api/spaces/[id]/live', () => {
     expect(res.status).toBe(200);
     expect(mockClaimWeeklyShowSlot).not.toHaveBeenCalled();
     expect(mockWeeklyShowUsage).not.toHaveBeenCalled();
+    expect(mockSetAudienceSubscriptions).toHaveBeenCalledWith('space-sp1', true);
   });
 
   it('start: re-going live, but the reused session closes right after isLive is written, claims a fresh slot instead of airing uncounted (issue #541 follow-up)', async () => {
@@ -665,11 +672,13 @@ describe('POST /api/spaces/[id]/live', () => {
     // session open (created: false) -- but a concurrent "end" closes it in
     // between that and this request's own `setSpaceLive(true)`. The
     // post-write re-check finds nothing open at all: this is a fresh show
-    // from here, whatever the earlier reads skipped.
+    // from here, whatever the earlier reads skipped. The issue #560
+    // re-check right before the audience is opened confirms the fresh
+    // session is still the one open.
     mockGetOpenSession
       .mockResolvedValueOnce({ id: 'sess-stale', startedAt: new Date('2026-12-04T00:00:00Z') })
       .mockResolvedValueOnce(null)
-      .mockResolvedValueOnce(null); // the "is it still safe to clear isLive" check, only reached on refusal
+      .mockResolvedValueOnce({ id: 'sess-fresh', startedAt: new Date('2026-12-04T01:00:00Z') });
     vi.mocked(startShowSession)
       .mockResolvedValueOnce({
         session: { id: 'sess-stale', startedAt: new Date('2026-12-04T00:00:00Z') } as never,
@@ -690,6 +699,7 @@ describe('POST /api/spaces/[id]/live', () => {
     expect(res.status).toBe(200);
     expect(mockClaimWeeklyShowSlot).toHaveBeenCalledTimes(1);
     expect(vi.mocked(startShowSession)).toHaveBeenCalledTimes(2);
+    expect(mockSetAudienceSubscriptions).toHaveBeenCalledWith('space-sp1', true);
   });
 
   // A fresh audit found the first version of this fix still cleared isLive

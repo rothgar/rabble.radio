@@ -1557,13 +1557,21 @@ export function SpaceRoom({
         message?: string;
         endsAt?: string | null;
         maxShowMinutes?: number | null;
+        space?: { isLive?: boolean };
       };
       if (!res.ok || body.ok === false) {
         setOnAirError(body.message || body.error || `HTTP ${res.status}`);
         return;
       }
-      onLiveChange(!isLive);
-      if (!isLive) {
+      // A "start" can come back still off air (issue #560): an "end" that
+      // landed while it was publishing its go-live status backs it off
+      // rather than reopening a show that's already over. Trust the
+      // server's own `space.isLive`, not a blind toggle of what we asked
+      // for, so the host's own UI doesn't claim on-air for a show that
+      // isn't.
+      const live = typeof body.space?.isLive === 'boolean' ? body.space.isLive : !isLive;
+      onLiveChange(live);
+      if (live) {
         onEndsAtChange?.(body.endsAt ?? null, body.maxShowMinutes ?? null);
       }
     } catch (err) {

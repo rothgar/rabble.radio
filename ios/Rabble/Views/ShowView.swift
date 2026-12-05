@@ -552,7 +552,7 @@ private struct RoomPanel: View {
                  : "Off air: you'll hear audio as soon as the host goes on air.")
                 .font(RabbleFont.style(.caption)).foregroundStyle(RabbleColors.textSecondary)
             if room.isHost {
-                WeeklyShowUsageNotice(usage: model.me?.weeklyShowUsage ?? WeeklyShowUsage())
+                WeeklyShowUsageNotice(usage: model.me?.weeklyShowUsage ?? WeeklyShowUsage(), onUpgrade: { nav.push(.plans) })
             }
         }
         if let notice = room.notice {

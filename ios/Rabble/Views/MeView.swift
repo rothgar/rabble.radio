@@ -134,6 +134,9 @@ struct MeView: View {
                         .buttonStyle(.bordered)
                         .wideButton()
                 }
+                Button("Plans") { nav.push(.plans) }
+                    .buttonStyle(.bordered)
+                    .wideButton()
                 Button("About") { nav.push(.about) }
                     .buttonStyle(.bordered)
                     .wideButton()

@@ -3234,6 +3234,72 @@
           }
         }
       }
+    },
+    "Share this show": {
+      "extractionState": "manual",
+      "localizations": {
+        "ja": {
+          "stringUnit": {
+            "state": "needs_review",
+            "value": "この番組をシェア"
+          }
+        }
+      }
+    },
+    "Invite to stage": {
+      "extractionState": "manual",
+      "localizations": {
+        "ja": {
+          "stringUnit": {
+            "state": "needs_review",
+            "value": "ステージに招待"
+          }
+        }
+      }
+    },
+    "Search listeners": {
+      "extractionState": "manual",
+      "localizations": {
+        "ja": {
+          "stringUnit": {
+            "state": "needs_review",
+            "value": "リスナーを検索"
+          }
+        }
+      }
+    },
+    "No listeners yet.": {
+      "extractionState": "manual",
+      "localizations": {
+        "ja": {
+          "stringUnit": {
+            "state": "needs_review",
+            "value": "まだリスナーがいません。"
+          }
+        }
+      }
+    },
+    "Everyone's already invited.": {
+      "extractionState": "manual",
+      "localizations": {
+        "ja": {
+          "stringUnit": {
+            "state": "needs_review",
+            "value": "全員招待済みです。"
+          }
+        }
+      }
+    },
+    "No listeners match that search.": {
+      "extractionState": "manual",
+      "localizations": {
+        "ja": {
+          "stringUnit": {
+            "state": "needs_review",
+            "value": "一致するリスナーがいません。"
+          }
+        }
+      }
     }
   },
   "version": "1.0"

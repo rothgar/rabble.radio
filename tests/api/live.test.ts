@@ -638,12 +638,15 @@ describe('POST /api/spaces/[id]/live', () => {
     // upfront hint, the issue #541 follow-up's own re-check right after
     // `setSpaceLive(true)`, and the issue #560 re-check right before the
     // audience is opened, all confirming it's still the one actually open.
+    // Well within the 75-minute cap (mocked above), so issue #557's own
+    // reuse check (a session already past its cap) never fires here.
+    const sess1StartedAt = new Date(Date.now() - 5 * 60_000);
     mockGetOpenSession
-      .mockResolvedValueOnce({ id: 'sess1', startedAt: new Date('2026-12-04T00:00:00Z') })
-      .mockResolvedValueOnce({ id: 'sess1', startedAt: new Date('2026-12-04T00:00:00Z') })
-      .mockResolvedValueOnce({ id: 'sess1', startedAt: new Date('2026-12-04T00:00:00Z') });
+      .mockResolvedValueOnce({ id: 'sess1', startedAt: sess1StartedAt })
+      .mockResolvedValueOnce({ id: 'sess1', startedAt: sess1StartedAt })
+      .mockResolvedValueOnce({ id: 'sess1', startedAt: sess1StartedAt });
     vi.mocked(startShowSession).mockResolvedValueOnce({
-      session: { id: 'sess1', startedAt: new Date('2026-12-04T00:00:00Z') } as never,
+      session: { id: 'sess1', startedAt: sess1StartedAt } as never,
       created: false,
     });
     mockSetSpaceLive.mockResolvedValueOnce(makeSpace({ isLive: true }));
@@ -669,23 +672,25 @@ describe('POST /api/spaces/[id]/live', () => {
       isHost: true,
     });
     // The hint and startShowSession's own read both still see the old
-    // session open (created: false) -- but a concurrent "end" closes it in
-    // between that and this request's own `setSpaceLive(true)`. The
-    // post-write re-check finds nothing open at all: this is a fresh show
-    // from here, whatever the earlier reads skipped. The issue #560
-    // re-check right before the audience is opened confirms the fresh
-    // session is still the one open.
+    // session open (created: false, well within the 75-minute cap mocked
+    // above -- this isn't issue #557's reuse-past-cap case) -- but a
+    // concurrent "end" closes it in between that and this request's own
+    // `setSpaceLive(true)`. The post-write re-check finds nothing open at
+    // all: this is a fresh show from here, whatever the earlier reads
+    // skipped. The issue #560 re-check right before the audience is opened
+    // confirms the fresh session is still the one open.
+    const sessStaleStartedAt = new Date(Date.now() - 5 * 60_000);
     mockGetOpenSession
-      .mockResolvedValueOnce({ id: 'sess-stale', startedAt: new Date('2026-12-04T00:00:00Z') })
+      .mockResolvedValueOnce({ id: 'sess-stale', startedAt: sessStaleStartedAt })
       .mockResolvedValueOnce(null)
       .mockResolvedValueOnce({ id: 'sess-fresh', startedAt: new Date('2026-12-04T01:00:00Z') });
     vi.mocked(startShowSession)
       .mockResolvedValueOnce({
-        session: { id: 'sess-stale', startedAt: new Date('2026-12-04T00:00:00Z') } as never,
+        session: { id: 'sess-stale', startedAt: sessStaleStartedAt } as never,
         created: false,
       })
       .mockResolvedValueOnce({
-        session: { id: 'sess-fresh', startedAt: new Date('2026-12-04T01:00:00Z') } as never,
+        session: { id: 'sess-fresh', startedAt: new Date() } as never,
         created: true,
       });
     mockClaimWeeklyShowSlot.mockResolvedValueOnce(true);
@@ -717,11 +722,14 @@ describe('POST /api/spaces/[id]/live', () => {
       space: makeSpace({ isLive: false }),
       isHost: true,
     });
+    // Well within the 75-minute cap (mocked above), so issue #557's reuse
+    // check never fires here -- this test is about the #541 refusal path.
+    const sessStaleStartedAt = new Date(Date.now() - 5 * 60_000);
     mockGetOpenSession
-      .mockResolvedValueOnce({ id: 'sess-stale', startedAt: new Date('2026-12-04T00:00:00Z') })
+      .mockResolvedValueOnce({ id: 'sess-stale', startedAt: sessStaleStartedAt })
       .mockResolvedValueOnce(null); // the re-check after isLive=true: nothing open at all
     vi.mocked(startShowSession).mockResolvedValueOnce({
-      session: { id: 'sess-stale', startedAt: new Date('2026-12-04T00:00:00Z') } as never,
+      session: { id: 'sess-stale', startedAt: sessStaleStartedAt } as never,
       created: false,
     });
     mockClaimWeeklyShowSlot.mockResolvedValueOnce(false);

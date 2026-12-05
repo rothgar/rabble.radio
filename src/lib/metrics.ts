@@ -165,7 +165,11 @@ export interface EndShowSessionInput {
    * condition no longer matches and this end backs off (issue #557) —
    * closing a session a newer go-live already reclaimed would otherwise
    * leave the Space live with no open session. Omitted, this closes
-   * unconditionally, as before.
+   * unconditionally, as before — which is what every caller other than the
+   * host's own direct "end" must do (src/lib/live.ts#EndLiveShowOptions,
+   * issue #557 security follow-up): a system-initiated end must not be
+   * swayed by a concurrent "start" the way the host's own end legitimately
+   * can be.
    */
   expectedGeneration?: number;
 }

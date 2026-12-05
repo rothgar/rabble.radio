@@ -62,9 +62,12 @@ beforeEach(() => {
 
 describe('endLiveShow', () => {
   it('flips isLive off, ends the session, deletes the status record and closes the audience', async () => {
+    // No opts: the default, unconditional close every caller but the host's
+    // own direct "end" uses (issue #557 security follow-up) -- the cron
+    // sweep, admin kick/ban and the LiveKit webhook all call it this way.
     const out = await endLiveShow('sp1', { did: 'did:plc:host' });
     expect(mockSetSpaceLive).toHaveBeenCalledWith('sp1', false);
-    expect(mockEndShowSession).toHaveBeenCalledWith({ spaceId: 'sp1', expectedGeneration: 3 });
+    expect(mockEndShowSession).toHaveBeenCalledWith({ spaceId: 'sp1', expectedGeneration: undefined });
     expect(mockDeleteLiveStatus).toHaveBeenCalledWith({ session: { did: 'did:plc:host' } });
     expect(mockSetAudienceSubscriptions).toHaveBeenCalledWith('space-sp1', false);
     expect(mockBroadcastRoomData).toHaveBeenCalledWith('space-sp1', {
@@ -107,6 +110,11 @@ describe('endLiveShow', () => {
       maxShowMinutes: null,
       reason: 'duration_limit',
     });
+  });
+
+  it('guards its close against a concurrent start only when told this is the host\'s own direct end (issue #557 security follow-up)', async () => {
+    await endLiveShow('sp1', { did: 'did:plc:host' }, undefined, { hostInitiated: true });
+    expect(mockEndShowSession).toHaveBeenCalledWith({ spaceId: 'sp1', expectedGeneration: 3 });
   });
 });
 

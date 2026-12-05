@@ -50,6 +50,7 @@ const {
   mockClaimWeeklyShowSlot,
   mockGetRoomListenerIdentities,
   mockGetRoomSpeakerIdentities,
+  mockSpaceFindMany,
 } = vi.hoisted(() => ({
   mockGetCurrentUser: vi.fn(),
   mockResolveSpaceForUser: vi.fn(),
@@ -73,9 +74,13 @@ const {
   mockClaimWeeklyShowSlot: vi.fn(),
   mockGetRoomListenerIdentities: vi.fn(async () => [] as string[]),
   mockGetRoomSpeakerIdentities: vi.fn(async () => [] as string[]),
+  mockSpaceFindMany: vi.fn(),
 }));
 
-vi.mock('@/lib/db', () => ({ prisma: {} }));
+// Only `endOverlongShows` (src/lib/live.ts) reaches `prisma` directly, to
+// find every currently-live Space; everything else here goes through the
+// mocked @/lib/metrics and @/lib/spaces leaves below.
+vi.mock('@/lib/db', () => ({ prisma: { space: { findMany: mockSpaceFindMany } } }));
 vi.mock('@/lib/show-limits', () => ({
   showLimitsFor: vi.fn(async () => ({ maxListeners: 100, maxShowMinutes: 75, canRecord: false })),
 }));
@@ -220,15 +225,22 @@ beforeEach(() => {
     state.session = s;
     return s;
   });
+  // endOverlongShows's own "which Spaces are live" read.
+  mockSpaceFindMany.mockImplementation(async () =>
+    state.isLive ? [{ id: 'sp1', hostId: 'did:plc:host123' }] : []
+  );
 });
 
 describe('POST /api/spaces/[id]/live — end/start race (#557)', () => {
   it('does not leave the Space live with no open session when an in-flight end is overtaken by a start', async () => {
     const { POST } = await import('@/app/api/spaces/[id]/live/route');
 
-    // A show is on air: isLive=true and session S1 is open.
+    // A show is on air: isLive=true and session S1 is open, well within its
+    // duration cap (75 minutes, mocked above) so the new expiry check below
+    // (issue #557 security follow-up) never fires here -- this test is
+    // about the end/start race, not the cap.
     state.isLive = true;
-    state.session = { id: 's1', startedAt: new Date('2026-12-01T10:00:00Z') };
+    state.session = { id: 's1', startedAt: new Date(Date.now() - 5 * 60_000) };
 
     // The host's "end" is in flight: it has cleared isLive (bumping the
     // generation) and is now working through endShowSession (one query per
@@ -284,6 +296,69 @@ describe('POST /api/spaces/[id]/live — end/start race (#557)', () => {
         state.session,
         'isLive is true but no ShowSession is open: the end/start race orphaned the live flag'
       ).not.toBeNull();
+    }
+  });
+});
+
+describe('endOverlongShows vs. a racing start (issue #557 security follow-up)', () => {
+  it('ends an over-cap show unconditionally and never lets a racing start reuse it for free', async () => {
+    const { POST } = await import('@/app/api/spaces/[id]/live/route');
+    const { endOverlongShows } = await import('@/lib/live');
+
+    // The show has run 80 minutes against this host's 75-minute cap
+    // (maxShowMinutes, mocked above): it is the sweep's to end, and that end
+    // must not be swayed by a concurrent "start" the way the host's own
+    // "end" legitimately can be.
+    const staleStartedAt = new Date(Date.now() - 80 * 60_000);
+    state.isLive = true;
+    state.session = { id: 's1', startedAt: staleStartedAt };
+
+    let releaseEnd!: () => void;
+    const endReleased = new Promise<void>((res) => (releaseEnd = res));
+    let sweepEnteredResolve!: () => void;
+    const sweepEntered = new Promise<void>((res) => (sweepEnteredResolve = res));
+    let sweepSeen = false;
+    mockEndShowSession.mockImplementation(
+      async ({ expectedGeneration }: { spaceId: string; expectedGeneration?: number }) => {
+        // Neither the sweep's own close nor this route's own refusal to
+        // resuscitate an expired session (both below) is the host's direct
+        // "end" -- so neither ever receives expectedGeneration.
+        expect(expectedGeneration).toBeUndefined();
+        if (!sweepSeen) {
+          sweepSeen = true;
+          sweepEnteredResolve();
+        }
+        await endReleased;
+        if (state.session?.id === 's1') state.session = null;
+      }
+    );
+
+    const sweepPromise = endOverlongShows(new Date());
+
+    // Wait until the sweep has cleared isLive and parked inside
+    // endShowSession, same as a host's own end would.
+    await sweepEntered;
+    expect(state.isLive).toBe(false);
+    expect(state.session?.id).toBe('s1');
+
+    // A "start" lands in that window and finds the over-cap session still
+    // open.
+    const startPromise = POST(makeRequest('sp1', 'start'), {
+      params: Promise.resolve({ id: 'sp1' }),
+    });
+
+    releaseEnd();
+    const [ended, startRes] = await Promise.all([sweepPromise, startPromise]);
+
+    expect(ended).toBe(1);
+    expect(startRes.status).toBe(200);
+    // Reusing a session this far past cap must never be free: whatever
+    // "start" ended up live on, it is a fresh, claimed session -- never the
+    // expired one the sweep was closing.
+    expect(state.session?.id).not.toBe('s1');
+    if (state.isLive) {
+      expect(state.session).not.toBeNull();
+      expect(mockClaimWeeklyShowSlot).toHaveBeenCalled();
     }
   });
 });

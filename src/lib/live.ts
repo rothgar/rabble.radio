@@ -30,19 +30,40 @@ export interface EndLiveShowResult {
 /** Sent as `reason` on the `on_air_changed` broadcast; omitted for a plain manual end. */
 export type EndShowReason = 'duration_limit';
 
+export interface EndLiveShowOptions {
+  /**
+   * Only the host's own direct "end" (POST /api/spaces/[id]/live, action:
+   * 'end') should guard its close against a concurrent "start" that reused
+   * the session (issue #557): that race is between two equally-privileged
+   * requests from the same host, so whichever is still current when it
+   * settles is the one that should stick. A system-initiated end -- the
+   * duration-cap sweep (`endOverlongShows` below), an admin kick/ban
+   * (src/lib/admin.ts), the LiveKit webhook's own auto-end, or this same
+   * route's own refusal to resuscitate an over-cap session (issue #557
+   * security follow-up) -- enforces a policy the host must not be able to
+   * dodge by timing a "start" against it: it always closes the session it
+   * found, same as before issue #557. Omitted (the default), the close is
+   * unconditional.
+   */
+  hostInitiated?: boolean;
+}
+
 export async function endLiveShow(
   spaceId: string,
   session: BlueskySessionLike,
-  reason?: EndShowReason
+  reason?: EndShowReason,
+  opts: EndLiveShowOptions = {}
 ): Promise<EndLiveShowResult> {
   const roomName = roomNameForSpace(spaceId);
   const updated = await setSpaceLive(spaceId, false);
-  // The generation setSpaceLive just bumped guards endShowSession's own
-  // late close of the session (issue #557): a "start" reusing it while
-  // endShowSession is still working through it (one query per participant
-  // still in the room) bumps the generation again, so that close backs off
-  // instead of orphaning the Space live with no open session.
-  await endShowSession({ spaceId, expectedGeneration: updated.liveGeneration });
+  // Only a host-initiated end passes the generation setSpaceLive just
+  // bumped, so only it can back off to a concurrent "start" that reused the
+  // session (issue #557); every other caller closes unconditionally (issue
+  // #557 security follow-up -- see EndLiveShowOptions above).
+  await endShowSession({
+    spaceId,
+    expectedGeneration: opts.hostInitiated ? updated.liveGeneration : undefined,
+  });
   const atproto = await deleteLiveStatus({ session });
 
   // Back to the green room: only the stage hears itself.

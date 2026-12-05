@@ -34,6 +34,13 @@ export interface SpeakerCardProps {
     following: boolean;
     onChange?: (following: boolean) => void;
   };
+  /**
+   * Present only on the host's own on-stage card, for the host themself
+   * (issue #631, mirroring Android's `HostSelfMicAvatarButton`): turns the
+   * avatar into the self-mute toggle, alongside the room's explicit
+   * mute/unmute button.
+   */
+  onSelfMuteToggle?: () => void;
 }
 
 function initialsFor(name: string): string {
@@ -58,8 +65,10 @@ export function SpeakerCard({
   onReport,
   avatarRef,
   followHost,
+  onSelfMuteToggle,
 }: SpeakerCardProps): ReactElement {
   const t = useTranslations('SpeakerCard');
+  const tBottomBar = useTranslations('BottomControlBar');
   const [menuOpen, setMenuOpen] = useState(false);
   const [avatarBroken, setAvatarBroken] = useState(false);
   const [reportOpen, setReportOpen] = useState(false);
@@ -183,6 +192,16 @@ export function SpeakerCard({
           }
           className="cursor-pointer appearance-none rounded-full focus:outline-none focus-visible:ring-2 focus-visible:ring-[var(--color-accent)] disabled:opacity-50"
           data-testid={`speaker-follow-host-${identity}`}
+        >
+          {avatarInner}
+        </button>
+      ) : onSelfMuteToggle ? (
+        <button
+          type="button"
+          onClick={onSelfMuteToggle}
+          aria-label={isMuted ? tBottomBar('unmuteMic') : tBottomBar('muteMic')}
+          className="cursor-pointer appearance-none rounded-full focus:outline-none focus-visible:ring-2 focus-visible:ring-[var(--color-accent)]"
+          data-testid={`speaker-self-mute-${identity}`}
         >
           {avatarInner}
         </button>

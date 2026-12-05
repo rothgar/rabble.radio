@@ -202,7 +202,8 @@ struct ShowView: View {
             signedIn: model.signedIn,
             hostFollowing: model.hostFollowing,
             hostFollowBusy: model.hostFollowBusy,
-            onToggleHostFollow: { model.toggleHostFollow() }
+            onToggleHostFollow: { model.toggleHostFollow() },
+            onToggleMic: { model.toggleMic() }
         )
         if model.isHostOfShow, !onAir {
             ShowAudienceCard(show: show) { newAudience, newInvitees in
@@ -271,6 +272,7 @@ private struct ShowHeader: View {
     let hostFollowing: Bool
     let hostFollowBusy: Bool
     let onToggleHostFollow: () -> Void
+    let onToggleMic: () -> Void
 
     var body: some View {
         VStack(alignment: .leading, spacing: 10) {
@@ -286,14 +288,26 @@ private struct ShowHeader: View {
             }
             Text(show.title).font(RabbleFont.style(.title2, .semibold))
             HStack(spacing: 8) {
-                HostAvatarButton(
-                    host: show.host,
-                    signedIn: signedIn && !isHost,
-                    following: hostFollowing,
-                    busy: hostFollowBusy,
-                    onToggle: onToggleHostFollow,
-                    size: 28
-                )
+                Group {
+                    if isHost {
+                        HostSelfMicAvatarButton(
+                            host: show.host,
+                            onStage: room?.onStage ?? false,
+                            micOn: room?.micOn ?? false,
+                            onToggleMic: onToggleMic,
+                            size: 28
+                        )
+                    } else {
+                        HostAvatarButton(
+                            host: show.host,
+                            signedIn: signedIn,
+                            following: hostFollowing,
+                            busy: hostFollowBusy,
+                            onToggle: onToggleHostFollow,
+                            size: 28
+                        )
+                    }
+                }
                 .background(
                     GeometryReader { geo in
                         let frame = geo.frame(in: .named(showSpace))

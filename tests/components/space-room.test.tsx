@@ -1638,3 +1638,23 @@ describe('<SpaceRoom /> on-stage share and invite tiles (issue #616)', () => {
     });
   });
 });
+
+describe('<SpaceRoom /> host self-mute avatar (issue #631)', () => {
+  beforeEach(() => {
+    activeParticipants = [];
+  });
+
+  it("wires the host's own on-stage avatar to the same mic toggle as the bottom bar", async () => {
+    const { getByTestId } = render(
+      <SpaceRoom {...baseProps({ role: 'host', isHost: true, identity: 'did:plc:host1' })} />
+    );
+    await waitFor(() => expect(boundary.micCalls).toContain(true));
+    activeFakeRoom!.localParticipant.isMicrophoneEnabled = true;
+
+    fireEvent.click(getByTestId('speaker-self-mute-did:plc:host1'));
+
+    await waitFor(() => {
+      expect(boundary.micCalls).toContain(false);
+    });
+  });
+});

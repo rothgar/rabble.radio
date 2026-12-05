@@ -32,6 +32,9 @@ jobs:
       GOOGLE_SERVICES_PLIST: ${{ secrets.GOOGLE_SERVICES_PLIST }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - name: Pick the marketing version (next patch after the newest release tag)
+        id: version
+        run: echo "marketing=$(node scripts/lib/release-version.mjs)" >> "$GITHUB_OUTPUT"
       - name: Pick the newest Xcode on a GitHub-hosted runner
         if: vars.IOS_RUNNER == ''
         run: |
@@ -57,6 +60,7 @@ jobs:
           ASC_KEY_PATH: ${{ runner.temp }}/AuthKey.p8
           IOS_SIGNING_CERT_P12: ${{ secrets.IOS_SIGNING_CERT_P12 }}
           IOS_SIGNING_CERT_PASSWORD: ${{ secrets.IOS_SIGNING_CERT_PASSWORD }}
+          MARKETING_VERSION: ${{ steps.version.outputs.marketing }}
         run: scripts/testflight.sh
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         if: always()

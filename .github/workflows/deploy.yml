@@ -204,6 +204,11 @@ jobs:
       GOOGLE_SERVICES_JSON: ${{ secrets.GOOGLE_SERVICES_JSON }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version: 22
+          cache: pnpm
       - uses: actions/setup-java@d1374f8ac74474200d16ef8ecee22c7ae7a51880 # v6.3.0
         with:
           distribution: temurin
@@ -227,19 +232,24 @@ jobs:
       - name: Install the Firebase config
         if: env.GOOGLE_SERVICES_JSON != ''
         run: printf '%s' "$GOOGLE_SERVICES_JSON" > android/app/google-services.json
+      - name: Pick the version (next patch after the newest release tag; versionCode from the run number)
+        id: version
+        env:
+          ANDROID_VERSION_CODE_BASE: ${{ vars.ANDROID_VERSION_CODE_BASE }}
+        run: |
+          echo "code=$(node scripts/lib/android-version.mjs)" >> "$GITHUB_OUTPUT"
+          echo "name=$(node scripts/lib/release-version.mjs)" >> "$GITHUB_OUTPUT"
       - name: Build
         working-directory: android
-        run: ./gradlew --no-daemon assembleDebug
+        run: >-
+          ./gradlew --no-daemon assembleDebug
+          -PandroidVersionCode=${{ steps.version.outputs.code }}
+          -PandroidVersionName=${{ steps.version.outputs.name }}
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: rabble-android-${{ github.sha }}
           path: android/app/build/outputs/apk/debug/app-debug.apk
           if-no-files-found: error
-      - uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
-      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
-        with:
-          node-version: 22
-          cache: pnpm
       - run: pnpm install --frozen-lockfile
       - name: Publish to rabble.rodeo/downloads/rabble-android.apk
         run: |

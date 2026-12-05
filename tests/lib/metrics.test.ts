@@ -931,4 +931,25 @@ describe('getListenWindowUsage (issue #480)', () => {
     expect(out.secondsUsed).toBe(7 * 24 * 3600); // clipped to the window, not the full 10 days
     expect(out.oldestJoinedAt).toEqual(since); // resetsAt anchors to the window edge, not the real join
   });
+
+  it('caps a pre-window row\'s banked listenSeconds at the wall-clock time the window has been open (issue #547)', async () => {
+    const { getListenWindowUsage } = await import('@/lib/metrics');
+    // Banked 2h ten days ago, then rejoined; the window itself has only been
+    // open 100s, so at most 100s of that banked total could have happened
+    // inside it.
+    m.partFindMany.mockResolvedValueOnce([
+      { listenSeconds: 7200, listenSince: null, joinedAt: at(-10 * 24 * 3600) },
+    ]);
+    const out = await getListenWindowUsage('did:plc:bob', T0, at(100));
+    expect(out.secondsUsed).toBe(100); // not 7200: the old banked time no longer counts in full
+  });
+
+  it('does not cap a row that joined inside the window, even with a large banked total', async () => {
+    const { getListenWindowUsage } = await import('@/lib/metrics');
+    m.partFindMany.mockResolvedValueOnce([
+      { listenSeconds: 1800, listenSince: null, joinedAt: at(0), leftAt: at(2000) },
+    ]);
+    const out = await getListenWindowUsage('did:plc:bob', T0, at(2000));
+    expect(out.secondsUsed).toBe(1800);
+  });
 });

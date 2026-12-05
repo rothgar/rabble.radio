@@ -630,6 +630,17 @@ export interface ListenWindowUsage {
  * itself hosted. Shared by the weekly listen limit (issue #480,
  * src/lib/listen-limit.ts) and nothing else — reuse this rather than
  * summing `ShowParticipation` again.
+ *
+ * `listenSeconds` is a cumulative total with no per-interval timestamps, so a
+ * row that joined before `since` can't be clipped exactly: some of that total
+ * may have banked before the window. There's no way to recover which part
+ * did, so a row like that has its whole contribution (banked total plus any
+ * open stretch) capped at the wall-clock time actually available to it
+ * within the window — from `since` to `now`, or to `leftAt` if the row left
+ * before `now` — since nobody can have listened for longer than they were
+ * present
+ * (issue #547). A row that joined inside the window needs no cap: its total
+ * can't exceed its own wall-clock presence either way.
  */
 export async function getListenWindowUsage(
   identity: string,
@@ -642,14 +653,19 @@ export async function getListenWindowUsage(
       OR: [{ leftAt: null }, { leftAt: { gte: since } }],
       session: { hostDid: { not: identity } },
     },
-    select: { listenSeconds: true, listenSince: true, joinedAt: true },
+    select: { listenSeconds: true, listenSince: true, joinedAt: true, leftAt: true },
     orderBy: { joinedAt: 'asc' },
   });
   let secondsUsed = 0;
   let oldestJoinedAt: Date | null = null;
   for (const r of rows) {
     const openSince = r.listenSince && r.listenSince < since ? since : r.listenSince;
-    secondsUsed += r.listenSeconds + secondsBetween(openSince, now);
+    let seconds = r.listenSeconds + secondsBetween(openSince, now);
+    if (r.joinedAt < since) {
+      const cap = secondsBetween(since, r.leftAt ?? now);
+      seconds = Math.min(seconds, cap);
+    }
+    secondsUsed += seconds;
     const effectiveJoinedAt = r.joinedAt < since ? since : r.joinedAt;
     if (oldestJoinedAt === null || effectiveJoinedAt < oldestJoinedAt) oldestJoinedAt = effectiveJoinedAt;
   }

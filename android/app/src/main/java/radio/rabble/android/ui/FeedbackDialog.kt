@@ -2,7 +2,7 @@ package radio.rabble.android.ui
 
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.material.icons.Icons
@@ -96,7 +96,10 @@ fun FeedbackDialog(api: RabbleApi, showId: String?, onDismiss: () -> Unit) {
                         color = RabbleColors.TextSecondary,
                         style = MaterialTheme.typography.bodySmall,
                     )
-                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    FlowRow(
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        verticalArrangement = Arrangement.spacedBy(8.dp),
+                    ) {
                         categories.forEach { (value, label) ->
                             FilterChip(selected = category == value, onClick = { category = value }, label = { Text(label) })
                         }

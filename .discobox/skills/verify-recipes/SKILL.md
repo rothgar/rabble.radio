@@ -324,6 +324,11 @@ resolves). This is not a bypass — it's the same cookie the real OAuth
 callback would set — so it's fine to use for verification; still don't add a
 login bypass or dev-only auth route to the app itself.
 
+**`/admin` and its API routes** additionally need that session's DID in
+`ADMIN_DIDS`: append `ADMIN_DIDS=<did>` to `.env.local` (`next dev` restarts
+itself on the change, ~2-3s; poll `/api/health` for the restart) and revert
+the line afterwards. A seeded demo DID works fine for this.
+
 For a **screenshot** of a logged-in page, plain `chromium --screenshot` can't
 set cookies (there's no cookie flag), so drive it over CDP instead: launch
 `chromium --headless=new --no-sandbox --disable-gpu --remote-debugging-port=9333 "--remote-allow-origins=*"`,

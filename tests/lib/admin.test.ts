@@ -137,9 +137,36 @@ describe('listUsersForAdmin', () => {
     mockFindMany.mockResolvedValue([userRow()]);
     const out = await listUsersForAdmin(10000);
     expect(mockFindMany).toHaveBeenCalledWith(
-      expect.objectContaining({ orderBy: { createdAt: 'desc' }, take: 500 })
+      expect.objectContaining({ where: undefined, orderBy: { createdAt: 'desc' }, take: 500 })
     );
     expect(out).toHaveLength(1);
+  });
+
+  it('with a query, searches every account by handle or DID instead of the default list (issue #556)', async () => {
+    mockFindMany.mockResolvedValue([userRow({ handle: 'oldtimer.test' })]);
+    const out = await listUsersForAdmin(100, 'oldtimer');
+    expect(mockFindMany).toHaveBeenCalledWith(
+      expect.objectContaining({
+        where: { OR: [{ handle: { contains: 'oldtimer' } }, { did: { contains: 'oldtimer' } }] },
+      })
+    );
+    expect(out).toHaveLength(1);
+  });
+
+  it('trims the query and strips a leading @ so a pasted handle still matches', async () => {
+    mockFindMany.mockResolvedValue([]);
+    await listUsersForAdmin(100, '  @oldtimer  ');
+    expect(mockFindMany).toHaveBeenCalledWith(
+      expect.objectContaining({
+        where: { OR: [{ handle: { contains: 'oldtimer' } }, { did: { contains: 'oldtimer' } }] },
+      })
+    );
+  });
+
+  it('treats a blank or whitespace-only query the same as no query', async () => {
+    mockFindMany.mockResolvedValue([]);
+    await listUsersForAdmin(100, '   ');
+    expect(mockFindMany).toHaveBeenCalledWith(expect.objectContaining({ where: undefined }));
   });
 });
 

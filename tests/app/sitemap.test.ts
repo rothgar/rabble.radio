@@ -55,6 +55,7 @@ describe('sitemap', () => {
         'https://rabble.rodeo/downloads',
         'https://rabble.rodeo/about',
         'https://rabble.rodeo/privacy',
+        'https://rabble.rodeo/terms',
         'https://rabble.rodeo/plans',
       ])
     );

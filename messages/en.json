@@ -19,7 +19,8 @@
   "Footer": {
     "brand": "rabble radio",
     "about": "About",
-    "privacy": "Privacy"
+    "privacy": "Privacy",
+    "terms": "Terms"
   },
   "UserMenu": {
     "accountMenu": "Account menu",
@@ -117,6 +118,26 @@
     "contactLead": "Questions about this policy, or a request to see or delete your data: email ",
     "contactTail": "."
   },
+  "TermsPage": {
+    "title": "Terms of service",
+    "intro": "These terms cover your use of Rabble Radio: the rabble.radio website and the Rabble apps for Android and iOS. By signing in or subscribing you agree to them. Last updated {date}.",
+    "usingTitle": "Using Rabble",
+    "usingBody": "You sign in with your AT Protocol account, and you're responsible for what you say and play on air. Follow your account provider's community guidelines and the law where you live. Hosts and moderators can remove people from their shows, and we can suspend accounts or end shows that break these rules.",
+    "plansTitle": "Plans and billing",
+    "plansBody": "Pirate is free. DJ and Producer are monthly subscriptions, billed in advance each month at the price shown on the plans page when you subscribe. On the web, Stripe processes the payment; in the apps, the App Store or Google Play does. A subscription renews every month until you cancel it. If a price changes, we'll tell you before it applies to your next renewal.",
+    "cancellingTitle": "Cancelling",
+    "cancellingBody": "You can cancel any time. On the web, open the plans page and choose Manage subscription; for a subscription bought in an app, cancel it in your App Store or Google Play subscription settings. Your plan stays active until the end of the period you've already paid for, then your account moves to Pirate and features that need a paid plan stop.",
+    "refundsTitle": "Refunds",
+    "refundsBody": "Payments aren't refunded for partial months or unused time, including when you cancel partway through a period. If you were charged twice or by mistake, email us and we'll refund it; we'll also refund wherever the law requires it. Refunds for purchases made through the App Store or Google Play are handled by Apple or Google under their own policies.",
+    "changesTitle": "Changes",
+    "changesBody": "Rabble is still growing, so features, limits and these terms can change. We'll update the date at the top of this page when they do, and give notice before a change reduces what a paid plan includes. Continuing to use Rabble after a change means you accept the new terms.",
+    "warrantyTitle": "No guarantees",
+    "warrantyBody": "Rabble is provided as is. Live audio depends on networks and services we don't control, so a show can drop or fail to record. As far as the law allows, Rabble Radio isn't liable for indirect or consequential losses, and our total liability to you is limited to what you paid us in the 12 months before the claim.",
+    "plansLink": "Go to plans",
+    "contactTitle": "Contact",
+    "contactLead": "Questions about these terms, billing or a refund: email ",
+    "contactTail": "."
+  },
   "HomePage": {
     "liveAudioShows": "Live audio shows",
     "skeletonPitch": "Listen to anyone on air right now, no account needed. Finding what's on…",
@@ -197,7 +218,9 @@
     "switchTo": "Switch to {plan}",
     "signInToSubscribe": "Sign in to subscribe",
     "manageSubscriptionTitle": "Billing",
-    "manageSubscription": "Manage subscription"
+    "manageSubscription": "Manage subscription",
+    "termsNote": "Subscriptions renew monthly and can be cancelled any time; partial months aren't refunded.",
+    "termsLink": "Terms and refund policy"
   },
   "SubscribeButton": {
     "starting": "Starting…",

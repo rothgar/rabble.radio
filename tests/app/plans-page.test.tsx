@@ -110,4 +110,11 @@ describe('/plans', () => {
     render(await PlansPage());
     expect(screen.queryByTestId('manage-subscription-button')).not.toBeInTheDocument();
   });
+
+  it('links to the cancellation and refund terms', async () => {
+    const { default: PlansPage } = await import('@/app/plans/page');
+    render(await PlansPage());
+    expect(screen.getByTestId('plans-terms-link').getAttribute('href')).toBe('/terms#cancelling');
+    expect(screen.getByTestId('plans-terms-note')).toHaveTextContent(/cancelled any time/);
+  });
 });

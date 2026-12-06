@@ -1,9 +1,10 @@
 // src/components/Footer.tsx
 //
 // Site-wide footer for the top-level browsing pages (home, stations,
-// station, show, hosts, about, privacy). Carries the privacy policy link
+// station, show, hosts, about, privacy, terms). Carries the privacy policy link
 // required by Play Console's Data safety form and an App Store Connect
-// listing (#95). The live room (NocturneShell) has its own sticky bottom bar
+// listing (#95), and the terms with the cancellation and refund policy that
+// paid plans need. The live room (NocturneShell) has its own sticky bottom bar
 // and does not use this footer.
 //
 // Renders as the last child of a `flex min-h-screen flex-col` wrapper, with
@@ -37,6 +38,13 @@ export function Footer(): ReactElement {
         data-testid="footer-privacy-link"
       >
         {t('privacy')}
+      </Link>
+      <Link
+        href="/terms"
+        className="inline-flex min-h-touch items-center hover:text-[var(--color-text)]"
+        data-testid="footer-terms-link"
+      >
+        {t('terms')}
       </Link>
       <LanguageSwitcher />
     </footer>

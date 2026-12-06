@@ -14,7 +14,7 @@ import { getPodcastHosts, getSpacesWithOwnPodcastFeeds } from '@/lib/recording';
 export const dynamic = 'force-dynamic';
 
 /** Public pages with no auth gate and no per-id variant. */
-const STATIC_PAGES = ['/', '/stations', '/hosts', '/downloads', '/about', '/privacy', '/plans'];
+const STATIC_PAGES = ['/', '/stations', '/hosts', '/downloads', '/about', '/privacy', '/terms', '/plans'];
 
 export default async function sitemap(): Promise<MetadataRoute.Sitemap> {
   const origin = canonicalizeOrigin(defaultPublicOrigin());

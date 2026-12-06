@@ -18,6 +18,12 @@ describe('<Footer />', () => {
     expect(screen.getByTestId('footer-about-link').getAttribute('href')).toBe('/about');
   });
 
+  it('links to the terms of service', () => {
+    render(<Footer />);
+    expect(screen.getByTestId('footer-terms-link').getAttribute('href')).toBe('/terms');
+    expect(screen.getByTestId('footer-terms-link').className).toContain('min-h-touch');
+  });
+
   it('keeps the privacy and about links at a 44px touch target', () => {
     render(<Footer />);
     expect(screen.getByTestId('footer-privacy-link').className).toContain('min-h-touch');

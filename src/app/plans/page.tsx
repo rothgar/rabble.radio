@@ -8,6 +8,7 @@
 // (CreateSpaceForm, AudiencePicker) land here.
 
 import type { ReactElement } from 'react';
+import Link from 'next/link';
 import { getTranslations } from 'next-intl/server';
 import { getCurrentUser } from '@/lib/session';
 import { limitsFor, PLAN_DISPLAY_NAMES, PLAN_LIMITS, PLAN_PRICE_CENTS, type Plan } from '@/lib/plans';
@@ -105,6 +106,17 @@ export default async function PlansPage(): Promise<ReactElement> {
             <ManageSubscriptionButton label={t('manageSubscription')} />
           </Card>
         ) : null}
+
+        <p className="text-caption text-[var(--color-text-secondary)]" data-testid="plans-terms-note">
+          {t('termsNote')}{' '}
+          <Link
+            href="/terms#cancelling"
+            className="inline-flex min-h-touch items-center text-[var(--color-accent-2-700)] hover:underline"
+            data-testid="plans-terms-link"
+          >
+            {t('termsLink')}
+          </Link>
+        </p>
       </PageLayout>
     </>
   );

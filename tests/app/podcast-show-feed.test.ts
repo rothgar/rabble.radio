@@ -63,6 +63,7 @@ function spaceRow(overrides: Record<string, unknown> = {}) {
     title: 'Friday jams',
     description: null,
     podcastFeedEnabled: true,
+    audience: 'public',
     host,
     ...overrides,
   };
@@ -103,6 +104,16 @@ describe('GET /podcast/[handle]/show/[id]/feed.xml', () => {
 
   it('404s when the show has not turned its feed on', async () => {
     m.getSpaceById.mockResolvedValueOnce(spaceRow({ podcastFeedEnabled: false }));
+    const res = await GET(
+      new NextRequest('http://localhost/podcast/alice.bsky.social/show/sp1/feed.xml'),
+      { params: Promise.resolve({ handle: 'alice.bsky.social', id: 'sp1' }) }
+    );
+    expect(res.status).toBe(404);
+    expect(m.getPublishedEpisodesForSpace).not.toHaveBeenCalled();
+  });
+
+  it('404s a restricted show even with its feed on (issue #679)', async () => {
+    m.getSpaceById.mockResolvedValueOnce(spaceRow({ audience: 'followers' }));
     const res = await GET(
       new NextRequest('http://localhost/podcast/alice.bsky.social/show/sp1/feed.xml'),
       { params: Promise.resolve({ handle: 'alice.bsky.social', id: 'sp1' }) }

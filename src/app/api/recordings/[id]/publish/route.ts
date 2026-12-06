@@ -5,7 +5,9 @@
 // Host-only toggle that publishes (or unpublishes) a finished recording as
 // a podcast episode. Published episodes appear in the host's RSS feed at
 // /podcast/[handle]/feed.xml and can be fetched by anyone through
-// /api/recordings/[id]/audio.
+// /api/recordings/[id]/audio. A restricted show's (issue #331) recording
+// can never be published (issue #679): unpublishing stays allowed, for a
+// recording published before the show turned restricted.
 
 import { NextResponse, type NextRequest } from 'next/server';
 import { jsonError, readJson, requireUser } from '@/lib/api';
@@ -15,6 +17,8 @@ import {
   setRecordingPublished,
   toPublicRecording,
 } from '@/lib/recording';
+import { getSpaceById } from '@/lib/spaces';
+import { isRestrictedAudience } from '@/lib/audience';
 import { limitsFor } from '@/lib/plans';
 import { PAID_FEATURE_MESSAGES, PLAN_REQUIRED } from '@/lib/paid-features';
 import { logger } from '@/lib/logger';
@@ -54,6 +58,14 @@ export async function POST(
     const limits = await limitsFor(user.did);
     if (!limits.hasPodcastFeed) {
       return jsonError(403, PLAN_REQUIRED, PAID_FEATURE_MESSAGES.podcastPublish);
+    }
+
+    // A restricted show's guests agreed to speak to that audience, not to
+    // a public podcast (issue #679): publishing is refused outright, not
+    // offered as a separate "make public" step.
+    const space = await getSpaceById(recording.spaceId);
+    if (space && isRestrictedAudience(space.audience)) {
+      return jsonError(403, 'forbidden', 'Restricted shows cannot be published as a podcast episode.');
     }
   }
 

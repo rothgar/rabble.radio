@@ -177,7 +177,12 @@ describe('getPublishedEpisodesForHost', () => {
     expect(episodes[0].recording.published).toBe(true);
     expect(m.findMany).toHaveBeenCalledWith(
       expect.objectContaining({
-        where: { hostDid: 'did:plc:host', published: true, status: 'available' },
+        where: {
+          hostDid: 'did:plc:host',
+          published: true,
+          status: 'available',
+          space: { audience: 'public' },
+        },
       })
     );
   });
@@ -196,7 +201,12 @@ describe('getPublishedEpisodesForSpace', () => {
     expect(episodes[0].space.id).toBe('sp1');
     expect(m.findMany).toHaveBeenCalledWith(
       expect.objectContaining({
-        where: { spaceId: 'sp1', published: true, status: 'available' },
+        where: {
+          spaceId: 'sp1',
+          published: true,
+          status: 'available',
+          space: { audience: 'public' },
+        },
       })
     );
   });
@@ -214,7 +224,12 @@ describe('getPublishedEpisodesForFollowedHosts', () => {
     expect(episodes).toHaveLength(1);
     expect(m.findMany).toHaveBeenCalledWith(
       expect.objectContaining({
-        where: { hostDid: { in: ['did:plc:h1', 'did:plc:h2'] }, published: true, status: 'available' },
+        where: {
+          hostDid: { in: ['did:plc:h1', 'did:plc:h2'] },
+          published: true,
+          status: 'available',
+          space: { audience: 'public' },
+        },
         take: 300,
       })
     );

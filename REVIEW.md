@@ -2313,3 +2313,26 @@ to edge.
   active-but-not-current-period statuses, check each one's `currentPeriodEnd`
   semantics against the branch it would join, rather than assuming every
   provider's grace window is Stripe's 3 days.
+
+## ios/RabbleTests/StoreKitPurchaseTests.swift (purchase() hangs with no Transaction.updates listener running)
+
+- Issue #483's first version of this file hung the iOS CI job for 75+
+  minutes, three times running, surviving two unrelated fixes (switching
+  `SKTestSession` construction off `configurationFileNamed:`, and wrapping
+  setUp/tearDown in the same timeout guard as the test bodies) because
+  neither was the actual cause. Pulled from the CI run's own uploaded log
+  once it finally completed (cancelled by GitHub's own 6h job timeout): the
+  suite hung inside `plus.purchase(options:)` right after StoreKit's own
+  runtime warning, "Making a purchase without listening for transaction
+  updates risks missing successful purchases." Calling `purchase()` with
+  nothing consuming `Transaction.updates` can leave its verification result
+  never resolving in this simulator environment -- and can apparently wedge
+  the whole process badly enough that even an independent 20s
+  `Task.sleep`-based timeout guard around the same call never fires either,
+  which is why that first fix's timeout wrapper never caught it. Fixed by
+  starting a `Transaction.updates`-consuming `Task` in `setUp()`, mirroring
+  what `PlansView.swift`'s `startTransactionListener()` already does before
+  a real user can tap Subscribe. Any future StoreKit 2 test (here or in a
+  fresh target) that calls `purchase()` directly needs this same listener
+  running first, not just a local timeout backstop -- the backstop alone is
+  not sufficient once the underlying call itself can wedge the process.

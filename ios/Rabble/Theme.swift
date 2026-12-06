@@ -308,6 +308,20 @@ private let planRingReach: CGFloat = 4
 /// Mirrors web's `MIN_RING_AVATAR_PX`.
 let planRingMinSize: CGFloat = 32
 
+extension View {
+    /// Reserves the paid-plan ring's well around a fixed-size circle that
+    /// shares a row with ringed [Avatar]s — the share, music and invite
+    /// tiles in the stage grid and the music listener tile in the audience
+    /// grid (DESIGN.md, "The plan ring": "every tile in one of those lists
+    /// that is not a person ... reserves the same space, or it falls off
+    /// the line the list is aligned on"). [Avatar] reserves this itself;
+    /// apply this directly to any other avatar-sized circle in the same
+    /// `FlowLayout`.
+    func planRingWell() -> some View {
+        padding(planRingReach)
+    }
+}
+
 /// The paid-plan mark on a person's avatar (issue #585/#661): the `border`
 /// outline, then the tier's band, drawn immediately outside the avatar
 /// circle. Mirrors web's `PlanRing`/`--plan-ring-inset` (DESIGN.md, "The
@@ -371,7 +385,7 @@ struct Avatar: View {
         }
         if size >= planRingMinSize {
             circle
-                .padding(planRingReach)
+                .planRingWell()
                 .overlay { planRingOverlay(planBadge) }
         } else {
             circle

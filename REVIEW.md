@@ -2268,3 +2268,20 @@ to edge.
   branch (stub `uname` to print `Linux` on `$PATH`, the way
   `tests/scripts/ios-mcp-install-cdpath.test.ts` does), or it silently runs
   the Mac install body instead on a contributor's own Mac.
+
+## ios/Rabble/Views/ShowView.swift (a plan ring's well has to be reserved by every tile in its row, not just the person avatars)
+
+- `DESIGN.md`'s "The plan ring" section is explicit that "every tile in one
+  of those lists that is not a person — the share, music and invite tiles —
+  reserves the same space, or it falls off the line the list is aligned
+  on." Issue #661's first pass gave the well (`Avatar`'s `planRingWell()`
+  padding) only to `Avatar` itself, and missed that the `ON STAGE` and
+  `LISTENING` `FlowLayout`s (`ShowView.swift`) also carry non-person tiles
+  at the same size as the member avatars beside them: `MusicTile` and
+  `ShareStageTile`/`InviteStageTile` (64pt, beside `MemberTile(large:
+  true)`) and `MusicListenerTile` (44pt, beside `MemberTile(large: false)`).
+  `FlowLayout` top-aligns its children, so without the same well these
+  tiles' circles sat 4pt above the grown avatars' centres. Any tile added to
+  either grid that is not a person's `Avatar` needs `.planRingWell()` on
+  its own fixed-size circle to stay aligned, the same way `Avatar` reserves
+  it internally.

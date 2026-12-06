@@ -479,6 +479,7 @@ private struct ShareStageTile: View {
                     Image(systemName: "square.and.arrow.up").foregroundStyle(RabbleColors.textOnAccent)
                 }
                 .frame(width: 64, height: 64)
+                .planRingWell()
             }
             .accessibilityLabel("Share this show")
             Text("Share").font(RabbleFont.style(.caption)).foregroundStyle(RabbleColors.text)
@@ -506,6 +507,7 @@ private struct InviteStageTile: View {
                     Image(systemName: "person.badge.plus").foregroundStyle(RabbleColors.text)
                 }
                 .frame(width: 64, height: 64)
+                .planRingWell()
             }
             .accessibilityLabel("Invite to stage")
             Text("Invite").font(RabbleFont.style(.caption)).foregroundStyle(RabbleColors.text)
@@ -959,6 +961,7 @@ private struct MusicListenerTile: View {
                 Image(systemName: "music.note").font(RabbleFont.sans(18, .semibold)).foregroundStyle(RabbleColors.textOnInk)
             }
             .frame(width: 44, height: 44)
+            .planRingWell()
             Text(onInvite != nil ? "Invite" : "Music")
                 .font(RabbleFont.style(.caption, onInvite != nil ? .semibold : .regular))
                 .foregroundStyle(onInvite != nil ? RabbleColors.accent : RabbleColors.text)
@@ -1232,6 +1235,7 @@ private struct MusicTile: View {
             Image(systemName: symbol).font(RabbleFont.sans(24, .semibold)).foregroundStyle(RabbleColors.textOnInk)
         }
         .frame(width: 64, height: 64)
+        .planRingWell()
 
         if canPick {
             Menu {

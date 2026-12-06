@@ -1845,6 +1845,192 @@ to edge.
   any future change to either the CSS duration or the JS constant that
   leaves the other behind fails that test.
 
+## src/app/globals.css (a composite custom property can only see overrides made on the element it is declared on)
+
+- A `var()` inside a custom property is substituted at computed-value time
+  on the element that **declares** it, not where it is used. Issue #585's
+  first cut put `--ring-plan-dj: … calc(var(--plan-ring-inset) + 1.5px) …`
+  on `:root` and set `--plan-ring-inset` inline on the avatar; the token's
+  value was already resolved against `:root`'s own `0px` and inherited down
+  frozen, so every plan ring drew at inset 0 — underneath the state ring
+  that the avatar, a descendant, then painted over. A speaking DJ's ring was
+  invisible (review round 1, `reviewer`, verified in Chromium). Dark mode
+  worked and hid the problem, because `:root[data-theme="dark"]` is the same
+  element the tokens are declared on. **A token that has to resolve a value
+  set further down the tree must be an ordinary property in a rule, not a
+  composite custom property**: `.plan-ring[data-plan-badge='dj'] {
+  box-shadow: … }` resolves the inset on the element the rule matches.
+  Neither happy-dom nor jsdom computes `var()`, so no render test can see
+  this; `tests/components/plan-ring.test.tsx` instead asserts against
+  `globals.css`'s text that `--plan-ring-inset` never appears inside another
+  custom property. Same shape of trap as the SignalMark note above: a CSS
+  claim no unit test can check.
+
+## src/components/ui/PlanRing.tsx (a ring well is padding, and padding has to be derived from the ring it reserves)
+
+- Box-shadow spreads are absolute, so a ring passed `inset` reaches
+  `inset + band` from the avatar's edge. A fixed Tailwind pad (`p-1`, 4px)
+  against a band landing at `inset + 4px` means the ring escapes its own
+  well at every call site, and the one surface where it fit only fit because
+  that call site happened to add its own `p-1` the primitive could not see
+  (review round 1, `design-system`). **Derive the well from the ring's own
+  geometry** and keep `RING_REACH_PX` equal to the largest spread in
+  `.plan-ring[data-plan-badge]`; two hand-matched numbers in two files drift
+  with nothing failing.
+- **Derive it from what the surface can draw, not from what it is drawing.**
+  The first fix above fed the live `inset` to the padding, and on the stage
+  `inset` follows LiveKit's voice-activity flag: the well then flipped
+  6px↔7px on every utterance, and `speakers-grid` stretches its row to the
+  tallest card, so one person talking raised every tile in the row and
+  pushed the page below it down for the length of a conversation (review
+  round 2, `design-system` — a regression introduced by the round-1 fix).
+  Hence `reserve`, separate from `inset`: a reservation that changes is not
+  a reservation. A test that compares two *badges* at one inset is blind to
+  this; compare the same badge across the surface's two states.
+- The same split is what keeps a list level when its members differ: the
+  bubbles row reserves 2 for everyone because the local "you" bubble draws
+  `ring-2` while the rest draw `ring-1`.
+- The `inset` is the width of the avatar's **actual** ring, read off its
+  class — `0` when it draws none. A value larger than the real ring shows a
+  band of the backdrop between the two rings, which is the "paper gap" the
+  accepted design rejected; the default is 0 so a forgotten call site draws
+  flush rather than gapped.
+- The well is padding on a wrapper, and **padding on a wrapper is not hit
+  area**. Where the avatar is the tappable thing, the button goes outside
+  the ring and carries `min-h-touch min-w-touch` itself (`UserMenu.tsx`), or
+  the trigger silently stays 36px. Assert both dimensions in the regression
+  test, not just the height — see the SiteHeader/NocturneShell note.
+- Any tile in a list that also holds ringed avatars needs the same well even
+  when it is not a person, or it drops off the line — **and the line is a
+  different one in each list**: the bubbles row is `items-end` so it is the
+  bottom of the circle, the audience rows are horizontal so it is the
+  avatar's left edge, and the stage grid's tiles are columns so it is the
+  *top* of the circle, set by the wrapper's padding. Enumerate the list's
+  tiles, don't pattern-match on the ones that look like avatars: issue #585
+  caught `MusicRow`, missed all three `ShareEntry` variants in round 1, and
+  in round 2 regressed `MusicCard` — which had lined up with `SpeakerCard`
+  on main only because both wrapped their circle in `p-1`, so removing
+  SpeakerCard's in favour of the derived well moved one and not the other.
+  The stage grid holds four kinds of tile (`SpeakerCard`, `ShareEntry`'s
+  stage variant, `MusicCard`, `StageInviteEntry`); all four reserve the
+  same well now, each putting the top of its circle the same distance below
+  the top of its card (20px at `p-3`, 24px at `sm:p-4` — they move
+  together, which is the point; neither number is fixed).
+- **`MusicCard` holds that line only because its `<audio>` generates no
+  box.** It is the one stage tile with a child before its body, sitting
+  directly in a `flex-col gap-3` card, and Tailwind's preflight sets
+  `audio { display: block }` — which would make it a zero-height flex item
+  and push the whole column 12px down. It doesn't, because the UA's
+  `audio:not([controls]) { display: none }` is marked `!important` in Blink
+  and so beats author CSS — including author `!important`, which is the
+  check that distinguishes this from an ordinary specificity win (review
+  round 4, `design-system` measured the outcome; the cascade reading was
+  then confirmed in Chromium: an `audio` under both `display: block` and
+  `display: block !important` still computes `none`, while the same element
+  with `controls` gets a 54px box). So the trap is `controls`, and only
+  `controls`: give that element the attribute and the tile drops out of the
+  row this bullet exists to keep straight — 86px instead of 20px where it
+  sits now, the 54px box plus the card's `gap-3`, or 54px plus the body's
+  `gap-2` if it were moved inside `music-card-body`. *Where* it sits is not
+  part of the trap, because the UA rule keys on the attribute and not on the
+  tree: with no `controls` the circle's top is 20px before the body, inside
+  the body, or with no `<audio>` at all (review round 5, `reviewer`, who
+  caught this bullet claiming otherwise). Nothing is wrong today; this is
+  the trap for whoever touches it.
+
+## src/app/api/spaces/[id]/join/route.ts (the plan badge has three resolvers, and a disagreement between them is a leak)
+
+- Issue #585's badge is resolved in three places: `planBadgeFor` (one did),
+  `planBadgesFor` (bulk, for listings and rosters), and — since the join
+  path was flattened to stop re-reading the caller's `User` row — inline in
+  this route, which calls `resolvePlan` itself with the row it already
+  fetched. The first two cannot disagree, because the bulk one delegates to
+  the same `resolvePlan`; the inline one is hand-wired and can. **Treat a
+  difference between any two of them as a security bug, not a display one**:
+  an admin holding no paid plan reads as `producer` everywhere precisely so
+  that no avatar reveals who is on `ADMIN_DIDS` (the half of #529 this must
+  not reopen), and a ring that appears on `/api/users` but not on that
+  person's own join response is exactly the cross-surface difference that
+  identifies them.
+- Two edits break it silently and neither fails a type check (review round
+  2, `security`): dropping the concurrent `subscriptionPlanFor` call to save
+  a round-trip, since `null` is a valid `subscriptionPlan`; and
+  `resolvePlan` later growing an input the other two call sites pass and
+  this one doesn't. `tests/api/join.test.ts`'s `planBadge` block therefore
+  pins this surface's own answers for an admin and for a subscriber, the
+  same pair `tests/lib/plans.test.ts` pins for the helper — keep both in
+  step if a fourth resolver ever appears, and prefer giving it `resolvePlan`
+  over a fresh query.
+
+## src/components/SpaceRoom.tsx (the viewer's own badge comes from their join response, and `mergedProfiles` is what makes that true)
+
+- `mergedProfiles` spreads `{ ...profiles, ...seededProfiles }`, so for the
+  local identity the seeded object — built from the `planBadge`,
+  `handle`, `displayName` and `avatarUrl` **props**, i.e. this person's own
+  join response — wins over anything `/api/users` returned. The
+  `current.X ?? seeded.X` lines below that spread read like a precedence
+  but are not one: `current` *is* `seeded` whenever `seeded` exists, so
+  each resolves to the seeded value. **Don't "fix" that by preferring
+  `profiles`**: it would point the viewer's own ring at the bulk oracle
+  instead of their own join response, which is the cross-surface
+  difference the join-route note above calls a security bug, not a display
+  one (review round 7, `reviewer`).
+- The consequence for tests is the trap worth remembering: a test that
+  renders `SpaceRoom` with no `handle`/`planBadge` props leaves
+  `seededProfiles` empty, and then the ring *does* come from the
+  `/api/users` stub — green on a path the app never takes for this avatar.
+  The nav-avatar tests therefore pass the badge as a prop and have the
+  stub answer with the **opposite** badge, so repointing the component at
+  the oracle fails them. Keep that shape for anything asserting the local
+  user's own profile fields.
+- The anonymous case is the only one here where a defect shows *someone
+  else's* tier rather than dropping a ring. Two things stop it, and a test
+  should hold both: `useResolvedProfiles` filters `isAnonymousIdentity`
+  out before building the request, and `localResolved` is an exact lookup
+  on `identity` with no fallback. Assert the request as well as the pixel
+  — against an empty stub, "resolved nothing" and "resolved the wrong
+  person" are indistinguishable (review round 7, `security`).
+
+## src/app/me/page.tsx and src/app/api/me/shows/route.ts (/me has two renderers)
+
+- The account screen is rendered twice from different code: the web page
+  builds it server-side, and the native apps read `GET /api/me/shows`. A
+  field added to one is only half the change — issue #585 resolved plan
+  rings on the page and left the route returning the raw Prisma host row, so
+  the same list of hosts would have been ringed on the web and bare in the
+  apps (review round 1, `reviewer`). **Change both, and keep the shared
+  display fields required rather than optional** in `JoinedShowView`, so
+  the type catches the next one.
+
+## src/app/api/users/route.ts (a display field here is a bulk oracle for every DID a caller can name)
+
+- This route takes up to 100 caller-supplied DIDs per call, has no rate
+  limit, and resolves people the caller shares no room, show or follow with.
+  Any field added to its response is therefore enumerable for arbitrary
+  accounts, not just for the avatar in front of the viewer — issue #585's
+  `planBadge` makes a listener's paid tier queryable where it was previously
+  visible nowhere (review round 1, `security`; accepted under the owner's
+  "a person's paid tier is fine to see"). **Before adding a field here, ask
+  what it discloses in bulk, not what it shows on one avatar.** In
+  particular the design's reasoning that anonymous listeners get no rings
+  depends on this route being `requireUser`-gated: dropping that gate — the
+  obvious way to ring avatars for signed-out viewers — or raising
+  `MAX_IDENTITIES` turns it into an unauthenticated subscriber-status
+  oracle.
+
+## tests/design/contrast.test.ts (a non-text boundary that carries meaning needs its own 3:1 pairing)
+
+- That test is text-only by its own header, so a boundary doing semantic
+  work — the plan ring (#585) — had its whole WCAG 2.2 1.4.11 case living in
+  two prose comments, which a brand pass moving `--color-border`,
+  `--color-highlight` or `--color-accent-2` would leave wrong with a green
+  suite (review round 1, `design-system`). It now has a 3:1 section. **Note
+  the shape of the assertion**: the ring has two concentric edges and which
+  one clears 3:1 swaps with the appearance (hairline-on-band in light, since
+  neither accent clears 3:1 on cream; band-on-backdrop in dark), so the test
+  asserts the *better* of the two per appearance and backdrop. Asserting
+  only one edge would go green while the other broke.
+
 ## android/.../RoomHolder.kt, ios/.../ShowModel.swift (every deliberate-unmute path writes the mic preference, not just the obvious one)
 
 - A persisted preference written on "the user deliberately toggled the

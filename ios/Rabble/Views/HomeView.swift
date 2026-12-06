@@ -43,7 +43,11 @@ struct HomeView: View {
                             nav.push(.me)
                         } label: {
                             HStack(spacing: 8) {
-                                Avatar(name: me.label, avatarUrl: me.avatarUrl, size: 24)
+                                // 32pt, not the usual 24: planRingMinSize is the
+                                // floor for a legible ring, and the top bar is
+                                // one of the surfaces the plan ring is meant to
+                                // reach (issue #585/#661).
+                                Avatar(name: me.label, avatarUrl: me.avatarUrl, size: planRingMinSize, planBadge: me.planBadge)
                                 Text("@\(me.handle)").lineLimit(1)
                             }
                         }

@@ -479,6 +479,7 @@ private struct ShareStageTile: View {
                     Image(systemName: "square.and.arrow.up").foregroundStyle(RabbleColors.textOnAccent)
                 }
                 .frame(width: 64, height: 64)
+                .planRingWell()
             }
             .accessibilityLabel("Share this show")
             Text("Share").font(RabbleFont.style(.caption)).foregroundStyle(RabbleColors.text)
@@ -506,6 +507,7 @@ private struct InviteStageTile: View {
                     Image(systemName: "person.badge.plus").foregroundStyle(RabbleColors.text)
                 }
                 .frame(width: 64, height: 64)
+                .planRingWell()
             }
             .accessibilityLabel("Invite to stage")
             Text("Invite").font(RabbleFont.style(.caption)).foregroundStyle(RabbleColors.text)
@@ -556,7 +558,7 @@ private struct StageInviteSheet: View {
                     List(matches) { member in
                         Button { onInvite(member.identity) } label: {
                             HStack(spacing: 10) {
-                                Avatar(name: member.name, avatarUrl: member.avatarUrl, size: 32)
+                                Avatar(name: member.name, avatarUrl: member.avatarUrl, size: 32, planBadge: member.planBadge)
                                 Text(member.name).foregroundStyle(RabbleColors.text)
                             }
                         }
@@ -905,7 +907,7 @@ private struct AudiencePanel: View {
                 }
                 ForEach(hands) { member in
                     HStack(spacing: 10) {
-                        Avatar(name: member.name, avatarUrl: member.avatarUrl, size: 36)
+                        Avatar(name: member.name, avatarUrl: member.avatarUrl, size: 36, planBadge: member.planBadge)
                         Text("✋ \(member.name)")
                             .font(RabbleFont.style(.subheadline, .semibold))
                             .foregroundStyle(RabbleColors.text)
@@ -959,6 +961,7 @@ private struct MusicListenerTile: View {
                 Image(systemName: "music.note").font(RabbleFont.sans(18, .semibold)).foregroundStyle(RabbleColors.textOnInk)
             }
             .frame(width: 44, height: 44)
+            .planRingWell()
             Text(onInvite != nil ? "Invite" : "Music")
                 .font(RabbleFont.style(.caption, onInvite != nil ? .semibold : .regular))
                 .foregroundStyle(onInvite != nil ? RabbleColors.accent : RabbleColors.text)
@@ -982,7 +985,7 @@ private struct MemberTile: View {
         let size: CGFloat = large ? 64 : 44
         VStack(spacing: 4) {
             ZStack(alignment: .bottomTrailing) {
-                Avatar(name: member.name, avatarUrl: member.avatarUrl, size: size, ring: member.speaking ? RabbleColors.success : nil)
+                Avatar(name: member.name, avatarUrl: member.avatarUrl, size: size, ring: member.speaking ? RabbleColors.success : nil, planBadge: member.planBadge)
                 if member.onStage, !member.micOn {
                     Text("🔇")
                         .font(RabbleFont.sans(10))
@@ -1232,6 +1235,7 @@ private struct MusicTile: View {
             Image(systemName: symbol).font(RabbleFont.sans(24, .semibold)).foregroundStyle(RabbleColors.textOnInk)
         }
         .frame(width: 64, height: 64)
+        .planRingWell()
 
         if canPick {
             Menu {

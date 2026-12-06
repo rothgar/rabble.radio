@@ -14,6 +14,16 @@ extension KeyedDecodingContainer {
     }
 }
 
+/// A paid plan's mark on a person's avatar (issue #585/#661): `dj` for Plus,
+/// `producer` for Pro and for a platform admin. `optional(_:)`'s `try?`
+/// already narrows anything else off the wire — an unknown tier, a number,
+/// an object — to nil rather than failing the decode, same as the web's
+/// `asPlanBadge` guard.
+enum PlanBadge: String, Codable, Hashable {
+    case dj
+    case producer
+}
+
 struct PublicHost: Codable, Hashable, Identifiable {
     let did: String
     let handle: String
@@ -22,6 +32,9 @@ struct PublicHost: Codable, Hashable, Identifiable {
     /// True for the reserved system account that owns an unclaimed hostless
     /// placeholder show (issue #265); any signed-in viewer can claim it.
     var isSystem: Bool = false
+    /// This person's avatar-ring mark (issue #585/#661), or nil for Pirate
+    /// and for an older server build that doesn't send it yet.
+    var planBadge: PlanBadge?
     var id: String { did }
 
     /// Display name when set, otherwise the handle with an @.
@@ -30,15 +43,16 @@ struct PublicHost: Codable, Hashable, Identifiable {
         return "@\(handle)"
     }
 
-    init(did: String, handle: String, displayName: String? = nil, avatarUrl: String? = nil, isSystem: Bool = false) {
+    init(did: String, handle: String, displayName: String? = nil, avatarUrl: String? = nil, isSystem: Bool = false, planBadge: PlanBadge? = nil) {
         self.did = did
         self.handle = handle
         self.displayName = displayName
         self.avatarUrl = avatarUrl
         self.isSystem = isSystem
+        self.planBadge = planBadge
     }
 
-    enum CodingKeys: String, CodingKey { case did, handle, displayName, avatarUrl, isSystem }
+    enum CodingKeys: String, CodingKey { case did, handle, displayName, avatarUrl, isSystem, planBadge }
 
     init(from decoder: Decoder) throws {
         let c = try decoder.container(keyedBy: CodingKeys.self)
@@ -47,6 +61,7 @@ struct PublicHost: Codable, Hashable, Identifiable {
         displayName = c.optional(.displayName)
         avatarUrl = c.optional(.avatarUrl)
         isSystem = c.opt(.isSystem, false)
+        planBadge = c.optional(.planBadge)
     }
 }
 
@@ -364,13 +379,15 @@ struct Me: Decodable, Hashable {
     /// show exists since there's no mobile equivalent of /stations/new to
     /// read it from otherwise.
     var weeklyShowUsage: WeeklyShowUsage = WeeklyShowUsage()
+    /// This person's own avatar-ring mark (issue #585/#661), or nil for Pirate.
+    var planBadge: PlanBadge?
 
     var label: String {
         if let displayName, !displayName.trimmingCharacters(in: .whitespaces).isEmpty { return displayName }
         return "@\(handle)"
     }
 
-    enum CodingKeys: String, CodingKey { case id, did, handle, displayName, avatarUrl, isAdmin, isModerator, followingFeedUrl, episodes, hostEligibility, paidFeatures, weeklyShowUsage }
+    enum CodingKeys: String, CodingKey { case id, did, handle, displayName, avatarUrl, isAdmin, isModerator, followingFeedUrl, episodes, hostEligibility, paidFeatures, weeklyShowUsage, planBadge }
 
     init(from decoder: Decoder) throws {
         let c = try decoder.container(keyedBy: CodingKeys.self)
@@ -386,6 +403,7 @@ struct Me: Decodable, Hashable {
         hostEligibility = c.optional(.hostEligibility)
         paidFeatures = c.opt(.paidFeatures, false)
         weeklyShowUsage = c.opt(.weeklyShowUsage, WeeklyShowUsage())
+        planBadge = c.optional(.planBadge)
     }
 }
 
@@ -510,8 +528,11 @@ struct JoinResponse: Decodable {
     /// ISO string of when some of this window's usage ages out, for the
     /// disconnect message; nil along with `listenSecondsLeft`.
     var listenLimitResetsAt: String?
+    /// The local joiner's own avatar-ring mark (issue #585/#661), or nil for
+    /// Pirate and for an anonymous listener (always nil).
+    var planBadge: PlanBadge?
 
-    enum CodingKeys: String, CodingKey { case token, wsUrl, role, roomName, identity, handle, displayName, avatarUrl, anonymous, iceServers, endsAt, maxShowMinutes, maxStageSize, hostPlan, listenSecondsLeft, listenLimitResetsAt }
+    enum CodingKeys: String, CodingKey { case token, wsUrl, role, roomName, identity, handle, displayName, avatarUrl, anonymous, iceServers, endsAt, maxShowMinutes, maxStageSize, hostPlan, listenSecondsLeft, listenLimitResetsAt, planBadge }
 
     init(from decoder: Decoder) throws {
         let c = try decoder.container(keyedBy: CodingKeys.self)
@@ -531,6 +552,7 @@ struct JoinResponse: Decodable {
         hostPlan = c.optional(.hostPlan)
         listenSecondsLeft = c.optional(.listenSecondsLeft)
         listenLimitResetsAt = c.optional(.listenLimitResetsAt)
+        planBadge = c.optional(.planBadge)
     }
 
     /// Whether the person this token was minted for can publish audio.
@@ -623,15 +645,20 @@ struct UserSummary: Decodable, Hashable {
     var handle: String = ""
     var displayName: String?
     var avatarUrl: String?
+    /// This is the one path that resolves the stage, the audience, the
+    /// raised hands and the invite rows (issue #585/#661), so it is where
+    /// the room gets its rings.
+    var planBadge: PlanBadge?
 
-    init(did: String, handle: String = "", displayName: String? = nil, avatarUrl: String? = nil) {
+    init(did: String, handle: String = "", displayName: String? = nil, avatarUrl: String? = nil, planBadge: PlanBadge? = nil) {
         self.did = did
         self.handle = handle
         self.displayName = displayName
         self.avatarUrl = avatarUrl
+        self.planBadge = planBadge
     }
 
-    enum CodingKeys: String, CodingKey { case did, handle, displayName, avatarUrl }
+    enum CodingKeys: String, CodingKey { case did, handle, displayName, avatarUrl, planBadge }
 
     init(from decoder: Decoder) throws {
         let c = try decoder.container(keyedBy: CodingKeys.self)
@@ -639,6 +666,7 @@ struct UserSummary: Decodable, Hashable {
         handle = c.opt(.handle, "")
         displayName = c.optional(.displayName)
         avatarUrl = c.optional(.avatarUrl)
+        planBadge = c.optional(.planBadge)
     }
 
     /// Display name, then @handle, then nil when the row is only a placeholder.

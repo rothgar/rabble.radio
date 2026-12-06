@@ -1,0 +1,162 @@
+import StoreKit
+import StoreKitTest
+import XCTest
+@testable import Rabble
+
+/// StoreKit 2 mechanics behind the Plans screen's purchase flow (issue
+/// #483), driven directly against the local `Rabble.storekit` configuration
+/// via `SKTestSession` — no App Store, sandbox tester or Bluesky sign-in
+/// needed, so this is the one piece of the purchase flow this repository
+/// can verify end-to-end in an automated run.
+///
+/// `SKTestSession` is constructed from the config file's own bundle URL,
+/// never `configurationFileNamed:` (which resolves through the *scheme's*
+/// StoreKit Configuration setting): `xcodebuild test` from the command line
+/// doesn't apply that scheme setting the way Xcode's own Test action does,
+/// and a session built from it while one is also set on the scheme hangs
+/// instead of failing -- `Product.products(for:)`/`purchase()` block
+/// indefinitely trying to reach the real App Store for product ids that
+/// only exist locally. The scheme's own StoreKit Configuration (for a
+/// manual Mac-mini simulator run through `PlansView` itself, which never
+/// constructs a session) is untouched; only this test's own session must
+/// avoid the combination.
+final class StoreKitPurchaseTests: XCTestCase {
+    private var session: SKTestSession!
+    private var transactionListener: Task<Void, Never>?
+
+    /// `async` so the whole session lifecycle -- not just the calls inside
+    /// each test -- goes through `guarded`. `SKTestSession(contentsOf:)`
+    /// and `resetToDefaultState()`/`clearTransactions()` talk to the
+    /// simulator's `storekitd` the same way `Product.products(for:)` does,
+    /// and can hang the same way before a single test method ever runs.
+    override func setUp() async throws {
+        // XCTest's own watchdog (Xcode 12+, needs `-test-timeouts-enabled
+        // YES` on the xcodebuild invocation -- see run-ui-tests.sh): unlike
+        // `guarded`'s Task.sleep race, this one isn't Swift concurrency's own
+        // executor racing itself, so it can still kill a test whose hang
+        // wedges that executor badly enough that even `guarded`'s timeout
+        // task never gets scheduled to fire (#483, the fourth recurrence of
+        // this file's hang, after the Transaction.updates fix below).
+        executionTimeAllowance = 90
+        try await guarded {
+            guard let url = Bundle(for: Self.self).url(forResource: "Rabble", withExtension: "storekit")
+                ?? Bundle.main.url(forResource: "Rabble", withExtension: "storekit") else {
+                throw XCTSkip("Rabble.storekit not found in any loaded bundle")
+            }
+            let session = try SKTestSession(contentsOf: url)
+            session.resetToDefaultState()
+            session.disableDialogs = true
+            session.clearTransactions()
+            self.session = session
+        }
+        // The actual cause of this file's 75-minute CI hangs (pulled from
+        // the CI run's own log, three occurrences, neither of the first two
+        // fixes above addressed it): StoreKit's own runtime warning is
+        // "Making a purchase without listening for transaction updates
+        // risks missing successful purchases" -- calling `purchase()` with
+        // nothing consuming `Transaction.updates` can leave its
+        // verification result never resolving in this simulator
+        // environment. `PlansView.swift` always has a listener running
+        // (`startTransactionListener`, from `onAppear`) before a user can
+        // ever tap Subscribe; these tests must start one the same way
+        // before calling `purchase()`.
+        transactionListener = Task {
+            for await update in Transaction.updates {
+                guard case .verified(let transaction) = update else { continue }
+                await transaction.finish()
+            }
+        }
+    }
+
+    override func tearDown() async throws {
+        transactionListener?.cancel()
+        transactionListener = nil
+        try await guarded { self.session?.clearTransactions() }
+        session = nil
+    }
+
+    func testBothPlanProductsResolve() async throws {
+        let products = try await guarded { try await Product.products(for: ["radio.rabble.plus.monthly", "radio.rabble.pro.monthly"]) }
+        XCTAssertEqual(Set(products.map(\.id)), ["radio.rabble.plus.monthly", "radio.rabble.pro.monthly"])
+    }
+
+    func testPurchaseYieldsAVerifiedTransactionWithTheAccountToken() async throws {
+        let products = try await guarded { try await Product.products(for: ["radio.rabble.plus.monthly"]) }
+        guard let plus = products.first else { return XCTFail("product did not resolve") }
+
+        let accountToken = UUID()
+        let result = try await guarded { try await plus.purchase(options: [.appAccountToken(accountToken)]) }
+
+        guard case .success(let verification) = result, case .verified(let transaction) = verification else {
+            return XCTFail("expected a verified purchase, got \(result)")
+        }
+        XCTAssertEqual(transaction.productID, "radio.rabble.plus.monthly")
+        XCTAssertEqual(transaction.appAccountToken, accountToken)
+        XCTAssertFalse(verification.jwsRepresentation.isEmpty)
+        await transaction.finish()
+    }
+
+    func testUpgradingToProReplacesThePlusEntitlement() async throws {
+        let products = try await guarded { try await Product.products(for: ["radio.rabble.plus.monthly", "radio.rabble.pro.monthly"]) }
+        guard let plus = products.first(where: { $0.id == "radio.rabble.plus.monthly" }),
+              let pro = products.first(where: { $0.id == "radio.rabble.pro.monthly" }) else {
+            return XCTFail("products did not resolve")
+        }
+
+        guard case .success(let plusVerification) = try await guarded({ try await plus.purchase() }),
+              case .verified(let plusTransaction) = plusVerification else {
+            return XCTFail("expected the Plus purchase to verify")
+        }
+        await plusTransaction.finish()
+
+        guard case .success(let proVerification) = try await guarded({ try await pro.purchase() }),
+              case .verified(let proTransaction) = proVerification else {
+            return XCTFail("expected the Pro purchase to verify")
+        }
+        await proTransaction.finish()
+
+        // `Transaction.currentEntitlements` can briefly still list the
+        // superseded Plus entitlement right after `purchase()`/`finish()`
+        // return for the upgrade (#483, CI run 47664572868): StoreKit's
+        // local test store revokes the lower tier asynchronously, not
+        // synchronously with the higher tier's purchase. Poll instead of
+        // reading once; a real regression here still fails, just after
+        // giving the revocation a moment to land rather than on a race.
+        var productIds: [String] = []
+        for _ in 0..<10 {
+            productIds = []
+            for await entitlement in Transaction.currentEntitlements {
+                guard case .verified(let transaction) = entitlement else { continue }
+                productIds.append(transaction.productID)
+            }
+            if productIds == ["radio.rabble.pro.monthly"] { break }
+            try await Task.sleep(nanoseconds: 500_000_000)
+        }
+        // One subscription group: upgrading to Pro ends the Plus entitlement.
+        XCTAssertEqual(productIds, ["radio.rabble.pro.monthly"])
+    }
+}
+
+private struct StoreKitTimedOut: Error, CustomStringConvertible {
+    var description: String { "a StoreKit call did not return within the test's own 20s guard -- it would otherwise hang the whole CI run" }
+}
+
+/// Every direct StoreKit call in this file is wrapped in this: if the local
+/// `.storekit` configuration isn't actually in effect (a wrong assumption
+/// in `setUpWithError`'s bundle lookup, a CI runtime regression in
+/// StoreKit Testing itself -- both documented as live issues for
+/// `xcodebuild test` from the command line), StoreKit falls back to
+/// reaching Apple's real servers for ids that only exist locally and
+/// blocks for a very long time rather than failing. This fails the single
+/// test in seconds instead of costing the whole CI run an hour or more.
+private func guarded<T: Sendable>(_ operation: @escaping @Sendable () async throws -> T) async throws -> T {
+    try await withThrowingTaskGroup(of: T.self) { group in
+        group.addTask { try await operation() }
+        group.addTask {
+            try await Task.sleep(nanoseconds: 20_000_000_000)
+            throw StoreKitTimedOut()
+        }
+        defer { group.cancelAll() }
+        return try await group.next()!
+    }
+}

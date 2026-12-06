@@ -65,6 +65,7 @@ struct HomeView: View {
                 case .about: AboutView()
                 case .search: SearchView()
                 case .createShow: CreateShowView()
+                case .plans: PlansView()
                 }
             }
             .sheet(isPresented: $showLogin) {
@@ -226,7 +227,7 @@ struct HomeView: View {
                     .font(RabbleFont.style(.caption))
                     .foregroundStyle(RabbleColors.textSecondary)
                 if let me {
-                    WeeklyShowUsageNotice(usage: me.weeklyShowUsage)
+                    WeeklyShowUsageNotice(usage: me.weeklyShowUsage, onUpgrade: { nav.push(.plans) })
                     Button {
                         nav.push(.createShow)
                     } label: {

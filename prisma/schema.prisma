@@ -513,8 +513,8 @@ model Tip {
 }
 
 /// A paid subscription feeding a user's plan (issue #482), one row per
-/// provider a user has ever subscribed through: Stripe today, the App Store
-/// and Google Play in their own issues. `src/lib/plans.ts#subscriptionPlanFor`
+/// provider a user has ever subscribed through: Stripe, the App Store
+/// (issue #483), and Google Play in its own issue. `src/lib/plans.ts#subscriptionPlanFor`
 /// reads every row for a `did` and resolves the highest plan among the
 /// active ones, so someone who bought in two places isn't downgraded by one
 /// lapsing. `(provider, externalId)` is unique per provider: Stripe's
@@ -529,8 +529,10 @@ model Subscription {
   /// One of src/lib/plans.ts's `Plan` ("plus" or "pro").
   plan              String
   /// Stripe's subscription status ("active", "trialing", "past_due",
-  /// "canceled", "unpaid", "incomplete", "incomplete_expired", "paused");
-  /// the other providers will define their own set when they land.
+  /// "canceled", "unpaid", "incomplete", "incomplete_expired", "paused") for
+  /// `provider: "stripe"`; one of src/lib/app-store.ts's own
+  /// ("active", "billing_retry", "grace_period", "expired", "revoked") for
+  /// `provider: "app_store"`. Google Play will define its own set when it lands.
   status            String
   currentPeriodEnd  DateTime?
   cancelAtPeriodEnd Boolean   @default(false)
@@ -546,6 +548,22 @@ model Subscription {
   @@unique([provider, externalId])
   @@index([did])
   @@index([status])
+}
+
+/// A UUID the iOS app receives (POST /api/subscriptions/app-store/token)
+/// before a StoreKit 2 purchase and sets as the transaction's
+/// `appAccountToken` (issue #483): Apple's signed transactions and Server
+/// Notifications V2 payloads carry that token but never the did itself, so
+/// src/lib/app-store.ts resolves it back to a user through this table.
+/// Insert-only — a token already used to resolve a did stays valid for
+/// every later renewal notification on the same subscription, so old
+/// tokens are kept rather than rotated out or deleted.
+model AppStoreAccountToken {
+  token     String   @id
+  did       String
+  createdAt DateTime @default(now())
+
+  @@index([did])
 }
 
 /// A report filed by a show's host against one of their speakers, naming

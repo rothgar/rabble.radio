@@ -2350,3 +2350,84 @@ to edge.
   either grid that is not a person's `Avatar` needs `.planRingWell()` on
   its own fixed-size circle to stay aligned, the same way `Avatar` reserves
   it internally.
+
+## src/lib/subscriptions.ts (activePlanWhere must grant the plan across a provider's own non-Stripe active statuses)
+
+- `ACTIVE_SUBSCRIPTION_STATUSES` and `SUBSCRIPTION_GRACE_MS` were written
+  for Stripe's vocabulary and webhook-delay assumptions alone (issue #482).
+  Issue #483 added the App Store provider's own statuses
+  (`deriveAppStoreStatus` in `src/lib/app-store.ts`: `billing_retry`,
+  `grace_period`, on top of `active`/`expired`/`revoked`) and, at first,
+  wrote them to the same `Subscription` table without touching
+  `activePlanWhere` at all -- so a real, still-live App Store subscriber in
+  a billing retry or grace period read as having no active plan, dropped
+  straight to Free. Adding a provider's own status to the `Subscription`
+  table is only half the work; `activePlanWhere` (the one place every
+  provider's "is this row still active" check runs through) has to grant it
+  too, or the write is inert.
+- The two App Store statuses needed different treatment, not just adding
+  both to `ACTIVE_SUBSCRIPTION_STATUSES`: `grace_period`'s `currentPeriodEnd`
+  is already the grace window's own boundary (set by `deriveAppStoreStatus`
+  itself), so it fits the existing 3-day `SUBSCRIPTION_GRACE_MS` branch
+  fine. `billing_retry`'s `currentPeriodEnd` is the subscription's last
+  *paid* period end -- already in the past once a retry is under way -- so
+  the 3-day Stripe-webhook-delay allowance cut it off far too early against
+  Apple's own up-to-60-day retry window. It needed its own, longer branch
+  (`APP_STORE_BILLING_RETRY_GRACE_MS`), not a shared one. When a future
+  provider (Google Play, issue #482's "in their own issues") adds its own
+  active-but-not-current-period statuses, check each one's `currentPeriodEnd`
+  semantics against the branch it would join, rather than assuming every
+  provider's grace window is Stripe's 3 days.
+
+## ios/RabbleTests/StoreKitPurchaseTests.swift (purchase() hangs with no Transaction.updates listener running)
+
+- Issue #483's first version of this file hung the iOS CI job for 75+
+  minutes, three times running, surviving two unrelated fixes (switching
+  `SKTestSession` construction off `configurationFileNamed:`, and wrapping
+  setUp/tearDown in the same timeout guard as the test bodies) because
+  neither was the actual cause. Pulled from the CI run's own uploaded log
+  once it finally completed (cancelled by GitHub's own 6h job timeout): the
+  suite hung inside `plus.purchase(options:)` right after StoreKit's own
+  runtime warning, "Making a purchase without listening for transaction
+  updates risks missing successful purchases." Calling `purchase()` with
+  nothing consuming `Transaction.updates` can leave its verification result
+  never resolving in this simulator environment -- and can apparently wedge
+  the whole process badly enough that even an independent 20s
+  `Task.sleep`-based timeout guard around the same call never fires either,
+  which is why that first fix's timeout wrapper never caught it. Fixed by
+  starting a `Transaction.updates`-consuming `Task` in `setUp()`, mirroring
+  what `PlansView.swift`'s `startTransactionListener()` already does before
+  a real user can tap Subscribe. Any future StoreKit 2 test (here or in a
+  fresh target) that calls `purchase()` directly needs this same listener
+  running first, not just a local timeout backstop -- the backstop alone is
+  not sufficient once the underlying call itself can wedge the process.
+- The `Transaction.updates` fix above did not end the hangs: a fourth
+  occurrence happened after it, on the same job step. Added
+  `executionTimeAllowance = 90` in `setUp()` plus `-test-timeouts-enabled
+  YES` on both `xcodebuild` test invocations in
+  `ios/scripts/run-ui-tests.sh`, so a future hang here (whatever its cause)
+  fails this one test in 90s with a real XCTest timeout failure/stack
+  instead of silently costing the whole CI job up to its 6h limit. This is a
+  diagnostic backstop, not a fix for whatever is still wedging the call --
+  read the next timeout failure's log for the real cause before assuming
+  this is resolved. `-test-timeouts-enabled YES` is not scoped to this one
+  test: it gives *every* test in the scheme XCTest's own 600s (10 min)
+  default allowance unless that test sets its own `executionTimeAllowance`
+  (confirmed against xcodebuild's own docs, not just this file's comment).
+  Checked against `ios/RabbleUITests`' existing waits before adding this --
+  none stack anywhere near 600s -- but a future UI test with a long wait
+  chain needs to account for this, or set its own higher allowance.
+- The watchdog above worked on its first real run (CI run 47664572868):
+  instead of hanging for hours, the suite failed in ~24 minutes total, with
+  xcodebuild's own crash-retry re-running just the killed test and
+  producing a clean, readable `XCTAssertEqual` failure instead of nothing.
+  That failure was real, but unrelated to the earlier hang: right after
+  upgrading Plus to Pro, `testUpgradingToProReplacesThePlusEntitlement`'s
+  `Transaction.currentEntitlements` still listed Plus. The `.storekit`
+  config's subscription group is correct (both products share group
+  `21000000000001`, Pro at the higher `groupNumber`); this reads as
+  `SKTestSession` revoking the superseded tier asynchronously, slightly
+  after the Pro purchase's own `finish()` returns. Fixed by polling
+  `currentEntitlements` (10 attempts, 0.5s apart) until it settles, instead
+  of reading it once. A future assertion on `currentEntitlements` right
+  after a same-group purchase in this file should poll the same way.

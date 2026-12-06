@@ -112,14 +112,24 @@ export async function getOpenSession(spaceId: string): Promise<OpenSession | nul
  * `isLive` true behind a claim mark that didn't land), so there is no
  * window left where this read would need to tell a genuinely airing,
  * unclaimed show apart from the orphan.
+ *
+ * Exported for route.ts's own re-checks around opening the audience's
+ * subscriptions (issue #576): reading `isLive` together with the session in
+ * one query catches an "end" the moment it flips `isLive` false, not only
+ * once it has gone on to close the session row itself.
  */
-async function getLiveSession(spaceId: string): Promise<OpenSession | null> {
+export async function getLiveSession(spaceId: string): Promise<OpenSession | null> {
   const row = await prisma.showSession.findFirst({
     where: { spaceId, endedAt: null },
     orderBy: { startedAt: 'desc' },
     include: { ...sessionInclude, space: { select: { isLive: true } } },
   });
-  if (!row || row.space?.isLive === false) return null;
+  // Fail closed on a missing join (`row.space` undefined/null, which a
+  // Space's own FK should never actually allow): route.ts's own callers
+  // (issue #576) use this as an enforcement gate deciding whether the
+  // audience stays subscribed, not only to accrue a metric, so an
+  // unreadable isLive must read as "not live" rather than "live".
+  if (!row || row.space?.isLive !== true) return null;
   // eslint-disable-next-line @typescript-eslint/no-unused-vars -- drop the joined `space` before returning a flat OpenSession
   const { space, ...rest } = row;
   return flattenSession(rest);

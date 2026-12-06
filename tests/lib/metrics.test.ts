@@ -123,6 +123,10 @@ function session(overrides: Record<string, unknown> = {}) {
     reactionCount: 0,
     likeCount: 0,
     claimed: true,
+    // getLiveSession (issue #576: fail-closed on a missing join) joins this
+    // row with the Space's isLive; a plain open session here is on a live
+    // Space unless a test says otherwise (line below, `isLive: false`).
+    space: { isLive: true },
     ...overrides,
   };
 }

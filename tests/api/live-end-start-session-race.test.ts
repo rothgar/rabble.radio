@@ -102,6 +102,10 @@ vi.mock('@/lib/metrics', () => ({
   startShowSession: mockStartShowSession,
   endShowSession: mockEndShowSession,
   getOpenSession: mockGetOpenSession,
+  // getLiveSession joins on isLive (issue #576): read it straight off the
+  // shared `state` model below rather than off whatever getOpenSession was
+  // last told to return, so it reflects the same single source of truth.
+  getLiveSession: vi.fn(async () => (state.isLive ? state.session : null)),
   discardShowSession: vi.fn(async () => undefined),
   markSessionClaimed: vi.fn(async () => undefined),
   recordJoin: vi.fn(async () => undefined),

@@ -2336,3 +2336,19 @@ to edge.
   fresh target) that calls `purchase()` directly needs this same listener
   running first, not just a local timeout backstop -- the backstop alone is
   not sufficient once the underlying call itself can wedge the process.
+- The `Transaction.updates` fix above did not end the hangs: a fourth
+  occurrence happened after it, on the same job step. Added
+  `executionTimeAllowance = 90` in `setUp()` plus `-test-timeouts-enabled
+  YES` on both `xcodebuild` test invocations in
+  `ios/scripts/run-ui-tests.sh`, so a future hang here (whatever its cause)
+  fails this one test in 90s with a real XCTest timeout failure/stack
+  instead of silently costing the whole CI job up to its 6h limit. This is a
+  diagnostic backstop, not a fix for whatever is still wedging the call --
+  read the next timeout failure's log for the real cause before assuming
+  this is resolved. `-test-timeouts-enabled YES` is not scoped to this one
+  test: it gives *every* test in the scheme XCTest's own 600s (10 min)
+  default allowance unless that test sets its own `executionTimeAllowance`
+  (confirmed against xcodebuild's own docs, not just this file's comment).
+  Checked against `ios/RabbleUITests`' existing waits before adding this --
+  none stack anywhere near 600s -- but a future UI test with a long wait
+  chain needs to account for this, or set its own higher allowance.

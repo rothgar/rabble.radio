@@ -30,6 +30,14 @@ final class StoreKitPurchaseTests: XCTestCase {
     /// simulator's `storekitd` the same way `Product.products(for:)` does,
     /// and can hang the same way before a single test method ever runs.
     override func setUp() async throws {
+        // XCTest's own watchdog (Xcode 12+, needs `-test-timeouts-enabled
+        // YES` on the xcodebuild invocation -- see run-ui-tests.sh): unlike
+        // `guarded`'s Task.sleep race, this one isn't Swift concurrency's own
+        // executor racing itself, so it can still kill a test whose hang
+        // wedges that executor badly enough that even `guarded`'s timeout
+        // task never gets scheduled to fire (#483, the fourth recurrence of
+        // this file's hang, after the Transaction.updates fix below).
+        executionTimeAllowance = 90
         try await guarded {
             guard let url = Bundle(for: Self.self).url(forResource: "Rabble", withExtension: "storekit")
                 ?? Bundle.main.url(forResource: "Rabble", withExtension: "storekit") else {

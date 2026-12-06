@@ -154,14 +154,22 @@ warm_launch() {
 }
 
 echo "==> running RabbleUITests against $RABBLE_BASE_URL on $RABBLE_SIMULATOR"
+# Enables XCTest's own per-test watchdog (`executionTimeAllowance`, set on
+# StoreKitPurchaseTests): inert without this flag, and the one thing that can
+# still kill a test whose own hang wedges the process badly enough that even
+# an in-test `Task.sleep`-based timeout never gets scheduled (#483). This
+# also gives every other test in the suite XCTest's own 600s (10 min)
+# default allowance, since none of them set their own -- a bonus backstop,
+# not a risk here: the longest wait chain in RabbleUITests today (a few
+# stacked waitForExistence calls, none over 30s) is nowhere near that.
 if [[ $device_ready == yes && $BUILD_STATUS -eq 0 ]]; then
   warm_launch "default-locale"
   warm_launch "ja-locale" -AppleLanguages "(ja)" -AppleLocale ja_JP
-  xcodebuild test-without-building "${FLAGS[@]}" -resultBundlePath "$RESULT_BUNDLE" \
+  xcodebuild test-without-building "${FLAGS[@]}" -resultBundlePath "$RESULT_BUNDLE" -test-timeouts-enabled YES \
     2>&1 | tee "$OUT/ui-tests.log" | filtered
   STATUS=$pipestatus[1]
 else
-  xcodebuild test "${FLAGS[@]}" -resultBundlePath "$RESULT_BUNDLE" \
+  xcodebuild test "${FLAGS[@]}" -resultBundlePath "$RESULT_BUNDLE" -test-timeouts-enabled YES \
     2>&1 | tee "$OUT/ui-tests.log" | filtered
   STATUS=$pipestatus[1]
 fi

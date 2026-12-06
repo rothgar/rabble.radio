@@ -2142,14 +2142,34 @@ to edge.
   than the event): the condition is re-evaluated against whatever the row
   actually is at that statement, not an earlier read, so no isolate can act
   on a stale snapshot. `updateMany` matching zero rows is ambiguous between
-  "no row yet" and "a row that failed the guard", so a miss always tries
-  `create` next, falling back to a second guarded `updateMany` if `create`
-  loses a unique-constraint race to a concurrent first delivery. Don't
+  "no row yet", "a row that failed the guard" and (non-terminal payload,
+  first pass) "a same-second tie": a miss there reads the row once, after
+  the write has already lost rather than before it, to tell those apart —
+  `create` only runs for the first two, never for a same-second redelivery
+  or a row unambiguously staler than the event, which both break with no
+  write at all (issue #573's security-audit fix; see the next entry). Don't
   reintroduce a lock (in-process or otherwise) in place of this — it brings
   back the exact cross-isolate gap the audit flagged — and don't wrap the
   conditional update in `prisma.$transaction`, which would not add atomicity
   here either: D1 runs it statement by statement, same as everywhere else
   in this codebase.
+- An instant-equality guard (`lastEventAt <= eventCreatedAt`) is not a safe
+  stand-in for "this is a redelivery": Stripe's event timestamps are
+  whole-second, so two *different* events in the same second carry the
+  exact same `eventCreatedAt`, and a guard that treats that equality as
+  identical content lets whichever lands last silently win with no Stripe
+  read — regressing #563 one layer down, and reopened a second time by its
+  own fix's pass-1 write re-stamping the row to that same instant (issue
+  #573's security-audit finding, on a first #573 fix that shipped exactly
+  this). Same-second rows, the exact instant included, must always miss the
+  guarded write and be resolved by a post-miss read comparing actual
+  content (plan, status, period end, cancel flag), never by timestamp
+  alone. When `syncSubscription`'s guard or its miss-handling changes, update
+  this file's doc block (above `syncSubscription`) and
+  `src/app/api/subscriptions/webhook/route.ts`'s header comment in the same
+  commit — both described the old always-`create`-on-miss behaviour after
+  the guard had already stopped doing that, which is exactly the kind of
+  drift a later worker would trust without checking the code.
 
 ## src/lib/live.ts and src/lib/spaces.ts (the end/start generation guard depends on every isLive flip routing through setSpaceLive)
 

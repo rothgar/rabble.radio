@@ -65,6 +65,9 @@ const ENV = {
 interface FakeRow {
   status: string;
   lastEventAt: Date | null;
+  plan?: string;
+  currentPeriodEnd?: Date | null;
+  cancelAtPeriodEnd?: boolean;
 }
 
 interface GuardedWhere {
@@ -102,6 +105,22 @@ beforeEach(() => {
     fakeRow = { ...args.data };
     return Promise.resolve(undefined);
   });
+  // Reflects the real row the way a real `findFirst` would — syncSubscription's
+  // post-miss read relies on this to tell a redelivery of the row's own event
+  // from a genuine same-second conflict (issue #573).
+  mockFindFirstSubscription.mockImplementation(() =>
+    Promise.resolve(
+      fakeRow
+        ? {
+            plan: fakeRow.plan ?? null,
+            status: fakeRow.status,
+            currentPeriodEnd: fakeRow.currentPeriodEnd ?? null,
+            cancelAtPeriodEnd: fakeRow.cancelAtPeriodEnd ?? false,
+            lastEventAt: fakeRow.lastEventAt,
+          }
+        : null
+    )
+  );
 });
 afterEach(() => {
   vi.resetModules();

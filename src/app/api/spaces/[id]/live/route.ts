@@ -44,6 +44,13 @@
 // no-opped silently. The same backfill covers the stage (issue #539): a
 // co-host, invited speaker, or the host already in the room gets a
 // ShowParticipation row with role 'speaker'/'host' instead of none at all.
+//
+// `action: 'start'` on a Space that is already live (issue #575) is a
+// no-op returning today's state as success: an earlier `start` already
+// published the status and opened the audience, so there is no second
+// publish to make and nothing to roll back if this one were to fail. A
+// re-publish's own transient failure must not end a show that's actually
+// still fine.
 
 import { NextResponse, type NextRequest } from 'next/server';
 import {
@@ -159,6 +166,40 @@ export async function POST(
 
   try {
     if (action === 'start') {
+      // Already on air (issue #575): re-going live in an open session is
+      // allowed and free, but when this host's earlier `start` is what put
+      // it there, this call has nothing of its own to publish or open.
+      // Answer with today's state rather than run the eligibility/claim/
+      // publish machinery again for nothing -- and, crucially, rather than
+      // give this call's own publish a failure branch to roll back a show
+      // that was never in trouble. `space.isLive` is only this request's own
+      // fast-path hint (the snapshot `resolveSpaceForUser` already read);
+      // `getLiveSession`, gated behind it so the common, already-off-air
+      // "start" never pays for this extra read, is the authoritative check,
+      // joined on `isLive` so an orphan -- `isLive` true with nothing open --
+      // still falls through to the ordinary start below, the same recovery
+      // every other orphan in this route gets, rather than answering
+      // "already live" for a show that is not actually airing anything.
+      if (space.isLive) {
+        const liveSession = await getLiveSession(space.id);
+        if (liveSession) {
+          const limits = await showLimitsFor(user.did);
+          const endsAt =
+            limits.maxShowMinutes !== null
+              ? new Date(liveSession.startedAt.getTime() + limits.maxShowMinutes * 60_000).toISOString()
+              : null;
+          return NextResponse.json(
+            {
+              ok: true,
+              space: toPublicSpace(space, origin),
+              endsAt,
+              maxShowMinutes: limits.maxShowMinutes,
+            },
+            { status: 200 }
+          );
+        }
+      }
+
       // Host eligibility (issue #475), re-checked here so a scheduled show
       // from an account that no longer qualifies can't air. Fails open: the
       // host already passed this check once to create the show, so a

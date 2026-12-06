@@ -7,12 +7,16 @@
 // A host turns this on from their dashboard (PATCH /api/spaces/[id] with
 // podcastFeedEnabled). `handle` is cosmetic (kept for a readable URL); the
 // lookup and scoping are by the show's id, which is stable across a handle
-// or title change. 404s when the show doesn't exist or the feed is off.
+// or title change. 404s when the show doesn't exist, the feed is off, or
+// the show is restricted (issue #679): a podcatcher has no session to
+// clear the audience gate with, so a restricted show's own feed can never
+// be served, the same as its episodes are already filtered out of it.
 
 import { NextResponse, type NextRequest } from 'next/server';
 import { getSpaceById, defaultPublicOrigin } from '@/lib/spaces';
 import { getPublishedEpisodesForSpace, type PublishedEpisode } from '@/lib/recording';
 import { feedAuthorName, renderFeed, type FeedHost } from '@/lib/podcast-feed';
+import { isRestrictedAudience } from '@/lib/audience';
 
 export const dynamic = 'force-dynamic';
 export const runtime = 'nodejs';
@@ -68,7 +72,7 @@ export async function GET(
     return NextResponse.json({ error: 'not_found' }, { status: 404 });
   }
   const space = await getSpaceById(key);
-  if (!space || !space.podcastFeedEnabled) {
+  if (!space || !space.podcastFeedEnabled || isRestrictedAudience(space.audience)) {
     return NextResponse.json({ error: 'not_found' }, { status: 404 });
   }
   const episodes = await getPublishedEpisodesForSpace(space.id);

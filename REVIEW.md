@@ -1550,6 +1550,29 @@ to edge.
   host's own Bluesky repo) for a show needs this same
   `isRestrictedAudience(space.audience)` guard — check for a new one before
   assuming only the live route's "start" action needs it.
+- The gate also has to reach a show's *recordings*, not just the live show
+  itself (issue #679): publishing a restricted show's recording as a
+  podcast episode, all three podcast feeds (`getPublishedEpisodesForHost`/
+  `ForSpace`/`ForFollowedHosts`, `src/lib/recording.ts`) and the stable
+  `/api/recordings/[id]/audio` enclosure URL had no `audience` check at
+  all, each leaking a restricted show's title, description or audio past
+  the same gate `GET /api/spaces/[id]` enforces. Fixed the same way: the
+  feed queries filter to `audience: "public"`, publishing 403s outright for
+  a restricted show (unpublishing stays allowed, for an episode published
+  before the show turned restricted), and the audio route reuses
+  `canJoinRestrictedSpace`. The per-show feed route
+  (`src/app/podcast/[handle]/show/[id]/feed.xml/route.ts`) needed its own
+  fix even after the episode query was filtered: it still served the
+  show's title/description/host at 200 for anyone who knew the id, since it
+  checked only `podcastFeedEnabled`, not `isRestrictedAudience` — a
+  podcatcher has no session to clear the gate with, so that route 404s a
+  restricted show outright rather than trying to gate it per-viewer. A
+  tightened gate on Space data doesn't automatically reach the host-facing
+  UI that depends on it either: `HostedShowCard.tsx`'s "Publish episode"
+  button and "Published to feed"/feed-URL affordances were left showing
+  success for a restricted show after this fix made the server refuse it
+  (follow-up issue, not fixed here) — check a new audience check here
+  against both directions, not just the server route it sits in.
 
 ## src/components/SiteHeaderServer.tsx (importing a dynamic-API component silently converts a static page)
 

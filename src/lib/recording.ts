@@ -10,9 +10,11 @@
 // Podcast publishing: a host can publish an "available" recording as an
 // episode. Published recordings are listed in the host's RSS feed
 // (/podcast/[handle]/feed.xml), the listener's aggregated "shows I follow"
-// feed (/podcast/following/[token]/feed.xml, issue #241), are fetchable by
-// anyone through /api/recordings/[id]/audio, and are skipped by the expiry
-// sweep.
+// feed (/podcast/following/[token]/feed.xml, issue #241), are fetchable
+// through /api/recordings/[id]/audio, and are skipped by the expiry sweep.
+// A restricted show's (issue #331) recording can't be published at all, and
+// its audio route stays behind the same audience gate as the show itself
+// (issue #679).
 
 import { prisma } from '@/lib/db';
 import { chunk, BIND_CHUNK_SIZE } from '@/lib/bind-limit';
@@ -203,24 +205,38 @@ const publishedEpisodeInclude = {
   },
 } as const;
 
-/** Published, playable recordings for a host's podcast feed, newest first. */
+/** Published, playable recordings for a host's podcast feed, newest first.
+ *  Restricted to `audience: "public"` shows (issue #679): a restricted
+ *  show's guests agreed to speak to that audience, not to a public feed. */
 export async function getPublishedEpisodesForHost(
   hostDid: string
 ): Promise<PublishedEpisode[]> {
   const rows = await prisma.recording.findMany({
-    where: { hostDid, published: true, status: 'available' },
+    where: {
+      hostDid,
+      published: true,
+      status: 'available',
+      space: { audience: SPACE_AUDIENCE.PUBLIC },
+    },
     orderBy: { startedAt: 'desc' },
     include: publishedEpisodeInclude,
   });
   return rows.map((r) => rowToPublishedEpisode(r as unknown as Parameters<typeof rowToPublishedEpisode>[0]));
 }
 
-/** Published, playable recordings for one show's own podcast feed, newest first. */
+/** Published, playable recordings for one show's own podcast feed, newest
+ *  first. Restricted to `audience: "public"` (issue #679): a restricted
+ *  show's own feed URL is still guessable from its handle and id. */
 export async function getPublishedEpisodesForSpace(
   spaceId: string
 ): Promise<PublishedEpisode[]> {
   const rows = await prisma.recording.findMany({
-    where: { spaceId, published: true, status: 'available' },
+    where: {
+      spaceId,
+      published: true,
+      status: 'available',
+      space: { audience: SPACE_AUDIENCE.PUBLIC },
+    },
     orderBy: { startedAt: 'desc' },
     include: publishedEpisodeInclude,
   });
@@ -246,7 +262,12 @@ export async function getPublishedEpisodesForFollowedHosts(
   const episodes: PublishedEpisode[] = [];
   for (const batch of chunk(hostDids, BIND_CHUNK_SIZE)) {
     const rows = await prisma.recording.findMany({
-      where: { hostDid: { in: batch }, published: true, status: 'available' },
+      where: {
+        hostDid: { in: batch },
+        published: true,
+        status: 'available',
+        space: { audience: SPACE_AUDIENCE.PUBLIC },
+      },
       orderBy: { startedAt: 'desc' },
       include: publishedEpisodeInclude,
       take: FOLLOWING_FEED_EPISODE_LIMIT,
@@ -271,11 +292,11 @@ export interface PodcastHost {
  * episode — the same invariant `visibleSpacesWhere` already applies to
  * search and the show list (a restricted show "is never surfaced to anyone
  * but its host", `prisma/schema.prisma`'s `Space.audience`). The feed itself
- * still lists every published episode regardless of audience once someone
- * reaches it; this only governs whether the sitemap points at it. `distinct`
- * is on `hostDid`, not the included handle, so a host who has since changed
- * their handle (space.host is the live row, not a snapshot) still lists
- * once under their current one.
+ * now applies the same filter (issue #679), so this is redundant with it,
+ * but kept so a restricted show's feed never appears in the sitemap even if
+ * it's briefly empty. `distinct` is on `hostDid`, not the included handle,
+ * so a host who has since changed their handle (space.host is the live row,
+ * not a snapshot) still lists once under their current one.
  */
 export async function getPodcastHosts(): Promise<PodcastHost[]> {
   const rows = await prisma.recording.findMany({

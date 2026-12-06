@@ -5,6 +5,7 @@
 
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 import { NextRequest } from 'next/server';
+import { makeSpace } from '../helpers/factories';
 
 const m = vi.hoisted(() => ({
   getCurrentUser: vi.fn(),
@@ -12,6 +13,8 @@ const m = vi.hoisted(() => ({
   setRecordingPublished: vi.fn(),
   signedUrlFor: vi.fn(async () => 'https://signed.example/file.mp4'),
   limitsFor: vi.fn(),
+  getSpaceById: vi.fn(),
+  canJoinRestrictedSpace: vi.fn(),
 }));
 
 vi.mock('@/lib/session', () => ({ getCurrentUser: m.getCurrentUser }));
@@ -24,6 +27,11 @@ vi.mock('@/lib/recording', () => ({
     code = 'not_ready';
   },
 }));
+vi.mock('@/lib/spaces', () => ({ getSpaceById: m.getSpaceById }));
+vi.mock('@/lib/audience', async () => {
+  const actual = await vi.importActual<typeof import('@/lib/audience')>('@/lib/audience');
+  return { ...actual, canJoinRestrictedSpace: m.canJoinRestrictedSpace };
+});
 vi.mock('@/lib/plans', () => ({
   limitsFor: m.limitsFor,
   PLAN_DISPLAY_NAMES: { free: 'Free', plus: 'Plus', pro: 'Pro', admin: 'Admin' },
@@ -35,6 +43,7 @@ vi.mock('@/lib/logger', () => ({
 function rec(overrides: Record<string, unknown> = {}) {
   return {
     id: 'rec1',
+    spaceId: 'sp1',
     hostDid: 'did:plc:host',
     status: 'available',
     published: false,
@@ -62,6 +71,10 @@ beforeEach(() => {
   );
   // Pro by default; the plan gate has its own tests below.
   m.limitsFor.mockResolvedValue({ hasPodcastFeed: true });
+  // A public show by default; the audience gate has its own tests below.
+  m.getSpaceById.mockResolvedValue(
+    makeSpace({ id: 'sp1', hostId: 'did:plc:host', audience: 'public' })
+  );
 });
 
 describe('POST /api/recordings/[id]/publish', () => {
@@ -110,12 +123,37 @@ describe('POST /api/recordings/[id]/publish', () => {
   });
 
   it('still allows a host below Pro to unpublish (issue #481)', async () => {
-    m.limitsFor.mockResolvedValueOnce({ hasPodcastFeed: false });
+    // Not `Once`: unpublishing never calls limitsFor at all, so a queued
+    // one-time value would sit unconsumed and leak into the next test.
+    m.limitsFor.mockResolvedValue({ hasPodcastFeed: false });
     m.getRecordingById.mockResolvedValueOnce(rec({ published: true }));
     const { POST } = await import('@/app/api/recordings/[id]/publish/route');
     const res = await POST(publishReq({ published: false }), ctx);
     expect(res.status).toBe(200);
     expect(m.setRecordingPublished).toHaveBeenCalledWith('rec1', false);
+  });
+
+  it('refuses to publish a restricted show\'s recording (issue #679)', async () => {
+    m.getSpaceById.mockResolvedValueOnce(
+      makeSpace({ id: 'sp1', hostId: 'did:plc:host', audience: 'followers' })
+    );
+    const { POST } = await import('@/app/api/recordings/[id]/publish/route');
+    const res = await POST(publishReq({ published: true }), ctx);
+    expect(res.status).toBe(403);
+    const body = await res.json();
+    expect(body.error).toBe('forbidden');
+    expect(m.setRecordingPublished).not.toHaveBeenCalled();
+  });
+
+  it('still allows unpublishing a restricted show\'s recording (issue #679)', async () => {
+    // Unpublishing never looks up the space at all, so it's indifferent to
+    // the show's audience; the default (public) space mock stands unused.
+    m.getRecordingById.mockResolvedValueOnce(rec({ published: true }));
+    const { POST } = await import('@/app/api/recordings/[id]/publish/route');
+    const res = await POST(publishReq({ published: false }), ctx);
+    expect(res.status).toBe(200);
+    expect(m.setRecordingPublished).toHaveBeenCalledWith('rec1', false);
+    expect(m.getSpaceById).not.toHaveBeenCalled();
   });
 });
 
@@ -155,5 +193,45 @@ describe('GET /api/recordings/[id]/audio', () => {
     m.getRecordingById.mockResolvedValueOnce(null);
     const { GET } = await import('@/app/api/recordings/[id]/audio/route');
     expect((await GET(get(), ctx)).status).toBe(404);
+  });
+
+  describe('restricted shows (issue #679)', () => {
+    beforeEach(() => {
+      m.getRecordingById.mockResolvedValue(rec({ published: true }));
+      m.getSpaceById.mockResolvedValue(
+        makeSpace({ id: 'sp1', hostId: 'did:plc:host', audience: 'followers' })
+      );
+    });
+
+    it('404s an outsider', async () => {
+      m.getCurrentUser.mockResolvedValueOnce({ did: 'did:plc:outsider', handle: 'bob' });
+      m.canJoinRestrictedSpace.mockResolvedValueOnce(false);
+      const { GET } = await import('@/app/api/recordings/[id]/audio/route');
+      expect((await GET(get(), ctx)).status).toBe(404);
+    });
+
+    it('404s an anonymous listener', async () => {
+      m.getCurrentUser.mockResolvedValueOnce(null);
+      const { GET } = await import('@/app/api/recordings/[id]/audio/route');
+      expect((await GET(get(), ctx)).status).toBe(404);
+      expect(m.canJoinRestrictedSpace).not.toHaveBeenCalled();
+    });
+
+    it('redirects the host', async () => {
+      m.getCurrentUser.mockResolvedValueOnce({ did: 'did:plc:host', handle: 'host' });
+      const { GET } = await import('@/app/api/recordings/[id]/audio/route');
+      const res = await GET(get(), ctx);
+      expect(res.status).toBe(302);
+      expect(m.canJoinRestrictedSpace).not.toHaveBeenCalled();
+    });
+
+    it('redirects a viewer who clears the audience gate (e.g. a follower)', async () => {
+      m.getCurrentUser.mockResolvedValueOnce({ did: 'did:plc:follower', handle: 'carol' });
+      m.canJoinRestrictedSpace.mockResolvedValueOnce(true);
+      const { GET } = await import('@/app/api/recordings/[id]/audio/route');
+      const res = await GET(get(), ctx);
+      expect(res.status).toBe(302);
+      expect(res.headers.get('location')).toBe('https://signed.example/file.mp4');
+    });
   });
 });

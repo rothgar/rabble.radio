@@ -306,7 +306,12 @@ test("a listener's reaction rises from their avatar on the host's screen", async
   await expect(row, 'the listener is listed in the host Listening section').toBeVisible({
     timeout: 15_000,
   });
-  const avatar = row.locator('> div').first();
+  // Measure the same element the room itself spawns from — it looks the
+  // sender up by `[data-testid$="-avatar-<did>"]` — rather than the row's
+  // first child. The avatar is no longer that child: issue #585 wraps it in
+  // a `PlanRing` span, so `> div` silently became the name column and this
+  // read the spawn as 145px off a tile it was actually centred on.
+  const avatar = row.getByTestId(`audience-row-avatar-${listenerB.did}`);
 
   const spawn = await measureReactionSpawn({
     tapPage: listenerPage,

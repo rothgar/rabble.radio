@@ -22,6 +22,7 @@ import XCTest
 /// avoid the combination.
 final class StoreKitPurchaseTests: XCTestCase {
     private var session: SKTestSession!
+    private var transactionListener: Task<Void, Never>?
 
     /// `async` so the whole session lifecycle -- not just the calls inside
     /// each test -- goes through `guarded`. `SKTestSession(contentsOf:)`
@@ -40,9 +41,28 @@ final class StoreKitPurchaseTests: XCTestCase {
             session.clearTransactions()
             self.session = session
         }
+        // The actual cause of this file's 75-minute CI hangs (pulled from
+        // the CI run's own log, three occurrences, neither of the first two
+        // fixes above addressed it): StoreKit's own runtime warning is
+        // "Making a purchase without listening for transaction updates
+        // risks missing successful purchases" -- calling `purchase()` with
+        // nothing consuming `Transaction.updates` can leave its
+        // verification result never resolving in this simulator
+        // environment. `PlansView.swift` always has a listener running
+        // (`startTransactionListener`, from `onAppear`) before a user can
+        // ever tap Subscribe; these tests must start one the same way
+        // before calling `purchase()`.
+        transactionListener = Task {
+            for await update in Transaction.updates {
+                guard case .verified(let transaction) = update else { continue }
+                await transaction.finish()
+            }
+        }
     }
 
     override func tearDown() async throws {
+        transactionListener?.cancel()
+        transactionListener = nil
         try await guarded { self.session?.clearTransactions() }
         session = nil
     }

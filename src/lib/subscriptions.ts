@@ -58,6 +58,25 @@ function eventCeiling(d: Date): Date {
   return new Date(Math.floor(d.getTime() / 1000) * 1000 + 999);
 }
 
+/** The first instant of `d`'s own second. */
+function eventFloor(d: Date): Date {
+  return new Date(Math.floor(d.getTime() / 1000) * 1000);
+}
+
+/** The latest instant strictly before `d`'s own second — Stripe's event
+ * timestamps carry only second precision, so two *different* events from
+ * the same second arrive with the exact same `eventCreatedAt`: a pass-0
+ * guard of `lastEventAt <= eventCreatedAt` would read that equality as an
+ * identical redelivery and let whichever lands last win, same-second rows
+ * included (issue #573, the fix regressing its own fix one write later —
+ * pass 1 itself stamps `lastEventAt` to this exact instant). Comparing
+ * against this instead keeps every same-second row, the exact instant
+ * included, out of pass 0, so only a read taken after that write has
+ * already lost — never a timestamp equality — can call it a redelivery. */
+function beforeEventSecond(d: Date): Date {
+  return new Date(eventFloor(d).getTime() - 1);
+}
+
 function isUniqueConstraintError(err: unknown): boolean {
   return typeof err === 'object' && err !== null && (err as { code?: unknown }).code === 'P2002';
 }
@@ -69,6 +88,10 @@ interface SubscriptionRowData {
   currentPeriodEnd: Date | null;
   cancelAtPeriodEnd: boolean;
   lastEventAt: Date;
+}
+
+function sameInstant(a: Date | null, b: Date | null): boolean {
+  return (a?.getTime() ?? null) === (b?.getTime() ?? null);
 }
 
 /** `create`, or — on losing a unique-constraint race to a row that already
@@ -264,16 +287,22 @@ function didFromSubscription(subscription: Stripe.Subscription): string | null {
  * already cancelled (security review, issue #482).
  *
  * Stripe's own event timestamps are whole seconds and delivery order isn't
- * guaranteed, so two non-terminal events landing in the same second as the
- * row's `lastEventAt` can't be told apart by timestamp: whichever is
- * delivered last would otherwise win regardless of which is actually
- * newer. The guard below never lets a same-second write through on
- * timestamp alone, so this never has to trust arrival order: a write that
- * only the same-second row's own current state could have satisfied always
- * misses, and only then — after that write has already lost, not before it
- * — does this re-fetch the subscription from Stripe and write that live
- * state (issue #573; issue #563 was the same tie, but checked by a read
- * taken before the write, which a concurrent write could still fall behind).
+ * guaranteed, so two *different* non-terminal events landing in the same
+ * second as the row's `lastEventAt` carry the exact same timestamp —
+ * `lastEventAt`, an instant equality can't tell apart a redelivery of the
+ * row's own event from a conflicting one, so neither ever gets to decide
+ * the write by timestamp alone: the guard below matches only a row from
+ * strictly before the event's own second, never a same-second row, the
+ * exact instant included. A miss there is investigated only after that
+ * write has already lost, not before it: a redelivery of the row's own
+ * event (its content, not just its timestamp, already matches) needs
+ * nothing further, and only a genuine same-second conflict re-fetches the
+ * subscription from Stripe and writes that live state (issue #573; issue
+ * #563 was the same tie, checked by a read taken before the write, which a
+ * concurrent write could still fall behind; an instant-equality pass 0
+ * briefly replaced that read and reopened the same hole one write later,
+ * once pass 1 itself stamped the row to the event's own whole-second
+ * instant).
  *
  * The guard is part of the write itself — a conditional `updateMany` whose
  * `where` re-checks the row's status and `lastEventAt` against the row as
@@ -282,12 +311,15 @@ function didFromSubscription(subscription: Stripe.Subscription): string | null {
  * both pass a staleness check against the same stale snapshot and then
  * both write: D1 still has no transaction, but one `UPDATE ... WHERE ...`
  * is itself a single atomic statement (issue #534). `updateMany` matching
- * no row is ambiguous between "no row yet", "a same-second tie" and "a
- * stale or terminal row", so a miss always tries `create` next; a `create`
- * that loses a unique-constraint race means a row exists, and a retry of
- * the same guarded update decides between "no row" (it was just created)
- * and the other two, which a read now — after the race, not before it —
- * tells apart.
+ * no row is ambiguous between "no row yet", "a same-second tie", "a stale
+ * row" and "a terminal row": a miss always reads the row once, after the
+ * write has already lost rather than before it, and that read decides
+ * which of the four it was. Only "no row yet" and "a terminal row" ever
+ * reach `create` — a same-second tie resolves by a Stripe read and pass 1's
+ * own guarded write, and a merely stale row breaks with no write at all. A
+ * `create` that loses a unique-constraint race means a row exists after
+ * all, and a retry of the same guarded update decides between "no row" (it
+ * was just created) and the row having gone terminal in the meantime.
  */
 export async function syncSubscription(
   subscription: Stripe.Subscription,
@@ -336,11 +368,12 @@ export async function syncSubscription(
     // for a stale check to protect against (issue #534) — the guard below
     // drops only the "existing row already terminal" half in that case,
     // never the timestamp half. A non-terminal payload's first pass matches
-    // only a row from strictly before this event, or at this exact instant
-    // (an identical redelivery); a same-second row at any other instant is
-    // a tie this pass can't resolve on timestamp alone, so it always misses
-    // here rather than risk one payload winning by arrival order (issue
-    // #573). The second pass runs only once that tie has been looked up and
+    // only a row from strictly before this event's own second — never a
+    // same-second row, the event's exact instant included: two different
+    // events from the same second share Stripe's one whole-second
+    // timestamp, so an instant equality can't tell a redelivery of this
+    // same event from a different, conflicting one (issue #573). The
+    // second pass runs only once a same-second miss has been looked up and
     // resolved against a live Stripe read, so it may apply to any row up to
     // the event's own second.
     const isTerminalPayload = TERMINAL_SUBSCRIPTION_STATUSES.has(sub.status);
@@ -353,7 +386,7 @@ export async function syncSubscription(
         : {
             OR:
               pass === 0
-                ? [{ lastEventAt: null }, { lastEventAt: { lte: eventCreatedAt } }]
+                ? [{ lastEventAt: null }, { lastEventAt: { lte: beforeEventSecond(eventCreatedAt) } }]
                 : [{ lastEventAt: null }, { lastEventAt: { lte: eventCeiling(eventCreatedAt) } }],
           }),
     };
@@ -367,20 +400,42 @@ export async function syncSubscription(
     }
 
     // Non-terminal, first pass: the write missed because a row already
-    // exists at or after this event's own instant, or there's no row at
+    // exists at or after this event's own second, or there's no row at
     // all. A read now — after our own write has already lost, never before
     // it — tells those apart without ever deciding the write itself
     // (issue #573: a read taken first is exactly what let a stale delivery
     // win by landing its write after a newer one's).
     const existing = await prisma.subscription.findFirst({
       where: { provider: 'stripe', externalId: sub.id },
-      select: { status: true },
+      select: { plan: true, status: true, currentPeriodEnd: true, cancelAtPeriodEnd: true, lastEventAt: true },
     });
     if (!existing || TERMINAL_SUBSCRIPTION_STATUSES.has(existing.status)) {
       await createOrRetryGuardedUpdate(guardedWhere, data, 'stripe', sub.id, eventCreatedAt);
       break;
     }
-    // A same-second tie: trust Stripe's current state, not either payload.
+    // `existing.lastEventAt` can't be null here: pass 0's own `lastEventAt:
+    // null` branch would have matched that row directly. So this miss means
+    // the row's own event is from this event's second or a later one.
+    if (eventFloor(existing.lastEventAt as Date).getTime() > eventFloor(eventCreatedAt).getTime()) {
+      // Unambiguously stale: the row already holds a later second's event.
+      logger.warn('subscriptions.webhook.ignored_stale_or_terminal_event', {
+        stripeSubscriptionId: sub.id,
+        eventCreatedAt,
+      });
+      break;
+    }
+    // Same second as the row's own event. A redelivery of the very same
+    // state needs no Stripe read; anything else is a genuine tie between
+    // two different same-second events, resolved only by Stripe's own
+    // current state, never by trusting whichever payload this is.
+    if (
+      existing.plan === plan &&
+      existing.status === sub.status &&
+      sameInstant(existing.currentPeriodEnd, currentPeriodEnd) &&
+      existing.cancelAtPeriodEnd === sub.cancel_at_period_end
+    ) {
+      break;
+    }
     sub = await getStripeClient(env).subscriptions.retrieve(sub.id);
   }
 

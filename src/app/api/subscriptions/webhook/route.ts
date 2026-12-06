@@ -9,11 +9,16 @@
 // endpoint and secret from the tips webhook's.
 //
 // `customer.subscription.created/updated/deleted` carry the subscription's
-// full current state and are synced straight from that payload
-// (src/lib/subscriptions.ts#syncSubscription), idempotently: redelivering
-// the same event upserts the same row again. A completed subscription
-// Checkout only saves the Stripe customer id here — Stripe fires a paired
-// `customer.subscription.created` with the actual row. A renewal's
+// full current state and are synced through that payload
+// (src/lib/subscriptions.ts#syncSubscription). A terminal payload
+// (canceled/incomplete_expired) always applies, whatever its timestamp; a
+// non-terminal payload applies only over a row from strictly before the
+// event's own second — a same-second row already holding that same content
+// is a no-op, and a genuine same-second conflict with another event is
+// resolved by a live Stripe read instead of either payload (issue #573). A
+// completed subscription Checkout only saves the Stripe customer id here —
+// Stripe fires a paired `customer.subscription.created` with the actual
+// row. A renewal's
 // `invoice.payment_failed` is logged only: Stripe also fires
 // `customer.subscription.updated` for that same status change to
 // "past_due", which is what syncs it.

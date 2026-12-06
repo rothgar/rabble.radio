@@ -67,8 +67,13 @@ export async function POST(request: NextRequest): Promise<NextResponse> {
           "Resolve your current subscription's payment (Manage subscription) before changing plans."
         );
       }
+      // Stamped before the Stripe call, not after: the request can take
+      // long enough to cross a second boundary, and a stamp taken after
+      // would claim to be newer than a webhook event Stripe actually
+      // committed later but in the second the request started in (#574).
+      const syncedAt = new Date();
       const updated = await changeSubscriptionPlan(activeSub.externalId, plan);
-      await syncSubscription(updated, new Date());
+      await syncSubscription(updated, syncedAt);
       return NextResponse.json({ updated: true, plan }, { status: 200 });
     }
 

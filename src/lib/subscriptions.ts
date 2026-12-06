@@ -51,24 +51,51 @@ const TERMINAL_SUBSCRIPTION_STATUSES = new Set<string>(['canceled', 'incomplete_
  * (changeSubscriptionPlan's caller) stamps `eventCreatedAt` with
  * `new Date()` (milliseconds), so comparing against `d` itself would weigh
  * a millisecond remainder that was never meaningful and call a same-second
- * event stale. Comparing a stored `lastEventAt` against this ceiling keeps
- * the guard at one-second precision while staying a single parameterized
- * value, so it can ride in the same atomic `updateMany` as the write below
- * (issue #534) instead of needing a computed expression in the query. */
+ * event stale. Used only once a same-second tie has already been resolved
+ * against a live Stripe read (issue #573): the reconciling write trusts
+ * that read, not either payload, so it may apply to any row up to here. */
 function eventCeiling(d: Date): Date {
   return new Date(Math.floor(d.getTime() / 1000) * 1000 + 999);
 }
 
-/** Whether `a` and `b` fall in the same whole second — Stripe's own event
- * timestamps carry only second precision, so two non-terminal events
- * stamped in the same second can't be told apart by timestamp alone
- * (issue #563). */
-function sameSecond(a: Date, b: Date): boolean {
-  return Math.floor(a.getTime() / 1000) === Math.floor(b.getTime() / 1000);
-}
-
 function isUniqueConstraintError(err: unknown): boolean {
   return typeof err === 'object' && err !== null && (err as { code?: unknown }).code === 'P2002';
+}
+
+interface SubscriptionRowData {
+  did: string;
+  plan: Plan;
+  status: string;
+  currentPeriodEnd: Date | null;
+  cancelAtPeriodEnd: boolean;
+  lastEventAt: Date;
+}
+
+/** `create`, or — on losing a unique-constraint race to a row that already
+ * exists — one retry of the same guarded `updateMany`, logging only if that
+ * retry misses too (a row this delivery must not touch: stale or
+ * terminal). Shared by every dead end `syncSubscription`'s guard can reach,
+ * so each only has to decide whether it's reached one, never how to leave
+ * it (issue #573, issue #534). */
+async function createOrRetryGuardedUpdate(
+  guardedWhere: object,
+  data: SubscriptionRowData,
+  provider: string,
+  externalId: string,
+  eventCreatedAt: Date
+): Promise<void> {
+  try {
+    await prisma.subscription.create({ data: { ...data, provider, externalId } });
+  } catch (err) {
+    if (!isUniqueConstraintError(err)) throw err;
+    const retried = await prisma.subscription.updateMany({ where: guardedWhere, data });
+    if (retried.count === 0) {
+      logger.warn('subscriptions.webhook.ignored_stale_or_terminal_event', {
+        stripeSubscriptionId: externalId,
+        eventCreatedAt,
+      });
+    }
+  }
 }
 
 /** How long an "active"/"trialing"/"past_due" row is still trusted past its
@@ -240,11 +267,13 @@ function didFromSubscription(subscription: Stripe.Subscription): string | null {
  * guaranteed, so two non-terminal events landing in the same second as the
  * row's `lastEventAt` can't be told apart by timestamp: whichever is
  * delivered last would otherwise win regardless of which is actually
- * newer. When that happens and the two disagree on plan or status, this
- * re-fetches the subscription from Stripe and writes that live state
- * instead of trusting either payload's arrival order (issue #563). That
- * read is advisory, not the guard: the write below is still the single
- * conditional `updateMany` that decides whether anything actually applies.
+ * newer. The guard below never lets a same-second write through on
+ * timestamp alone, so this never has to trust arrival order: a write that
+ * only the same-second row's own current state could have satisfied always
+ * misses, and only then — after that write has already lost, not before it
+ * — does this re-fetch the subscription from Stripe and write that live
+ * state (issue #573; issue #563 was the same tie, but checked by a read
+ * taken before the write, which a concurrent write could still fall behind).
  *
  * The guard is part of the write itself — a conditional `updateMany` whose
  * `where` re-checks the row's status and `lastEventAt` against the row as
@@ -253,10 +282,12 @@ function didFromSubscription(subscription: Stripe.Subscription): string | null {
  * both pass a staleness check against the same stale snapshot and then
  * both write: D1 still has no transaction, but one `UPDATE ... WHERE ...`
  * is itself a single atomic statement (issue #534). `updateMany` matching
- * no row is ambiguous between "no row yet" and "a row that failed the
- * guard", so a miss always tries `create` next; a `create` that loses a
- * unique-constraint race to a concurrent first delivery means the row now
- * exists, and the guarded update is retried against it.
+ * no row is ambiguous between "no row yet", "a same-second tie" and "a
+ * stale or terminal row", so a miss always tries `create` next; a `create`
+ * that loses a unique-constraint race means a row exists, and a retry of
+ * the same guarded update decides between "no row" (it was just created)
+ * and the other two, which a read now — after the race, not before it —
+ * tells apart.
  */
 export async function syncSubscription(
   subscription: Stripe.Subscription,
@@ -269,85 +300,91 @@ export async function syncSubscription(
     return;
   }
 
-  if (!TERMINAL_SUBSCRIPTION_STATUSES.has(subscription.status)) {
-    const incomingItem = subscription.items.data[0];
-    const incomingPlan = incomingItem?.price?.id ? planForPriceId(incomingItem.price.id, env) : null;
+  let sub = subscription;
+  for (let pass = 0; pass < 2; pass++) {
+    const item = sub.items.data[0];
+    const plan = item?.price?.id ? planForPriceId(item.price.id, env) : null;
+    if (!plan) {
+      logger.warn('subscriptions.webhook.unknown_price', {
+        stripeSubscriptionId: sub.id,
+        priceId: item?.price?.id,
+      });
+      return;
+    }
+
+    // `current_period_end` lives on the subscription item as of this Stripe
+    // API version; a webhook endpoint pinned to an older version sends it on
+    // the subscription itself instead (issue #534).
+    const periodEndSeconds =
+      item?.current_period_end ??
+      (sub as unknown as { current_period_end?: number | null }).current_period_end ??
+      null;
+    const currentPeriodEnd = periodEndSeconds ? new Date(periodEndSeconds * 1000) : null;
+
+    const data = {
+      did,
+      plan,
+      status: sub.status,
+      currentPeriodEnd,
+      cancelAtPeriodEnd: sub.cancel_at_period_end,
+      lastEventAt: eventCreatedAt,
+    };
+
+    // A payload whose own status is terminal always applies, whatever its
+    // timestamp: Stripe never resurrects a subscription once it reports
+    // canceled/incomplete_expired, so there's no legitimate newer event left
+    // for a stale check to protect against (issue #534) — the guard below
+    // drops only the "existing row already terminal" half in that case,
+    // never the timestamp half. A non-terminal payload's first pass matches
+    // only a row from strictly before this event, or at this exact instant
+    // (an identical redelivery); a same-second row at any other instant is
+    // a tie this pass can't resolve on timestamp alone, so it always misses
+    // here rather than risk one payload winning by arrival order (issue
+    // #573). The second pass runs only once that tie has been looked up and
+    // resolved against a live Stripe read, so it may apply to any row up to
+    // the event's own second.
+    const isTerminalPayload = TERMINAL_SUBSCRIPTION_STATUSES.has(sub.status);
+    const guardedWhere = {
+      provider: 'stripe',
+      externalId: sub.id,
+      status: { notIn: [...TERMINAL_SUBSCRIPTION_STATUSES] },
+      ...(isTerminalPayload
+        ? {}
+        : {
+            OR:
+              pass === 0
+                ? [{ lastEventAt: null }, { lastEventAt: { lte: eventCreatedAt } }]
+                : [{ lastEventAt: null }, { lastEventAt: { lte: eventCeiling(eventCreatedAt) } }],
+          }),
+    };
+
+    const applied = await prisma.subscription.updateMany({ where: guardedWhere, data });
+    if (applied.count > 0) break;
+
+    if (pass > 0 || isTerminalPayload) {
+      await createOrRetryGuardedUpdate(guardedWhere, data, 'stripe', sub.id, eventCreatedAt);
+      break;
+    }
+
+    // Non-terminal, first pass: the write missed because a row already
+    // exists at or after this event's own instant, or there's no row at
+    // all. A read now — after our own write has already lost, never before
+    // it — tells those apart without ever deciding the write itself
+    // (issue #573: a read taken first is exactly what let a stale delivery
+    // win by landing its write after a newer one's).
     const existing = await prisma.subscription.findFirst({
-      where: { provider: 'stripe', externalId: subscription.id },
-      select: { plan: true, status: true, lastEventAt: true },
+      where: { provider: 'stripe', externalId: sub.id },
+      select: { status: true },
     });
-    if (
-      existing &&
-      !TERMINAL_SUBSCRIPTION_STATUSES.has(existing.status) &&
-      existing.lastEventAt &&
-      sameSecond(existing.lastEventAt, eventCreatedAt) &&
-      (existing.plan !== incomingPlan || existing.status !== subscription.status)
-    ) {
-      subscription = await getStripeClient(env).subscriptions.retrieve(subscription.id);
+    if (!existing || TERMINAL_SUBSCRIPTION_STATUSES.has(existing.status)) {
+      await createOrRetryGuardedUpdate(guardedWhere, data, 'stripe', sub.id, eventCreatedAt);
+      break;
     }
+    // A same-second tie: trust Stripe's current state, not either payload.
+    sub = await getStripeClient(env).subscriptions.retrieve(sub.id);
   }
 
-  const item = subscription.items.data[0];
-  const plan = item?.price?.id ? planForPriceId(item.price.id, env) : null;
-  if (!plan) {
-    logger.warn('subscriptions.webhook.unknown_price', {
-      stripeSubscriptionId: subscription.id,
-      priceId: item?.price?.id,
-    });
-    return;
-  }
-
-  // `current_period_end` lives on the subscription item as of this Stripe
-  // API version; a webhook endpoint pinned to an older version sends it on
-  // the subscription itself instead (issue #534).
-  const periodEndSeconds =
-    item?.current_period_end ??
-    (subscription as unknown as { current_period_end?: number | null }).current_period_end ??
-    null;
-  const currentPeriodEnd = periodEndSeconds ? new Date(periodEndSeconds * 1000) : null;
-
-  const data = {
-    did,
-    plan,
-    status: subscription.status,
-    currentPeriodEnd,
-    cancelAtPeriodEnd: subscription.cancel_at_period_end,
-    lastEventAt: eventCreatedAt,
-  };
-
-  // A payload whose own status is terminal always applies, whatever its
-  // timestamp: Stripe never resurrects a subscription once it reports
-  // canceled/incomplete_expired, so there's no legitimate newer event left
-  // for a stale check to protect against (issue #534) — the guard below
-  // drops only the "existing row already terminal" half in that case, never
-  // the timestamp half.
-  const isTerminalPayload = TERMINAL_SUBSCRIPTION_STATUSES.has(subscription.status);
-  const guardedWhere = {
-    provider: 'stripe',
-    externalId: subscription.id,
-    status: { notIn: [...TERMINAL_SUBSCRIPTION_STATUSES] },
-    ...(isTerminalPayload
-      ? {}
-      : { OR: [{ lastEventAt: null }, { lastEventAt: { lte: eventCeiling(eventCreatedAt) } }] }),
-  };
-
-  const applied = await prisma.subscription.updateMany({ where: guardedWhere, data });
-  if (applied.count === 0) {
-    try {
-      await prisma.subscription.create({ data: { ...data, provider: 'stripe', externalId: subscription.id } });
-    } catch (err) {
-      if (!isUniqueConstraintError(err)) throw err;
-      const retried = await prisma.subscription.updateMany({ where: guardedWhere, data });
-      if (retried.count === 0) {
-        logger.warn('subscriptions.webhook.ignored_stale_or_terminal_event', {
-          stripeSubscriptionId: subscription.id,
-          eventCreatedAt,
-        });
-      }
-    }
-  }
-
-  const customerId = typeof subscription.customer === 'string' ? subscription.customer : subscription.customer?.id;
+  const customerId = typeof sub.customer === 'string' ? sub.customer : sub.customer?.id;
   if (customerId) await saveStripeCustomerId(did, customerId);
 }
 

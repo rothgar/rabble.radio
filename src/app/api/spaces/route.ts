@@ -59,7 +59,7 @@ import {
 } from '@/lib/host-eligibility';
 import { ensureSystemHostUser, SYSTEM_HOST_DID } from '@/lib/system-host';
 import { jsonError, readJson, requireUser } from '@/lib/api';
-import { decoratePublicSpaces } from '@/lib/space-extras';
+import { decoratePublicSpaces, withPlanBadges } from '@/lib/space-extras';
 import { normalizeTags } from '@/lib/tags';
 import { prisma } from '@/lib/db';
 import { canUsePaidFeatures, PAID_FEATURE_MESSAGES, PLAN_REQUIRED } from '@/lib/paid-features';
@@ -260,7 +260,7 @@ export async function POST(request: NextRequest): Promise<NextResponse> {
         scheduledAt,
       });
       return NextResponse.json(
-        { space: toPublicSpace(space, originFromRequest(request)) },
+        { space: await withPlanBadges(toPublicSpace(space, originFromRequest(request))) },
         { status: 201 }
       );
     } catch (err) {
@@ -498,7 +498,7 @@ export async function POST(request: NextRequest): Promise<NextResponse> {
     });
     return NextResponse.json(
       {
-        space: toPublicSpace(space, origin),
+        space: await withPlanBadges(toPublicSpace(space, origin)),
         startNow: true,
         reopened,
         token: hostToken.token,
@@ -517,7 +517,7 @@ export async function POST(request: NextRequest): Promise<NextResponse> {
 
   // ---- Default / scheduled flow -----------------------------------------
   return NextResponse.json(
-    { space: toPublicSpace(space, origin) },
+    { space: await withPlanBadges(toPublicSpace(space, origin)) },
     { status: 201 }
   );
 }

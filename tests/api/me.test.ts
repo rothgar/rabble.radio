@@ -13,6 +13,7 @@ const m = vi.hoisted(() => ({
   checkHostEligibility: vi.fn(),
   canUsePaidFeatures: vi.fn(),
   weeklyShowUsage: vi.fn(),
+  planBadgeFor: vi.fn(),
   observeUserLocale: vi.fn(),
 }));
 
@@ -30,6 +31,12 @@ vi.mock('@/lib/host-eligibility', () => ({
 }));
 vi.mock('@/lib/paid-features', () => ({ canUsePaidFeatures: m.canUsePaidFeatures }));
 vi.mock('@/lib/weekly-show-limit', () => ({ weeklyShowUsage: m.weeklyShowUsage }));
+// Partial: src/lib/live.ts reads PLAN_LIMITS at module load, so a wholesale
+// mock of this module breaks the import graph.
+vi.mock('@/lib/plans', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('@/lib/plans')>()),
+  planBadgeFor: m.planBadgeFor,
+}));
 vi.mock('@/lib/users', () => ({ observeUserLocale: m.observeUserLocale }));
 
 import type { NextRequest } from 'next/server';
@@ -62,6 +69,7 @@ beforeEach(() => {
   m.canUsePaidFeatures.mockResolvedValue(false);
   m.checkHostEligibility.mockResolvedValue({ eligible: true, followers: 500, follows: 500 });
   m.weeklyShowUsage.mockResolvedValue({ limit: null, used: 0, resetsAt: null });
+  m.planBadgeFor.mockResolvedValue(null);
   m.observeUserLocale.mockResolvedValue(undefined);
   process.env.ADMIN_DIDS = 'did:plc:admin';
 });
@@ -157,6 +165,29 @@ describe('GET /api/me', () => {
       expect.objectContaining({ did: 'did:plc:admin' }),
       { failOpen: true }
     );
+  });
+
+  // Issue #585: the viewer's own ring, for /me and the apps' Me screens.
+  it('carries the viewer\'s own plan badge', async () => {
+    m.planBadgeFor.mockResolvedValue('dj');
+    const res = await GET(req());
+    await expect(res.json()).resolves.toMatchObject({ planBadge: 'dj' });
+  });
+
+  it('carries a null badge for a Pirate, and nothing else about the plan', async () => {
+    const res = await GET(req());
+    const body = (await res.json()) as Record<string, unknown>;
+    expect(body.planBadge).toBeNull();
+    for (const leaked of ['plan', 'planSource', 'giftPlan', 'giftPlanUntil', 'limits', 'subscription']) {
+      expect(body).not.toHaveProperty(leaked);
+    }
+  });
+
+  it('still answers when the badge lookup fails', async () => {
+    m.planBadgeFor.mockRejectedValue(new Error('d1 is down'));
+    const res = await GET(req());
+    expect(res.status).toBe(200);
+    await expect(res.json()).resolves.toMatchObject({ planBadge: null });
   });
 
   it('carries paidFeatures for the mobile create screen', async () => {

@@ -5,6 +5,7 @@ import type { ReactElement } from 'react';
 import { createPortal } from 'react-dom';
 import { MagnifyingGlass, UserPlus } from '@phosphor-icons/react';
 import { useTranslations } from 'next-intl';
+import { PlanRing } from '@/components/ui';
 import type { AudienceMember } from '@/components/AudienceBubbles';
 
 export interface StageInviteEntryProps {
@@ -75,19 +76,25 @@ export function StageInviteEntry({
       className="relative flex min-w-0 flex-col items-center gap-3 rounded-[var(--radius-md)] border border-dashed border-[var(--color-border)] bg-[var(--color-surface-translucent)] p-3 sm:p-4"
       data-testid="stage-invite-entry"
     >
-      <button
-        type="button"
-        onClick={() => {
-          setQuery('');
-          setOpen(true);
-        }}
-        aria-haspopup="dialog"
-        aria-label={t('inviteToStage')}
-        className="flex h-16 w-16 items-center justify-center rounded-full border border-dashed border-[var(--color-border)] bg-[var(--color-surface)] text-[var(--color-text)] focus:outline-none focus-visible:ring-2 focus-visible:ring-[var(--color-accent)] sm:h-20 sm:w-20"
-        data-testid="stage-invite-trigger"
-      >
-        <UserPlus size={24} weight="bold" />
-      </button>
+      {/* The well the speakers beside it reserve (issue #585), holding no
+          ring: the stage grid's tiles are columns, so what lines up is the
+          top of each circle. This tile sat 4px above the speakers before
+          the ring existed; reserving the same space squares it. */}
+      <PlanRing badge={null} reserve={3}>
+        <button
+          type="button"
+          onClick={() => {
+            setQuery('');
+            setOpen(true);
+          }}
+          aria-haspopup="dialog"
+          aria-label={t('inviteToStage')}
+          className="flex h-16 w-16 items-center justify-center rounded-full border border-dashed border-[var(--color-border)] bg-[var(--color-surface)] text-[var(--color-text)] focus:outline-none focus-visible:ring-2 focus-visible:ring-[var(--color-accent)] sm:h-20 sm:w-20"
+          data-testid="stage-invite-trigger"
+        >
+          <UserPlus size={24} weight="bold" />
+        </button>
+      </PlanRing>
       <span className="truncate text-sm font-medium text-[var(--color-text)]">{t('invite')}</span>
       {open
         ? createPortal(

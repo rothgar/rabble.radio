@@ -10,6 +10,8 @@ interface StationCardProps {
 
 const MAX_AVATARS = 3;
 
+/** A 28px overlapping facepile: under MIN_RING_AVATAR_PX, so no plan ring
+ *  (issue #585) — the band would be mush and would break the overlap. */
 function HostAvatar({ host }: { host: PublicHost }): ReactElement {
   return (
     <span

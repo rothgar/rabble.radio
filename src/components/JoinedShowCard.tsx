@@ -5,8 +5,9 @@
 
 import type { ReactElement } from 'react';
 import { useTranslations } from 'next-intl';
-import { Card } from '@/components/ui';
+import { Card, PlanRing } from '@/components/ui';
 import { formatLocalDateTime } from '@/lib/format';
+import type { PlanBadge } from '@/lib/plan-badge';
 
 export interface JoinedShowView {
   sessionId: string;
@@ -18,7 +19,19 @@ export interface JoinedShowView {
     title: string;
     isLive: boolean;
     tags: string[];
-    host: { handle: string; displayName: string | null; avatarUrl: string | null };
+    host: {
+      handle: string;
+      displayName: string | null;
+      avatarUrl: string | null;
+      /**
+       * The host's paid-plan ring (issue #585), or null for Pirate.
+       * Required, like `PublicHost.planBadge` and for the same reason: /me
+       * has two renderers (this page server-side, and the native apps
+       * through GET /api/me/shows) and an optional field lets one of them
+       * quietly stop passing it.
+       */
+      planBadge: PlanBadge | null;
+    };
   };
 }
 
@@ -33,14 +46,16 @@ export function JoinedShowCard({ show }: { show: JoinedShowView }): ReactElement
       className="flex items-center gap-3"
       data-testid={`joined-show-${show.sessionId}`}
     >
-      <span className="flex h-10 w-10 shrink-0 items-center justify-center overflow-hidden rounded-full bg-[var(--color-ink)] text-caption font-semibold text-[var(--color-text-on-ink)]">
-        {show.space.host.avatarUrl ? (
-          // eslint-disable-next-line @next/next/no-img-element
-          <img src={show.space.host.avatarUrl} alt="" className="h-full w-full object-cover" />
-        ) : (
-          show.space.host.handle.slice(0, 2).toUpperCase()
-        )}
-      </span>
+      <PlanRing badge={show.space.host.planBadge} className="shrink-0">
+        <span className="flex h-10 w-10 shrink-0 items-center justify-center overflow-hidden rounded-full bg-[var(--color-ink)] text-caption font-semibold text-[var(--color-text-on-ink)]">
+          {show.space.host.avatarUrl ? (
+            // eslint-disable-next-line @next/next/no-img-element
+            <img src={show.space.host.avatarUrl} alt="" className="h-full w-full object-cover" />
+          ) : (
+            show.space.host.handle.slice(0, 2).toUpperCase()
+          )}
+        </span>
+      </PlanRing>
       <span className="flex min-w-0 flex-1 flex-col gap-0.5">
         <span className="truncate text-body font-semibold text-[var(--color-text)]">{show.space.title}</span>
         <span className="truncate text-caption text-[var(--color-text-secondary)]">

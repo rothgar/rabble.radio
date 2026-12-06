@@ -38,8 +38,8 @@ function show(overrides: Partial<PublicSpace>): PublicSpace {
     scheduledAt: null, expiresAt: null, listenerCount: 0, speakerCount: 0, reactionCount: 0,
     tunedInCount: 0, likeCount: 0, sessionCount: 0, totalListeners: 0, hostedSeconds: 0, lastLiveAt: null,
     tags: ['Music'], createdAt: '', updatedAt: '', shareableUrl: '',
-    host: { did: 'did:h', handle: 'host.test', displayName: 'Host', avatarUrl: null },
-    onStageHosts: [{ did: 'did:h', handle: 'host.test', displayName: 'Host', avatarUrl: null }],
+    host: { did: 'did:h', handle: 'host.test', displayName: 'Host', avatarUrl: null, planBadge: null },
+    onStageHosts: [{ did: 'did:h', handle: 'host.test', displayName: 'Host', avatarUrl: null, planBadge: null }],
     replay: null, reminded: false, isNamedShow: false, podcastFeedEnabled: false, podcastFeedUrl: null, tipsEnabled: false,
     ...overrides,
   };
@@ -121,8 +121,8 @@ describe('HomePage signed in', () => {
   });
 
   it('hides the viewer\'s own show and a blocked host\'s show from Popular, and the blocked host from the strip', async () => {
-    const mine = show({ id: 'mine', title: 'My Replay', totalListeners: 100, host: { did: 'did:v', handle: 'viewer.test', displayName: null, avatarUrl: null } });
-    const blockedShow = show({ id: 'blocked-show', title: 'Blocked Replay', totalListeners: 100, host: { did: 'did:blocked', handle: 'blocked.test', displayName: null, avatarUrl: null } });
+    const mine = show({ id: 'mine', title: 'My Replay', totalListeners: 100, host: { did: 'did:v', handle: 'viewer.test', displayName: null, avatarUrl: null, planBadge: null } });
+    const blockedShow = show({ id: 'blocked-show', title: 'Blocked Replay', totalListeners: 100, host: { did: 'did:blocked', handle: 'blocked.test', displayName: null, avatarUrl: null, planBadge: null } });
     m.getSpacesForUser.mockResolvedValue([mine, blockedShow, SCHEDULED]);
     m.getBlockedDids.mockResolvedValue(new Set(['did:blocked']));
     m.getTopHosts.mockResolvedValue([

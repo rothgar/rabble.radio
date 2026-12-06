@@ -176,7 +176,7 @@ function Harness(): ReactElement {
         leave
       </button>
       <button
-        onClick={() => setHost({ handle: 'claimer.bsky.social', displayName: 'Claimer', avatarUrl: null })}
+        onClick={() => setHost({ handle: 'claimer.bsky.social', displayName: 'Claimer', avatarUrl: null, planBadge: null })}
         data-testid="set-host"
       >
         set host

@@ -51,7 +51,8 @@ import { getIceServers, type IceServer } from '@/lib/turn';
 import { getOpenSession, recordJoin } from '@/lib/metrics';
 import { showLimitsFor } from '@/lib/show-limits';
 import { BACKSTOP_GRACE_SECONDS, listenLimitStatusFor } from '@/lib/listen-limit';
-import type { EffectivePlan } from '@/lib/plans';
+import { badgeForPlan, resolvePlan, subscriptionPlanFor } from '@/lib/plans';
+import type { EffectivePlan, PlanBadge } from '@/lib/plans';
 
 export const dynamic = 'force-dynamic';
 export const runtime = 'nodejs';
@@ -78,6 +79,13 @@ interface JoinResponseBody {
   avatarUrl: string | null;
   /** True when the caller had no session and received a listen-only token. */
   anonymous: boolean;
+  /**
+   * The caller's **own** avatar-ring mark (issue #585), for the local tile.
+   * Null for Pirate and for an anonymous listener. Deliberately not the
+   * host's: the show payload already carries the host as a `PublicHost`,
+   * which is where every other client reads their ring from.
+   */
+  planBadge: PlanBadge | null;
   /** True while the show is on air. Off air, audience tokens cannot subscribe. */
   onAir: boolean;
   /**
@@ -239,12 +247,33 @@ export async function POST(
   // client can render a friendly header label without a follow-up
   // /api/users round-trip. Falls back to empty strings (not the raw DID)
   // if the row is missing for any reason.
-  const profile = anonymous
+  //
+  // The same row also resolves the caller's own avatar ring (issue #585),
+  // for the local tile the room draws from this response rather than from
+  // /api/users. Join is a hot path this repo watches for P95/P99, so the
+  // badge rides on this read plus one concurrent subscription lookup —
+  // `resolvePlan` is exported for exactly this sharing — rather than the
+  // three serial round-trips `planBadgeFor` would cost. Anonymous listeners
+  // have no account and so never a ring; a failed subscription lookup costs
+  // the ring, not the join.
+  const [profile, subscriptionPlan] = anonymous
+    ? [null, null]
+    : await Promise.all([
+        prisma.user.findUnique({
+          where: { did: user.did },
+          select: {
+            displayName: true,
+            avatarUrl: true,
+            handle: true,
+            giftPlan: true,
+            giftPlanUntil: true,
+          },
+        }),
+        subscriptionPlanFor(user.did).catch(() => null),
+      ]);
+  const planBadge = anonymous
     ? null
-    : await prisma.user.findUnique({
-        where: { did: user.did },
-        select: { displayName: true, avatarUrl: true },
-      });
+    : badgeForPlan(resolvePlan(user.did, profile, subscriptionPlan, new Date()).plan);
   // Diagnostic: log the resolved avatarUrl at debug level so we can
   // confirm whether the database has the value before the response
   // leaves the server. Temporary aid; remove once avatar rendering is
@@ -319,6 +348,7 @@ export async function POST(
         displayName: profile?.displayName ?? null,
         anonymous,
         avatarUrl: profile?.avatarUrl ?? null,
+        planBadge,
         onAir: space.isLive,
         endsAt,
         maxShowMinutes: limits.maxShowMinutes,

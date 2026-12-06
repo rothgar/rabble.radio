@@ -27,6 +27,7 @@ import { RoomContext, RoomAudioRenderer } from '@livekit/components-react';
 import { Room, RoomEvent } from 'livekit-client';
 import { useTranslations } from 'next-intl';
 import type { SignalMotion } from '@/components/ui/SignalMark';
+import type { PlanBadge } from '@/lib/plan-badge';
 import { Button } from '@/components/ui';
 import { readMicPreference } from '@/lib/mic-preference';
 
@@ -40,12 +41,15 @@ export interface ActiveRoomSession {
   handle: string;
   displayName: string | null;
   avatarUrl: string | null;
+  /** This person's own paid-plan ring (issue #585), from the join response. */
+  planBadge: PlanBadge | null;
   anonymous: boolean;
   title: string;
   host: {
     handle: string;
     displayName: string | null;
     avatarUrl: string | null;
+    planBadge: PlanBadge | null;
   };
   shareableUrl: string;
   isLive: boolean;
@@ -70,6 +74,7 @@ export interface JoinPayload {
   handle: string;
   displayName?: string | null;
   avatarUrl?: string | null;
+  planBadge?: PlanBadge | null;
   anonymous?: boolean;
   /** Per-join STUN/TURN servers; absent when no relay is configured. */
   iceServers?: RTCIceServer[];
@@ -78,6 +83,7 @@ export interface JoinPayload {
     handle: string;
     displayName?: string | null;
     avatarUrl?: string | null;
+    planBadge?: PlanBadge | null;
   };
   shareableUrl: string;
   isLive: boolean;
@@ -258,12 +264,14 @@ export function ActiveRoomProvider({
       handle: payload.handle,
       displayName: payload.displayName ?? null,
       avatarUrl: payload.avatarUrl ?? null,
+      planBadge: payload.planBadge ?? null,
       anonymous: payload.anonymous === true,
       title: payload.title,
       host: {
         handle: payload.host.handle,
         displayName: payload.host.displayName ?? null,
         avatarUrl: payload.host.avatarUrl ?? null,
+        planBadge: payload.host.planBadge ?? null,
       },
       shareableUrl: payload.shareableUrl,
       isLive: payload.isLive,

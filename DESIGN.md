@@ -441,6 +441,16 @@ raised sheet); translucent colours are composited onto that background first.
 | `error-text` on `error-muted` | 5.93:1 | 5.62:1 |
 | `--color-accent-2-700` link/badge text on `surface`/`surface-raised`/`background`/`accent-muted`/`highlight-muted` | 4.84–5.87:1 | 4.82–9.37:1 |
 
+One non-text boundary carries meaning and so is held to WCAG 2.2 1.4.11's
+3:1 instead: the plan ring. Its defining edge swaps with the appearance —
+the `outline` hairline against the band in light, the band against the page,
+card or raised sheet in dark — so the ratio recorded is whichever edge is
+doing the work, worst case across both tiers and all three backdrops.
+
+| Pairing | Light | Dark |
+|---|---|---|
+| plan ring's defining edge (`outline` on band / band on `background`–`surface`–`surface-raised`) | 4.77–7.65:1 | 4.02–9.44:1 |
+
 ## Typography
 
 Two families, clearly distinct. **Fraunces** at weight 900 with the soft
@@ -657,6 +667,40 @@ help and error text below in `label` using `on-surface-secondary` or
 `error-text`.
 
 ### Chips, badges and labels
+
+#### The plan ring
+
+A paid plan marks a person's avatar with a ring, wherever that avatar
+appears. It is the **only** ring drawn outside an avatar's own; no other may
+be added there, because the avatar's own ring is already spoken for
+(following, you, speaking).
+
+| Tier | Hairline | Band | Web name |
+|---|---|---|---|
+| Pirate (free) | — | — | — |
+| DJ | 1.5px `outline` | 1.5px `highlight` | `.plan-ring[data-plan-badge='dj']` |
+| Producer (and admins) | 1.5px `outline` | 2.5px `secondary` | `.plan-ring[data-plan-badge='producer']` |
+
+The tiers differ by weight as well as colour: DJ is a line at the outline's
+own weight, Producer a band at the `border-2` emphasis weight in the louder
+accent, so neither reading depends on hue. The hairline is on the inside of
+the band, because neither accent clears 3:1 against cream alone — in light
+appearance the teal outline is what defines the ring, and in dark it flips to
+cream while the bands read straight off the page. Which of the two edges
+carries the boundary therefore swaps with the appearance, and both are in
+the Contrast table above.
+
+The ring is drawn outside whatever ring the avatar already wears, so it is
+given that ring's width and starts past it — never a gap of page showing
+between the two. Every avatar of a person reserves the ring's space whether
+they pay or not, as deep as the deepest state ring that surface *can* draw
+plus the widest band — reserved against that, never against the ring being
+drawn right now, or a surface whose state is live (a speaker starting to
+talk) would resize its own tile — so a row never changes height with the
+people in it; every tile in one of those lists
+that is not a person — the share, music and invite tiles — reserves the same
+space, or it falls off the line the list is aligned on. Nothing here animates: a plan is not a state.
+Avatars under 32px — the overlapping facepiles — carry no ring.
 
 `chip` is a `surface-raised` pill in `label` for tags, counts and filters,
 44px tall when tappable. `alert-success`, `alert-warning` and `alert-error`

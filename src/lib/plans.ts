@@ -13,8 +13,16 @@
 // should hard-code one.
 
 import { prisma } from '@/lib/db';
+import { chunk } from '@/lib/bind-limit';
 import { didAllowlist, isAllowlisted } from '@/lib/did-allowlist';
 import { activePlanWhere } from '@/lib/subscriptions';
+import type { PlanBadge } from '@/lib/plan-badge';
+
+// The type only. The guards stay in @/lib/plan-badge and are imported from
+// there: re-exporting them here would hand a client component a path to the
+// badge helpers through the module that pulls in Prisma, which is the one
+// thing splitting plan-badge.ts out was for.
+export type { PlanBadge };
 
 /** A plan a host or listener can be gifted or subscribe to. */
 export type Plan = 'free' | 'plus' | 'pro';
@@ -206,4 +214,89 @@ export async function planFor(hostDid: string, now: Date = new Date()): Promise<
 export async function limitsFor(hostDid: string, now: Date = new Date()): Promise<PlanLimits & ResolvedPlan> {
   const resolved = await planFor(hostDid, now);
   return { ...PLAN_LIMITS[resolved.plan], ...resolved };
+}
+
+// ---------- Plan badge (issue #585) ----------
+//
+// The badge type and its guard live in src/lib/plan-badge.ts so the browser
+// can import them without this module's Prisma client. Resolving one from a
+// plan is here, beside the plan it derives from. The badge reverses #565's
+// withholding of `hostPlan` on purpose: the owner's decision on #564 and
+// #585 is that a person's paid tier is fine to see, and should be visible
+// as a small reward.
+
+/**
+ * The badge a resolved plan earns, or null for Pirate.
+ *
+ * A platform admin reads as Producer (owner's decision, issue #585). That
+ * rewards the top tier without re-opening the other half of #529: because
+ * admin and Pro are indistinguishable here, no avatar tells a stranger who
+ * is on the `ADMIN_DIDS` allowlist. Moderators get nothing of their own —
+ * `isModerator` never enters this — unless they separately hold a paid or
+ * gifted plan.
+ */
+export function badgeForPlan(plan: EffectivePlan): PlanBadge | null {
+  if (plan === 'plus') return 'dj';
+  if (plan === 'pro' || plan === 'admin') return 'producer';
+  return null;
+}
+
+/**
+ * Badges for many dids at once: two chunked queries whatever the list
+ * length, never `planFor` in a loop. `GET /api/users` resolves up to 100
+ * identities a call and the live room calls it on every roster change, so
+ * a per-did resolution here would be a query storm during a busy show.
+ *
+ * Dids with no badge are absent from the map rather than mapped to null,
+ * which keeps it small — most people are on Pirate. A did with no `User`
+ * row (an `anon:` listener, or someone who has never signed in) resolves to
+ * no badge, as does one whose gift expired or whose subscription lapsed:
+ * nothing here is stored, so a border is lost the moment the plan behind it
+ * is.
+ */
+export async function planBadgesFor(
+  dids: string[],
+  now: Date = new Date(),
+  env: Record<string, string | undefined> = process.env
+): Promise<Map<string, PlanBadge>> {
+  const badges = new Map<string, PlanBadge>();
+  const unique = Array.from(new Set(dids.filter((d) => typeof d === 'string' && d.length > 0)));
+  if (unique.length === 0) return badges;
+
+  const users = new Map<string, PlanUserFields>();
+  const subscriptions = new Map<string, Plan>();
+  for (const batch of chunk(unique)) {
+    const [userRows, subscriptionRows] = await Promise.all([
+      prisma.user.findMany({
+        where: { did: { in: batch } },
+        select: { did: true, handle: true, giftPlan: true, giftPlanUntil: true },
+      }),
+      prisma.subscription.findMany({
+        where: { did: { in: batch }, ...activePlanWhere(now) },
+        select: { did: true, plan: true },
+      }),
+    ]);
+    for (const row of userRows) {
+      users.set(row.did, { handle: row.handle, giftPlan: row.giftPlan, giftPlanUntil: row.giftPlanUntil });
+    }
+    // Highest plan wins across providers, the same rule subscriptionPlanFor
+    // applies for one did: two places bought from, one lapsing, no downgrade.
+    for (const row of subscriptionRows) {
+      if (!isPlan(row.plan)) continue;
+      const current = subscriptions.get(row.did);
+      if (!current || PLAN_RANK[row.plan] > PLAN_RANK[current]) subscriptions.set(row.did, row.plan);
+    }
+  }
+
+  for (const did of unique) {
+    const { plan } = resolvePlan(did, users.get(did) ?? null, subscriptions.get(did) ?? null, now, env);
+    const badge = badgeForPlan(plan);
+    if (badge) badges.set(did, badge);
+  }
+  return badges;
+}
+
+/** One did's badge. Prefer {@link planBadgesFor} for anything plural. */
+export async function planBadgeFor(did: string, now: Date = new Date()): Promise<PlanBadge | null> {
+  return badgeForPlan((await planFor(did, now)).plan);
 }

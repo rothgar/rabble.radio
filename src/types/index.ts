@@ -1,6 +1,10 @@
 // Shared type definitions for Bluesky Spaces MVP
 export {};
 
+import type { PlanBadge } from '@/lib/plan-badge';
+
+export type { PlanBadge };
+
 export interface HealthStatus {
   status: 'ok' | 'degraded' | 'down';
   timestamp: string;
@@ -63,6 +67,9 @@ export interface MeResponse extends PublicUser {
   /** Mobile has no server-rendered equivalent of /stations/new, so it reads
    *  the host's weekly show allowance here instead (issue #517). */
   weeklyShowUsage: WeeklyShowUsageInfo;
+  /** This person's own avatar-ring mark (issue #585); see
+   *  {@link PublicHost.planBadge}. Null for Pirate. */
+  planBadge: PlanBadge | null;
 }
 
 export interface PublicHost {
@@ -70,6 +77,18 @@ export interface PublicHost {
   handle: string;
   displayName: string | null;
   avatarUrl: string | null;
+  /**
+   * The paid-plan mark on this person's avatar ring (issue #585), or null
+   * for Pirate and for anyone with no account. Display-only: it carries no
+   * tier id, limits, gift or subscription detail, and an admin reads as
+   * `producer` so no ring exposes the admin allowlist.
+   *
+   * Required on purpose, unlike `isSupporter` below. An optional field
+   * drifts — `isSupporter` is hard-coded false for on-stage speakers in
+   * `decoratePublicSpaces` — and a ring that comes and goes between the
+   * home page and the room would read as a bug.
+   */
+  planBadge: PlanBadge | null;
   /** True once this host has received at least one verified Stripe tip. */
   isSupporter?: boolean;
   /** True for the reserved system account that owns an unclaimed hostless

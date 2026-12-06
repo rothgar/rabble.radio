@@ -13,6 +13,8 @@ import type { PublicSpace } from '@/types';
 import { formatLocalDateTime } from '@/lib/format';
 import { TagChip } from '@/components/TagChip';
 import { SupporterBadge } from '@/components/SupporterBadge';
+import { MIN_RING_AVATAR_PX, PlanRing } from '@/components/ui';
+import type { PlanBadge } from '@/lib/plan-badge';
 
 export interface ShowListCardProps {
   space: PublicSpace;
@@ -23,8 +25,18 @@ function initials(name: string): string {
   return (name || '?').trim().replace(/^@/, '').slice(0, 2).toUpperCase();
 }
 
-function Avatar({ name, url, size = 40 }: { name: string; url: string | null; size?: number }): ReactElement {
-  return (
+function Avatar({
+  name,
+  url,
+  planBadge,
+  size = 40,
+}: {
+  name: string;
+  url: string | null;
+  planBadge: PlanBadge | null;
+  size?: number;
+}): ReactElement {
+  const circle = (
     <span
       className="inline-flex shrink-0 items-center justify-center overflow-hidden rounded-full bg-[var(--color-highlight-muted)] text-xs font-semibold text-[var(--color-text)] ring-1 ring-[var(--color-border-strong)]"
       style={{ width: size, height: size }}
@@ -36,6 +48,14 @@ function Avatar({ name, url, size = 40 }: { name: string; url: string | null; si
         initials(name)
       )}
     </span>
+  );
+  // Below MIN_RING_AVATAR_PX the band is mush and the ring well would break
+  // the overlapping facepile's spacing, so small avatars skip both.
+  if (size < MIN_RING_AVATAR_PX) return circle;
+  return (
+    <PlanRing badge={planBadge} inset={1} className="shrink-0">
+      {circle}
+    </PlanRing>
   );
 }
 
@@ -88,7 +108,7 @@ export function ShowListCard({ space, rank }: ShowListCardProps): ReactElement {
           {rank}
         </span>
       ) : null}
-      <Avatar name={hostName} url={space.host.avatarUrl} />
+      <Avatar name={hostName} url={space.host.avatarUrl} planBadge={space.host.planBadge} />
       <div className="min-w-0 flex-1">
         <div className="flex flex-wrap items-center gap-2">
           <Link
@@ -145,7 +165,13 @@ export function ShowListCard({ space, rank }: ShowListCardProps): ReactElement {
           <p className="mt-1 flex items-center gap-1 text-caption text-[var(--color-accent-2-700)]" data-testid="show-list-in-room">
             <span className="flex -space-x-1">
               {inRoom.slice(0, 3).map((p) => (
-                <Avatar key={p.did} name={p.displayName ?? p.handle} url={p.avatarUrl} size={18} />
+                <Avatar
+                  key={p.did}
+                  name={p.displayName ?? p.handle}
+                  url={p.avatarUrl}
+                  planBadge={null}
+                  size={18}
+                />
               ))}
             </span>
             <span className="truncate">

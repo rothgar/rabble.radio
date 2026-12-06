@@ -26,7 +26,7 @@ import {
 } from '@/lib/spaces';
 import { getCurrentUser } from '@/lib/session';
 import { jsonError, readJson, requireUser } from '@/lib/api';
-import { decoratePublicSpaces } from '@/lib/space-extras';
+import { decoratePublicSpaces, withPlanBadges } from '@/lib/space-extras';
 import {
   CALENDAR_EVENT_STATUS,
   deleteLiveStatus,
@@ -382,7 +382,10 @@ export async function PATCH(
       musicOnStage: updated.musicOnStage ?? true,
     });
 
-    return NextResponse.json({ space: toPublicSpace(updated, origin) }, { status: 200 });
+    return NextResponse.json(
+      { space: await withPlanBadges(toPublicSpace(updated, origin)) },
+      { status: 200 }
+    );
   } catch (err) {
     logger.error('space.patch.failed', { err, spaceId: resolved.space.id });
     return jsonError(500, 'update_failed', 'Failed to update show.');

@@ -11,8 +11,8 @@ function show(overrides: Partial<PublicSpace>): PublicSpace {
     scheduledAt: null, expiresAt: null, listenerCount: 3, speakerCount: 1, reactionCount: 0,
     tunedInCount: 3, likeCount: 0, sessionCount: 0, totalListeners: 0, hostedSeconds: 0, lastLiveAt: null,
     tags: ['Music'], createdAt: '', updatedAt: '', shareableUrl: '',
-    host: { did: 'did:h', handle: 'host.test', displayName: 'Host', avatarUrl: null },
-    onStageHosts: [{ did: 'did:h', handle: 'host.test', displayName: 'Host', avatarUrl: null }],
+    host: { did: 'did:h', handle: 'host.test', displayName: 'Host', avatarUrl: null, planBadge: null },
+    onStageHosts: [{ did: 'did:h', handle: 'host.test', displayName: 'Host', avatarUrl: null, planBadge: null }],
     replay: null, reminded: false, isNamedShow: true, podcastFeedEnabled: false, podcastFeedUrl: null, tipsEnabled: false,
     ...overrides,
   };

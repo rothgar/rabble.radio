@@ -146,7 +146,7 @@ describe('generateMetadata for /show/[id]', () => {
               did: 'did:plc:host',
               handle: 'alice.bsky.social',
               displayName: null,
-              avatarUrl: null,
+              avatarUrl: null, planBadge: null,
             },
           }),
         }),

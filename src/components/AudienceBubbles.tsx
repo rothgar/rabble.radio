@@ -5,6 +5,8 @@ import type { ReactElement, RefObject } from 'react';
 import { useTranslations } from 'next-intl';
 import { MusicNotes } from '@phosphor-icons/react';
 import { ShareEntry } from '@/components/ShareEntry';
+import { PlanRing } from '@/components/ui';
+import type { PlanBadge } from '@/lib/plan-badge';
 
 export interface AudienceMember {
   identity: string;
@@ -13,6 +15,8 @@ export interface AudienceMember {
   avatarUrl?: string | null;
   /** Listener has their hand up (LiveKit participant attribute `hand`). */
   handRaised?: boolean;
+  /** Paid-plan ring (issue #585), or null for Pirate and anonymous. */
+  planBadge?: PlanBadge | null;
 }
 
 export interface AudienceBubblesProps {
@@ -21,6 +25,7 @@ export interface AudienceBubblesProps {
   localName: string;
   localHandle?: string;
   localAvatarUrl?: string | null;
+  localPlanBadge?: PlanBadge | null;
   localAvatarRef?: RefObject<HTMLDivElement | null>;
   spaceId: string;
   shareableUrl: string;
@@ -46,6 +51,7 @@ function Bubble({
   label,
   icon,
   handRaised,
+  planBadge = null,
 }: {
   name: string;
   handle?: string;
@@ -57,45 +63,48 @@ function Bubble({
   label?: string;
   icon?: ReactElement;
   handRaised?: boolean;
+  planBadge?: PlanBadge | null;
 }): ReactElement {
   const t = useTranslations('AudienceBubbles');
   const [broken, setBroken] = useState(false);
   const inner = (
     <div className="relative">
-    <div
-      ref={avatarRef}
-      className={
-        'relative flex h-[52px] w-[52px] items-center justify-center overflow-hidden rounded-full ' +
-        (highlight
-          ? 'bg-[var(--color-ink)] ring-2 ring-[var(--color-accent)]'
-          : 'bg-[var(--color-ink)] ring-1 ring-[var(--color-border)]')
-      }
-      data-testid={`${testId}-avatar-${identity}`}
-      data-local-avatar={highlight ? 'true' : undefined}
-    >
-      {icon ?? (avatarUrl && !broken ? (
-        // eslint-disable-next-line @next/next/no-img-element
-        <img
-          src={avatarUrl}
-          alt=""
-          className="h-full w-full object-cover"
-          onError={() => setBroken(true)}
-        />
-      ) : (
-        <span className="text-xs font-medium text-[var(--color-text-on-ink)]">
-          {label ?? initialsFor(name)}
+      <PlanRing badge={planBadge} inset={highlight ? 2 : 1} reserve={2}>
+        <div
+          ref={avatarRef}
+          className={
+            'relative flex h-[52px] w-[52px] items-center justify-center overflow-hidden rounded-full ' +
+            (highlight
+              ? 'bg-[var(--color-ink)] ring-2 ring-[var(--color-accent)]'
+              : 'bg-[var(--color-ink)] ring-1 ring-[var(--color-border)]')
+          }
+          data-testid={`${testId}-avatar-${identity}`}
+          data-local-avatar={highlight ? 'true' : undefined}
+        >
+          {icon ?? (avatarUrl && !broken ? (
+            // eslint-disable-next-line @next/next/no-img-element
+            <img
+              src={avatarUrl}
+              alt=""
+              className="h-full w-full object-cover"
+              onError={() => setBroken(true)}
+            />
+          ) : (
+            <span className="text-xs font-medium text-[var(--color-text-on-ink)]">
+              {label ?? initialsFor(name)}
+            </span>
+          ))}
+        </div>
+      </PlanRing>
+      {handRaised ? (
+        <span
+          className="absolute right-0 top-0 inline-flex h-5 w-5 items-center justify-center rounded-full border border-[var(--color-border)] bg-[var(--color-highlight)] text-[11px] leading-none"
+          aria-label={t('handRaised')}
+          data-testid={`${testId}-hand-${identity}`}
+        >
+          ✋
         </span>
-      ))}
-    </div>
-    {handRaised ? (
-      <span
-        className="absolute -right-1 -top-1 inline-flex h-5 w-5 items-center justify-center rounded-full border border-[var(--color-border)] bg-[var(--color-highlight)] text-[11px] leading-none"
-        aria-label={t('handRaised')}
-        data-testid={`${testId}-hand-${identity}`}
-      >
-        ✋
-      </span>
-    ) : null}
+      ) : null}
     </div>
   );
   return (
@@ -128,6 +137,7 @@ export function AudienceBubbles({
   localName,
   localHandle,
   localAvatarUrl,
+  localPlanBadge = null,
   localAvatarRef,
   spaceId,
   shareableUrl,
@@ -147,6 +157,7 @@ export function AudienceBubbles({
         name={localName}
         handle={localHandle}
         avatarUrl={localAvatarUrl ?? null}
+        planBadge={localPlanBadge}
         testId="audience-bubble"
         avatarRef={localAvatarRef}
         highlight
@@ -160,6 +171,7 @@ export function AudienceBubbles({
           handle={member.handle}
           avatarUrl={member.avatarUrl ?? null}
           handRaised={member.handRaised}
+          planBadge={member.planBadge ?? null}
           testId="audience-bubble"
         />
       ))}

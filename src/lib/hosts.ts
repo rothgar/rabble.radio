@@ -8,6 +8,7 @@ import { prisma } from '@/lib/db';
 import { SPACE_STATUS, spaceInclude, withTags, type SpaceWithHost } from '@/lib/spaces';
 import { isSystemHost } from '@/lib/system-host';
 import { SPACE_AUDIENCE } from '@/lib/audience';
+import { planBadgesFor, type PlanBadge } from '@/lib/plans';
 
 export interface TopHost {
   /** Host profile (public fields only). */
@@ -18,6 +19,8 @@ export interface TopHost {
     avatarUrl: string | null;
     /** True once this host has received at least one verified Stripe tip. */
     isSupporter: boolean;
+    /** The avatar-ring mark for a paid plan (issue #585), or null. */
+    planBadge: PlanBadge | null;
   };
   /** Sum of listener + speaker + reaction counts across the host's visible spaces. */
   popularity: number;
@@ -64,6 +67,7 @@ export async function getTopHosts(
           displayName: s.host.displayName,
           avatarUrl: s.host.avatarUrl,
           isSupporter: Boolean(s.host.firstTipAt),
+          planBadge: null,
         },
         popularity: 0,
         upcoming: [],
@@ -94,5 +98,12 @@ export async function getTopHosts(
     return b.popularity - a.popularity;
   });
 
-  return hosts.slice(0, limit);
+  // Only the page's worth: two queries for at most `limit` hosts, after the
+  // ranking has already thrown the rest away (issue #585).
+  const ranked = hosts.slice(0, limit);
+  const badges = await planBadgesFor(ranked.map((h) => h.host.did)).catch(
+    () => new Map<string, PlanBadge>()
+  );
+  for (const h of ranked) h.host.planBadge = badges.get(h.host.did) ?? null;
+  return ranked;
 }

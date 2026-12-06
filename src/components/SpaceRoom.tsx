@@ -43,6 +43,7 @@ import { SpeakerCard } from '@/components/SpeakerCard';
 import { AudienceBubbles, type AudienceMember } from '@/components/AudienceBubbles';
 import { AudienceRows } from '@/components/AudienceRows';
 import { ShareEntry } from '@/components/ShareEntry';
+import { PlanRing } from '@/components/ui';
 import { StageInviteEntry } from '@/components/StageInviteEntry';
 import { RoomSidebar, type PublicRecording } from '@/components/RoomSidebar';
 import { BottomControlBar } from '@/components/BottomControlBar';
@@ -56,6 +57,7 @@ import { ShowEndedFollowPopup } from '@/components/ShowEndedFollowPopup';
 import { StageInvitePrompt } from '@/components/StageInvitePrompt';
 import type { ShowDetails } from '@/components/ShowDetailsForm';
 import { isAnonymousIdentity } from '@/lib/anonymous';
+import { asPlanBadge, type PlanBadge } from '@/lib/plan-badge';
 import type { PublicHost, ShowInviteEntry } from '@/types';
 
 export type { SpaceRole };
@@ -67,6 +69,9 @@ export interface SpaceRoomProps {
   displayName?: string;
   handle?: string;
   avatarUrl?: string | null;
+  /** The local user's own paid-plan ring (issue #585), from the join
+   *  response. Null for Pirate and for an anonymous listener. */
+  planBadge?: PlanBadge | null;
   isHost?: boolean;
   /**
    * True when the local user joined without an account. Anonymous listeners
@@ -195,6 +200,8 @@ export interface AudioParticipantTileData {
   handle?: string;
   avatarUrl?: string | null;
   displayName?: string | null;
+  /** Paid-plan ring (issue #585), from GET /api/users. */
+  planBadge?: PlanBadge | null;
 }
 
 export type ResolvedProfileMap = Record<string, AudioParticipantTileData>;
@@ -227,6 +234,7 @@ function useResolvedProfiles(identities: string[]): ResolvedProfileMap {
             handle?: string;
             avatarUrl?: string | null;
             displayName?: string | null;
+            planBadge?: unknown;
           }>;
         };
         if (cancelled || !body.users) return;
@@ -238,6 +246,7 @@ function useResolvedProfiles(identities: string[]): ResolvedProfileMap {
               handle: u.handle ?? u.did,
               avatarUrl: u.avatarUrl ?? null,
               displayName: u.displayName ?? null,
+              planBadge: asPlanBadge(u.planBadge),
             };
           }
           return next;
@@ -520,6 +529,9 @@ function RoomSync({
           handle: parsed.host.handle,
           displayName: parsed.host.displayName ?? null,
           avatarUrl: parsed.host.avatarUrl ?? null,
+          // Narrowed like every other field off this message (issue #585):
+          // an unknown tier draws no ring rather than an unstyled one.
+          planBadge: asPlanBadge(parsed.host.planBadge),
           isSupporter: parsed.host.isSupporter,
           isSystem: parsed.host.isSystem,
         });
@@ -1004,6 +1016,16 @@ function Inner({
     [identity, mergedProfiles, resolveIdentity]
   );
 
+  const planBadgeOf = useCallback(
+    (p: Participant): PlanBadge | null => {
+      const id = resolveIdentity(p);
+      return mergedProfiles[id]?.planBadge ?? null;
+    },
+    // `identity` is already closed over by resolveIdentity; its neighbours
+    // above still list it and still warn for it.
+    [mergedProfiles, resolveIdentity]
+  );
+
   const isLocalParticipant = useCallback(
     (p: Participant): boolean => resolveIdentity(p) === localIdentityKey,
     [localIdentityKey, resolveIdentity]
@@ -1025,24 +1047,30 @@ function Inner({
 
   const navAvatar = (
     <div className="flex items-center gap-2" data-testid="nav-avatar">
-      <div
-        ref={localAvatarRef}
-        className="flex h-9 w-9 items-center justify-center overflow-hidden rounded-full bg-[var(--color-ink)] ring-1 ring-[var(--color-border)]"
-        data-testid="nav-avatar-tile"
-      >
-        {localAvatar ? (
-          // eslint-disable-next-line @next/next/no-img-element
-          <img
-            src={localAvatar}
-            alt=""
-            className="h-full w-full object-cover"
-          />
-        ) : (
-          <span className="text-[10px] font-semibold text-[var(--color-text-on-ink)]">
-            {t('youAvatar')}
-          </span>
-        )}
-      </div>
+      {/* The viewer's own ring follows them into the room (issue #585). This
+          is the same person as the header avatar outside it, so the ring
+          can't stop at the door; an anonymous listener has no account and
+          so resolves to no badge. */}
+      <PlanRing badge={localResolved?.planBadge ?? null} inset={1}>
+        <div
+          ref={localAvatarRef}
+          className="flex h-9 w-9 items-center justify-center overflow-hidden rounded-full bg-[var(--color-ink)] ring-1 ring-[var(--color-border)]"
+          data-testid="nav-avatar-tile"
+        >
+          {localAvatar ? (
+            // eslint-disable-next-line @next/next/no-img-element
+            <img
+              src={localAvatar}
+              alt=""
+              className="h-full w-full object-cover"
+            />
+          ) : (
+            <span className="text-[10px] font-semibold text-[var(--color-text-on-ink)]">
+              {t('youAvatar')}
+            </span>
+          )}
+        </div>
+      </PlanRing>
       <span className="hidden text-sm text-[var(--color-text-tertiary)] sm:inline">
         {localName}
       </span>
@@ -1057,6 +1085,7 @@ function Inner({
     handle: handleFor(p),
     avatarUrl: avatarFor(p) ?? null,
     handRaised: handFor(p),
+    planBadge: planBadgeOf(p),
   }));
 
   // The studio: the stage section's own container, whose outline carries
@@ -1114,6 +1143,7 @@ function Inner({
                 name={displayFor(p)}
                 handle={handleFor(p)}
                 avatarUrl={avatarFor(p)}
+                planBadge={planBadgeOf(p)}
                 isHost={isHost && isLocal}
                 isHostCard={isHost && !isLocal}
                 isLocal={isLocal}
@@ -1213,6 +1243,7 @@ function Inner({
         localName={localName}
         localHandle={localHandle}
         localAvatarUrl={localAvatar ?? null}
+        localPlanBadge={localResolved?.planBadge ?? null}
         localAvatarRef={localAvatarRef}
         spaceId={spaceId}
         shareableUrl={shareableUrl}
@@ -1387,6 +1418,7 @@ export function SpaceRoom({
   displayName,
   handle,
   avatarUrl,
+  planBadge = null,
   onLeave,
   stageSlot,
   isHost = false,
@@ -1529,15 +1561,16 @@ export function SpaceRoom({
   // Pre-seed the profile map with the locally-known handle so the host
   // header can render a friendly label immediately.
   const seededProfiles = useMemo<ResolvedProfileMap>(() => {
-    if (!handle && !avatarUrl && !displayName) return {};
+    if (!handle && !avatarUrl && !displayName && !planBadge) return {};
     return {
       [identity]: {
         handle: handle ?? undefined,
         avatarUrl: avatarUrl ?? null,
         displayName: displayName ?? null,
+        planBadge: planBadge ?? null,
       },
     };
-  }, [avatarUrl, displayName, handle, identity]);
+  }, [avatarUrl, displayName, handle, identity, planBadge]);
 
   // Everyone currently in the room, not just the viewer: the speaker grid
   // and audience list render every participant's avatar, not only our own.
@@ -1560,6 +1593,7 @@ export function SpaceRoom({
           (current.avatarUrl && current.avatarUrl.length > 0
             ? current.avatarUrl
             : null) ?? seeded.avatarUrl ?? null,
+        planBadge: current.planBadge ?? seeded.planBadge ?? null,
       };
     }
     return next;

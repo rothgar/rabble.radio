@@ -414,9 +414,17 @@ describe('POST /api/spaces/[id]/join', () => {
       name: 'alice.bsky.social',
       canSubscribe: true,
     });
+    // One row, two jobs: the header label and the caller's plan ring, so
+    // the join path doesn't read the same user twice (issue #585).
     expect(prisma.user.findUnique).toHaveBeenCalledWith({
       where: { did: 'did:plc:host123' },
-      select: { displayName: true, avatarUrl: true },
+      select: {
+        displayName: true,
+        avatarUrl: true,
+        handle: true,
+        giftPlan: true,
+        giftPlanUntil: true,
+      },
     });
   });
 
@@ -460,6 +468,139 @@ describe('POST /api/spaces/[id]/join', () => {
     const body = await res.json();
     expect(body.hostPlan).toBeUndefined();
     expect(body.maxStageSize).toBeUndefined();
+  });
+
+  // Issue #585: the caller's own ring, for the local tile the room draws
+  // from this response rather than from /api/users.
+  describe('planBadge', () => {
+    it("carries the caller's own badge", async () => {
+      mockGetCurrentUser.mockResolvedValueOnce({
+        did: 'did:plc:listener',
+        handle: 'bob.bsky.social',
+      });
+      mockGetSpaceById.mockResolvedValueOnce(makeSpace());
+      // Keyed by did, not by call order: the route reads the host's row for
+      // the show's limits before it reads the caller's own.
+      prisma.user.findUnique.mockImplementation(
+        async ({ where }: { where: { did: string } }) =>
+          where.did === 'did:plc:listener'
+            ? { handle: 'bob.bsky.social', displayName: 'Bob', avatarUrl: null, giftPlan: 'pro', giftPlanUntil: null }
+            : null
+      );
+
+      const { POST } = await import('@/app/api/spaces/[id]/join/route');
+      const req = jsonRequest('POST', 'http://localhost/api/spaces/sp1/join');
+      const res = await POST(req, { params: Promise.resolve({ id: 'sp1' }) });
+      expect((await res.json()).planBadge).toBe('producer');
+    });
+
+    // Issue #585, and the half of #529 the ring must not reopen: this route
+    // is a third place the badge is resolved, beside `planBadgeFor` and
+    // `planBadgesFor`. If it ever disagrees with them a subscriber is ringed
+    // on one surface and bare on another — a display bug for a subscriber,
+    // but for an admin holding no paid plan it is the cross-surface
+    // difference that identifies them. These two pin this surface's own
+    // answer, the same pair tests/lib/plans.test.ts pins for the helper.
+    it('reads an active subscription the caller has no gift for', async () => {
+      mockGetCurrentUser.mockResolvedValueOnce({
+        did: 'did:plc:listener',
+        handle: 'bob.bsky.social',
+      });
+      mockGetSpaceById.mockResolvedValueOnce(makeSpace());
+      prisma.user.findUnique.mockImplementation(
+        async ({ where }: { where: { did: string } }) =>
+          where.did === 'did:plc:listener'
+            ? { handle: 'bob.bsky.social', displayName: 'Bob', avatarUrl: null, giftPlan: null, giftPlanUntil: null }
+            : null
+      );
+      prisma.subscription.findMany.mockResolvedValue([{ plan: 'plus' }]);
+
+      const { POST } = await import('@/app/api/spaces/[id]/join/route');
+      const req = jsonRequest('POST', 'http://localhost/api/spaces/sp1/join');
+      const res = await POST(req, { params: Promise.resolve({ id: 'sp1' }) });
+      expect((await res.json()).planBadge).toBe('dj');
+    });
+
+    it('rings a platform admin exactly as it rings a Pro subscriber', async () => {
+      // Identical output, so no avatar anywhere reveals who is on the
+      // ADMIN_DIDS allowlist — and identical to what the other two
+      // resolvers answer for the same person.
+      const previous = process.env.ADMIN_DIDS;
+      process.env.ADMIN_DIDS = 'did:plc:listener';
+      try {
+        mockGetCurrentUser.mockResolvedValueOnce({
+          did: 'did:plc:listener',
+          handle: 'bob.bsky.social',
+        });
+        mockGetSpaceById.mockResolvedValueOnce(makeSpace());
+        prisma.user.findUnique.mockImplementation(
+          async ({ where }: { where: { did: string } }) =>
+            where.did === 'did:plc:listener'
+              ? { handle: 'bob.bsky.social', displayName: 'Bob', avatarUrl: null, giftPlan: null, giftPlanUntil: null }
+              : null
+        );
+        // No gift, no subscription: the ring can only come from the tier.
+        prisma.subscription.findMany.mockResolvedValue([]);
+
+        const { POST } = await import('@/app/api/spaces/[id]/join/route');
+        const req = jsonRequest('POST', 'http://localhost/api/spaces/sp1/join');
+        const res = await POST(req, { params: Promise.resolve({ id: 'sp1' }) });
+        expect((await res.json()).planBadge).toBe('producer');
+      } finally {
+        if (previous === undefined) delete process.env.ADMIN_DIDS;
+        else process.env.ADMIN_DIDS = previous;
+      }
+    });
+
+    it('is null for a Pirate caller', async () => {
+      mockGetCurrentUser.mockResolvedValueOnce({
+        did: 'did:plc:listener',
+        handle: 'bob.bsky.social',
+      });
+      mockGetSpaceById.mockResolvedValueOnce(makeSpace());
+
+      const { POST } = await import('@/app/api/spaces/[id]/join/route');
+      const req = jsonRequest('POST', 'http://localhost/api/spaces/sp1/join');
+      const res = await POST(req, { params: Promise.resolve({ id: 'sp1' }) });
+      expect((await res.json()).planBadge).toBeNull();
+    });
+
+    it('is null for an anonymous listener, who has no account to read', async () => {
+      mockGetCurrentUser.mockResolvedValueOnce(null);
+      mockGetSpaceById.mockResolvedValueOnce(makeSpace());
+
+      const { POST } = await import('@/app/api/spaces/[id]/join/route');
+      const req = jsonRequest('POST', 'http://localhost/api/spaces/sp1/join');
+      const res = await POST(req, { params: Promise.resolve({ id: 'sp1' }) });
+      const body = await res.json();
+      expect(body.anonymous).toBe(true);
+      expect(body.planBadge).toBeNull();
+    });
+
+    it("is the caller's own, never the host's", async () => {
+      // A Pirate listener in a Producer's show still gets null: the host's
+      // ring travels on the show payload's PublicHost, not here.
+      mockGetCurrentUser.mockResolvedValueOnce({
+        did: 'did:plc:listener',
+        handle: 'bob.bsky.social',
+      });
+      mockGetSpaceById.mockResolvedValueOnce(makeSpace());
+      prisma.user.findUnique.mockImplementation(
+        async ({ where }: { where: { did: string } }) =>
+          where.did === 'did:plc:listener'
+            ? { handle: 'bob.bsky.social', displayName: 'Bob', avatarUrl: null, giftPlan: null, giftPlanUntil: null }
+            : null
+      );
+
+      const { POST } = await import('@/app/api/spaces/[id]/join/route');
+      const req = jsonRequest('POST', 'http://localhost/api/spaces/sp1/join');
+      const res = await POST(req, { params: Promise.resolve({ id: 'sp1' }) });
+      const body = await res.json();
+      expect(body.planBadge).toBeNull();
+      // And still nothing of the host's plan (issue #529 stands).
+      expect(body.hostPlan).toBeUndefined();
+      expect(body.maxStageSize).toBeUndefined();
+    });
   });
 
   it('issues an audience token for non-host users', async () => {

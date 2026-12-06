@@ -35,6 +35,7 @@ import { canUsePaidFeatures } from '@/lib/paid-features';
 import { weeklyShowUsage } from '@/lib/weekly-show-limit';
 import { negotiateLocale } from '@/lib/locale';
 import { observeUserLocale } from '@/lib/users';
+import { planBadgeFor } from '@/lib/plans';
 import type { FollowingFeedEpisode, MeResponse } from '@/types';
 
 export const dynamic = 'force-dynamic';
@@ -70,7 +71,7 @@ export async function GET(request: NextRequest): Promise<NextResponse<MeResponse
     await observeUserLocale(did, negotiated).catch(() => undefined);
   }
 
-  const [followingFeedToken, hostDids, eligibility, paidFeatures, showUsage] = await Promise.all([
+  const [followingFeedToken, hostDids, eligibility, paidFeatures, showUsage, planBadge] = await Promise.all([
     getOrCreateFollowingFeedToken(did),
     getAllFollowedHostDids(did),
     // Display only: a lookup failure here shows the create flow rather than
@@ -85,6 +86,9 @@ export async function GET(request: NextRequest): Promise<NextResponse<MeResponse
     // shows nothing rather than a false "at the limit" (POST .../live
     // re-checks and fails closed on its own terms).
     weeklyShowUsage(user.did).catch(() => ({ limit: null, used: 0, resetsAt: null })),
+    // Display only (issue #585): a lookup failure drops this person's own
+    // avatar ring for one call, never blocks the response.
+    planBadgeFor(did).catch(() => null),
   ]);
   const publishedEpisodes = await getPublishedEpisodesForFollowedHosts(hostDids);
   const episodes: FollowingFeedEpisode[] = publishedEpisodes.map((e) => ({
@@ -113,6 +117,7 @@ export async function GET(request: NextRequest): Promise<NextResponse<MeResponse
     },
     paidFeatures,
     weeklyShowUsage: showUsage,
+    planBadge,
   };
   return NextResponse.json(body, { status: 200 });
 }

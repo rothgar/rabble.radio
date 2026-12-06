@@ -12,6 +12,7 @@ import { getHostedSpaces, originFromRequest, toPublicSpace } from '@/lib/spaces'
 import { getJoinedShows } from '@/lib/metrics';
 import { decoratePublicSpaces } from '@/lib/space-extras';
 import { getFollowedHostDids } from '@/lib/host-follows';
+import { planBadgesFor, type PlanBadge } from '@/lib/plans';
 
 export const dynamic = 'force-dynamic';
 export const runtime = 'nodejs';
@@ -27,7 +28,7 @@ export interface JoinedShowSummary {
     status: string;
     isLive: boolean;
     tags: string[];
-    host: { did: string; handle: string; displayName: string | null; avatarUrl: string | null };
+    host: { did: string; handle: string; displayName: string | null; avatarUrl: string | null; planBadge: PlanBadge | null };
     /** Whether the viewer gets notified whenever this host goes live, on any show. */
     hostSubscribed: boolean;
   };
@@ -47,9 +48,19 @@ export async function GET(request: NextRequest): Promise<NextResponse> {
   );
   // A lookup, like every one in decoratePublicSpaces: if it fails the
   // listing still renders, just without the avatar's follow ring.
-  const subscribed = await Promise.resolve()
-    .then(() => getFollowedHostDids(user.did, joinedRows.map((j) => j.space.host.did)))
-    .catch(() => new Set<string>());
+  const joinedHostDids = joinedRows.map((j) => j.space.host.did);
+  const [subscribed, planBadges] = await Promise.all([
+    Promise.resolve()
+      .then(() => getFollowedHostDids(user.did, joinedHostDids))
+      .catch(() => new Set<string>()),
+    // The same rings /me renders server-side (src/app/me/page.tsx), for the
+    // apps' Me screen, which reads this route instead (issue #585). Both
+    // renderers of the same list have to resolve them or the ring appears
+    // on one surface and not the other.
+    Promise.resolve()
+      .then(() => planBadgesFor(joinedHostDids))
+      .catch(() => new Map<string, PlanBadge>()),
+  ]);
   const joined: JoinedShowSummary[] = joinedRows.map((j) => ({
     sessionId: j.sessionId,
     role: j.role,
@@ -61,7 +72,7 @@ export async function GET(request: NextRequest): Promise<NextResponse> {
       status: j.space.status,
       isLive: j.space.isLive,
       tags: j.space.tags,
-      host: j.space.host,
+      host: { ...j.space.host, planBadge: planBadges.get(j.space.host.did) ?? null },
       hostSubscribed: subscribed.has(j.space.host.did),
     },
   }));

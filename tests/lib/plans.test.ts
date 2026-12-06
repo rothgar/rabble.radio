@@ -2,22 +2,35 @@
 
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
-const { mockFindUnique, mockFindManySubscriptions } = vi.hoisted(() => ({
+const { mockFindUnique, mockFindMany, mockFindManySubscriptions } = vi.hoisted(() => ({
   mockFindUnique: vi.fn(),
-  mockFindManySubscriptions: vi.fn(async (): Promise<{ plan: string }[]> => []),
+  mockFindMany: vi.fn(async (): Promise<Record<string, unknown>[]> => []),
+  mockFindManySubscriptions: vi.fn(async (): Promise<{ did?: string; plan: string }[]> => []),
 }));
 
 vi.mock('@/lib/db', () => ({
-  prisma: { user: { findUnique: mockFindUnique }, subscription: { findMany: mockFindManySubscriptions } },
+  prisma: {
+    user: { findUnique: mockFindUnique, findMany: mockFindMany },
+    subscription: { findMany: mockFindManySubscriptions },
+  },
 }));
 
-import { PLAN_LIMITS, planFor, resolvePlan, subscriptionPlanFor } from '@/lib/plans';
+import {
+  PLAN_LIMITS,
+  badgeForPlan,
+  planBadgeFor,
+  planBadgesFor,
+  planFor,
+  resolvePlan,
+  subscriptionPlanFor,
+} from '@/lib/plans';
 
 const NOW = new Date('2026-12-04T12:00:00Z');
 const originalAdminDids = process.env.ADMIN_DIDS;
 
 beforeEach(() => {
   vi.clearAllMocks();
+  mockFindMany.mockResolvedValue([]);
   mockFindManySubscriptions.mockResolvedValue([]);
   delete process.env.ADMIN_DIDS;
 });
@@ -176,5 +189,155 @@ describe('PLAN_LIMITS', () => {
       canRecord: true,
       hasPodcastFeed: true,
     });
+  });
+});
+
+
+// ---------- Plan badge (issue #585) ----------
+
+describe('badgeForPlan', () => {
+  it('is null for Pirate, dj for Plus, producer for Pro', () => {
+    expect(badgeForPlan('free')).toBeNull();
+    expect(badgeForPlan('plus')).toBe('dj');
+    expect(badgeForPlan('pro')).toBe('producer');
+  });
+
+  it('reads an admin as Producer, indistinguishable from Pro', () => {
+    // The owner's call on #585 — and the reason it is safe: if admin had a
+    // mark of its own, every avatar would publish the ADMIN_DIDS allowlist
+    // that #529 took the plan off the wire to protect.
+    expect(badgeForPlan('admin')).toBe('producer');
+    expect(badgeForPlan('admin')).toBe(badgeForPlan('pro'));
+  });
+});
+
+describe('planBadgesFor', () => {
+  it('is empty for an empty list, with no query at all', async () => {
+    await expect(planBadgesFor([])).resolves.toEqual(new Map());
+    expect(mockFindMany).not.toHaveBeenCalled();
+    expect(mockFindManySubscriptions).not.toHaveBeenCalled();
+  });
+
+  it('resolves gifts, subscriptions and Pirate in one pair of queries', async () => {
+    mockFindMany.mockResolvedValueOnce([
+      { did: 'did:plc:gift', handle: 'gift.test', giftPlan: 'pro', giftPlanUntil: null },
+      { did: 'did:plc:sub', handle: 'sub.test', giftPlan: null, giftPlanUntil: null },
+      { did: 'did:plc:pirate', handle: 'pirate.test', giftPlan: null, giftPlanUntil: null },
+    ]);
+    mockFindManySubscriptions.mockResolvedValueOnce([{ did: 'did:plc:sub', plan: 'plus' }]);
+
+    const out = await planBadgesFor(
+      ['did:plc:gift', 'did:plc:sub', 'did:plc:pirate'],
+      NOW
+    );
+
+    // Absent, not null: Pirate is most people, and the map rides along with
+    // every roster lookup.
+    expect(out).toEqual(
+      new Map([
+        ['did:plc:gift', 'producer'],
+        ['did:plc:sub', 'dj'],
+      ])
+    );
+    expect(mockFindMany).toHaveBeenCalledTimes(1);
+    expect(mockFindManySubscriptions).toHaveBeenCalledTimes(1);
+  });
+
+  it('drops a ring the moment the plan behind it lapses', async () => {
+    mockFindMany.mockResolvedValueOnce([
+      { did: 'did:plc:expired', handle: 'e.test', giftPlan: 'pro', giftPlanUntil: new Date(NOW.getTime() - 1000) },
+      { did: 'did:plc:lapsed', handle: 'l.test', giftPlan: null, giftPlanUntil: null },
+    ]);
+    // activePlanWhere already filters a lapsed row out of the query, so the
+    // subscription side simply comes back empty for them.
+    mockFindManySubscriptions.mockResolvedValueOnce([]);
+    await expect(planBadgesFor(['did:plc:expired', 'did:plc:lapsed'], NOW)).resolves.toEqual(new Map());
+  });
+
+  it('keeps the gift when it outranks the subscription, and vice versa', async () => {
+    mockFindMany.mockResolvedValueOnce([
+      { did: 'did:plc:a', handle: 'a.test', giftPlan: 'pro', giftPlanUntil: null },
+      { did: 'did:plc:b', handle: 'b.test', giftPlan: 'plus', giftPlanUntil: null },
+    ]);
+    mockFindManySubscriptions.mockResolvedValueOnce([
+      { did: 'did:plc:a', plan: 'plus' },
+      { did: 'did:plc:b', plan: 'pro' },
+    ]);
+    await expect(planBadgesFor(['did:plc:a', 'did:plc:b'], NOW)).resolves.toEqual(
+      new Map([
+        ['did:plc:a', 'producer'],
+        ['did:plc:b', 'producer'],
+      ])
+    );
+  });
+
+  it('takes the highest plan when someone bought from two providers', async () => {
+    mockFindMany.mockResolvedValueOnce([
+      { did: 'did:plc:a', handle: 'a.test', giftPlan: null, giftPlanUntil: null },
+    ]);
+    mockFindManySubscriptions.mockResolvedValueOnce([
+      { did: 'did:plc:a', plan: 'plus' },
+      { did: 'did:plc:a', plan: 'pro' },
+    ]);
+    await expect(planBadgesFor(['did:plc:a'], NOW)).resolves.toEqual(
+      new Map([['did:plc:a', 'producer']])
+    );
+  });
+
+  it('gives an admin the Producer ring, identical to a Pro subscriber', async () => {
+    process.env.ADMIN_DIDS = 'did:plc:admin';
+    mockFindMany.mockResolvedValueOnce([
+      { did: 'did:plc:admin', handle: 'admin.test', giftPlan: null, giftPlanUntil: null },
+      { did: 'did:plc:pro', handle: 'pro.test', giftPlan: 'pro', giftPlanUntil: null },
+    ]);
+    const out = await planBadgesFor(['did:plc:admin', 'did:plc:pro'], NOW);
+    expect(out.get('did:plc:admin')).toBe('producer');
+    expect(out.get('did:plc:admin')).toBe(out.get('did:plc:pro'));
+  });
+
+  it('gives a moderator nothing of their own', async () => {
+    process.env.MODERATOR_DIDS = 'did:plc:mod';
+    mockFindMany.mockResolvedValueOnce([
+      { did: 'did:plc:mod', handle: 'mod.test', giftPlan: null, giftPlanUntil: null },
+    ]);
+    await expect(planBadgesFor(['did:plc:mod'], NOW)).resolves.toEqual(new Map());
+    delete process.env.MODERATOR_DIDS;
+  });
+
+  it('gives an identity with no User row nothing (anonymous listeners)', async () => {
+    mockFindMany.mockResolvedValueOnce([]);
+    await expect(planBadgesFor(['anon:0f0f', 'did:plc:never-signed-in'], NOW)).resolves.toEqual(
+      new Map()
+    );
+  });
+
+  it('de-duplicates and ignores empty dids before querying', async () => {
+    await planBadgesFor(['did:plc:a', 'did:plc:a', '', 'did:plc:b'], NOW);
+    expect(mockFindMany).toHaveBeenCalledWith({
+      where: { did: { in: ['did:plc:a', 'did:plc:b'] } },
+      select: { did: true, handle: true, giftPlan: true, giftPlanUntil: true },
+    });
+  });
+
+  it('chunks a roster under D1\'s bind limit', async () => {
+    const dids = Array.from({ length: 95 }, (_, i) => `did:plc:${i}`);
+    await planBadgesFor(dids, NOW);
+    expect(mockFindMany).toHaveBeenCalledTimes(2);
+    expect(mockFindManySubscriptions).toHaveBeenCalledTimes(2);
+    const batches = (mockFindMany.mock.calls as unknown as Array<[{ where: { did: { in: string[] } } }]>)
+      .map((c) => c[0].where.did.in.length);
+    expect(batches).toEqual([90, 5]);
+  });
+});
+
+describe('planBadgeFor', () => {
+  it('resolves one did through planFor', async () => {
+    mockFindUnique.mockResolvedValueOnce({ handle: 'a.test', giftPlan: 'plus', giftPlanUntil: null });
+    await expect(planBadgeFor('did:plc:a', NOW)).resolves.toBe('dj');
+  });
+
+  it('is null for Pirate', async () => {
+    mockFindUnique.mockResolvedValueOnce({ handle: 'a.test', giftPlan: null, giftPlanUntil: null });
+    await expect(planBadgeFor('did:plc:a', NOW)).resolves.toBeNull();
   });
 });

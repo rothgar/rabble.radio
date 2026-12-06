@@ -123,6 +123,45 @@ function resolveColor(token: string, scope: Map<string, string>): string {
   return token;
 }
 
+/**
+ * WCAG 2.2 1.4.11 (3:1) for a non-text boundary that carries meaning: the
+ * paid-plan avatar ring (issue #585, `.plan-ring` in globals.css).
+ *
+ * The ring is two concentric edges — a `--color-border` hairline inside the
+ * tier's band — and which edge does the work swaps with the appearance.
+ * Neither accent clears 3:1 against the light page, so there the teal
+ * hairline against the band is what defines the ring; in dark the hairline
+ * flips to cream and the band reads straight off the page instead. The
+ * guarantee is therefore per appearance and per backdrop: at least one of
+ * the ring's two edges clears 3:1. Asserting only the band, or only the
+ * hairline, would stay green through a brand pass that broke the other one.
+ */
+const NON_TEXT = 3;
+
+const ringBands: Array<[tier: string, band: string]> = [
+  ['dj', '--color-highlight'],
+  ['producer', '--color-accent-2'],
+];
+/** The backgrounds a ringed avatar actually sits on: page, card, raised sheet. */
+const ringBackdrops = ['--color-bg', '--color-surface', '--color-surface-raised'];
+
+describe('plan ring boundaries meet WCAG 2.2 1.4.11 (3:1)', () => {
+  for (const mode of ['light', 'dark'] as const) {
+    const scope = mode === 'light' ? light : dark;
+    describe(mode, () => {
+      for (const [tier, band] of ringBands) {
+        for (const backdrop of ringBackdrops) {
+          it(`${tier} ring is defined by one of its edges on ${backdrop}`, () => {
+            const hairlineOnBand = contrast(resolve('--color-border', scope), resolve(band, scope));
+            const bandOnBackdrop = contrast(resolve(band, scope), resolve(backdrop, scope));
+            expect(Math.max(hairlineOnBand, bandOnBackdrop)).toBeGreaterThanOrEqual(NON_TEXT);
+          });
+        }
+      }
+    });
+  }
+});
+
 describe('text/background token pairings meet WCAG 2.2 AA (4.5:1)', () => {
   for (const mode of ['light', 'dark'] as const) {
     const scope = mode === 'light' ? light : dark;

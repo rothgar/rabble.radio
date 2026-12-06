@@ -18,7 +18,7 @@ afterEach(() => {
 
 function topHost(overrides: Partial<TopHost> = {}): TopHost {
   return {
-    host: { did: 'did:h', handle: 'host.test', displayName: 'Host', avatarUrl: null, isSupporter: false },
+    host: { did: 'did:h', handle: 'host.test', displayName: 'Host', avatarUrl: null, planBadge: null, isSupporter: false },
     popularity: 5,
     upcoming: [],
     ...overrides,
@@ -40,7 +40,7 @@ describe('HostCard', () => {
   it('shows the supporter badge and a Tip button once the host has a verified tip', () => {
     render(
       <HostCard
-        host={topHost({ host: { did: 'did:h', handle: 'host.test', displayName: 'Host', avatarUrl: null, isSupporter: true } })}
+        host={topHost({ host: { did: 'did:h', handle: 'host.test', displayName: 'Host', avatarUrl: null, planBadge: null, isSupporter: true } })}
         rank={1}
         isAuthenticated={false}
         following={false}

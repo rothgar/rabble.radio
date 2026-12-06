@@ -304,11 +304,66 @@ describe('banUser', () => {
       expect(reason.length).toBeLessThanOrEqual(REPORT_REASON_MAX);
     }
   });
+
+  it('writes no further row, and does not touch bannedAt/banReason, when the user is already banned (issue #653)', async () => {
+    const bannedAt = new Date('2026-12-01T00:00:00Z');
+    mockFindUnique
+      .mockResolvedValueOnce({ did: 'did:plc:a', handle: 'alice.test', bannedAt: null })
+      .mockResolvedValueOnce({ did: 'did:plc:a', handle: 'alice.test', bannedAt })
+      .mockResolvedValueOnce(userRow({ bannedAt, banReason: 'spam' }));
+    mockUpdate.mockResolvedValueOnce(userRow({ bannedAt, banReason: 'spam' }));
+    mockParticipationFindMany.mockResolvedValueOnce([]).mockResolvedValueOnce([]);
+
+    await banUser('did:plc:a', 'spam', ACTOR);
+    expect(mockModerationActionCreate).toHaveBeenCalledTimes(1);
+
+    const out = await banUser('did:plc:a', 'spam', ACTOR);
+    expect(mockModerationActionCreate).toHaveBeenCalledTimes(1);
+    expect(mockUpdate).toHaveBeenCalledTimes(1);
+    expect(out.banReason).toBe('spam');
+  });
+
+  it('leaves banReason and the moderation log in agreement when a re-ban gives a different reason (issue #653 security audit)', async () => {
+    const bannedAt = new Date('2026-12-01T00:00:00Z');
+    mockFindUnique
+      .mockResolvedValueOnce({ did: 'did:plc:a', handle: 'alice.test', bannedAt: null })
+      .mockResolvedValueOnce({ did: 'did:plc:a', handle: 'alice.test', bannedAt })
+      .mockResolvedValueOnce(userRow({ bannedAt, banReason: 'spam' }));
+    mockUpdate.mockResolvedValueOnce(userRow({ bannedAt, banReason: 'spam' }));
+    mockParticipationFindMany.mockResolvedValueOnce([]).mockResolvedValueOnce([]);
+
+    await banUser('did:plc:a', 'spam', ACTOR);
+    const out = await banUser('did:plc:a', 'impersonation', ACTOR);
+
+    // The re-ban's different reason is dropped, not silently applied: the
+    // user row still carries the reason the one audit row recorded.
+    expect(out.banReason).toBe('spam');
+    expect(mockModerationActionCreate).toHaveBeenCalledTimes(1);
+    expect(mockModerationActionCreate).toHaveBeenCalledWith(
+      expect.objectContaining({ data: expect.objectContaining({ reason: 'spam' }) })
+    );
+  });
 });
 
 describe('unbanUser', () => {
+  it('writes no row, and runs no update, when the user is not banned (issue #653, issue #659)', async () => {
+    mockFindUnique
+      .mockResolvedValueOnce({ did: 'did:plc:a', handle: 'alice.test', bannedAt: null })
+      .mockResolvedValueOnce(userRow());
+    const out = await unbanUser('did:plc:a', ACTOR);
+    expect(mockModerationActionCreate).not.toHaveBeenCalled();
+    // Not just unlogged: no update at all, so a ban that lands between the
+    // read and here can't be silently cleared with nothing to show for it.
+    expect(mockUpdate).not.toHaveBeenCalled();
+    expect(out).toEqual(userRow());
+  });
+
   it('clears bannedAt and banReason', async () => {
-    mockFindUnique.mockResolvedValueOnce({ did: 'did:plc:a', handle: 'alice.test' });
+    mockFindUnique.mockResolvedValueOnce({
+      did: 'did:plc:a',
+      handle: 'alice.test',
+      bannedAt: new Date('2026-11-19T00:00:00Z'),
+    });
     mockUpdate.mockResolvedValueOnce(userRow());
     await unbanUser('did:plc:a', ACTOR);
     expect(mockUpdate).toHaveBeenCalledWith(

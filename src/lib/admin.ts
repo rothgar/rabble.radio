@@ -810,8 +810,19 @@ export async function kickFromPlatform(did: string, actor: ModerationActor): Pro
 
 export async function banUser(did: string, reason: string | null, actor: ModerationActor): Promise<AdminUserRow> {
   if (!did) throw new AdminActionError('did is required.');
-  const existing = await prisma.user.findUnique({ where: { did }, select: { did: true, handle: true } });
+  const existing = await prisma.user.findUnique({ where: { did }, select: { did: true, handle: true, bannedAt: true } });
   if (!existing) throw new AdminActionError('user_not_found');
+  // A ban of an already-banned account changes nothing: it writes no audit
+  // row, and must not silently rewrite the recorded reason or date either —
+  // that would let a moderator overwrite another's ban reason with no trace
+  // in the log (issue #653 security audit). The disconnect still runs, in
+  // case the account reconnected since its first ban.
+  if (existing.bannedAt) {
+    await disconnectFromPlatform(did);
+    const row = await prisma.user.findUnique({ where: { did }, select: userSelect });
+    if (!row) throw new AdminActionError('user_not_found');
+    return row;
+  }
   const normalizedReason = clampReason(reason);
   await recordModerationAction(actor, 'ban', existing, normalizedReason);
   const row = await prisma.user.update({
@@ -825,8 +836,17 @@ export async function banUser(did: string, reason: string | null, actor: Moderat
 
 export async function unbanUser(did: string, actor: ModerationActor): Promise<AdminUserRow> {
   if (!did) throw new AdminActionError('did is required.');
-  const existing = await prisma.user.findUnique({ where: { did }, select: { did: true, handle: true } });
+  const existing = await prisma.user.findUnique({ where: { did }, select: { did: true, handle: true, bannedAt: true } });
   if (!existing) throw new AdminActionError('user_not_found');
+  // Symmetric with banUser: an unban of an account that isn't banned writes
+  // no row, and must not run the clearing update either — a ban landing
+  // between this read and that update would otherwise be silently cleared
+  // with no audit row (issue #653 security audit, issue #659).
+  if (!existing.bannedAt) {
+    const row = await prisma.user.findUnique({ where: { did }, select: userSelect });
+    if (!row) throw new AdminActionError('user_not_found');
+    return row;
+  }
   await recordModerationAction(actor, 'unban', existing);
   return prisma.user.update({
     where: { did },

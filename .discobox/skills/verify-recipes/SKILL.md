@@ -530,6 +530,24 @@ issues) aren't available in a box, so this `--input`/`--dry-run` path is as
 far as a box can verify; the real telemetry wire format and actual issue
 filing are unverified here.
 
+`scripts/box-watch.mjs` has no `--input`: it calls the `discobox` CLI
+directly (`liveBoxes`/`screen`/`modelOf`), which a worker box can't reach
+(`discoboxApi` not set, see above). Point `DISCOBOX` at a tiny shim script
+instead — the env var the real script already reads for the binary name —
+that answers `ls -o json` with one fake sandbox (`{"sandboxes": [...]}`,
+not a bare array: the real `jq` filter does `.sandboxes // .` and errors on
+a bare array rather than falling through), `capture <id> ...` with a fake
+screen (a real limit banner, e.g. "You've hit your weekly limit · resets
+Dec 7, 5pm (UTC)" — note the regex `kind` group is `[A-Za-z0-9 ]` only, no
+hyphen, so "5-hour limit" won't match the main regex path, only the LLM
+one), and `admin harness ls -o json` with `{"harnessConfigs":[]}`. Also set
+`BOXWATCH_STATE` to a scratch dir so a real run's state file is untouched.
+Then `node scripts/box-watch.mjs --dry-run --no-llm --verbose` runs the
+real script end to end and its `would report: …` line shows the exact
+`resetsAt` instant it computed — this is how issue #668 (a date-bearing
+reset parsed a day early) was verified, including reproducing the bug
+first by stashing the fix and re-running the same shim.
+
 ## Stripe tips (src/lib/payments.ts, issue #260)
 
 No real Stripe test key exists in a box, but the whole pipeline except the

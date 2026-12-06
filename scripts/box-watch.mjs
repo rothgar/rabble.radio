@@ -38,6 +38,7 @@ import path from 'node:path';
 import { findBlockers, planBlocked } from './box-watch-blocked.mjs';
 import { dialogAnswer } from './box-watch-dialogs.mjs';
 import { hasLimitBanner } from './box-watch-limit.mjs';
+import { parseReset } from './box-watch-reset.mjs';
 
 const run = promisify(execFile);
 const has = (f) => process.argv.includes(`--${f}`);
@@ -194,30 +195,6 @@ async function classify(text) {
   const m = raw.match(/\{[\s\S]*\}/);
   if (!m) throw new Error(`no JSON in model answer: ${raw.slice(0, 120)}`);
   return JSON.parse(m[0]);
-}
-
-// ----------------------------------------------------------------- reset time
-// "3:45pm", "3pm", "Mon 12:00am", "1:50am (Asia/Tokyo)" -> epoch ms of the next such moment.
-function parseReset(text, now = new Date()) {
-  if (!text) return null;
-  const m = text.match(/(?:(Sun|Mon|Tue|Wed|Thu|Fri|Sat)[a-z]*\s+)?(\d{1,2})(?::(\d{2}))?\s*(am|pm)?(?:\s*\(([A-Za-z_]+\/[A-Za-z_]+)\))?/i);
-  if (!m) return null;
-  const [, wd, hh, mm, ap, tz] = m;
-  let hour = Number(hh) % 12;
-  if (ap?.toLowerCase() === 'pm') hour += 12;
-  if (!ap && Number(hh) === 24) hour = 0;
-  if (!ap && Number(hh) > 12) hour = Number(hh);
-  const minute = Number(mm ?? 0);
-  const zone = tz ?? Intl.DateTimeFormat().resolvedOptions().timeZone;
-  const fmt = new Intl.DateTimeFormat('en-US', { timeZone: zone, hour12: false, weekday: 'short', year: 'numeric', month: '2-digit', day: '2-digit', hour: '2-digit', minute: '2-digit' });
-  const wall = (d) => Object.fromEntries(fmt.formatToParts(d).map((p) => [p.type, p.value]));
-  // Walk forward minute by minute from now until the wall clock in `zone` reads hh:mm (and the weekday, if given); at most 8 days.
-  const want = { hour: String(hour).padStart(2, '0'), minute: String(minute).padStart(2, '0') };
-  for (let t = Math.ceil(now.getTime() / 60000) * 60000, end = t + 8 * 86400000; t < end; t += 60000) {
-    const w = wall(new Date(t));
-    if ((w.hour === want.hour || (w.hour === '24' && want.hour === '00')) && w.minute === want.minute && (!wd || w.weekday.toLowerCase() === wd.toLowerCase())) return t;
-  }
-  return null;
 }
 
 // --------------------------------------------------------------------- GitHub

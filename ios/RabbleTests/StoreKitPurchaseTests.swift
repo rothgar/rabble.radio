@@ -115,10 +115,22 @@ final class StoreKitPurchaseTests: XCTestCase {
         }
         await proTransaction.finish()
 
+        // `Transaction.currentEntitlements` can briefly still list the
+        // superseded Plus entitlement right after `purchase()`/`finish()`
+        // return for the upgrade (#483, CI run 47664572868): StoreKit's
+        // local test store revokes the lower tier asynchronously, not
+        // synchronously with the higher tier's purchase. Poll instead of
+        // reading once; a real regression here still fails, just after
+        // giving the revocation a moment to land rather than on a race.
         var productIds: [String] = []
-        for await entitlement in Transaction.currentEntitlements {
-            guard case .verified(let transaction) = entitlement else { continue }
-            productIds.append(transaction.productID)
+        for _ in 0..<10 {
+            productIds = []
+            for await entitlement in Transaction.currentEntitlements {
+                guard case .verified(let transaction) = entitlement else { continue }
+                productIds.append(transaction.productID)
+            }
+            if productIds == ["radio.rabble.pro.monthly"] { break }
+            try await Task.sleep(nanoseconds: 500_000_000)
         }
         // One subscription group: upgrading to Pro ends the Plus entitlement.
         XCTAssertEqual(productIds, ["radio.rabble.pro.monthly"])

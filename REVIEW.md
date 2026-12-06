@@ -2352,3 +2352,17 @@ to edge.
   Checked against `ios/RabbleUITests`' existing waits before adding this --
   none stack anywhere near 600s -- but a future UI test with a long wait
   chain needs to account for this, or set its own higher allowance.
+- The watchdog above worked on its first real run (CI run 47664572868):
+  instead of hanging for hours, the suite failed in ~24 minutes total, with
+  xcodebuild's own crash-retry re-running just the killed test and
+  producing a clean, readable `XCTAssertEqual` failure instead of nothing.
+  That failure was real, but unrelated to the earlier hang: right after
+  upgrading Plus to Pro, `testUpgradingToProReplacesThePlusEntitlement`'s
+  `Transaction.currentEntitlements` still listed Plus. The `.storekit`
+  config's subscription group is correct (both products share group
+  `21000000000001`, Pro at the higher `groupNumber`); this reads as
+  `SKTestSession` revoking the superseded tier asynchronously, slightly
+  after the Pro purchase's own `finish()` returns. Fixed by polling
+  `currentEntitlements` (10 attempts, 0.5s apart) until it settles, instead
+  of reading it once. A future assertion on `currentEntitlements` right
+  after a same-group purchase in this file should poll the same way.

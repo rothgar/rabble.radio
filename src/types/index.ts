@@ -191,3 +191,44 @@ export interface ShowInviteEntry {
   did: string;
   handle: string | null;
 }
+
+/** A plan's enforced numbers (src/lib/plans.ts#PlanLimits), carried over the
+ *  wire so the mobile Plans screen never hard-codes one (issue #484). */
+export interface PlanLimitsInfo {
+  maxListeners: number | null;
+  maxStageSize: number | null;
+  maxShowMinutes: number | null;
+  maxShowsPerWeek: number | null;
+  maxListenSecondsPerWeek: number | null;
+  canRecord: boolean;
+  hasPodcastFeed: boolean;
+}
+
+/** One row of GET /api/subscriptions/plans's comparison table. */
+export interface PlanOption {
+  plan: 'free' | 'plus' | 'pro';
+  displayName: string;
+  priceCents: number;
+  limits: PlanLimitsInfo;
+}
+
+/**
+ * GET /api/subscriptions/plans's body: the Free/Plus/Pro comparison table
+ * and the viewer's own plan, for the mobile apps' Plans screen (web reads
+ * the same data server-side, src/app/plans/page.tsx). `current` is null
+ * when signed out. `provider` is which store an active subscription came
+ * from ("stripe"/"play"/"app_store"), so a subscriber who bought elsewhere
+ * is shown their plan instead of a second purchase button (issue #484).
+ */
+export interface PlansResponse {
+  plans: PlanOption[];
+  current: { plan: 'free' | 'plus' | 'pro' | 'admin'; source: 'subscription' | 'gift' | 'free'; provider: string | null } | null;
+  stripeCustomerId: string | null;
+  play: {
+    /** Both GOOGLE_PLAY_PRODUCT_PLUS/_PRO are configured (owner setup). */
+    enabled: boolean;
+    /** This viewer's obfuscated Play account id, to send as `obfuscatedAccountId`; null when signed out. */
+    accountId: string | null;
+    productIds: { plus: string | null; pro: string | null };
+  };
+}

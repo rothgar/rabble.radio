@@ -5,7 +5,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 const { mockFindUnique, mockFindMany, mockFindManySubscriptions } = vi.hoisted(() => ({
   mockFindUnique: vi.fn(),
   mockFindMany: vi.fn(async (): Promise<Record<string, unknown>[]> => []),
-  mockFindManySubscriptions: vi.fn(async (): Promise<{ did?: string; plan: string }[]> => []),
+  mockFindManySubscriptions: vi.fn(async (): Promise<{ did?: string; plan: string; provider?: string }[]> => []),
 }));
 
 vi.mock('@/lib/db', () => ({
@@ -17,6 +17,7 @@ vi.mock('@/lib/db', () => ({
 
 import {
   PLAN_LIMITS,
+  activeSubscriptionFor,
   badgeForPlan,
   planBadgeFor,
   planBadgesFor,
@@ -62,6 +63,26 @@ describe('subscriptionPlanFor', () => {
   it('picks the highest plan across two providers', async () => {
     mockFindManySubscriptions.mockResolvedValueOnce([{ plan: 'plus' }, { plan: 'pro' }]);
     await expect(subscriptionPlanFor('did:plc:a')).resolves.toBe('pro');
+  });
+});
+
+describe('activeSubscriptionFor', () => {
+  it('is null with no active subscription row', async () => {
+    mockFindManySubscriptions.mockResolvedValueOnce([]);
+    await expect(activeSubscriptionFor('did:plc:a')).resolves.toBeNull();
+  });
+
+  it("carries the row's provider along with its plan", async () => {
+    mockFindManySubscriptions.mockResolvedValueOnce([{ plan: 'plus', provider: 'play' }]);
+    await expect(activeSubscriptionFor('did:plc:a')).resolves.toEqual({ plan: 'plus', provider: 'play' });
+  });
+
+  it('picks the highest plan across two providers, keeping that row\'s provider', async () => {
+    mockFindManySubscriptions.mockResolvedValueOnce([
+      { plan: 'plus', provider: 'play' },
+      { plan: 'pro', provider: 'stripe' },
+    ]);
+    await expect(activeSubscriptionFor('did:plc:a')).resolves.toEqual({ plan: 'pro', provider: 'stripe' });
   });
 });
 

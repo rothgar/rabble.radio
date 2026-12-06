@@ -285,6 +285,17 @@ class RabbleApi(
     suspend fun unregisterDevice(token: String, cookie: String? = null): Boolean =
         request(delete("/api/push/device", JSONObject().put("token", token), cookie)).optBoolean("removed", false)
 
+    /** The Free/Plus/Pro comparison table and the viewer's own plan, for the Plans screen (issue #484). */
+    suspend fun plans(): PlansInfo = PlansInfo.fromJson(request(get("/api/subscriptions/plans")))
+
+    /**
+     * Verify a Google Play purchase with the server right after Play Billing hands it to us —
+     * the server checks it against the Android Publisher API, writes the shared plan, and
+     * acknowledges it. Returns the plan now in effect.
+     */
+    suspend fun verifyPlayPurchase(purchaseToken: String): String =
+        request(post("/api/subscriptions/play/verify", JSONObject().put("purchaseToken", purchaseToken))).optString("plan", "")
+
     /** Admin only: platform overview counts and the user list to moderate. 404s for non-admins. */
     suspend fun adminOverview(): AdminOverviewResponse =
         AdminOverviewResponse.fromJson(request(get("/api/admin/overview")))

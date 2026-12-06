@@ -30,7 +30,7 @@ import {
 import { recordLeave, recordStageChange } from '@/lib/metrics';
 import { pushHostFollowersOnAir } from '@/lib/push';
 import { prisma } from '@/lib/db';
-import { limitsFor } from '@/lib/plans';
+import { limitsFor, planBadgeFor } from '@/lib/plans';
 import { BACKSTOP_GRACE_SECONDS, listenLimitStatusFor } from '@/lib/listen-limit';
 
 export interface StageParticipantSummary {
@@ -697,7 +697,9 @@ export async function claimHost(input: ClaimHostInput): Promise<{ ok: true }> {
     type: 'host_changed',
     spaceId: space.id,
     identity: input.userDid,
-    host: toPublicHost(space.host),
+    // The new host's own ring (issue #585), so the redrawn host card
+    // matches the one the show page already shows.
+    host: toPublicHost(space.host, await planBadgeFor(space.host.did).catch(() => null)),
   });
   return { ok: true };
 }

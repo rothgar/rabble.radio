@@ -17,6 +17,7 @@ const {
   mockPushHostFollowersOnAir,
   mockLimitsFor,
   mockListenLimitStatusFor,
+  mockPlanBadgeFor,
 } = vi.hoisted(() => ({
   mockGetLiveKitClient: vi.fn(),
   mockGenerateToken: vi.fn(),
@@ -36,6 +37,7 @@ const {
     overBySeconds: 0,
     resetsAt: null as Date | null,
   })),
+  mockPlanBadgeFor: vi.fn(async () => 'producer' as 'dj' | 'producer' | null),
 }));
 
 vi.mock('@/lib/metrics', () => ({
@@ -52,6 +54,7 @@ vi.mock('@/lib/push', () => ({
 
 vi.mock('@/lib/plans', () => ({
   limitsFor: mockLimitsFor,
+  planBadgeFor: mockPlanBadgeFor,
 }));
 
 vi.mock('@/lib/listen-limit', () => ({
@@ -193,17 +196,21 @@ vi.mock('@/lib/spaces', () => ({
   getSpaceBySlug: mockGetSpaceBySlug,
   claimHost: mockClaimHostSpace,
   ClaimHostError: FakeClaimHostError,
-  toPublicHost: (host: {
-    did: string;
-    handle: string;
-    displayName?: string | null;
-    avatarUrl?: string | null;
-    firstTipAt?: Date | null;
-  }) => ({
+  toPublicHost: (
+    host: {
+      did: string;
+      handle: string;
+      displayName?: string | null;
+      avatarUrl?: string | null;
+      firstTipAt?: Date | null;
+    },
+    planBadge: 'dj' | 'producer' | null
+  ) => ({
     did: host.did,
     handle: host.handle,
     displayName: host.displayName ?? null,
     avatarUrl: host.avatarUrl ?? null,
+    planBadge,
     isSupporter: Boolean(host.firstTipAt),
     isSystem: false,
   }),
@@ -1246,6 +1253,9 @@ describe('claimHost (issue #265)', () => {
         handle: 'claimer.bsky.social',
         displayName: 'Claimer',
         avatarUrl: null,
+        // The new host's own ring travels with the redraw (issue #585), so
+        // a client already in the room doesn't lose it until it refetches.
+        planBadge: 'producer',
         isSupporter: false,
         isSystem: false,
       },

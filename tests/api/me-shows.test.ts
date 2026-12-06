@@ -9,6 +9,7 @@ const m = vi.hoisted(() => ({
   getJoinedShows: vi.fn(),
   decoratePublicSpaces: vi.fn(),
   getFollowedHostDids: vi.fn(),
+  planBadgesFor: vi.fn(),
 }));
 
 vi.mock('@/lib/session', () => ({ getCurrentUser: m.getCurrentUser }));
@@ -25,6 +26,7 @@ vi.mock('@/lib/spaces', () => ({
 vi.mock('@/lib/metrics', () => ({ getJoinedShows: m.getJoinedShows }));
 vi.mock('@/lib/space-extras', () => ({ decoratePublicSpaces: m.decoratePublicSpaces }));
 vi.mock('@/lib/host-follows', () => ({ getFollowedHostDids: m.getFollowedHostDids }));
+vi.mock('@/lib/plans', () => ({ planBadgesFor: m.planBadgesFor }));
 
 import { GET } from '@/app/api/me/shows/route';
 
@@ -32,6 +34,7 @@ const req = () => new NextRequest('https://rabble.rodeo/api/me/shows');
 
 beforeEach(() => {
   vi.clearAllMocks();
+  m.planBadgesFor.mockResolvedValue(new Map());
   m.decoratePublicSpaces.mockImplementation(async (spaces: unknown[]) =>
     spaces.map((s) => ({ ...(s as object), replay: null, reminded: false }))
   );
@@ -87,7 +90,7 @@ describe('GET /api/me/shows', () => {
           status: 'live',
           isLive: true,
           tags: ['Music'],
-          host: { did: 'did:plc:h', handle: 'h.test', displayName: null, avatarUrl: null },
+          host: { did: 'did:plc:h', handle: 'h.test', displayName: null, avatarUrl: null, planBadge: null },
           hostSubscribed: false,
         },
       },
@@ -119,6 +122,42 @@ describe('GET /api/me/shows', () => {
     const res = await GET(req());
     const body = (await res.json()) as { joined: Array<{ space: { hostSubscribed: boolean } }> };
     expect(body.joined[0].space.hostSubscribed).toBe(true);
+  });
+
+  // Issue #585: /me has two renderers — the web page resolves these rings
+  // server-side, this route feeds the apps' Me screen. A badge missing here
+  // is a ring that appears on one surface and not the other.
+  it('rings the hosts of joined shows, and survives the lookup failing', async () => {
+    m.getCurrentUser.mockResolvedValue({ did: 'did:plc:me', handle: 'me.test' });
+    m.getHostedSpaces.mockResolvedValue([]);
+    const joinedRow = {
+      sessionId: 'sess1',
+      role: 'audience',
+      joinedAt: new Date('2026-11-01T10:00:00Z'),
+      leftAt: null,
+      stageSeconds: 0,
+      session: { startedAt: new Date(), endedAt: null, durationSeconds: 0, uniqueListeners: 1 },
+      space: {
+        id: 'sp9',
+        title: 'Other',
+        status: 'live',
+        isLive: true,
+        tags: ['Music'],
+        host: { did: 'did:plc:h', handle: 'h.test', displayName: null, avatarUrl: null },
+      },
+    };
+    m.getJoinedShows.mockResolvedValue([joinedRow]);
+    m.planBadgesFor.mockResolvedValue(new Map([['did:plc:h', 'producer']]));
+    let body = (await (await GET(req())).json()) as {
+      joined: Array<{ space: { host: { planBadge: string | null } } }>;
+    };
+    expect(m.planBadgesFor).toHaveBeenCalledWith(['did:plc:h']);
+    expect(body.joined[0].space.host.planBadge).toBe('producer');
+
+    m.getJoinedShows.mockResolvedValue([joinedRow]);
+    m.planBadgesFor.mockRejectedValue(new Error('d1 is down'));
+    body = (await (await GET(req())).json()) as typeof body;
+    expect(body.joined[0].space.host.planBadge).toBeNull();
   });
 
   it('keeps joined shows even when the follow lookup fails', async () => {

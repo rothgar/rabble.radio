@@ -10,6 +10,7 @@ import { endShowSession } from '@/lib/metrics';
 import { isSystemHost, SYSTEM_HOST_DID } from '@/lib/system-host';
 import { SPACE_AUDIENCE } from '@/lib/audience';
 import { tipsEnabled } from '@/lib/payments';
+import type { PlanBadge } from '@/lib/plans';
 import type { PublicHost, PublicReplay, PublicSpace, ShowInviteEntry } from '@/types';
 
 // Local model shapes that mirror the Prisma schema. We define them by hand so
@@ -999,12 +1000,21 @@ export async function claimHost(
 
 // ---------- Public view helpers ----------
 
-export function toPublicHost(host: SpaceWithHost['host']): PublicHost {
+/**
+ * `planBadge` is a required argument rather than one defaulting to null
+ * (issue #585): resolving it needs a subscription lookup this pure mapper
+ * can't do, and a default would let a new call site silently ship an
+ * avatar with no ring. Callers pass what `attachPlanBadges`
+ * (src/lib/space-extras.ts) resolved, or null where there is genuinely
+ * nobody to resolve.
+ */
+export function toPublicHost(host: SpaceWithHost['host'], planBadge: PlanBadge | null): PublicHost {
   return {
     did: host.did,
     handle: host.handle,
     displayName: host.displayName ?? null,
     avatarUrl: host.avatarUrl ?? null,
+    planBadge,
     isSupporter: Boolean(host.firstTipAt),
     isSystem: isSystemHost(host.did),
   };
@@ -1114,8 +1124,12 @@ export function toPublicSpace(
     tags: space.tags ?? [],
     createdAt: space.createdAt.toISOString(),
     updatedAt: space.updatedAt.toISOString(),
-    host: toPublicHost(space.host),
-    onStageHosts: extras.onStageHosts ?? [toPublicHost(space.host)],
+    // Unringed here, and filled in by `attachPlanBadges`
+    // (src/lib/space-extras.ts): resolving a badge needs a subscription
+    // lookup this pure mapper can't do. Every user-facing payload goes
+    // through that, directly or through `decoratePublicSpaces`.
+    host: toPublicHost(space.host, null),
+    onStageHosts: extras.onStageHosts ?? [toPublicHost(space.host, null)],
     shareableUrl,
     replay: extras.replay ?? null,
     reminded: extras.reminded ?? false,

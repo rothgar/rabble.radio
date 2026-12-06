@@ -89,6 +89,7 @@ import {
   MIN_FOLLOWS,
 } from '@/lib/host-eligibility';
 import { showLimitsFor } from '@/lib/show-limits';
+import { withPlanBadges } from '@/lib/space-extras';
 import { canUsePaidFeatures, PAID_FEATURE_MESSAGES, PLAN_REQUIRED } from '@/lib/paid-features';
 import {
   claimWeeklyShowSlot,
@@ -424,7 +425,7 @@ export async function POST(
         return NextResponse.json(
           {
             ok: true,
-            space: toPublicSpace(current, origin),
+            space: await withPlanBadges(toPublicSpace(current, origin)),
             record: result.record,
             uri: result.uri,
             endsAt: null,
@@ -582,7 +583,7 @@ export async function POST(
       return NextResponse.json(
         {
           ok: true,
-          space: toPublicSpace(updated, origin),
+          space: await withPlanBadges(toPublicSpace(updated, origin)),
           record: result.record,
           uri: result.uri,
           endsAt,
@@ -607,7 +608,7 @@ export async function POST(
     return NextResponse.json(
       {
         ok: true,
-        space: toPublicSpace(updated, origin),
+        space: await withPlanBadges(toPublicSpace(updated, origin)),
         atproto: atproto.ok,
         atprotoError: atproto.ok ? undefined : atproto.error,
       },

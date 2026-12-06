@@ -12,6 +12,7 @@
 import { NextResponse, type NextRequest } from 'next/server';
 import { jsonError, requireUser } from '@/lib/api';
 import { getUsersByDid } from '@/lib/users';
+import { planBadgesFor, type PlanBadge } from '@/lib/plans';
 import { logger } from '@/lib/logger';
 
 export const dynamic = 'force-dynamic';
@@ -22,6 +23,10 @@ interface UserBody {
   handle: string;
   displayName: string | null;
   avatarUrl: string | null;
+  /** The avatar-ring mark for a paid plan (issue #585), or null. This is
+   *  the one path that resolves the stage, the audience, the raised hands
+   *  and the invite rows, so it is where the room gets its rings. */
+  planBadge: PlanBadge | null;
 }
 
 function parseIdentities(raw: string | null): string[] {
@@ -51,11 +56,18 @@ export async function GET(
 
   try {
     const summaries = await getUsersByDid(identities);
+    // Two queries for the whole roster, never one per did: the live room
+    // calls this on every roster change (issue #585). A failure here costs
+    // the rings, not the names.
+    const badges = await planBadgesFor(summaries.map((s) => s.did)).catch(
+      () => new Map<string, PlanBadge>()
+    );
     const users: UserBody[] = summaries.map((s) => ({
       did: s.did,
       handle: s.handle,
       displayName: s.displayName ?? null,
       avatarUrl: s.avatarUrl ?? null,
+      planBadge: badges.get(s.did) ?? null,
     }));
     return NextResponse.json({ users }, { status: 200 });
   } catch (err) {

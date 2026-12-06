@@ -14,6 +14,7 @@ const m = vi.hoisted(() => ({
   getCumulativeCounts: vi.fn(),
   getUsersByDid: vi.fn(),
   listActiveSpeakersForSpaces: vi.fn(),
+  planBadgesFor: vi.fn(),
 }));
 
 vi.mock('@/lib/recording', async () => {
@@ -27,6 +28,7 @@ vi.mock('@/lib/follows', () => ({ getFollowedDids: m.getFollowedDids, getPresent
 vi.mock('@/lib/metrics', () => ({ getTunedInCounts: m.getTunedInCounts, getCumulativeCounts: m.getCumulativeCounts }));
 vi.mock('@/lib/users', () => ({ getUsersByDid: m.getUsersByDid }));
 vi.mock('@/lib/stage', () => ({ listActiveSpeakersForSpaces: m.listActiveSpeakersForSpaces }));
+vi.mock('@/lib/plans', () => ({ planBadgesFor: m.planBadgesFor }));
 vi.mock('@/lib/db', () => ({ prisma: {} }));
 vi.mock('@/lib/storage', () => ({
   deleteObject: vi.fn(),
@@ -35,7 +37,8 @@ vi.mock('@/lib/storage', () => ({
   getStorageConfig: vi.fn(() => ({ bucket: 'b' })),
 }));
 
-import { decoratePublicSpaces, toPublicReplay } from '@/lib/space-extras';
+import { attachPlanBadges, decoratePublicSpaces, toPublicReplay } from '@/lib/space-extras';
+import type { PublicHost } from '@/types';
 
 function space(overrides: Partial<PublicSpace>): PublicSpace {
   return {
@@ -43,8 +46,8 @@ function space(overrides: Partial<PublicSpace>): PublicSpace {
     scheduledAt: null, expiresAt: null, listenerCount: 0, speakerCount: 0, reactionCount: 0,
     tunedInCount: 0, likeCount: 0, sessionCount: 0, totalListeners: 0, hostedSeconds: 0, lastLiveAt: null,
     tags: [], createdAt: '', updatedAt: '', shareableUrl: '',
-    host: { did: 'did:h', handle: 'h', displayName: null, avatarUrl: null },
-    onStageHosts: [{ did: 'did:h', handle: 'h', displayName: null, avatarUrl: null }],
+    host: { did: 'did:h', handle: 'h', displayName: null, avatarUrl: null, planBadge: null },
+    onStageHosts: [{ did: 'did:h', handle: 'h', displayName: null, avatarUrl: null, planBadge: null }],
     replay: null, reminded: false, isNamedShow: false, podcastFeedEnabled: false, podcastFeedUrl: null, tipsEnabled: false,
     ...overrides,
   };
@@ -70,6 +73,7 @@ beforeEach(() => {
   m.getCumulativeCounts.mockResolvedValue(new Map());
   m.getUsersByDid.mockResolvedValue([]);
   m.listActiveSpeakersForSpaces.mockResolvedValue(new Map());
+  m.planBadgesFor.mockResolvedValue(new Map());
 });
 
 describe('toPublicReplay', () => {
@@ -121,7 +125,7 @@ describe('decoratePublicSpaces', () => {
     m.getPresentIdentities.mockResolvedValue(new Map([['sp2', ['did:friend', 'did:stranger', 'did:v']]]));
     m.getUsersByDid.mockResolvedValue([{ did: 'did:friend', handle: 'friend.test', displayName: 'Friend', avatarUrl: null }]);
     const out = await decoratePublicSpaces(
-      [space({ id: 'sp1' }), space({ id: 'sp2', isLive: true, status: 'live', host: { did: 'did:other', handle: 'o', displayName: null, avatarUrl: null } })],
+      [space({ id: 'sp1' }), space({ id: 'sp2', isLive: true, status: 'live', host: { did: 'did:other', handle: 'o', displayName: null, avatarUrl: null, planBadge: null } })],
       'did:v'
     );
     expect(m.getPresentIdentities).toHaveBeenCalledWith(['sp2']);
@@ -129,7 +133,7 @@ describe('decoratePublicSpaces', () => {
     expect(out[0].followedInRoom).toEqual([]);
     expect(out[1].hostFollowed).toBe(false);
     expect(out[1].followedInRoom).toEqual([
-      { did: 'did:friend', handle: 'friend.test', displayName: 'Friend', avatarUrl: null, isSupporter: false },
+      { did: 'did:friend', handle: 'friend.test', displayName: 'Friend', avatarUrl: null, planBadge: null, isSupporter: false },
     ]);
   });
 
@@ -137,8 +141,8 @@ describe('decoratePublicSpaces', () => {
     m.getFollowedHostDids.mockResolvedValue(new Set(['did:h']));
     const out = await decoratePublicSpaces(
       [
-        space({ id: 'sp1', host: { did: 'did:h', handle: 'h', displayName: null, avatarUrl: null } }),
-        space({ id: 'sp2', host: { did: 'did:other', handle: 'o', displayName: null, avatarUrl: null } }),
+        space({ id: 'sp1', host: { did: 'did:h', handle: 'h', displayName: null, avatarUrl: null, planBadge: null } }),
+        space({ id: 'sp2', host: { did: 'did:other', handle: 'o', displayName: null, avatarUrl: null, planBadge: null } }),
       ],
       'did:v'
     );
@@ -218,7 +222,9 @@ describe('decoratePublicSpaces', () => {
     m.listActiveSpeakersForSpaces.mockResolvedValue(new Map([['sp1', ['did:stale']]]));
     const out = await decoratePublicSpaces([space({ id: 'sp1' })], null);
     expect(m.listActiveSpeakersForSpaces).not.toHaveBeenCalled();
-    expect(out[0].onStageHosts).toEqual([{ did: 'did:h', handle: 'h', displayName: null, avatarUrl: null }]);
+    expect(out[0].onStageHosts).toEqual([
+      { did: 'did:h', handle: 'h', displayName: null, avatarUrl: null, planBadge: null },
+    ]);
   });
 
   it('adds live on-stage speakers after the host, capped at 4, deduped', async () => {
@@ -235,10 +241,52 @@ describe('decoratePublicSpaces', () => {
     expect(m.listActiveSpeakersForSpaces).toHaveBeenCalledWith(['sp1']);
     expect(m.getUsersByDid).toHaveBeenCalledWith(expect.arrayContaining(['did:a', 'did:b', 'did:c', 'did:d']));
     expect(out[0].onStageHosts).toEqual([
-      { did: 'did:h', handle: 'h', displayName: null, avatarUrl: null },
-      { did: 'did:a', handle: 'a', displayName: 'A', avatarUrl: null, isSupporter: false },
-      { did: 'did:b', handle: 'b', displayName: 'B', avatarUrl: null, isSupporter: false },
-      { did: 'did:c', handle: 'c', displayName: 'C', avatarUrl: null, isSupporter: false },
+      { did: 'did:h', handle: 'h', displayName: null, avatarUrl: null, planBadge: null },
+      { did: 'did:a', handle: 'a', displayName: 'A', avatarUrl: null, planBadge: null, isSupporter: false },
+      { did: 'did:b', handle: 'b', displayName: 'B', avatarUrl: null, planBadge: null, isSupporter: false },
+      { did: 'did:c', handle: 'c', displayName: 'C', avatarUrl: null, planBadge: null, isSupporter: false },
     ]);
+  });
+});
+
+
+// Issue #585: attachPlanBadges is what every space payload that doesn't
+// decorate (create, patch, go live) goes through, so it has to ring the
+// host, the stage and the people you follow in the room alike.
+describe('attachPlanBadges', () => {
+  const ringed = (h: Partial<PublicHost>): PublicHost => ({
+    did: 'did:x', handle: 'x', displayName: null, avatarUrl: null, planBadge: null, ...h,
+  });
+
+  it('rings the host, the stage and the room in one lookup', async () => {
+    m.planBadgesFor.mockResolvedValue(
+      new Map([
+        ['did:h', 'producer'],
+        ['did:a', 'dj'],
+        ['did:friend', 'dj'],
+      ])
+    );
+    const [out] = await attachPlanBadges([
+      space({
+        id: 'sp1',
+        onStageHosts: [ringed({ did: 'did:h', handle: 'h' }), ringed({ did: 'did:a', handle: 'a' })],
+        followedInRoom: [ringed({ did: 'did:friend', handle: 'friend' })],
+      }),
+    ]);
+    expect(out.host.planBadge).toBe('producer');
+    expect(out.onStageHosts?.map((h) => h.planBadge)).toEqual(['producer', 'dj']);
+    expect(out.followedInRoom?.map((h) => h.planBadge)).toEqual(['dj']);
+    expect(m.planBadgesFor).toHaveBeenCalledTimes(1);
+  });
+
+  it('leaves everyone unringed when the lookup fails, rather than failing the payload', async () => {
+    m.planBadgesFor.mockRejectedValue(new Error('d1 is down'));
+    const [out] = await attachPlanBadges([space({ id: 'sp1' })]);
+    expect(out.host.planBadge).toBeNull();
+  });
+
+  it('does nothing at all for an empty list', async () => {
+    await expect(attachPlanBadges([])).resolves.toEqual([]);
+    expect(m.planBadgesFor).not.toHaveBeenCalled();
   });
 });

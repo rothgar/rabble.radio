@@ -950,8 +950,8 @@ describe('toPublicSpace', () => {
 
 describe('toPublicHost', () => {
   it('flags the reserved system host (issue #265)', () => {
-    expect(toPublicHost(makeHost({ did: SYSTEM_HOST_DID })).isSystem).toBe(true);
-    expect(toPublicHost(makeHost()).isSystem).toBe(false);
+    expect(toPublicHost(makeHost({ did: SYSTEM_HOST_DID }), null).isSystem).toBe(true);
+    expect(toPublicHost(makeHost(), null).isSystem).toBe(false);
   });
 });
 

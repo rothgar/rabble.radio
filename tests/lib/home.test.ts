@@ -10,8 +10,8 @@ function show(overrides: Partial<PublicSpace>): PublicSpace {
     scheduledAt: null, expiresAt: null, listenerCount: 0, speakerCount: 0, reactionCount: 0,
     tunedInCount: 0, likeCount: 0, sessionCount: 0, totalListeners: 0, hostedSeconds: 0, lastLiveAt: null,
     tags: [], createdAt: '', updatedAt: '', shareableUrl: '',
-    host: { did: 'did:h', handle: 'h', displayName: null, avatarUrl: null },
-    onStageHosts: [{ did: 'did:h', handle: 'h', displayName: null, avatarUrl: null }],
+    host: { did: 'did:h', handle: 'h', displayName: null, avatarUrl: null, planBadge: null },
+    onStageHosts: [{ did: 'did:h', handle: 'h', displayName: null, avatarUrl: null, planBadge: null }],
     replay: null, reminded: false, isNamedShow: false, podcastFeedEnabled: false, podcastFeedUrl: null, tipsEnabled: false,
     ...overrides,
   };
@@ -31,7 +31,7 @@ describe('buildHomeSections', () => {
   });
 
   it('builds For you from followed hosts and followed people in rooms, live first', () => {
-    const friend = { did: 'did:f', handle: 'f', displayName: null, avatarUrl: null };
+    const friend = { did: 'did:f', handle: 'f', displayName: null, avatarUrl: null, planBadge: null };
     const { forYou } = buildHomeSections([
       show({ id: 'x', hostFollowed: true }),
       show({ id: 'y', isLive: true, status: 'live', followedInRoom: [friend] }),
@@ -46,8 +46,8 @@ describe('buildHomeSections', () => {
   });
 
   it('hides the viewer\'s own shows and blocked hosts from Popular, but not On air or For you', () => {
-    const me = { did: 'did:me', handle: 'me', displayName: null, avatarUrl: null };
-    const blocked = { did: 'did:blocked', handle: 'blocked', displayName: null, avatarUrl: null };
+    const me = { did: 'did:me', handle: 'me', displayName: null, avatarUrl: null, planBadge: null };
+    const blocked = { did: 'did:blocked', handle: 'blocked', displayName: null, avatarUrl: null, planBadge: null };
     const { popular, onAir, forYou } = buildHomeSections(
       [
         // Followed (not live): own-show exclusion from Popular must hold even though it's also a For you candidate.
@@ -66,7 +66,7 @@ describe('buildHomeSections', () => {
   });
 
   it('never puts the same show in two sections', () => {
-    const friend = { did: 'did:f', handle: 'f', displayName: null, avatarUrl: null };
+    const friend = { did: 'did:f', handle: 'f', displayName: null, avatarUrl: null, planBadge: null };
     const { forYou, onAir, popular } = buildHomeSections([
       // Off air and by a followed host: a For you candidate and a Popular candidate.
       show({ id: 'replay-of-followed', hostFollowed: true, totalListeners: 50 }),
@@ -80,7 +80,7 @@ describe('buildHomeSections', () => {
   });
 
   it('keeps the On air empty state honest when the only live show went to For you', () => {
-    const friend = { did: 'did:f', handle: 'f', displayName: null, avatarUrl: null };
+    const friend = { did: 'did:f', handle: 'f', displayName: null, avatarUrl: null, planBadge: null };
     const { onAir, anyLive } = buildHomeSections([
       show({ id: 'live-of-followed', isLive: true, status: 'live', followedInRoom: [friend] }),
     ]);

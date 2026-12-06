@@ -12,7 +12,7 @@
 //     live or not (issue #458); see getCumulativeCounts.
 // Kept out of `toPublicSpace` so that stays a pure mapper.
 
-import type { PublicHost, PublicReplay, PublicSpace } from '@/types';
+import type { PlanBadge, PublicHost, PublicReplay, PublicSpace } from '@/types';
 import { getLatestAvailableRecordings, recordingDurationSeconds, type RecordingRow } from '@/lib/recording';
 import { getRemindedSpaceIds } from '@/lib/reminders';
 import { getFollowedHostDids } from '@/lib/host-follows';
@@ -21,6 +21,7 @@ import { getFollowedDids, getPresentIdentities } from '@/lib/follows';
 import { getCumulativeCounts, getTunedInCounts } from '@/lib/metrics';
 import { getUsersByDid } from '@/lib/users';
 import { listActiveSpeakersForSpaces } from '@/lib/stage';
+import { planBadgesFor } from '@/lib/plans';
 
 export function toPublicReplay(row: RecordingRow): PublicReplay {
   return {
@@ -32,6 +33,49 @@ export function toPublicReplay(row: RecordingRow): PublicReplay {
     durationSeconds: recordingDurationSeconds(row),
     sizeBytes: row.sizeBytes,
   };
+}
+
+/** Every did carrying an avatar on these spaces: hosts, on-stage speakers,
+ *  and the followed people the viewer sees in each room. */
+function ringedDids(spaces: PublicSpace[]): string[] {
+  const dids: string[] = [];
+  for (const s of spaces) {
+    dids.push(s.host.did);
+    for (const h of s.onStageHosts ?? []) dids.push(h.did);
+    for (const h of s.followedInRoom ?? []) dids.push(h.did);
+  }
+  return dids;
+}
+
+/**
+ * Fill `planBadge` on every `PublicHost` these spaces carry (issue #585):
+ * two queries whatever the list length. `decoratePublicSpaces` calls it, and
+ * so does every response that returns a space without decorating it (the
+ * create, patch and go-live routes), so a person's ring doesn't come and go
+ * between one screen and the next.
+ *
+ * A decoration like the rest of this file: if the lookup fails the listing
+ * still renders, just without rings.
+ */
+export async function attachPlanBadges(spaces: PublicSpace[]): Promise<PublicSpace[]> {
+  if (spaces.length === 0) return spaces;
+  const badges = await Promise.resolve()
+    .then(() => planBadgesFor(ringedDids(spaces)))
+    .catch(() => new Map<string, PlanBadge>());
+  if (badges.size === 0) return spaces;
+  const ring = <T extends PublicHost>(h: T): T => ({ ...h, planBadge: badges.get(h.did) ?? null });
+  return spaces.map((s) => ({
+    ...s,
+    host: ring(s.host),
+    onStageHosts: s.onStageHosts?.map(ring),
+    ...(s.followedInRoom ? { followedInRoom: s.followedInRoom.map(ring) } : {}),
+  }));
+}
+
+/** {@link attachPlanBadges} for the single-space responses (create, patch,
+ *  go live/off air) that don't go through `decoratePublicSpaces`. */
+export async function withPlanBadges(space: PublicSpace): Promise<PublicSpace> {
+  return (await attachPlanBadges([space]))[0];
 }
 
 export async function decoratePublicSpaces(
@@ -103,12 +147,16 @@ export async function decoratePublicSpaces(
         handle: u.handle,
         displayName: u.displayName ?? null,
         avatarUrl: u.avatarUrl ?? null,
+        // Filled for everyone by attachPlanBadges below: unlike
+        // `isSupporter`, the ring is this person's own and must be the
+        // same here as on their own card (issue #585).
+        planBadge: null,
         isSupporter: false,
       });
     }
   }
 
-  return spaces.map((s) => {
+  const decorated = spaces.map((s) => {
     const rec = replays.get(s.id);
     const inRoom = (followedPresent.get(s.id) ?? [])
       .map((d) => profiles.get(d))
@@ -132,4 +180,8 @@ export async function decoratePublicSpaces(
         : {}),
     };
   });
+
+  // Last, so it sees the speakers and followed-in-room profiles the loop
+  // above just attached, not only the hosts the spaces arrived with.
+  return attachPlanBadges(decorated);
 }

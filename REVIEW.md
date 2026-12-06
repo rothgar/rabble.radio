@@ -898,6 +898,22 @@ to edge.
   hold, a waiting room) needs the same backfill when the session opens, or
   it reopens this gap.
 
+## src/app/api/spaces/[id]/live/route.ts (a sweep-blind recovery must log its own failure)
+
+- Issue #576's audience-open race fix added a second re-check, after the
+  audience-open loop returns, that undoes the open
+  (`setAudienceSubscriptions(roomName, false)`) when the show ended while
+  the loop ran. A silent failure of that undo would leave exactly the state
+  the branch exists to prevent — part of the audience still subscribed
+  under `isLive=false`, invisible to both sweeps (`endOverlongShows`, the
+  listen-limit backstop) until the Space's 24-hour TTL — with nothing in the
+  logs to say so, even though the open it is undoing logs its own failure
+  a few lines above. Caught in review: the recovery close now logs its own
+  `-1` failure (`live.start.ended_during_audience_open.close_failed`). Any
+  future action in this route whose failure would reopen a sweep-blind
+  state must report its own failure the same way — nothing downstream of it
+  has another way to notice.
+
 ## src/components/SiteHeader.tsx and src/components/NocturneShell.tsx (brand link touch target)
 
 - A fix that adds `min-h-touch` to a tappable element without `min-w-touch`
@@ -1954,12 +1970,13 @@ to edge.
 
 - `getOpenSession` (raw, any open row) and `getLiveSession` (null unless the
   Space's `isLive` is also true, issue #588) look interchangeable but are
-  not: anything that decides whether *to reuse or close* the session —
-  `startShowSession`'s own check, the live route's "already open"/"still
-  open" reads (issue #541), `endShowSession`'s own close — must use the raw
-  `getOpenSession`. A session a "start" just created and claimed sits open
-  but not yet live for the few awaits between its own create and that same
-  request's `setSpaceLive(true)`; reading it through the `isLive`-guarded
+  not: anything that decides whether *to reuse* an existing session as the
+  one to keep airing — `startShowSession`'s own check, the live route's
+  "already open" hint and its post-`setSpaceLive` "is this still the session
+  I'm reusing" re-check (issue #541), `endShowSession`'s own close — must use
+  the raw `getOpenSession`. A session a "start" just created and claimed sits
+  open but not yet live for the few awaits between its own create and that
+  same request's `setSpaceLive(true)`; reading it through the `isLive`-guarded
   version there made it invisible to a second, concurrent "start" in that
   window, which then claimed a second weekly slot and opened a second,
   orphaned session for the same show (caught in review before merge, never
@@ -1969,7 +1986,12 @@ to edge.
   `isLive` flips true is still live a moment later; a leave in the
   equivalent window at teardown is already covered by `endShowSession`'s own
   "everyone still present" sweep). A new caller of either should ask which
-  question it's actually asking before picking one.
+  question it's actually asking before picking one: "is this the session to
+  reuse/close" is `getOpenSession`'s question; "is a show airing right now"
+  is `getLiveSession`'s. The live route's own re-checks around opening the
+  audience's subscriptions (issue #560/#576) ask the second question — the
+  audience should only stay subscribed while a show is actually airing — so
+  `getLiveSession` is the right call there, not an exception to this note.
 - `endOverlongShows` (`src/lib/live.ts`) is neither of the above: its own
   candidates are already filtered to `isLive: true`, so an `isLive` guard on
   its session read would be a no-op, and the raw `getOpenSession` call it

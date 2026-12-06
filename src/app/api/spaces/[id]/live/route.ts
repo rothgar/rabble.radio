@@ -73,6 +73,7 @@ import { logger } from '@/lib/logger';
 import {
   discardShowSession,
   endShowSession,
+  getLiveSession,
   getOpenSession,
   markSessionClaimed,
   recordJoin,
@@ -411,8 +412,11 @@ export async function POST(
       // would leave the audience subscribed to a show that is over,
       // invisible to both sweeps (endOverlongShows, the listen-limit
       // backstop), which only look at isLive=true, until the Space's
-      // 24-hour TTL.
-      const freshSession = await getOpenSession(space.id);
+      // 24-hour TTL. `getLiveSession`, not `getOpenSession` (issue #576): it
+      // joins on `isLive` so this also narrows the window where "end" has
+      // already flipped it false but has not yet reached its own session
+      // close.
+      const freshSession = await getLiveSession(space.id);
       const stillOnAir = freshSession?.id === openSession?.id;
       if (!stillOnAir) {
         logger.warn('live.start.ended_during_publish', { spaceId: space.id });
@@ -436,6 +440,46 @@ export async function POST(
       const opened = await setAudienceSubscriptions(roomName, true);
       if (opened < 0) {
         logger.warn('live.start.audience_subscriptions_failed', { spaceId: space.id });
+      }
+
+      // setAudienceSubscriptions is itself a list-then-per-listener loop,
+      // not one atomic flip (issue #576): an "end" whose own close lands
+      // while this loop is still walking the room lists it mid-loop, so the
+      // listeners this start hasn't reached yet still read
+      // canSubscribe:false -- the end's own target -- and it skips them;
+      // this start then subscribes them right afterwards, left on outside
+      // both sweeps. The re-check above catches an "end" that beat the open
+      // to the punch; this one catches an "end" that landed during it, by
+      // checking again now that the open loop has returned and undoing the
+      // open if the show is over.
+      const sessionAfterOpen = await getLiveSession(space.id);
+      if (sessionAfterOpen?.id !== openSession?.id) {
+        logger.warn('live.start.ended_during_audience_open', { spaceId: space.id });
+        // Only undo the open when nothing is live at all. A *different*
+        // session already live here means a fresh "start" raced its own way
+        // in while this one's loop was running; that request owns the
+        // audience now; closing it out from under that show would be this
+        // stale request clobbering a legitimate one.
+        if (sessionAfterOpen === null) {
+          const closed = await setAudienceSubscriptions(roomName, false);
+          if (closed < 0) {
+            logger.warn('live.start.ended_during_audience_open.close_failed', {
+              spaceId: space.id,
+            });
+          }
+        }
+        const current = (await getSpaceById(space.id)) ?? updated;
+        return NextResponse.json(
+          {
+            ok: true,
+            space: toPublicSpace(current, origin),
+            record: result.record,
+            uri: result.uri,
+            endsAt: null,
+            maxShowMinutes: limits.maxShowMinutes,
+          },
+          { status: 200 }
+        );
       }
 
       // Backfill the weekly listen limit (issue #480) for anyone already in

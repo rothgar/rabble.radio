@@ -13,6 +13,7 @@ vi.mock('@/lib/metrics', () => ({
   discardShowSession: mockDiscardShowSession,
   markSessionClaimed: vi.fn(async () => undefined),
   getOpenSession: mockGetOpenSession,
+  getLiveSession: mockGetLiveSession,
   recordJoin: vi.fn(async () => undefined),
   recordLeave: vi.fn(async () => undefined),
   recordStageChange: vi.fn(async () => undefined),
@@ -58,6 +59,7 @@ const {
   mockCheckHostEligibility,
   mockCanUsePaidFeatures,
   mockGetOpenSession,
+  mockGetLiveSession,
   mockGetSpaceById,
   mockDiscardShowSession,
   mockWeeklyShowUsage,
@@ -82,6 +84,7 @@ const {
   // Paid by default; the plan gate has its own tests below.
   mockCanUsePaidFeatures: vi.fn(async () => true),
   mockGetOpenSession: vi.fn(),
+  mockGetLiveSession: vi.fn(),
   mockGetSpaceById: vi.fn(),
   mockDiscardShowSession: vi.fn(async () => undefined),
   mockWeeklyShowUsage: vi.fn(),
@@ -182,6 +185,7 @@ beforeEach(() => {
   mockCheckHostEligibility.mockResolvedValue({ eligible: true, followers: 500, follows: 500 });
   mockCanUsePaidFeatures.mockResolvedValue(true);
   mockGetOpenSession.mockResolvedValue(null);
+  mockGetLiveSession.mockResolvedValue(null);
   mockGetSpaceById.mockResolvedValue(null);
   mockDiscardShowSession.mockResolvedValue(undefined);
   mockWeeklyShowUsage.mockResolvedValue({ limit: null, used: 0, resetsAt: null });
@@ -642,16 +646,20 @@ describe('POST /api/spaces/[id]/live', () => {
       space: makeSpace({ isLive: false }),
       isHost: true,
     });
-    // Three `getOpenSession` reads see the same still-open, claimed session
-    // (issue #555: an unclaimed one is never reused): the upfront hint, the
-    // issue #541 follow-up's own re-check right after `setSpaceLive(true)`,
-    // and the issue #560 re-check right before the audience is opened, all
-    // confirming it's still the one actually open. Well within the
-    // 75-minute cap (mocked above), so issue #557's own reuse check (a
-    // session already past its cap) never fires here.
+    // Two `getOpenSession` reads see the same still-open, claimed session
+    // (issue #555: an unclaimed one is never reused): the upfront hint and
+    // the issue #541 follow-up's own re-check right after
+    // `setSpaceLive(true)`. The issue #560/#576 re-checks right before and
+    // right after the audience is opened go through `getLiveSession`
+    // instead, confirming the same session is still the one actually open
+    // both times. Well within the 75-minute cap (mocked above), so issue
+    // #557's own reuse check (a session already past its cap) never fires
+    // here.
     const sess1StartedAt = new Date(Date.now() - 5 * 60_000);
     mockGetOpenSession
       .mockResolvedValueOnce({ id: 'sess1', startedAt: sess1StartedAt, claimed: true })
+      .mockResolvedValueOnce({ id: 'sess1', startedAt: sess1StartedAt, claimed: true });
+    mockGetLiveSession
       .mockResolvedValueOnce({ id: 'sess1', startedAt: sess1StartedAt, claimed: true })
       .mockResolvedValueOnce({ id: 'sess1', startedAt: sess1StartedAt, claimed: true });
     vi.mocked(startShowSession).mockResolvedValueOnce({
@@ -686,13 +694,17 @@ describe('POST /api/spaces/[id]/live', () => {
     // concurrent "end" closes it in between that and this request's own
     // `setSpaceLive(true)`. The post-write re-check finds nothing open at
     // all: this is a fresh show from here, whatever the earlier reads
-    // skipped. The issue #560 re-check right before the audience is opened
-    // confirms the fresh session is still the one open.
+    // skipped. The issue #560/#576 re-checks right before and right after
+    // the audience is opened go through `getLiveSession` and both confirm
+    // the fresh session is still the one open.
     const sessStaleStartedAt = new Date(Date.now() - 5 * 60_000);
+    const sessFreshStartedAt = new Date('2026-12-04T01:00:00Z');
     mockGetOpenSession
       .mockResolvedValueOnce({ id: 'sess-stale', startedAt: sessStaleStartedAt })
-      .mockResolvedValueOnce(null)
-      .mockResolvedValueOnce({ id: 'sess-fresh', startedAt: new Date('2026-12-04T01:00:00Z') });
+      .mockResolvedValueOnce(null);
+    mockGetLiveSession
+      .mockResolvedValueOnce({ id: 'sess-fresh', startedAt: sessFreshStartedAt })
+      .mockResolvedValueOnce({ id: 'sess-fresh', startedAt: sessFreshStartedAt });
     vi.mocked(startShowSession)
       .mockResolvedValueOnce({
         session: { id: 'sess-stale', startedAt: sessStaleStartedAt } as never,

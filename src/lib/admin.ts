@@ -812,12 +812,19 @@ export async function banUser(did: string, reason: string | null, actor: Moderat
   if (!did) throw new AdminActionError('did is required.');
   const existing = await prisma.user.findUnique({ where: { did }, select: { did: true, handle: true, bannedAt: true } });
   if (!existing) throw new AdminActionError('user_not_found');
-  const normalizedReason = clampReason(reason);
-  // A ban of an already-banned account changes nothing, so it writes no row,
-  // or a moderator repeating it floods the log without bound (issue #653).
-  if (!existing.bannedAt) {
-    await recordModerationAction(actor, 'ban', existing, normalizedReason);
+  // A ban of an already-banned account changes nothing: it writes no audit
+  // row, and must not silently rewrite the recorded reason or date either —
+  // that would let a moderator overwrite another's ban reason with no trace
+  // in the log (issue #653 security audit). The disconnect still runs, in
+  // case the account reconnected since its first ban.
+  if (existing.bannedAt) {
+    await disconnectFromPlatform(did);
+    const row = await prisma.user.findUnique({ where: { did }, select: userSelect });
+    if (!row) throw new AdminActionError('user_not_found');
+    return row;
   }
+  const normalizedReason = clampReason(reason);
+  await recordModerationAction(actor, 'ban', existing, normalizedReason);
   const row = await prisma.user.update({
     where: { did },
     data: { bannedAt: new Date(), banReason: normalizedReason },

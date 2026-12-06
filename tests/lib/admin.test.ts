@@ -305,21 +305,43 @@ describe('banUser', () => {
     }
   });
 
-  it('writes no further row when the user is already banned (issue #653)', async () => {
+  it('writes no further row, and does not touch bannedAt/banReason, when the user is already banned (issue #653)', async () => {
     const bannedAt = new Date('2026-12-01T00:00:00Z');
     mockFindUnique
       .mockResolvedValueOnce({ did: 'did:plc:a', handle: 'alice.test', bannedAt: null })
-      .mockResolvedValueOnce({ did: 'did:plc:a', handle: 'alice.test', bannedAt });
-    mockUpdate
-      .mockResolvedValueOnce(userRow({ bannedAt }))
-      .mockResolvedValueOnce(userRow({ bannedAt }));
+      .mockResolvedValueOnce({ did: 'did:plc:a', handle: 'alice.test', bannedAt })
+      .mockResolvedValueOnce(userRow({ bannedAt, banReason: 'spam' }));
+    mockUpdate.mockResolvedValueOnce(userRow({ bannedAt, banReason: 'spam' }));
     mockParticipationFindMany.mockResolvedValueOnce([]).mockResolvedValueOnce([]);
 
     await banUser('did:plc:a', 'spam', ACTOR);
     expect(mockModerationActionCreate).toHaveBeenCalledTimes(1);
 
-    await banUser('did:plc:a', 'spam', ACTOR);
+    const out = await banUser('did:plc:a', 'spam', ACTOR);
     expect(mockModerationActionCreate).toHaveBeenCalledTimes(1);
+    expect(mockUpdate).toHaveBeenCalledTimes(1);
+    expect(out.banReason).toBe('spam');
+  });
+
+  it('leaves banReason and the moderation log in agreement when a re-ban gives a different reason (issue #653 security audit)', async () => {
+    const bannedAt = new Date('2026-12-01T00:00:00Z');
+    mockFindUnique
+      .mockResolvedValueOnce({ did: 'did:plc:a', handle: 'alice.test', bannedAt: null })
+      .mockResolvedValueOnce({ did: 'did:plc:a', handle: 'alice.test', bannedAt })
+      .mockResolvedValueOnce(userRow({ bannedAt, banReason: 'spam' }));
+    mockUpdate.mockResolvedValueOnce(userRow({ bannedAt, banReason: 'spam' }));
+    mockParticipationFindMany.mockResolvedValueOnce([]).mockResolvedValueOnce([]);
+
+    await banUser('did:plc:a', 'spam', ACTOR);
+    const out = await banUser('did:plc:a', 'impersonation', ACTOR);
+
+    // The re-ban's different reason is dropped, not silently applied: the
+    // user row still carries the reason the one audit row recorded.
+    expect(out.banReason).toBe('spam');
+    expect(mockModerationActionCreate).toHaveBeenCalledTimes(1);
+    expect(mockModerationActionCreate).toHaveBeenCalledWith(
+      expect.objectContaining({ data: expect.objectContaining({ reason: 'spam' }) })
+    );
   });
 });
 

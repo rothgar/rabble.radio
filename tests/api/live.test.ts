@@ -951,6 +951,41 @@ describe('POST /api/spaces/[id]/live', () => {
     expect(mockSetSpaceLive).toHaveBeenNthCalledWith(2, 'sp1', false);
   });
 
+  it('start: already on air is a no-op that answers success, without publishing or touching the session (issue #575)', async () => {
+    mockGetCurrentUser.mockResolvedValueOnce({
+      did: 'did:plc:host123',
+      handle: 'alice.bsky.social',
+    });
+    mockResolveSpaceForUser.mockResolvedValueOnce({
+      space: makeSpace({ isLive: true }),
+      isHost: true,
+    });
+    mockGetLiveSession.mockResolvedValueOnce({
+      id: 'ss1',
+      spaceId: 'sp1',
+      startedAt: new Date('2025-01-02T00:00:00Z'),
+      endedAt: null,
+      claimed: true,
+      tags: [],
+    });
+
+    const { POST } = await import('@/app/api/spaces/[id]/live/route');
+    const res = await POST(makeRequest({ action: 'start' }), {
+      params: Promise.resolve({ id: 'sp1' }),
+    });
+    expect(res.status).toBe(200);
+    const body = await res.json();
+    expect(body.ok).toBe(true);
+    expect(body.space.isLive).toBe(true);
+    expect(body.endsAt).toBe(new Date('2025-01-02T01:15:00Z').toISOString());
+    expect(body.maxShowMinutes).toBe(75);
+    expect(mockPublishLiveStatus).not.toHaveBeenCalled();
+    expect(mockSetSpaceLive).not.toHaveBeenCalled();
+    expect(mockClaimWeeklyShowSlot).not.toHaveBeenCalled();
+    expect(mockSetAudienceSubscriptions).not.toHaveBeenCalled();
+    expect(mockBroadcastRoomData).not.toHaveBeenCalled();
+  });
+
   it('end: flips isLive and deletes record', async () => {
     mockGetCurrentUser.mockResolvedValueOnce({
       did: 'did:plc:host123',

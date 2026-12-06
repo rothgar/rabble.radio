@@ -346,11 +346,16 @@ describe('banUser', () => {
 });
 
 describe('unbanUser', () => {
-  it('writes no row when the user is not banned (issue #653)', async () => {
-    mockFindUnique.mockResolvedValueOnce({ did: 'did:plc:a', handle: 'alice.test', bannedAt: null });
-    mockUpdate.mockResolvedValueOnce(userRow());
-    await unbanUser('did:plc:a', ACTOR);
+  it('writes no row, and runs no update, when the user is not banned (issue #653, issue #659)', async () => {
+    mockFindUnique
+      .mockResolvedValueOnce({ did: 'did:plc:a', handle: 'alice.test', bannedAt: null })
+      .mockResolvedValueOnce(userRow());
+    const out = await unbanUser('did:plc:a', ACTOR);
     expect(mockModerationActionCreate).not.toHaveBeenCalled();
+    // Not just unlogged: no update at all, so a ban that lands between the
+    // read and here can't be silently cleared with nothing to show for it.
+    expect(mockUpdate).not.toHaveBeenCalled();
+    expect(out).toEqual(userRow());
   });
 
   it('clears bannedAt and banReason', async () => {

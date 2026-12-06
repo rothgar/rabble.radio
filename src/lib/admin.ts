@@ -839,10 +839,15 @@ export async function unbanUser(did: string, actor: ModerationActor): Promise<Ad
   const existing = await prisma.user.findUnique({ where: { did }, select: { did: true, handle: true, bannedAt: true } });
   if (!existing) throw new AdminActionError('user_not_found');
   // Symmetric with banUser: an unban of an account that isn't banned writes
-  // no row (issue #653).
-  if (existing.bannedAt) {
-    await recordModerationAction(actor, 'unban', existing);
+  // no row, and must not run the clearing update either — a ban landing
+  // between this read and that update would otherwise be silently cleared
+  // with no audit row (issue #653 security audit, issue #659).
+  if (!existing.bannedAt) {
+    const row = await prisma.user.findUnique({ where: { did }, select: userSelect });
+    if (!row) throw new AdminActionError('user_not_found');
+    return row;
   }
+  await recordModerationAction(actor, 'unban', existing);
   return prisma.user.update({
     where: { did },
     data: { bannedAt: null, banReason: null },

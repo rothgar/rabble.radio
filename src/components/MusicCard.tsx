@@ -20,6 +20,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState, type ReactElement } from 'react';
 import { useTranslations } from 'next-intl';
 import { Brain, Martini, MusicNotes, Play, Sparkle, SpeakerSimpleSlash, VinylRecord } from '@phosphor-icons/react';
+import { PlanRing } from '@/components/ui';
 import { attribution, getMood, guestName, MOODS, musicUrl, playlistFor } from '@/lib/music';
 
 export const MUSIC_VOLUME = 0.35;
@@ -148,8 +149,18 @@ export function MusicCard({ spaceId, moodId, active, isHost, onMoodChange, isLiv
     </div>
   );
 
+  // The same well the speakers beside it reserve (issue #585): this tile
+  // shares the stage grid with them, the tiles are columns, and what has to
+  // line up is the top of the circle. It holds no ring — a station is not a
+  // person — only the space, which is what keeps the line straight.
+  const welled = (
+    <PlanRing badge={null} reserve={3}>
+      {avatarInner}
+    </PlanRing>
+  );
+
   const avatar = (
-    <div className="relative inline-flex p-1" data-testid="music-avatar-wrap">
+    <div className="relative inline-flex" data-testid="music-avatar-wrap">
       {canPick ? (
         <button
           type="button"
@@ -159,7 +170,7 @@ export function MusicCard({ spaceId, moodId, active, isHost, onMoodChange, isLiv
           aria-expanded={menuOpen}
           data-testid="music-menu-trigger"
         >
-          {avatarInner}
+          {welled}
         </button>
       ) : blocked ? (
         <button
@@ -169,16 +180,16 @@ export function MusicCard({ spaceId, moodId, active, isHost, onMoodChange, isLiv
           aria-label={t('playMusic')}
           data-testid="music-card-play"
         >
-          {avatarInner}
+          {welled}
         </button>
       ) : (
-        avatarInner
+        welled
       )}
       {!playing ? (
         <span
           aria-hidden
           data-testid="music-muted-badge"
-          className="pointer-events-none absolute bottom-0 right-0 flex h-6 w-6 items-center justify-center rounded-full border-2 border-[var(--color-bg)] bg-[var(--color-error)] text-white"
+          className="pointer-events-none absolute bottom-1 right-1 flex h-6 w-6 items-center justify-center rounded-full border-2 border-[var(--color-bg)] bg-[var(--color-error)] text-white"
         >
           <SpeakerSimpleSlash size={14} weight="fill" />
         </span>
@@ -186,7 +197,7 @@ export function MusicCard({ spaceId, moodId, active, isHost, onMoodChange, isLiv
         <span
           aria-hidden
           data-testid="music-blocked-badge"
-          className="pointer-events-none absolute bottom-0 right-0 flex h-6 w-6 items-center justify-center rounded-full border-2 border-[var(--color-bg)] bg-[var(--color-accent)] text-white"
+          className="pointer-events-none absolute bottom-1 right-1 flex h-6 w-6 items-center justify-center rounded-full border-2 border-[var(--color-bg)] bg-[var(--color-accent)] text-white"
         >
           <Play size={12} weight="fill" />
         </span>

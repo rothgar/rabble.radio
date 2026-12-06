@@ -961,6 +961,8 @@ describe('<SpaceRoom /> host_changed while already in the room (issue #317)', ()
       handle: 'claimer.bsky.social',
       displayName: 'Claimer',
       avatarUrl: null,
+      // The broadcast carried no badge, so the redraw gets none (issue #585).
+      planBadge: null,
       isSupporter: undefined,
       isSystem: undefined,
     });
@@ -1674,5 +1676,104 @@ describe('<SpaceRoom /> host self-mute avatar (issue #631)', () => {
     await waitFor(() => {
       expect(boundary.micCalls).toContain(false);
     });
+  });
+});
+
+// Issue #585: the viewer's own ring is on their avatar everywhere else in
+// the product, so it cannot stop at the door of the room. Found by driving
+// the room, not by reading the diff: the room swaps SiteHeader for
+// NocturneShell, and this avatar is the one the room draws itself.
+describe('<SpaceRoom /> the viewer\'s own ring in the room nav', () => {
+  function withUsers(users: Array<Record<string, unknown>>): string[] {
+    const asked: string[] = [];
+    vi.stubGlobal(
+      'fetch',
+      vi.fn(async (input: unknown) => {
+        if (String(input).startsWith('/api/users')) {
+          asked.push(String(input));
+          return { ok: true, status: 200, json: async () => ({ users }) };
+        }
+        return { ok: true, status: 200, json: async () => ({}) };
+      }) as unknown as typeof fetch
+    );
+    return asked;
+  }
+
+  function navWell(getByTestId: (id: string) => HTMLElement): HTMLElement {
+    return getByTestId('nav-avatar').querySelector(
+      '[data-testid="plan-ring"]'
+    ) as HTMLElement;
+  }
+
+  // The viewer's own badge reaches this avatar through the `planBadge`
+  // *prop* — their own join response — and never through `/api/users`:
+  // `seededProfiles` is non-empty for every signed-in viewer (SpacePageClient
+  // always passes `handle`), and `mergedProfiles` spreads it last, so the
+  // seeded object wins at `next[identity]`. Each test below therefore has
+  // `/api/users` answer with the *opposite* badge to the prop, so a test that
+  // went green off the bulk oracle instead would fail.
+  it('rings the nav avatar from the viewer\'s own join response', async () => {
+    withUsers([
+      { did: 'did:plc:listener1', handle: 'me.bsky.social', displayName: 'Me', avatarUrl: null, planBadge: null },
+    ]);
+
+    const { getByTestId } = render(
+      <SpaceRoom {...baseProps({ role: 'audience', handle: 'me.bsky.social', planBadge: 'producer' })} />
+    );
+
+    await waitFor(() => {
+      expect(navWell(getByTestId).firstElementChild).toHaveAttribute(
+        'data-plan-badge',
+        'producer'
+      );
+    });
+  });
+
+  it('leaves it bare for a Pirate', async () => {
+    withUsers([
+      { did: 'did:plc:listener1', handle: 'me.bsky.social', displayName: 'Me', avatarUrl: null, planBadge: 'producer' },
+    ]);
+
+    const { getByTestId } = render(
+      <SpaceRoom {...baseProps({ role: 'audience', handle: 'me.bsky.social', planBadge: null })} />
+    );
+
+    await waitFor(() => {
+      expect(getByTestId('nav-avatar-tile')).toBeInTheDocument();
+    });
+    const well = navWell(getByTestId);
+    expect(well.firstElementChild).not.toHaveAttribute('data-plan-badge');
+    // The well is still reserved, so the nav doesn't shift when it resolves.
+    expect(well.style.padding).toBe('5px');
+  });
+
+  // The one case on this surface where a defect would show someone else's
+  // paid tier rather than merely drop a ring, so it is asserted at the
+  // request as well as at the pixel. `useResolvedProfiles` filters anonymous
+  // identities out before the request is built (SpaceRoom.tsx, the
+  // `isAnonymousIdentity` filter), which is what keeps an `anon:` key out of
+  // `profiles` in the first place; `localResolved` is then an exact lookup on
+  // `identity`. The badged rows in the stub are the point: against an empty
+  // list "resolved nothing" and "resolved the wrong person" look identical,
+  // and only the second is a leak. Drop the filter and the `anon:` row below
+  // comes back and paints a ring this viewer never earned.
+  it('leaves it bare for an anonymous listener, and never asks who they are', async () => {
+    const asked = withUsers([
+      { did: 'did:plc:someone-else', handle: 'paid.bsky.social', displayName: 'Someone Else', avatarUrl: null, planBadge: 'producer' },
+      { did: 'anon:0f0f', handle: 'not-a-real-account', displayName: 'Anon', avatarUrl: null, planBadge: 'producer' },
+    ]);
+
+    const { getByTestId } = render(
+      <SpaceRoom {...baseProps({ role: 'audience', identity: 'anon:0f0f', anonymous: true })} />
+    );
+
+    await waitFor(() => {
+      expect(getByTestId('nav-avatar-tile')).toBeInTheDocument();
+    });
+    const well = navWell(getByTestId);
+    expect(well.firstElementChild).not.toHaveAttribute('data-plan-badge');
+    expect(well.style.padding).toBe('5px');
+    // The identity never reaches the bulk oracle at all.
+    expect(asked.filter((url) => url.includes('anon'))).toEqual([]);
   });
 });

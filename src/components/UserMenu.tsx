@@ -5,11 +5,15 @@ import type { ReactElement } from 'react';
 import Link from 'next/link';
 import { useTranslations } from 'next-intl';
 import { LanguageSwitcher } from '@/components/LanguageSwitcher';
+import { PlanRing } from '@/components/ui';
+import type { PlanBadge } from '@/lib/plan-badge';
 
 export interface UserMenuProps {
   handle: string;
   displayName?: string | null;
   avatarUrl?: string | null;
+  /** The viewer's own paid-plan ring (issue #585), or null for Pirate. */
+  planBadge?: PlanBadge | null;
   isAdmin?: boolean;
   isModerator?: boolean;
 }
@@ -18,6 +22,7 @@ export function UserMenu({
   handle,
   displayName,
   avatarUrl,
+  planBadge = null,
   isAdmin,
   isModerator,
 }: UserMenuProps): ReactElement {
@@ -40,21 +45,28 @@ export function UserMenu({
 
   return (
     <div className="relative" ref={menuRef} data-testid="user-menu">
+      {/* The ring well is padding, and padding on a wrapper is not hit area,
+          so the button is the outer element here: the avatar stays 36px and
+          the tap target clears 44px (DESIGN.md, Touch targets). */}
       <button
         type="button"
         onClick={() => setOpen((v) => !v)}
         aria-haspopup="menu"
         aria-expanded={open}
         aria-label={t('accountMenu')}
-        className="flex h-9 w-9 items-center justify-center overflow-hidden rounded-full bg-[var(--color-accent)] text-sm font-semibold text-white ring-1 ring-[var(--color-border)] transition hover:ring-[var(--color-accent)] focus:outline-none focus-visible:ring-2 focus-visible:ring-[var(--color-accent)]"
+        className="group flex min-h-touch min-w-touch items-center justify-center rounded-full focus:outline-none focus-visible:ring-2 focus-visible:ring-[var(--color-accent)]"
         data-testid="user-menu-trigger"
       >
-        {avatarUrl ? (
-          // eslint-disable-next-line @next/next/no-img-element
-          <img src={avatarUrl} alt="" className="h-full w-full object-cover" />
-        ) : (
-          <span>{label.slice(0, 2).toUpperCase()}</span>
-        )}
+        <PlanRing badge={planBadge} inset={1}>
+          <span className="flex h-9 w-9 items-center justify-center overflow-hidden rounded-full bg-[var(--color-accent)] text-sm font-semibold text-white ring-1 ring-[var(--color-border)] transition group-hover:ring-[var(--color-accent)]">
+            {avatarUrl ? (
+              // eslint-disable-next-line @next/next/no-img-element
+              <img src={avatarUrl} alt="" className="h-full w-full object-cover" />
+            ) : (
+              <span>{label.slice(0, 2).toUpperCase()}</span>
+            )}
+          </span>
+        </PlanRing>
       </button>
       {open ? (
         <div

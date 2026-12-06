@@ -434,6 +434,7 @@ export default function SpacePage(): ReactElement {
             handle: view.host.handle,
             displayName: view.host.displayName ?? null,
             avatarUrl: view.host.avatarUrl ?? null,
+            planBadge: view.host.planBadge ?? null,
           }}
           shareableUrl={view.shareableUrl}
           recording={state.recording}

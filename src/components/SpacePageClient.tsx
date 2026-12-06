@@ -15,6 +15,7 @@ import { useActiveRoom } from '@/components/ActiveRoomProvider';
 import type { ShowDetails } from '@/components/ShowDetailsForm';
 import type { PublicRecording } from '@/components/RoomSidebar';
 import type { PublicHost, PublicReplay, ShowInviteEntry } from '@/types';
+import { asPlanBadge, type PlanBadge } from '@/lib/plan-badge';
 import { Button } from '@/components/ui';
 import { SignalMark } from '@/components/ui/SignalMark';
 import { NotifyMeButton } from '@/components/NotifyMeButton';
@@ -78,6 +79,8 @@ export interface SpacePageClientProps {
     handle: string;
     displayName?: string | null;
     avatarUrl?: string | null;
+    /** The host's paid-plan ring (issue #585), or null for Pirate. */
+    planBadge?: PlanBadge | null;
   };
   shareableUrl: string;
   recording: PublicRecording | null;
@@ -114,6 +117,8 @@ interface JoinResponse {
   handle: string;
   displayName?: string | null;
   avatarUrl?: string | null;
+  /** The caller's own paid-plan ring (issue #585); null for Pirate. */
+  planBadge?: unknown;
   /** True when joined without a session (listen-only). */
   anonymous?: boolean;
   /** Server-side on-air state at join time. */
@@ -256,6 +261,7 @@ export function SpacePageClient({
         handle: next.handle,
         displayName: next.displayName ?? null,
         avatarUrl: next.avatarUrl ?? null,
+        planBadge: next.planBadge ?? null,
       };
       hostRef.current = nextHost;
       setHostState(nextHost);
@@ -342,6 +348,7 @@ export function SpacePageClient({
           handle: session.handle,
           displayName: session.displayName,
           avatarUrl: session.avatarUrl,
+          planBadge: asPlanBadge(session.planBadge),
           anonymous: session.anonymous,
           iceServers: session.iceServers,
           title: details.title,
@@ -452,6 +459,7 @@ export function SpacePageClient({
         handle: body.handle ?? '',
         displayName: body.displayName ?? null,
         avatarUrl: body.avatarUrl ?? null,
+        planBadge: asPlanBadge(body.planBadge),
         anonymous: body.anonymous === true,
         iceServers: body.iceServers,
         title: details.title,
@@ -549,6 +557,7 @@ export function SpacePageClient({
         displayName={session.displayName ?? session.handle}
         handle={session.handle}
         avatarUrl={session.avatarUrl}
+        planBadge={session.planBadge}
         isHost={isHost}
         anonymous={session.anonymous}
         hostActions={hostActions}

@@ -5,14 +5,17 @@ import type { ReactElement, RefObject } from 'react';
 import { createPortal } from 'react-dom';
 import { MicrophoneSlash } from '@phosphor-icons/react';
 import { useTranslations } from 'next-intl';
-import { Button } from '@/components/ui';
+import { Button, PlanRing } from '@/components/ui';
 import { useFollowToggle } from '@/lib/use-follow-toggle';
+import type { PlanBadge } from '@/lib/plan-badge';
 
 export interface SpeakerCardProps {
   identity: string;
   name: string;
   handle?: string;
   avatarUrl?: string | null;
+  /** This speaker's paid-plan ring (issue #585), or null for Pirate. */
+  planBadge?: PlanBadge | null;
   isHostCard?: boolean;
   isHost?: boolean;
   isLocal?: boolean;
@@ -54,6 +57,7 @@ export function SpeakerCard({
   name,
   handle,
   avatarUrl,
+  planBadge = null,
   isHostCard = false,
   isHost = false,
   isLocal = false,
@@ -164,8 +168,24 @@ export function SpeakerCard({
     </div>
   );
 
+  // The plan ring sits outside the speaking/idle ring avatarInner already
+  // draws, so it needs that ring's width (issue #585) — which on this
+  // surface is live, since `isSpeaking` is LiveKit's voice-activity flag.
+  // The well is reserved against the deepest of the two (`reserve={3}`)
+  // rather than the current one, or the tile would grow 2px every time this
+  // person spoke and `speakers-grid`, which stretches its row to the tallest
+  // card, would push the page below it down with them. The wrapper below no
+  // longer pads: one element reserves the space, and it is the one that
+  // knows how far the band reaches. Reserved for Pirates too, so tiles never
+  // change size with the people in them.
+  const ringed = (
+    <PlanRing badge={planBadge} inset={isSpeaking ? 3 : 2} reserve={3}>
+      {avatarInner}
+    </PlanRing>
+  );
+
   const avatar = (
-    <div className="relative inline-flex p-1" data-testid={`speaker-avatar-wrap-${identity}`}>
+    <div className="relative inline-flex" data-testid={`speaker-avatar-wrap-${identity}`}>
       {showMenu ? (
         <button
           type="button"
@@ -175,7 +195,7 @@ export function SpeakerCard({
           aria-expanded={menuOpen}
           data-testid={`speaker-menu-trigger-${identity}`}
         >
-          {avatarInner}
+          {ringed}
         </button>
       ) : followHost ? (
         <button
@@ -193,7 +213,7 @@ export function SpeakerCard({
           className="cursor-pointer appearance-none rounded-full focus:outline-none focus-visible:ring-2 focus-visible:ring-[var(--color-accent)] disabled:opacity-50"
           data-testid={`speaker-follow-host-${identity}`}
         >
-          {avatarInner}
+          {ringed}
         </button>
       ) : onSelfMuteToggle ? (
         <button
@@ -203,16 +223,16 @@ export function SpeakerCard({
           className="cursor-pointer appearance-none rounded-full focus:outline-none focus-visible:ring-2 focus-visible:ring-[var(--color-accent)]"
           data-testid={`speaker-self-mute-${identity}`}
         >
-          {avatarInner}
+          {ringed}
         </button>
       ) : (
-        avatarInner
+        ringed
       )}
       {isMuted ? (
         <span
           aria-hidden
           data-testid={`speaker-muted-badge-${identity}`}
-          className="pointer-events-none absolute bottom-0 right-0 flex h-6 w-6 items-center justify-center rounded-full border-2 border-[var(--color-bg)] bg-[var(--color-error)] text-white"
+          className="pointer-events-none absolute bottom-1 right-1 flex h-6 w-6 items-center justify-center rounded-full border-2 border-[var(--color-bg)] bg-[var(--color-error)] text-white"
         >
           <MicrophoneSlash size={14} weight="fill" />
         </span>

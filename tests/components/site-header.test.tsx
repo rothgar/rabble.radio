@@ -189,3 +189,31 @@ it('offers no recent-shows picker beside "Start a show" for a signed-in host', a
   expect(screen.queryByTestId('start-show-menu-trigger')).toBeNull();
   expect(screen.queryByText('Your recent shows')).toBeNull();
 });
+
+// The account menu's trigger is the only tappable avatar in the header. The
+// plan ring's well is padding on a wrapper, and padding on a wrapper is not
+// hit area (issue #585), so the button itself has to carry both dimensions
+// — REVIEW.md records an earlier test here that asserted only the height.
+it('keeps the account-menu trigger at a full touch target, ring or no ring', async () => {
+  fetchMock.mockImplementation((url: string) => {
+    if (url === '/api/me') {
+      return Promise.resolve({
+        ok: true, status: 200,
+        json: async () => ({
+          did: 'did:h', handle: 'host.test', displayName: null, avatarUrl: null, planBadge: 'producer',
+        }),
+      });
+    }
+    throw new Error(`unexpected fetch: ${url}`);
+  });
+
+  render(<SiteHeader />);
+  await waitFor(() => expect(screen.getByTestId('user-menu-trigger')).toBeTruthy());
+
+  const trigger = screen.getByTestId('user-menu-trigger');
+  expect(trigger.tagName).toBe('BUTTON');
+  expect(trigger.className).toContain('min-h-touch');
+  expect(trigger.className).toContain('min-w-touch');
+  // The ring is inside the button, so the well cannot shrink what is tappable.
+  expect(trigger.querySelector('[data-testid="plan-ring"]')).not.toBeNull();
+});

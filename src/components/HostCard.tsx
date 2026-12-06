@@ -60,6 +60,7 @@ export function HostCard({
           hostDid={host.host.did}
           hostName={name}
           avatarUrl={host.host.avatarUrl}
+          planBadge={host.host.planBadge}
           isAuthenticated={isAuthenticated}
           following={following}
           onChange={setFollowing}

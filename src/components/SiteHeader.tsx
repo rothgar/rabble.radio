@@ -11,12 +11,15 @@ import { ThemeToggle } from '@/components/ThemeToggle';
 import { AppInstallBanner } from '@/components/AppInstallBanner';
 import { Button, Wordmark } from '@/components/ui';
 import { useHeaderLogoMotion } from '@/components/ActiveRoomProvider';
+import { asPlanBadge, type PlanBadge } from '@/lib/plan-badge';
 
 export interface Me {
   did: string;
   handle: string;
   displayName?: string | null;
   avatarUrl?: string | null;
+  /** The viewer's own paid-plan ring (issue #585), from GET /api/me. */
+  planBadge?: PlanBadge | null;
   isAdmin?: boolean;
   isModerator?: boolean;
 }
@@ -104,6 +107,7 @@ export function SiteHeader({ initialMe }: SiteHeaderProps = {}): ReactElement {
               handle={me.handle}
               displayName={me.displayName ?? null}
               avatarUrl={me.avatarUrl ?? null}
+              planBadge={asPlanBadge(me.planBadge)}
               isAdmin={me.isAdmin}
               isModerator={me.isModerator}
             />

@@ -13,12 +13,12 @@ import { getJoinedShows } from '@/lib/metrics';
 import { getRecordingsForHost, toPublicRecording } from '@/lib/recording';
 import { getOrCreateFollowingFeedToken } from '@/lib/feed-token';
 import { showLimitsFor } from '@/lib/show-limits';
-import { PLAN_DISPLAY_NAMES } from '@/lib/plans';
+import { PLAN_DISPLAY_NAMES, planBadgesFor, type PlanBadge } from '@/lib/plans';
 import { SiteHeader } from '@/components/SiteHeaderServer';
 import { StartShowButton } from '@/components/StartShowButton';
 import { HostedShowCard, type HostedRecording } from '@/components/HostedShowCard';
 import { JoinedShowCard, type JoinedShowView } from '@/components/JoinedShowCard';
-import { Card, PageLayout } from '@/components/ui';
+import { Card, PageLayout, PlanRing } from '@/components/ui';
 
 export const dynamic = 'force-dynamic';
 
@@ -37,6 +37,13 @@ export default async function MePage(): Promise<ReactElement> {
     getOrCreateFollowingFeedToken(user.did),
     showLimitsFor(user.did),
   ]);
+
+  // The viewer's own ring and every host they listened to, in two queries
+  // (issue #585). Display only: a failure costs the rings, not the page.
+  const planBadges = await planBadgesFor([
+    user.did,
+    ...joinedRows.map((j) => j.space.host.did),
+  ]).catch(() => new Map<string, PlanBadge>());
 
   const origin = defaultPublicOrigin();
   const hosted = hostedRows.map((s) => toPublicSpace(s, origin));
@@ -65,7 +72,7 @@ export default async function MePage(): Promise<ReactElement> {
       title: j.space.title,
       isLive: j.space.isLive,
       tags: j.space.tags,
-      host: j.space.host,
+      host: { ...j.space.host, planBadge: planBadges.get(j.space.host.did) ?? null },
     },
   }));
 
@@ -81,14 +88,16 @@ export default async function MePage(): Promise<ReactElement> {
       <PageLayout>
         <header className="flex flex-col gap-4 sm:flex-row sm:items-center sm:justify-between" data-testid="me-header">
           <div className="flex items-center gap-3">
-            <span className="flex h-12 w-12 shrink-0 items-center justify-center overflow-hidden rounded-full bg-[var(--color-ink)] text-label font-semibold text-[var(--color-text-on-ink)]">
-              {profile?.avatarUrl ? (
-                // eslint-disable-next-line @next/next/no-img-element
-                <img src={profile.avatarUrl} alt="" className="h-full w-full object-cover" />
-              ) : (
-                handle.slice(0, 2).toUpperCase()
-              )}
-            </span>
+            <PlanRing badge={planBadges.get(user.did) ?? null} className="shrink-0">
+              <span className="flex h-12 w-12 shrink-0 items-center justify-center overflow-hidden rounded-full bg-[var(--color-ink)] text-label font-semibold text-[var(--color-text-on-ink)]">
+                {profile?.avatarUrl ? (
+                  // eslint-disable-next-line @next/next/no-img-element
+                  <img src={profile.avatarUrl} alt="" className="h-full w-full object-cover" />
+                ) : (
+                  handle.slice(0, 2).toUpperCase()
+                )}
+              </span>
+            </PlanRing>
             <div className="flex min-w-0 flex-col">
               <h1 className="truncate text-heading font-bold tracking-tight">{name}</h1>
               <p className="truncate text-label text-[var(--color-text-secondary)]">@{handle}</p>

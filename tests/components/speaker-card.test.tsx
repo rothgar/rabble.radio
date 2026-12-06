@@ -183,3 +183,47 @@ describe('<SpeakerCard /> host self-mute avatar (issue #631)', () => {
     expect(screen.queryByTestId('speaker-self-mute-did:plc:guest')).not.toBeInTheDocument();
   });
 });
+
+// Issue #585: on the stage the plan ring has to coexist with the speaking
+// ring, which is the one people read live.
+describe('<SpeakerCard /> plan ring', () => {
+  it('rings a paid speaker without touching the speaking ring', () => {
+    render(<SpeakerCard {...baseProps()} planBadge="dj" isSpeaking />);
+    const ring = screen.getByTestId('plan-ring').firstElementChild as HTMLElement;
+    expect(ring).toHaveAttribute('data-plan-badge', 'dj');
+    // Drawn outside the 3px speaking ring, not over it.
+    expect(ring.style.getPropertyValue('--plan-ring-inset')).toBe('3px');
+    // The speaking ring itself is untouched.
+    expect(screen.getByTestId('speaker-avatar-did:plc:guest')).toHaveAttribute(
+      'data-speaking',
+      'true'
+    );
+  });
+
+  it('sits outside the idle ring when the speaker is quiet', () => {
+    render(<SpeakerCard {...baseProps()} planBadge="producer" />);
+    expect(
+      (screen.getByTestId('plan-ring').firstElementChild as HTMLElement).style.getPropertyValue(
+        '--plan-ring-inset'
+      )
+    ).toBe('2px');
+  });
+
+  it('does not resize the tile when the speaker starts talking', () => {
+    // `isSpeaking` is LiveKit's live voice-activity flag, and `speakers-grid`
+    // stretches its row to the tallest card: a well that tracked the inset
+    // would raise every tile in the row — and push the page below it down —
+    // for the length of a conversation.
+    const { rerender } = render(<SpeakerCard {...baseProps()} planBadge="dj" />);
+    const idle = (screen.getByTestId('plan-ring') as HTMLElement).style.padding;
+    rerender(<SpeakerCard {...baseProps()} planBadge="dj" isSpeaking />);
+    expect((screen.getByTestId('plan-ring') as HTMLElement).style.padding).toBe(idle);
+  });
+
+  it('keeps the well, and the muted badge on it, for a Pirate', () => {
+    render(<SpeakerCard {...baseProps()} isMuted />);
+    const ring = screen.getByTestId('plan-ring').firstElementChild as HTMLElement;
+    expect(ring).not.toHaveAttribute('data-plan-badge');
+    expect(screen.getByTestId('speaker-muted-badge-did:plc:guest')).toBeInTheDocument();
+  });
+});

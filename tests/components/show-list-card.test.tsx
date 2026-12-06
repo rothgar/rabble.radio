@@ -13,8 +13,8 @@ function show(overrides: Partial<PublicSpace>): PublicSpace {
     scheduledAt: null, expiresAt: null, listenerCount: 3, speakerCount: 1, reactionCount: 0,
     tunedInCount: 3, likeCount: 0, sessionCount: 0, totalListeners: 0, hostedSeconds: 0, lastLiveAt: null,
     tags: [], createdAt: '', updatedAt: '', shareableUrl: '',
-    host: { did: 'did:h', handle: 'host.test', displayName: 'Host', avatarUrl: null },
-    onStageHosts: [{ did: 'did:h', handle: 'host.test', displayName: 'Host', avatarUrl: null }],
+    host: { did: 'did:h', handle: 'host.test', displayName: 'Host', avatarUrl: null, planBadge: null },
+    onStageHosts: [{ did: 'did:h', handle: 'host.test', displayName: 'Host', avatarUrl: null, planBadge: null }],
     replay: null, reminded: false, isNamedShow: false, podcastFeedEnabled: false, podcastFeedUrl: null, tipsEnabled: false,
     ...overrides,
   };
@@ -74,7 +74,7 @@ describe('ShowListCard', () => {
   it('shows the supporter badge beside a tipped host, not an untipped one', () => {
     const { rerender } = render(
       <ShowListCard
-        space={show({ host: { did: 'did:h', handle: 'host.test', displayName: 'Host', avatarUrl: null, isSupporter: true } })}
+        space={show({ host: { did: 'did:h', handle: 'host.test', displayName: 'Host', avatarUrl: null, planBadge: null, isSupporter: true } })}
       />
     );
     expect(screen.getByTestId('supporter-badge')).toBeTruthy();
@@ -90,8 +90,8 @@ describe('ShowListCard', () => {
           status: 'live',
           hostFollowed: true,
           followedInRoom: [
-            { did: 'did:a', handle: 'a.test', displayName: 'Ada', avatarUrl: null },
-            { did: 'did:b', handle: 'b.test', displayName: null, avatarUrl: null },
+            { did: 'did:a', handle: 'a.test', displayName: 'Ada', avatarUrl: null, planBadge: null },
+            { did: 'did:b', handle: 'b.test', displayName: null, avatarUrl: null, planBadge: null },
           ],
         })}
       />
@@ -122,5 +122,45 @@ describe('ShowListCard action button press/hover feedback (DESIGN.md Motion & Mi
     render(<ShowListCard space={show({})} />);
     const className = screen.getByTestId('show-list-action').className;
     expect(className).toContain('pressable');
+  });
+});
+
+// Issue #585: the ring follows the host onto every card.
+describe('plan ring', () => {
+  it('rings the host avatar for a paid plan', () => {
+    render(
+      <ShowListCard
+        space={show({
+          host: { did: 'did:h', handle: 'host.test', displayName: 'Host', avatarUrl: null, planBadge: 'producer' },
+        })}
+      />
+    );
+    const rings = screen.getAllByTestId('plan-ring');
+    expect(rings[0].firstElementChild).toHaveAttribute('data-plan-badge', 'producer');
+  });
+
+  it('leaves a Pirate host unringed but keeps the well, so rows stay level', () => {
+    render(<ShowListCard space={show({})} />);
+    const ring = screen.getAllByTestId('plan-ring')[0];
+    expect(ring.firstElementChild).not.toHaveAttribute('data-plan-badge');
+    // The well is reserved for a Pirate too: the host avatar draws `ring-1`,
+    // so inset 1 plus the deepest band's 4px.
+    expect(ring.style.padding).toBe('5px');
+  });
+
+  it('leaves the 18px in-room facepile unringed', () => {
+    render(
+      <ShowListCard
+        space={show({
+          isLive: true,
+          status: 'live',
+          followedInRoom: [
+            { did: 'did:f', handle: 'friend.test', displayName: 'Friend', avatarUrl: null, planBadge: 'producer' },
+          ],
+        })}
+      />
+    );
+    // Only the host's 40px avatar carries a well; the facepile has none.
+    expect(screen.getAllByTestId('plan-ring')).toHaveLength(1);
   });
 });

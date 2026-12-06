@@ -24,7 +24,7 @@ const TINY_PNG = Buffer.from(
 );
 
 function host(did: string, overrides: Partial<PublicHost> = {}): PublicHost {
-  return { did, handle: did, displayName: null, avatarUrl: null, ...overrides };
+  return { did, handle: did, displayName: null, avatarUrl: null, planBadge: null, ...overrides };
 }
 
 function space(onStageHosts: PublicHost[]): PublicSpace {

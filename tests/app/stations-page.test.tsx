@@ -61,14 +61,14 @@ function makeShow(overrides: Partial<PublicSpace> = {}): PublicSpace {
       did: 'did:plc:host',
       handle: 'alice.bsky.social',
       displayName: 'Alice',
-      avatarUrl: null,
+      avatarUrl: null, planBadge: null,
     },
     onStageHosts: [
       {
         did: 'did:plc:host',
         handle: 'alice.bsky.social',
         displayName: 'Alice',
-        avatarUrl: null,
+        avatarUrl: null, planBadge: null,
       },
     ],
     shareableUrl: 'https://rabble.example/show/sp1',

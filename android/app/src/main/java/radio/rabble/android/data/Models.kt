@@ -480,6 +480,13 @@ data class JoinResponse(
     val handle: String,
     val displayName: String? = null,
     val avatarUrl: String? = null,
+    /** The joining user's own avatar-ring mark (issue #660), or null for
+     *  Pirate. This, not the profile cache, is authoritative for the local
+     *  participant: it never waits on `/api/users` the way a remote
+     *  member's does, and a bulk-oracle value that disagreed with it would
+     *  be a cross-surface leak, not a display bug (REVIEW.md, SpaceRoom
+     *  mergedProfiles note). */
+    val planBadge: PlanBadge? = null,
     /** True when joined without a session (listen-only, never shown in the room). */
     val anonymous: Boolean = false,
     /**
@@ -521,6 +528,7 @@ data class JoinResponse(
             handle = o.optString("handle", ""),
             displayName = o.optNullableString("displayName"),
             avatarUrl = o.optNullableString("avatarUrl"),
+            planBadge = o.optPlanBadge("planBadge"),
             anonymous = o.optBoolean("anonymous", false),
             iceServers = o.optJSONArray("iceServers")?.let { arr ->
                 (0 until arr.length()).mapNotNull { i -> arr.optJSONObject(i)?.let(IceServer::fromJson) }

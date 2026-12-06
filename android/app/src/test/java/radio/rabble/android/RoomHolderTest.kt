@@ -324,6 +324,41 @@ class RoomHolderTest {
     }
 
     @Test
+    fun `buildRoomMembers always reads the local participant's planBadge from the join response, never the profile cache (issue #660)`() {
+        val local = buildRoomMembers(
+            listOf(participant("did:plc:me", isLocal = true)),
+            hostDid = null,
+            profiles = emptyMap(),
+            join = join.copy(planBadge = PlanBadge.DJ),
+            fallbackName = "Listener",
+        ).members.single()
+        assertEquals(PlanBadge.DJ, local.planBadge)
+
+        // Unlike name/avatar, the join response stays authoritative for the
+        // local participant even once the profile cache lands (REVIEW.md,
+        // SpaceRoom mergedProfiles note): a disagreement between the two
+        // resolvers would be a cross-surface leak, not a display bug.
+        val joinStillWins = buildRoomMembers(
+            listOf(participant("did:plc:me", isLocal = true)),
+            hostDid = null,
+            profiles = mapOf("did:plc:me" to UserSummary("did:plc:me", "me.bsky.social", planBadge = PlanBadge.PRODUCER)),
+            join = join.copy(planBadge = PlanBadge.DJ),
+            fallbackName = "Listener",
+        ).members.single()
+        assertEquals(PlanBadge.DJ, joinStillWins.planBadge)
+
+        // A remote participant's missing profile never borrows the viewer's own join badge.
+        val remoteNotBorrowed = buildRoomMembers(
+            listOf(participant("did:plc:them")),
+            hostDid = null,
+            profiles = emptyMap(),
+            join = join.copy(planBadge = PlanBadge.DJ),
+            fallbackName = "Listener",
+        ).members.single()
+        assertNull(remoteNotBorrowed.planBadge)
+    }
+
+    @Test
     fun `buildRoomMembers marks the member whose identity matches hostDid as host`() {
         val result = buildRoomMembers(
             listOf(participant("did:plc:host", name = "Host"), participant("did:plc:them", name = "Them")),

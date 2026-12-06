@@ -153,7 +153,7 @@ fun HomeScreen(
                             // dropped, and the top bar is one of the places
                             // issue #660 asks for it (matches web's SiteHeader,
                             // also 36px).
-                            Avatar(user.displayName ?: user.handle, user.avatarUrl, 36, planBadge = user.planBadge)
+                            PlanRing(user.planBadge, 36) { Avatar(user.displayName ?: user.handle, user.avatarUrl, 36) }
                             Spacer(Modifier.width(8.dp))
                             Text("@${user.handle}", maxLines = 1, overflow = TextOverflow.Ellipsis)
                         }

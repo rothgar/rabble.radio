@@ -172,11 +172,6 @@ fun Avatar(
     avatarUrl: String?,
     size: Int = 36,
     ring: androidx.compose.ui.graphics.Color? = null,
-    /** The paid-plan mark (issue #660, mirroring the web `PlanRing`), or null
-     *  for Pirate. Drawn outside [ring], never replacing it. Below
-     *  [MIN_PLAN_RING_AVATAR_DP] this is ignored: no well is reserved either,
-     *  so a small facepile stays exactly its own size. */
-    planBadge: PlanBadge? = null,
     modifier: Modifier = Modifier,
 ) {
     val initials = name.trim().removePrefix("@").take(2).uppercase()
@@ -185,41 +180,62 @@ fun Avatar(
         .clip(CircleShape)
         .background(RabbleColors.SurfaceRaised)
     if (ring != null) base = base.border(2.dp, ring, CircleShape)
-    val circle: @Composable () -> Unit = {
-        Box(modifier.then(base), contentAlignment = Alignment.Center) {
-            if (avatarUrl != null) {
-                AsyncImage(
-                    model = avatarUrl,
-                    contentDescription = null,
-                    contentScale = ContentScale.Crop,
-                    modifier = Modifier.fillMaxSize(),
-                )
-            } else {
-                Text(initials, style = MaterialTheme.typography.labelSmall, color = RabbleColors.Text)
-            }
+    Box(modifier.then(base), contentAlignment = Alignment.Center) {
+        if (avatarUrl != null) {
+            AsyncImage(
+                model = avatarUrl,
+                contentDescription = null,
+                contentScale = ContentScale.Crop,
+                modifier = Modifier.fillMaxSize(),
+            )
+        } else {
+            Text(initials, style = MaterialTheme.typography.labelSmall, color = RabbleColors.Text)
         }
     }
-    if (size < MIN_PLAN_RING_AVATAR_DP) {
-        circle()
+}
+
+/**
+ * Reserves the paid-plan ring's well around [content] (issue #660,
+ * mirroring the web `PlanRing.tsx`): opt in per call site, same as web,
+ * rather than baked into [Avatar] itself, so a caller that wraps something
+ * other than a bare avatar (a badge overlay, a pseudo-host tile) controls
+ * exactly what the well surrounds. [badge] is the paid-plan mark to draw, or
+ * null to reserve the same space without drawing a ring — every non-person
+ * tile sharing a line with a ringed [Avatar] (the music, share and invite
+ * tiles) passes null so the line stays aligned (DESIGN.md, "The plan ring").
+ * Below [MIN_PLAN_RING_AVATAR_DP] this is a no-op: no well, no ring, so a
+ * small facepile stays exactly its own size.
+ *
+ * [modifier] goes on this composable's own outer node — the full reserved
+ * well, not just the avatar inside it — so a caller that makes the avatar
+ * tappable ([HostAvatarButton]) passes its `clickable` here: the ring is
+ * drawn right up to the well's edge, and a hit area that stopped at the
+ * avatar's own bounds would leave the visible ring a dead zone around a
+ * live-looking button.
+ */
+@Composable
+fun PlanRing(badge: PlanBadge?, avatarSize: Int, modifier: Modifier = Modifier, content: @Composable () -> Unit) {
+    if (avatarSize < MIN_PLAN_RING_AVATAR_DP) {
+        Box(modifier) { content() }
         return
     }
-    Box(Modifier.size(size.dp + PLAN_RING_REACH * 2), contentAlignment = Alignment.Center) {
-        if (planBadge != null) {
-            val bandWidth = if (planBadge == PlanBadge.PRODUCER) PLAN_RING_PRODUCER_BAND else PLAN_RING_DJ_BAND
-            val bandColor = if (planBadge == PlanBadge.PRODUCER) RabbleColors.Accent2 else RabbleColors.Highlight
+    Box(modifier.size(avatarSize.dp + PLAN_RING_REACH * 2), contentAlignment = Alignment.Center) {
+        if (badge != null) {
+            val bandWidth = if (badge == PlanBadge.PRODUCER) PLAN_RING_PRODUCER_BAND else PLAN_RING_DJ_BAND
+            val bandColor = if (badge == PlanBadge.PRODUCER) RabbleColors.Accent2 else RabbleColors.Highlight
             // Outer band first, then the inner hairline flush against the
             // avatar's own edge: box-shadow spreads redrawn as two concentric
             // borders, widest to narrowest, with no gap between them.
-            Box(Modifier.size(size.dp + (PLAN_RING_HAIRLINE + bandWidth) * 2).border(bandWidth, bandColor, CircleShape))
-            Box(Modifier.size(size.dp + PLAN_RING_HAIRLINE * 2).border(PLAN_RING_HAIRLINE, RabbleColors.Border, CircleShape))
+            Box(Modifier.size(avatarSize.dp + (PLAN_RING_HAIRLINE + bandWidth) * 2).border(bandWidth, bandColor, CircleShape))
+            Box(Modifier.size(avatarSize.dp + PLAN_RING_HAIRLINE * 2).border(PLAN_RING_HAIRLINE, RabbleColors.Border, CircleShape))
         }
-        circle()
+        content()
     }
 }
 
 @Composable
 fun HostAvatar(host: PublicHost, size: Int = 36) {
-    Avatar(host.displayName ?: host.handle, host.avatarUrl, size, planBadge = host.planBadge)
+    PlanRing(host.planBadge, size) { Avatar(host.displayName ?: host.handle, host.avatarUrl, size) }
 }
 
 /**
@@ -238,23 +254,28 @@ fun HostAvatarButton(
     size: Int = 36,
 ) {
     if (!signedIn) {
-        Avatar(host.displayName ?: host.handle, host.avatarUrl, size, planBadge = host.planBadge)
+        PlanRing(host.planBadge, size) { Avatar(host.displayName ?: host.handle, host.avatarUrl, size) }
         return
     }
     val name = host.displayName ?: "@${host.handle}"
     val toggleDescription = if (following) stringResource(R.string.host_following_desc, name) else stringResource(R.string.host_follow_desc, name)
-    Avatar(
-        name = host.displayName ?: host.handle,
-        avatarUrl = host.avatarUrl,
-        size = maxOf(size, 44),
-        ring = if (following) RabbleColors.Accent else null,
-        planBadge = host.planBadge,
+    val buttonSize = maxOf(size, 44)
+    PlanRing(
+        badge = host.planBadge,
+        avatarSize = buttonSize,
         modifier = Modifier
             .clickable(enabled = !busy, role = Role.Button, onClick = onToggle)
             .clearAndSetSemantics {
                 contentDescription = toggleDescription
             },
-    )
+    ) {
+        Avatar(
+            name = host.displayName ?: host.handle,
+            avatarUrl = host.avatarUrl,
+            size = buttonSize,
+            ring = if (following) RabbleColors.Accent else null,
+        )
+    }
 }
 
 /**
@@ -263,9 +284,12 @@ fun HostAvatarButton(
  * [onToggleMic], and the muted state shows as the same 🔇 badge
  * [MemberTile][radio.rabble.android.ui.MemberTile] uses for other on-stage
  * members. Off stage there's nothing to toggle, so it falls back to a plain
- * [Avatar]. No plan ring here: this is the host's own tile on their own
- * screen, and the mic badge is pinned to this avatar's exact corner, which a
- * reserved ring well would push outward.
+ * [Avatar]. Carries the plan ring like any other person's avatar (web draws
+ * it on this exact surface: `SpaceRoom.tsx`'s `SpeakerCard` for the host's
+ * own card is the same component as every other speaker's) — [PlanRing]'s
+ * well wraps the whole badge group from the outside, same as [MemberTile],
+ * so the 🔇 badge still pins to the avatar's own corner rather than the
+ * well's.
  */
 @Composable
 fun HostSelfMicAvatarButton(
@@ -276,29 +300,33 @@ fun HostSelfMicAvatarButton(
     size: Int = 36,
 ) {
     if (!onStage) {
-        Avatar(host.displayName ?: host.handle, host.avatarUrl, size)
+        PlanRing(host.planBadge, size) { Avatar(host.displayName ?: host.handle, host.avatarUrl, size) }
         return
     }
     val toggleDescription = if (micOn) stringResource(R.string.show_mute_mic) else stringResource(R.string.show_unmute_mic)
-    Box(
-        contentAlignment = Alignment.BottomEnd,
+    val buttonSize = maxOf(size, 44)
+    PlanRing(
+        badge = host.planBadge,
+        avatarSize = buttonSize,
         modifier = Modifier
             .clickable(role = Role.Button, onClick = onToggleMic)
             .clearAndSetSemantics { contentDescription = toggleDescription },
     ) {
-        Avatar(
-            name = host.displayName ?: host.handle,
-            avatarUrl = host.avatarUrl,
-            size = maxOf(size, 44),
-        )
-        if (!micOn) {
-            Box(
-                Modifier
-                    .size(18.dp)
-                    .clip(RoundedCornerShape(9.dp))
-                    .background(RabbleColors.Surface),
-                contentAlignment = Alignment.Center,
-            ) { Text("🔇", fontSize = 10.sp) }
+        Box(contentAlignment = Alignment.BottomEnd) {
+            Avatar(
+                name = host.displayName ?: host.handle,
+                avatarUrl = host.avatarUrl,
+                size = buttonSize,
+            )
+            if (!micOn) {
+                Box(
+                    Modifier
+                        .size(18.dp)
+                        .clip(RoundedCornerShape(9.dp))
+                        .background(RabbleColors.Surface),
+                    contentAlignment = Alignment.Center,
+                ) { Text("🔇", fontSize = 10.sp) }
+            }
         }
     }
 }

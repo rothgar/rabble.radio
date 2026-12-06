@@ -723,7 +723,7 @@ class ModelsTest {
     private val fullJoinResponseJson = """{
         "token":"tok","wsUrl":"wss://live.rabble.radio","role":"speaker","roomName":"room-1",
         "identity":"did:plc:abc","handle":"alice.bsky.social","displayName":"Alice",
-        "avatarUrl":"https://example.com/a.png","anonymous":true,
+        "avatarUrl":"https://example.com/a.png","planBadge":"producer","anonymous":true,
         "iceServers":[{"urls":["turn:turn.rabble.radio:443"],"username":"u","credential":"c"}],
         "endsAt":"2026-12-04T13:15:00.000Z","maxShowMinutes":75,
         "maxStageSize":3,"hostPlan":"free",
@@ -744,6 +744,7 @@ class ModelsTest {
         assertEquals("alice.bsky.social", join.handle)
         assertEquals("Alice", join.displayName)
         assertEquals("https://example.com/a.png", join.avatarUrl)
+        assertEquals(PlanBadge.PRODUCER, join.planBadge)
         assertTrue(join.anonymous)
         assertEquals(1, join.iceServers.size)
         assertEquals("2026-12-04T13:15:00.000Z", join.endsAt)
@@ -782,6 +783,13 @@ class ModelsTest {
     @Test
     fun `JoinResponse defaults a missing avatarUrl to null`() {
         assertNull(JoinResponse.fromJson(joinResponseJsonWithout("avatarUrl")).avatarUrl)
+    }
+
+    @Test
+    fun `JoinResponse defaults a missing or unknown planBadge to null (issue #660)`() {
+        assertNull(JoinResponse.fromJson(joinResponseJsonWithout("planBadge")).planBadge)
+        val unknown = JSONObject(fullJoinResponseJson).put("planBadge", "enterprise")
+        assertNull(JoinResponse.fromJson(unknown).planBadge)
     }
 
     @Test

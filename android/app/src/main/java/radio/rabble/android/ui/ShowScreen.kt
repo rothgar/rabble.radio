@@ -147,8 +147,10 @@ data class RoomMember(
     val isLocal: Boolean,
     /** Audience member asking to speak (LiveKit participant attribute `hand`). */
     val handRaised: Boolean = false,
-    /** The avatar-ring mark for a paid plan (issue #660), resolved the same
-     *  way as the name and avatar: from the profile cache, GET /api/users. */
+    /** The avatar-ring mark for a paid plan (issue #660): from the profile
+     *  cache (GET /api/users) for everyone except the local participant,
+     *  whose own ring always comes from their own join response instead,
+     *  never the bulk oracle (REVIEW.md, SpaceRoom mergedProfiles note). */
     val planBadge: PlanBadge? = null,
 )
 
@@ -1074,15 +1076,17 @@ private fun PlaceholderSeat() {
 private fun ShareStageTile(onShare: () -> Unit) {
     val desc = stringResource(R.string.show_share_tile_desc)
     Column(horizontalAlignment = Alignment.CenterHorizontally, modifier = Modifier.width(80.dp)) {
-        Box(
-            modifier = Modifier
-                .size(64.dp)
-                .clip(CircleShape)
-                .background(RabbleColors.Accent)
-                .clickable(role = Role.Button, onClick = onShare)
-                .semantics { contentDescription = desc },
-            contentAlignment = Alignment.Center,
-        ) { Icon(Icons.Filled.Share, contentDescription = null, tint = RabbleColors.TextOnAccent) }
+        PlanRing(badge = null, avatarSize = 64) {
+            Box(
+                modifier = Modifier
+                    .size(64.dp)
+                    .clip(CircleShape)
+                    .background(RabbleColors.Accent)
+                    .clickable(role = Role.Button, onClick = onShare)
+                    .semantics { contentDescription = desc },
+                contentAlignment = Alignment.Center,
+            ) { Icon(Icons.Filled.Share, contentDescription = null, tint = RabbleColors.TextOnAccent) }
+        }
         Spacer(Modifier.height(4.dp))
         Text(stringResource(R.string.action_share), style = MaterialTheme.typography.labelSmall, color = RabbleColors.Text)
     }
@@ -1099,16 +1103,18 @@ private fun InviteStageTile(audience: List<RoomMember>, invited: Set<String>, on
     var open by remember { mutableStateOf(false) }
     val desc = stringResource(R.string.show_invite_to_stage_title)
     Column(horizontalAlignment = Alignment.CenterHorizontally, modifier = Modifier.width(80.dp)) {
-        Box(
-            modifier = Modifier
-                .size(64.dp)
-                .clip(CircleShape)
-                .background(RabbleColors.Surface)
-                .border(1.dp, RabbleColors.Border, CircleShape)
-                .clickable(role = Role.Button) { open = true }
-                .semantics { contentDescription = desc },
-            contentAlignment = Alignment.Center,
-        ) { Icon(Icons.Filled.PersonAdd, contentDescription = null, tint = RabbleColors.Text) }
+        PlanRing(badge = null, avatarSize = 64) {
+            Box(
+                modifier = Modifier
+                    .size(64.dp)
+                    .clip(CircleShape)
+                    .background(RabbleColors.Surface)
+                    .border(1.dp, RabbleColors.Border, CircleShape)
+                    .clickable(role = Role.Button) { open = true }
+                    .semantics { contentDescription = desc },
+                contentAlignment = Alignment.Center,
+            ) { Icon(Icons.Filled.PersonAdd, contentDescription = null, tint = RabbleColors.Text) }
+        }
         Spacer(Modifier.height(4.dp))
         Text(stringResource(R.string.action_invite), style = MaterialTheme.typography.labelSmall, color = RabbleColors.Text)
     }
@@ -1172,7 +1178,7 @@ private fun StageInviteDialog(
                                 verticalAlignment = Alignment.CenterVertically,
                                 horizontalArrangement = Arrangement.spacedBy(10.dp),
                             ) {
-                                Avatar(name = m.name, avatarUrl = m.avatarUrl, size = 32, planBadge = m.planBadge)
+                                PlanRing(m.planBadge, 32) { Avatar(name = m.name, avatarUrl = m.avatarUrl, size = 32) }
                                 Text(m.name, color = RabbleColors.Text, maxLines = 1, overflow = TextOverflow.Ellipsis)
                             }
                         }
@@ -1462,7 +1468,7 @@ private fun RaisedHandsPanel(room: RoomState.Connected, onInvite: (String) -> Un
             }
             hands.forEach { m ->
                 Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-                    Avatar(name = m.name, avatarUrl = m.avatarUrl, size = 36, planBadge = m.planBadge)
+                    PlanRing(m.planBadge, 36) { Avatar(name = m.name, avatarUrl = m.avatarUrl, size = 36) }
                     Text(
                         "✋ " + m.name,
                         color = RabbleColors.Text,
@@ -1534,11 +1540,13 @@ private fun MusicListenerTile(isHost: Boolean, onInvite: () -> Unit) {
                 contentDescription = description
             },
     ) {
-        Box(
-            modifier = Modifier.size(44.dp).clip(CircleShape).background(RabbleColors.Ink),
-            contentAlignment = Alignment.Center,
-        ) {
-            Icon(Icons.Filled.MusicNote, contentDescription = null, tint = RabbleColors.TextOnInk)
+        PlanRing(badge = null, avatarSize = 44) {
+            Box(
+                modifier = Modifier.size(44.dp).clip(CircleShape).background(RabbleColors.Ink),
+                contentAlignment = Alignment.Center,
+            ) {
+                Icon(Icons.Filled.MusicNote, contentDescription = null, tint = RabbleColors.TextOnInk)
+            }
         }
         Spacer(Modifier.height(4.dp))
         Text(
@@ -1570,38 +1578,39 @@ private fun MemberTile(member: RoomMember, large: Boolean, onAvatarCentre: (Offs
         horizontalAlignment = Alignment.CenterHorizontally,
         modifier = Modifier.width((size + 16).dp).clearAndSetSemantics { contentDescription = description },
     ) {
-        Box(
-            contentAlignment = Alignment.BottomEnd,
-            modifier = Modifier.onGloballyPositioned { coords ->
-                val pos = coords.positionInRoot()
-                onAvatarCentre(Offset(pos.x + coords.size.width / 2f, pos.y))
-            },
-        ) {
-            Avatar(
-                name = member.name,
-                avatarUrl = member.avatarUrl,
-                size = size,
-                ring = if (member.speaking) RabbleColors.Success else null,
-                planBadge = member.planBadge,
-            )
-            if (member.onStage && !member.micOn) {
-                Box(
-                    Modifier
-                        .size(18.dp)
-                        .clip(RoundedCornerShape(9.dp))
-                        .background(RabbleColors.Surface),
-                    contentAlignment = Alignment.Center,
-                ) { Text("🔇", fontSize = 10.sp) }
-            }
-            if (member.handRaised) {
-                Box(
-                    Modifier
-                        .size(20.dp)
-                        .clip(RoundedCornerShape(10.dp))
-                        .background(RabbleColors.Highlight)
-                        .border(1.dp, RabbleColors.Border, RoundedCornerShape(10.dp)),
-                    contentAlignment = Alignment.Center,
-                ) { Text("✋", fontSize = 11.sp) }
+        PlanRing(member.planBadge, size) {
+            Box(
+                contentAlignment = Alignment.BottomEnd,
+                modifier = Modifier.onGloballyPositioned { coords ->
+                    val pos = coords.positionInRoot()
+                    onAvatarCentre(Offset(pos.x + coords.size.width / 2f, pos.y))
+                },
+            ) {
+                Avatar(
+                    name = member.name,
+                    avatarUrl = member.avatarUrl,
+                    size = size,
+                    ring = if (member.speaking) RabbleColors.Success else null,
+                )
+                if (member.onStage && !member.micOn) {
+                    Box(
+                        Modifier
+                            .size(18.dp)
+                            .clip(RoundedCornerShape(9.dp))
+                            .background(RabbleColors.Surface),
+                        contentAlignment = Alignment.Center,
+                    ) { Text("🔇", fontSize = 10.sp) }
+                }
+                if (member.handRaised) {
+                    Box(
+                        Modifier
+                            .size(20.dp)
+                            .clip(RoundedCornerShape(10.dp))
+                            .background(RabbleColors.Highlight)
+                            .border(1.dp, RabbleColors.Border, RoundedCornerShape(10.dp)),
+                        contentAlignment = Alignment.Center,
+                    ) { Text("✋", fontSize = 11.sp) }
+                }
             }
         }
         Spacer(Modifier.height(4.dp))
@@ -2069,57 +2078,59 @@ private fun MusicTile(
     val musicActionsDescription = (if (canPick) stringResource(R.string.show_music_actions_desc) else stringResource(R.string.music_label)) +
         if (!playing) stringResource(R.string.member_suffix_muted) else ""
     Column(horizontalAlignment = Alignment.CenterHorizontally, modifier = Modifier.width(80.dp)) {
-        Box(contentAlignment = Alignment.BottomEnd) {
-            Box(
-                modifier = Modifier
-                    .size(64.dp)
-                    .clip(CircleShape)
-                    .background(RabbleColors.Ink)
-                    .then(if (canPick) Modifier.clickable(role = Role.Button) { menuOpen = true } else Modifier)
-                    .semantics {
-                        contentDescription = musicActionsDescription
-                    },
-                contentAlignment = Alignment.Center,
-            ) {
-                Icon(
-                    mood?.let { MOOD_ICONS[it.id] } ?: Icons.Filled.MusicNote,
-                    contentDescription = null,
-                    tint = RabbleColors.TextOnInk,
-                )
-            }
-            if (!playing) {
+        PlanRing(badge = null, avatarSize = 64) {
+            Box(contentAlignment = Alignment.BottomEnd) {
                 Box(
-                    Modifier
-                        .size(18.dp)
-                        .clip(RoundedCornerShape(9.dp))
-                        .background(RabbleColors.Surface)
-                        .clearAndSetSemantics {},
+                    modifier = Modifier
+                        .size(64.dp)
+                        .clip(CircleShape)
+                        .background(RabbleColors.Ink)
+                        .then(if (canPick) Modifier.clickable(role = Role.Button) { menuOpen = true } else Modifier)
+                        .semantics {
+                            contentDescription = musicActionsDescription
+                        },
                     contentAlignment = Alignment.Center,
-                ) { Text("🔇", fontSize = 10.sp) }
-            }
-            if (canPick) {
-                DropdownMenu(expanded = menuOpen, onDismissRequest = { menuOpen = false }) {
-                    Text(
-                        if (isLive) stringResource(R.string.show_music_live_note) else stringResource(R.string.show_music_preshow_note),
-                        modifier = Modifier.padding(horizontal = 12.dp, vertical = 4.dp).width(220.dp),
-                        style = MaterialTheme.typography.labelSmall,
-                        color = RabbleColors.TextTertiary,
+                ) {
+                    Icon(
+                        mood?.let { MOOD_ICONS[it.id] } ?: Icons.Filled.MusicNote,
+                        contentDescription = null,
+                        tint = RabbleColors.TextOnInk,
                     )
-                    Music.MOODS.forEach { m ->
-                        DropdownMenuItem(
-                            text = { Text(m.label) },
-                            enabled = !busy,
-                            trailingIcon = { if (m.id == mood?.id) Text("✓") },
-                            onClick = { onPick(m.id); menuOpen = false },
-                            modifier = Modifier.semantics { selected = m.id == mood?.id },
+                }
+                if (!playing) {
+                    Box(
+                        Modifier
+                            .size(18.dp)
+                            .clip(RoundedCornerShape(9.dp))
+                            .background(RabbleColors.Surface)
+                            .clearAndSetSemantics {},
+                        contentAlignment = Alignment.Center,
+                    ) { Text("🔇", fontSize = 10.sp) }
+                }
+                if (canPick) {
+                    DropdownMenu(expanded = menuOpen, onDismissRequest = { menuOpen = false }) {
+                        Text(
+                            if (isLive) stringResource(R.string.show_music_live_note) else stringResource(R.string.show_music_preshow_note),
+                            modifier = Modifier.padding(horizontal = 12.dp, vertical = 4.dp).width(220.dp),
+                            style = MaterialTheme.typography.labelSmall,
+                            color = RabbleColors.TextTertiary,
                         )
-                    }
-                    if (mood != null) {
-                        DropdownMenuItem(
-                            text = { Text(stringResource(R.string.show_music_remove), color = RabbleColors.WarningText) },
-                            enabled = !busy,
-                            onClick = { onPick(null); menuOpen = false },
-                        )
+                        Music.MOODS.forEach { m ->
+                            DropdownMenuItem(
+                                text = { Text(m.label) },
+                                enabled = !busy,
+                                trailingIcon = { if (m.id == mood?.id) Text("✓") },
+                                onClick = { onPick(m.id); menuOpen = false },
+                                modifier = Modifier.semantics { selected = m.id == mood?.id },
+                            )
+                        }
+                        if (mood != null) {
+                            DropdownMenuItem(
+                                text = { Text(stringResource(R.string.show_music_remove), color = RabbleColors.WarningText) },
+                                enabled = !busy,
+                                onClick = { onPick(null); menuOpen = false },
+                            )
+                        }
                     }
                 }
             }

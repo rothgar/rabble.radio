@@ -184,7 +184,12 @@ internal fun buildRoomMembers(
             micOn = p.micOn,
             isLocal = p.isLocal,
             handRaised = !p.canPublish && p.handRaised,
-            planBadge = profile?.planBadge,
+            // Unlike name/avatar, the local participant's own badge is never
+            // read from the bulk profile cache, even once it lands: a
+            // cross-surface mismatch between the two resolvers would leak
+            // which admin is masked as a paid tier (REVIEW.md, SpaceRoom
+            // mergedProfiles note).
+            planBadge = if (p.isLocal) join.planBadge else profile?.planBadge,
         )
     }.sortedWith(compareByDescending<RoomMember> { it.isHost }.thenByDescending { it.onStage }.thenBy { it.name })
     val remoteAudio = participants.any { !it.isLocal && it.hasAudioPublication }

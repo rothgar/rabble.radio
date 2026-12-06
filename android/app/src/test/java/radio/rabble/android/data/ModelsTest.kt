@@ -56,6 +56,34 @@ class ModelsTest {
         assertTrue(host.isSystem)
     }
 
+    @Test
+    fun `PublicHost parses planBadge dj and producer (issue #660)`() {
+        val dj = PublicHost.fromJson(
+            JSONObject("""{"did":"did:plc:abc","handle":"alice.bsky.social","planBadge":"dj"}""")
+        )
+        assertEquals(PlanBadge.DJ, dj.planBadge)
+        val producer = PublicHost.fromJson(
+            JSONObject("""{"did":"did:plc:abc","handle":"alice.bsky.social","planBadge":"producer"}""")
+        )
+        assertEquals(PlanBadge.PRODUCER, producer.planBadge)
+    }
+
+    @Test
+    fun `PublicHost defaults a missing planBadge to null (issue #660)`() {
+        val host = PublicHost.fromJson(
+            JSONObject("""{"did":"did:plc:abc","handle":"alice.bsky.social"}""")
+        )
+        assertNull(host.planBadge)
+    }
+
+    @Test
+    fun `PublicHost treats an unknown planBadge as null, not a crash (issue #660)`() {
+        val host = PublicHost.fromJson(
+            JSONObject("""{"did":"did:plc:abc","handle":"alice.bsky.social","planBadge":"enterprise"}""")
+        )
+        assertNull(host.planBadge)
+    }
+
     // Replay
 
     private val fullReplayJson =
@@ -554,6 +582,13 @@ class ModelsTest {
         assertTrue(Me.fromJson(o).episodes.isEmpty())
     }
 
+    @Test
+    fun `Me defaults a missing planBadge to null (issue #660)`() {
+        assertNull(Me.fromJson(JSONObject(fullMeJson)).planBadge)
+        val o = JSONObject(fullMeJson).apply { put("planBadge", "dj") }
+        assertEquals(PlanBadge.DJ, Me.fromJson(o).planBadge)
+    }
+
     // HostEligibility
 
     @Test
@@ -688,7 +723,7 @@ class ModelsTest {
     private val fullJoinResponseJson = """{
         "token":"tok","wsUrl":"wss://live.rabble.radio","role":"speaker","roomName":"room-1",
         "identity":"did:plc:abc","handle":"alice.bsky.social","displayName":"Alice",
-        "avatarUrl":"https://example.com/a.png","anonymous":true,
+        "avatarUrl":"https://example.com/a.png","planBadge":"producer","anonymous":true,
         "iceServers":[{"urls":["turn:turn.rabble.radio:443"],"username":"u","credential":"c"}],
         "endsAt":"2026-12-04T13:15:00.000Z","maxShowMinutes":75,
         "maxStageSize":3,"hostPlan":"free",
@@ -709,6 +744,7 @@ class ModelsTest {
         assertEquals("alice.bsky.social", join.handle)
         assertEquals("Alice", join.displayName)
         assertEquals("https://example.com/a.png", join.avatarUrl)
+        assertEquals(PlanBadge.PRODUCER, join.planBadge)
         assertTrue(join.anonymous)
         assertEquals(1, join.iceServers.size)
         assertEquals("2026-12-04T13:15:00.000Z", join.endsAt)
@@ -747,6 +783,13 @@ class ModelsTest {
     @Test
     fun `JoinResponse defaults a missing avatarUrl to null`() {
         assertNull(JoinResponse.fromJson(joinResponseJsonWithout("avatarUrl")).avatarUrl)
+    }
+
+    @Test
+    fun `JoinResponse defaults a missing or unknown planBadge to null (issue #660)`() {
+        assertNull(JoinResponse.fromJson(joinResponseJsonWithout("planBadge")).planBadge)
+        val unknown = JSONObject(fullJoinResponseJson).put("planBadge", "enterprise")
+        assertNull(JoinResponse.fromJson(unknown).planBadge)
     }
 
     @Test
@@ -947,6 +990,13 @@ class ModelsTest {
     fun `UserSummary defaults a missing avatarUrl to null`() {
         val o = JSONObject(fullUserSummaryJson).apply { remove("avatarUrl") }
         assertNull(UserSummary.fromJson(o).avatarUrl)
+    }
+
+    @Test
+    fun `UserSummary parses planBadge, defaulting a missing one to null (issue #660)`() {
+        val o = JSONObject(fullUserSummaryJson).apply { put("planBadge", "producer") }
+        assertEquals(PlanBadge.PRODUCER, UserSummary.fromJson(o).planBadge)
+        assertNull(UserSummary.fromJson(JSONObject(fullUserSummaryJson)).planBadge)
     }
 
     // AdminOverview / AdminUser / AdminOverviewResponse

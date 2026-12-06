@@ -2254,6 +2254,71 @@ to edge.
   in dark mode — caught in review before merge. Check which fill a token is
   paired with before reusing it on a different one.
 
+## android/.../ui/Common.kt and ui/ShowScreen.kt (porting PlanRing to Compose repeats the web's own well-reservation mistake)
+
+- Issue #660 ported the web's `PlanRing.tsx` well-reservation pattern
+  (`src/components/ui/PlanRing.tsx` section above) to Jetpack Compose and
+  made both mistakes that section already lists, in the same order: round 1
+  baked the well into the shared `Avatar()` composable itself instead of an
+  opt-in wrapper, which grew every caller's footprint silently — including
+  `MemberTile`'s corner-pinned 🔇/✋ badges and its `onAvatarCentre` reaction-
+  anchor, both of which read the now-enlarged `Box`'s bounds instead of the
+  avatar's own (review round 1, `reviewer`) — and missed that every
+  non-person tile sharing a stage/listening `FlowRow` with a ringed
+  `MemberTile` (`ShareStageTile`, `InviteStageTile`, the music tile,
+  `MusicListenerTile`) needed the identical reserved well or the row fell
+  out of alignment, the same enumerate-the-list's-tiles lesson from issue
+  #585's `MusicRow`/`ShareEntry`/`MusicCard` rounds. Fixed by extracting a
+  separate `PlanRing(badge, avatarSize, modifier, content)` composable that
+  owns the well and is applied explicitly at each call site — mirroring
+  web's own architecture exactly, not just its numbers — with every
+  non-person stage/listening tile wrapped `PlanRing(badge = null, …)` so the
+  row stays level. `PlaceholderSeat` turned out not to need it: it only
+  renders in the stage-empty branch, which never shares a `FlowRow` with a
+  `MemberTile` (check what a tile actually shares a row with before wrapping
+  it, not what a list's tile enumeration suggests it might).
+- The web note "a ring well is padding, and padding on a wrapper is not hit
+  area" reached Android too: `HostAvatarButton`'s `clickable` modifier
+  landed on the inner `Avatar`, inside `PlanRing`'s reserved well, so tapping
+  the visible ring band around a followed host's avatar — which reads as
+  part of the button — missed. `PlanRing` takes its own `modifier`, applied
+  to its outer (well-sized) node, and a caller making the avatar tappable
+  passes its `clickable` there instead of to `Avatar`.
+- `RoomMember.planBadge` is "resolved the same way as the name and avatar:
+  from the profile cache" (its own doc comment, now fixed) — but name and
+  avatar both merely *fall back* to the join response for the local
+  participant, profile cache first, and the first cut of `planBadge` copied
+  that exact shape: `profile?.planBadge ?: if (p.isLocal) join.planBadge else
+  null`. That shape is wrong for this field specifically (review round 2,
+  `reviewer`, catching its own round-1 fix): `planBadge` is one of the three
+  resolvers the join-route section above calls a security surface, and
+  `JoinResponse` didn't even carry the field yet, because the server's join
+  route already sends it but nothing read it. **A field the admin-masking
+  requirement touches doesn't get the local/remote fallback shape a plain
+  display field does** — the local participant's badge must come from their
+  own join response *exclusively*, same as web's `mergedProfiles` spread (the
+  SpaceRoom section above): `if (p.isLocal) join.planBadge else
+  profile?.planBadge`, never falling through to the bulk oracle even once it
+  lands, so a disagreement between the two resolvers can never surface as a
+  ring that flips after the fact. Check which precedence a field actually
+  needs before pattern-matching it onto name/avatar's.
+- `HostSelfMicAvatarButton`'s own doc comment carried a stale rationale for
+  omitting the ring ("a reserved ring well would push [the mic badge]
+  outward") that was true of round 1's architecture — the well baked into
+  `Avatar()` itself — and stayed in the comment after round 1 was reverted,
+  so it read as a deliberate design decision when it was really a leftover
+  (review round 2, `design-system`). Once `PlanRing` is the wrapper and
+  `MemberTile`'s own corner badges already prove the pattern holds (wrap the
+  *whole* badge group, not just `Avatar`), there was no surface left this
+  avatar needed exempting from — web draws the ring here too, since the
+  host's own on-stage card is the same `SpeakerCard` every other speaker
+  gets (`SpaceRoom.tsx`, the `isHostAvatar` comment). **A "no ring here"
+  comment that explains a now-superseded constraint is worse than no comment
+  at all**: it reads as intentional and stops a later reviewer from asking.
+  Re-check a documented exception's reasoning against the *current* code
+  whenever the surface it refers to changes shape, not just whether the
+  exception still compiles.
+
 ## scripts/ios-mcp/install.sh (CDPATH-induced `cd` output)
 
 - Never capture a `cd` command substitution without neutralising `CDPATH`:

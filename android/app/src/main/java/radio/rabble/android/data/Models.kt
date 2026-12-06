@@ -9,6 +9,22 @@ private fun JSONObject.optNullableString(key: String): String? =
 private fun JSONArray.toStringList(): List<String> =
     (0 until length()).map { getString(it) }
 
+/**
+ * A paid plan's avatar mark (issue #585/#660, mirroring src/lib/plan-badge.ts):
+ * `DJ` for Plus, `PRODUCER` for Pro and for a platform admin. Pirate has none,
+ * which is `null` rather than a third case — "no ring" is an absence, not a
+ * tier, so it is always nullable on the models that carry it.
+ */
+enum class PlanBadge { DJ, PRODUCER }
+
+/** Narrows the wire value to a badge: an unknown tier or a missing field is
+ *  null, not a crash, the same as `asPlanBadge` on the web. */
+private fun JSONObject.optPlanBadge(key: String): PlanBadge? = when (optNullableString(key)) {
+    "dj" -> PlanBadge.DJ
+    "producer" -> PlanBadge.PRODUCER
+    else -> null
+}
+
 data class PublicHost(
     val did: String,
     val handle: String,
@@ -17,6 +33,8 @@ data class PublicHost(
     /** True for the reserved system account that owns an unclaimed hostless
      *  placeholder show (issue #265); any signed-in viewer can claim it. */
     val isSystem: Boolean = false,
+    /** The avatar-ring mark for a paid plan (issue #660), or null for Pirate. */
+    val planBadge: PlanBadge? = null,
 ) {
     companion object {
         fun fromJson(o: JSONObject) = PublicHost(
@@ -25,6 +43,7 @@ data class PublicHost(
             displayName = o.optNullableString("displayName"),
             avatarUrl = o.optNullableString("avatarUrl"),
             isSystem = o.optBoolean("isSystem", false),
+            planBadge = o.optPlanBadge("planBadge"),
         )
     }
 }
@@ -346,6 +365,8 @@ data class Me(
      *  exists since there's no mobile equivalent of /stations/new to read it
      *  from otherwise. */
     val weeklyShowUsage: WeeklyShowUsage = WeeklyShowUsage(),
+    /** The viewer's own avatar-ring mark (issue #660), or null for Pirate. */
+    val planBadge: PlanBadge? = null,
 ) {
     companion object {
         fun fromJson(o: JSONObject) = Me(
@@ -358,6 +379,7 @@ data class Me(
             isModerator = o.optBoolean("isModerator", false),
             followingFeedUrl = o.optString("followingFeedUrl", ""),
             episodes = o.optJSONArray("episodes")?.let { FollowingFeedEpisode.listFromJson(it) } ?: emptyList(),
+            planBadge = o.optPlanBadge("planBadge"),
             hostEligibility = HostEligibility.fromJson(o.optJSONObject("hostEligibility")),
             paidFeatures = o.optBoolean("paidFeatures", false),
             weeklyShowUsage = WeeklyShowUsage.fromJson(o.optJSONObject("weeklyShowUsage")),
@@ -458,6 +480,13 @@ data class JoinResponse(
     val handle: String,
     val displayName: String? = null,
     val avatarUrl: String? = null,
+    /** The joining user's own avatar-ring mark (issue #660), or null for
+     *  Pirate. This, not the profile cache, is authoritative for the local
+     *  participant: it never waits on `/api/users` the way a remote
+     *  member's does, and a bulk-oracle value that disagreed with it would
+     *  be a cross-surface leak, not a display bug (REVIEW.md, SpaceRoom
+     *  mergedProfiles note). */
+    val planBadge: PlanBadge? = null,
     /** True when joined without a session (listen-only, never shown in the room). */
     val anonymous: Boolean = false,
     /**
@@ -499,6 +528,7 @@ data class JoinResponse(
             handle = o.optString("handle", ""),
             displayName = o.optNullableString("displayName"),
             avatarUrl = o.optNullableString("avatarUrl"),
+            planBadge = o.optPlanBadge("planBadge"),
             anonymous = o.optBoolean("anonymous", false),
             iceServers = o.optJSONArray("iceServers")?.let { arr ->
                 (0 until arr.length()).mapNotNull { i -> arr.optJSONObject(i)?.let(IceServer::fromJson) }
@@ -585,6 +615,8 @@ data class UserSummary(
     val handle: String,
     val displayName: String? = null,
     val avatarUrl: String? = null,
+    /** The avatar-ring mark for a paid plan (issue #660), or null for Pirate. */
+    val planBadge: PlanBadge? = null,
 ) {
     companion object {
         fun fromJson(o: JSONObject) = UserSummary(
@@ -592,6 +624,7 @@ data class UserSummary(
             handle = o.optString("handle", ""),
             displayName = o.optNullableString("displayName"),
             avatarUrl = o.optNullableString("avatarUrl"),
+            planBadge = o.optPlanBadge("planBadge"),
         )
     }
 }

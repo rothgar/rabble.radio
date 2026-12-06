@@ -152,7 +152,7 @@ struct MeView: View {
     private func profileHeader(_ me: Me) -> some View {
         VStack(alignment: .leading, spacing: 12) {
             HStack(spacing: 12) {
-                Avatar(name: me.label, avatarUrl: me.avatarUrl, size: 48)
+                Avatar(name: me.label, avatarUrl: me.avatarUrl, size: 48, planBadge: me.planBadge)
                 VStack(alignment: .leading, spacing: 2) {
                     Text(me.label).font(RabbleFont.style(.headline)).lineLimit(1)
                     Text("@\(me.handle)").font(RabbleFont.style(.caption)).foregroundStyle(RabbleColors.textSecondary).lineLimit(1)

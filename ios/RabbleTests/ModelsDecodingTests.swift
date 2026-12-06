@@ -42,4 +42,44 @@ final class ModelsDecodingTests: XCTestCase {
         XCTAssertNil(join.listenSecondsLeft)
         XCTAssertNil(join.listenLimitResetsAt)
     }
+
+    // `planBadge` (issue #585/#661): present, absent and unrecognised all
+    // decode without throwing — the same decode-safety rule as above, since
+    // `PublicHost`, `Me`, `UserSummary` and `JoinResponse` all carry this
+    // field through the same `optional(_:)` helper.
+
+    func testPlanBadgeDecodesWhenPresent() throws {
+        let join = try decode("""
+        { "token": "t", "wsUrl": "wss://x", "role": "host", "planBadge": "producer" }
+        """)
+        XCTAssertEqual(join.planBadge, .producer)
+    }
+
+    func testPlanBadgeDefaultsToNilWhenAbsent() throws {
+        let join = try decode("""
+        { "token": "t", "wsUrl": "wss://x", "role": "host" }
+        """)
+        XCTAssertNil(join.planBadge)
+    }
+
+    func testPlanBadgeDefaultsToNilWhenUnrecognised() throws {
+        let join = try decode("""
+        { "token": "t", "wsUrl": "wss://x", "role": "host", "planBadge": "whale" }
+        """)
+        XCTAssertNil(join.planBadge)
+    }
+
+    func testPublicHostDecodesPlanBadgeAndDefaultsToNilWhenAbsent() throws {
+        let withBadge = try JSONDecoder().decode(
+            PublicHost.self,
+            from: Data(#"{ "did": "did:plc:a", "handle": "a", "planBadge": "dj" }"#.utf8)
+        )
+        XCTAssertEqual(withBadge.planBadge, .dj)
+
+        let withoutBadge = try JSONDecoder().decode(
+            PublicHost.self,
+            from: Data(#"{ "did": "did:plc:a", "handle": "a" }"#.utf8)
+        )
+        XCTAssertNil(withoutBadge.planBadge)
+    }
 }

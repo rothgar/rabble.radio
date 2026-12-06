@@ -15,6 +15,8 @@ struct RoomMember: Identifiable, Hashable {
     let isLocal: Bool
     /// Listener asking to speak (LiveKit participant attribute `hand`).
     let handRaised: Bool
+    /// This person's avatar-ring mark (issue #585/#661), or nil for Pirate.
+    var planBadge: PlanBadge? = nil
     var id: String { identity }
 }
 
@@ -754,7 +756,8 @@ final class ShowModel: ObservableObject {
                 speaking: p.isSpeaking,
                 micOn: p.isMicrophoneEnabled(),
                 isLocal: isLocal,
-                handRaised: !canPublish && p.attributes["hand"] == "1"
+                handRaised: !canPublish && p.attributes["hand"] == "1",
+                planBadge: profile?.planBadge ?? (isLocal ? current.join.planBadge : nil)
             ))
         }
         members.sort { a, b in

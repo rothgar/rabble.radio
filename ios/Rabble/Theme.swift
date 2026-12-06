@@ -296,12 +296,52 @@ struct WeeklyShowUsageNotice: View {
     }
 }
 
+/// How far the deepest band (Producer's) reaches past the avatar's own
+/// edge (DESIGN.md, "The plan ring"). Every avatar at or above
+/// `planRingMinSize` reserves this much padding whether it draws a ring or
+/// not, so a row of Pirates, DJs and Producers never reflows with who is in
+/// it. Mirrors web's `PlanRing.RING_REACH_PX`.
+private let planRingReach: CGFloat = 4
+
+/// Below this the band is mush and collides with overlapping facepiles
+/// (`ShowCard`'s `followedInRoom` pile), so those carry no ring at all.
+/// Mirrors web's `MIN_RING_AVATAR_PX`.
+let planRingMinSize: CGFloat = 32
+
+/// The paid-plan mark on a person's avatar (issue #585/#661): the `border`
+/// outline, then the tier's band, drawn immediately outside the avatar
+/// circle. Mirrors web's `PlanRing`/`--plan-ring-inset` (DESIGN.md, "The
+/// plan ring"), simplified for this platform: unlike the web ring,
+/// [Avatar]'s own state ring (`ring:`) is drawn inward with `strokeBorder`
+/// and never grows past the avatar's own frame, so there is no live inset
+/// to track here — the plan ring always starts flush against the avatar.
+@ViewBuilder
+private func planRingOverlay(_ badge: PlanBadge?) -> some View {
+    switch badge {
+    case .dj:
+        ZStack {
+            Circle().strokeBorder(RabbleColors.border, lineWidth: 1.5).padding(2.5)
+            Circle().strokeBorder(RabbleColors.highlight, lineWidth: 1.5).padding(1)
+        }
+    case .producer:
+        ZStack {
+            Circle().strokeBorder(RabbleColors.border, lineWidth: 1.5).padding(2.5)
+            Circle().strokeBorder(RabbleColors.accent2, lineWidth: 2.5)
+        }
+    case nil:
+        EmptyView()
+    }
+}
+
 /// Round avatar: the Bluesky picture when there is one, initials otherwise.
 struct Avatar: View {
     let name: String
     let avatarUrl: String?
     var size: CGFloat = 36
     var ring: Color?
+    /// This person's paid-plan mark (issue #585/#661), or nil for Pirate —
+    /// drawn from the model, never recomputed from a plan.
+    var planBadge: PlanBadge? = nil
 
     private var initials: String {
         var n = name.trimmingCharacters(in: .whitespaces)
@@ -310,7 +350,7 @@ struct Avatar: View {
     }
 
     var body: some View {
-        ZStack {
+        let circle = ZStack {
             Circle().fill(RabbleColors.ink)
             if let avatarUrl, let url = URL(string: avatarUrl) {
                 AsyncImage(url: url) { phase in
@@ -329,6 +369,13 @@ struct Avatar: View {
         .overlay {
             if let ring { Circle().strokeBorder(ring, lineWidth: 2) }
         }
+        if size >= planRingMinSize {
+            circle
+                .padding(planRingReach)
+                .overlay { planRingOverlay(planBadge) }
+        } else {
+            circle
+        }
     }
 }
 
@@ -337,7 +384,7 @@ struct HostAvatar: View {
     var size: CGFloat = 36
 
     var body: some View {
-        Avatar(name: host.label, avatarUrl: host.avatarUrl, size: size)
+        Avatar(name: host.label, avatarUrl: host.avatarUrl, size: size, planBadge: host.planBadge)
     }
 }
 
@@ -359,14 +406,14 @@ struct HostAvatarButton: View {
             // NavigationLink/Button (ShowCard sits inside one in every show
             // list); highPriorityGesture always wins the tap regardless of
             // nesting, with or without one.
-            Avatar(name: host.label, avatarUrl: host.avatarUrl, size: max(size, 44), ring: following ? RabbleColors.accent : nil)
+            Avatar(name: host.label, avatarUrl: host.avatarUrl, size: max(size, 44), ring: following ? RabbleColors.accent : nil, planBadge: host.planBadge)
                 .opacity(busy ? 0.6 : 1)
                 .contentShape(Circle())
                 .highPriorityGesture(TapGesture().onEnded { if !busy { onToggle() } })
                 .accessibilityAddTraits(.isButton)
                 .accessibilityLabel(following ? "Following \(host.label). Tap to unfollow." : "Follow \(host.label)")
         } else {
-            Avatar(name: host.label, avatarUrl: host.avatarUrl, size: size)
+            Avatar(name: host.label, avatarUrl: host.avatarUrl, size: size, planBadge: host.planBadge)
         }
     }
 }
@@ -388,7 +435,7 @@ struct HostSelfMicAvatarButton: View {
     var body: some View {
         if onStage {
             ZStack(alignment: .bottomTrailing) {
-                Avatar(name: host.label, avatarUrl: host.avatarUrl, size: max(size, 44))
+                Avatar(name: host.label, avatarUrl: host.avatarUrl, size: max(size, 44), planBadge: host.planBadge)
                 if !micOn {
                     Text("🔇")
                         .font(RabbleFont.sans(10))
@@ -403,7 +450,7 @@ struct HostSelfMicAvatarButton: View {
             .accessibilityAddTraits(.isButton)
             .accessibilityLabel(micOn ? "Mute mic" : "Unmute mic")
         } else {
-            Avatar(name: host.label, avatarUrl: host.avatarUrl, size: size)
+            Avatar(name: host.label, avatarUrl: host.avatarUrl, size: size, planBadge: host.planBadge)
         }
     }
 }

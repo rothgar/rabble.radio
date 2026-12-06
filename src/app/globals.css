@@ -417,6 +417,51 @@
   opacity: 0.8;
 }
 
+/* ─── Plan rings (issue #585) ────────────────────────────────────────────── */
+/* A paid plan's mark on a person's avatar: the standard outline, then the
+   tier's band, drawn OUTSIDE whatever ring the avatar already wears
+   (following, you, speaking). `--plan-ring-inset` is that inner ring's
+   width, set by the call site (`PlanRing`), because box-shadow spreads are
+   measured from the element's own edge, not from the previous shadow.
+
+   These are rules, not composite custom properties on :root, and that is
+   load-bearing. A var() inside a custom property is substituted at
+   computed-value time on the element that DECLARES it, so a
+   `--ring-plan-dj: … calc(var(--plan-ring-inset) + 1.5px) …` on :root would
+   resolve the inset against :root's own value once and inherit the frozen
+   result; setting `--plan-ring-inset` on a descendant could never reach it,
+   and every ring would draw at inset 0, underneath the state ring. As
+   ordinary box-shadow declarations the inset resolves on the element the
+   rule matches, which is the element the call site sets it on.
+
+   DJ is a line at the outline's own weight; Producer is a band at the
+   `border-2` emphasis weight, in the louder of the two accents — so the
+   tiers differ by weight as well as colour. No new colour enters the
+   palette: these resolve through --color-border/-highlight/-accent-2, which
+   already swap with the appearance, so the dark blocks above don't repeat
+   them and no component branches on theme.
+
+   The outline is on the inside of the band on purpose. Neither accent
+   clears 3:1 against the light page (mustard 1.48:1, orange 2.37:1), so in
+   light appearance the teal outline is what defines the ring; in dark it
+   flips to cream and the bands read straight off the page. Ratios, worst
+   case across the backgrounds these actually render on (page, card, raised
+   sheet), are recorded in DESIGN.md's Contrast table and asserted by
+   tests/design/contrast.test.ts's non-text section. */
+.plan-ring {
+  --plan-ring-inset: 0px;
+}
+.plan-ring[data-plan-badge='dj'] {
+  box-shadow:
+    0 0 0 calc(var(--plan-ring-inset) + 1.5px) var(--color-border),
+    0 0 0 calc(var(--plan-ring-inset) + 3px)   var(--color-highlight);
+}
+.plan-ring[data-plan-badge='producer'] {
+  box-shadow:
+    0 0 0 calc(var(--plan-ring-inset) + 1.5px) var(--color-border),
+    0 0 0 calc(var(--plan-ring-inset) + 4px)   var(--color-accent-2);
+}
+
 /* ─── Base ───────────────────────────────────────────────────────────────── */
 
 html, body {

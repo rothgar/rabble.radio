@@ -125,6 +125,7 @@ import radio.rabble.android.applyShowPatch
 import radio.rabble.android.hostDisplayName
 import radio.rabble.android.data.Invitee
 import radio.rabble.android.data.JoinResponse
+import radio.rabble.android.data.PlanBadge
 import radio.rabble.android.data.RabbleApi
 import radio.rabble.android.data.Show
 
@@ -146,6 +147,9 @@ data class RoomMember(
     val isLocal: Boolean,
     /** Audience member asking to speak (LiveKit participant attribute `hand`). */
     val handRaised: Boolean = false,
+    /** The avatar-ring mark for a paid plan (issue #660), resolved the same
+     *  way as the name and avatar: from the profile cache, GET /api/users. */
+    val planBadge: PlanBadge? = null,
 )
 
 /** The ON STAGE grid: every on-stage member except the host, who already has their own row in the header. */
@@ -1168,7 +1172,7 @@ private fun StageInviteDialog(
                                 verticalAlignment = Alignment.CenterVertically,
                                 horizontalArrangement = Arrangement.spacedBy(10.dp),
                             ) {
-                                Avatar(name = m.name, avatarUrl = m.avatarUrl, size = 32)
+                                Avatar(name = m.name, avatarUrl = m.avatarUrl, size = 32, planBadge = m.planBadge)
                                 Text(m.name, color = RabbleColors.Text, maxLines = 1, overflow = TextOverflow.Ellipsis)
                             }
                         }
@@ -1458,7 +1462,7 @@ private fun RaisedHandsPanel(room: RoomState.Connected, onInvite: (String) -> Un
             }
             hands.forEach { m ->
                 Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-                    Avatar(name = m.name, avatarUrl = m.avatarUrl, size = 36)
+                    Avatar(name = m.name, avatarUrl = m.avatarUrl, size = 36, planBadge = m.planBadge)
                     Text(
                         "✋ " + m.name,
                         color = RabbleColors.Text,
@@ -1578,6 +1582,7 @@ private fun MemberTile(member: RoomMember, large: Boolean, onAvatarCentre: (Offs
                 avatarUrl = member.avatarUrl,
                 size = size,
                 ring = if (member.speaking) RabbleColors.Success else null,
+                planBadge = member.planBadge,
             )
             if (member.onStage && !member.micOn) {
                 Box(

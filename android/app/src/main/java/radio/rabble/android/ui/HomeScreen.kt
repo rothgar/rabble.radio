@@ -148,7 +148,12 @@ fun HomeScreen(
                     val user = me
                     if (user != null) {
                         TextButton(onClick = onOpenMe, modifier = Modifier.height(44.dp)) {
-                            Avatar(user.displayName ?: user.handle, user.avatarUrl, 24)
+                            // 36dp, not the 24dp a bare top-bar icon would use:
+                            // below MIN_PLAN_RING_AVATAR_DP the ring is
+                            // dropped, and the top bar is one of the places
+                            // issue #660 asks for it (matches web's SiteHeader,
+                            // also 36px).
+                            Avatar(user.displayName ?: user.handle, user.avatarUrl, 36, planBadge = user.planBadge)
                             Spacer(Modifier.width(8.dp))
                             Text("@${user.handle}", maxLines = 1, overflow = TextOverflow.Ellipsis)
                         }

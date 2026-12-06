@@ -344,7 +344,7 @@ private fun ProfileHeader(me: Me, onStartShow: () -> Unit) {
     Card {
         Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
             Row(verticalAlignment = Alignment.CenterVertically) {
-                Avatar(me.displayName ?: me.handle, me.avatarUrl, 48)
+                Avatar(me.displayName ?: me.handle, me.avatarUrl, 48, planBadge = me.planBadge)
                 Spacer(Modifier.width(12.dp))
                 Column(Modifier.weight(1f)) {
                     Text(

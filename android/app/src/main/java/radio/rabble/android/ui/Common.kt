@@ -63,6 +63,7 @@ import kotlinx.coroutines.launch
 import radio.rabble.android.R
 import radio.rabble.android.Reminders
 import radio.rabble.android.data.Diagnostics
+import radio.rabble.android.data.PlanBadge
 import radio.rabble.android.data.PublicHost
 import radio.rabble.android.data.RabbleApi
 import radio.rabble.android.data.Show
@@ -149,6 +150,21 @@ fun Wordmark(monogramSize: Dp = 36.dp) {
     }
 }
 
+/**
+ * How far the paid-plan ring's deepest band (Producer) reaches past the
+ * avatar's own edge (DESIGN.md, "The plan ring"; mirrors web's
+ * `PlanRing.RING_REACH_PX`). Reserved on every qualifying avatar whether a
+ * ring is drawn or not, so a mixed list of tiers never reflows.
+ */
+private val PLAN_RING_HAIRLINE = 1.5.dp
+private val PLAN_RING_DJ_BAND = 1.5.dp
+private val PLAN_RING_PRODUCER_BAND = 2.5.dp
+private val PLAN_RING_REACH = PLAN_RING_HAIRLINE + PLAN_RING_PRODUCER_BAND
+
+/** Below this, the band is mush and collides with an overlapping facepile
+ *  (mirrors web's `PlanRing.MIN_RING_AVATAR_PX`): no well, no ring. */
+const val MIN_PLAN_RING_AVATAR_DP = 32
+
 /** Round avatar: the Bluesky picture when there is one, initials otherwise. */
 @Composable
 fun Avatar(
@@ -156,31 +172,54 @@ fun Avatar(
     avatarUrl: String?,
     size: Int = 36,
     ring: androidx.compose.ui.graphics.Color? = null,
+    /** The paid-plan mark (issue #660, mirroring the web `PlanRing`), or null
+     *  for Pirate. Drawn outside [ring], never replacing it. Below
+     *  [MIN_PLAN_RING_AVATAR_DP] this is ignored: no well is reserved either,
+     *  so a small facepile stays exactly its own size. */
+    planBadge: PlanBadge? = null,
     modifier: Modifier = Modifier,
 ) {
     val initials = name.trim().removePrefix("@").take(2).uppercase()
-    var base = modifier
+    var base = Modifier
         .size(size.dp)
         .clip(CircleShape)
         .background(RabbleColors.SurfaceRaised)
     if (ring != null) base = base.border(2.dp, ring, CircleShape)
-    Box(base, contentAlignment = Alignment.Center) {
-        if (avatarUrl != null) {
-            AsyncImage(
-                model = avatarUrl,
-                contentDescription = null,
-                contentScale = ContentScale.Crop,
-                modifier = Modifier.fillMaxSize(),
-            )
-        } else {
-            Text(initials, style = MaterialTheme.typography.labelSmall, color = RabbleColors.Text)
+    val circle: @Composable () -> Unit = {
+        Box(modifier.then(base), contentAlignment = Alignment.Center) {
+            if (avatarUrl != null) {
+                AsyncImage(
+                    model = avatarUrl,
+                    contentDescription = null,
+                    contentScale = ContentScale.Crop,
+                    modifier = Modifier.fillMaxSize(),
+                )
+            } else {
+                Text(initials, style = MaterialTheme.typography.labelSmall, color = RabbleColors.Text)
+            }
         }
+    }
+    if (size < MIN_PLAN_RING_AVATAR_DP) {
+        circle()
+        return
+    }
+    Box(Modifier.size(size.dp + PLAN_RING_REACH * 2), contentAlignment = Alignment.Center) {
+        if (planBadge != null) {
+            val bandWidth = if (planBadge == PlanBadge.PRODUCER) PLAN_RING_PRODUCER_BAND else PLAN_RING_DJ_BAND
+            val bandColor = if (planBadge == PlanBadge.PRODUCER) RabbleColors.Accent2 else RabbleColors.Highlight
+            // Outer band first, then the inner hairline flush against the
+            // avatar's own edge: box-shadow spreads redrawn as two concentric
+            // borders, widest to narrowest, with no gap between them.
+            Box(Modifier.size(size.dp + (PLAN_RING_HAIRLINE + bandWidth) * 2).border(bandWidth, bandColor, CircleShape))
+            Box(Modifier.size(size.dp + PLAN_RING_HAIRLINE * 2).border(PLAN_RING_HAIRLINE, RabbleColors.Border, CircleShape))
+        }
+        circle()
     }
 }
 
 @Composable
 fun HostAvatar(host: PublicHost, size: Int = 36) {
-    Avatar(host.displayName ?: host.handle, host.avatarUrl, size)
+    Avatar(host.displayName ?: host.handle, host.avatarUrl, size, planBadge = host.planBadge)
 }
 
 /**
@@ -199,7 +238,7 @@ fun HostAvatarButton(
     size: Int = 36,
 ) {
     if (!signedIn) {
-        Avatar(host.displayName ?: host.handle, host.avatarUrl, size)
+        Avatar(host.displayName ?: host.handle, host.avatarUrl, size, planBadge = host.planBadge)
         return
     }
     val name = host.displayName ?: "@${host.handle}"
@@ -209,6 +248,7 @@ fun HostAvatarButton(
         avatarUrl = host.avatarUrl,
         size = maxOf(size, 44),
         ring = if (following) RabbleColors.Accent else null,
+        planBadge = host.planBadge,
         modifier = Modifier
             .clickable(enabled = !busy, role = Role.Button, onClick = onToggle)
             .clearAndSetSemantics {
@@ -223,7 +263,9 @@ fun HostAvatarButton(
  * [onToggleMic], and the muted state shows as the same 🔇 badge
  * [MemberTile][radio.rabble.android.ui.MemberTile] uses for other on-stage
  * members. Off stage there's nothing to toggle, so it falls back to a plain
- * [Avatar].
+ * [Avatar]. No plan ring here: this is the host's own tile on their own
+ * screen, and the mic badge is pinned to this avatar's exact corner, which a
+ * reserved ring well would push outward.
  */
 @Composable
 fun HostSelfMicAvatarButton(

@@ -7,6 +7,7 @@ import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
 import radio.rabble.android.data.JoinResponse
+import radio.rabble.android.data.PlanBadge
 import radio.rabble.android.data.PublicHost
 import radio.rabble.android.data.Show
 import radio.rabble.android.data.UserSummary
@@ -299,6 +300,27 @@ class RoomHolderTest {
             fallbackName = "Listener",
         ).members.single()
         assertEquals("Listener", fallback.name)
+    }
+
+    @Test
+    fun `buildRoomMembers carries the profile's planBadge, defaulting to null (issue #660)`() {
+        val ringed = buildRoomMembers(
+            listOf(participant("did:plc:them")),
+            hostDid = null,
+            profiles = mapOf("did:plc:them" to UserSummary("did:plc:them", "them.bsky.social", planBadge = PlanBadge.PRODUCER)),
+            join = join,
+            fallbackName = "Listener",
+        ).members.single()
+        assertEquals(PlanBadge.PRODUCER, ringed.planBadge)
+
+        val unringed = buildRoomMembers(
+            listOf(participant("did:plc:them")),
+            hostDid = null,
+            profiles = mapOf("did:plc:them" to UserSummary("did:plc:them", "them.bsky.social")),
+            join = join,
+            fallbackName = "Listener",
+        ).members.single()
+        assertNull(unringed.planBadge)
     }
 
     @Test

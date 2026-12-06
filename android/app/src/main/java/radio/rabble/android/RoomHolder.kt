@@ -184,6 +184,7 @@ internal fun buildRoomMembers(
             micOn = p.micOn,
             isLocal = p.isLocal,
             handRaised = !p.canPublish && p.handRaised,
+            planBadge = profile?.planBadge,
         )
     }.sortedWith(compareByDescending<RoomMember> { it.isHost }.thenByDescending { it.onStage }.thenBy { it.name })
     val remoteAudio = participants.any { !it.isLocal && it.hasAudioPublication }

@@ -125,6 +125,9 @@ describe('DELETE /api/spaces/[id] while the show is live', () => {
       space: makeSpace({ id: 'sp1', isLive: true }),
       isHost: true,
     });
+    // The post-endLiveShow check (issue #721): the egress stop succeeded,
+    // so the recording is no longer `starting` and the delete may proceed.
+    m.findActiveRecordingForSpace.mockResolvedValueOnce(null);
 
     const { DELETE } = await import('@/app/api/spaces/[id]/route');
     const res = await DELETE(makeRequest('sp1'), {
@@ -151,5 +154,27 @@ describe('DELETE /api/spaces/[id] while the show is live', () => {
 
     // And the row is still removed.
     expect(m.spaceDelete).toHaveBeenCalledWith({ where: { id: 'sp1' } });
+  });
+
+  // Issue #721: endLiveShow leaves the recording `starting` when stopping
+  // its egress failed for a real reason, instead of marking it `available`.
+  // The delete route must notice that and refuse, not delete the space
+  // around a possibly still-running egress.
+  it('refuses the delete when the egress stop failed, leaving the recording starting', async () => {
+    m.resolveSpaceForUser.mockResolvedValue({
+      space: makeSpace({ id: 'sp1', isLive: true }),
+      isHost: true,
+    });
+    // The post-endLiveShow check: the recording is still `starting` because
+    // the egress stop failed.
+    m.findActiveRecordingForSpace.mockResolvedValueOnce(ACTIVE_RECORDING);
+
+    const { DELETE } = await import('@/app/api/spaces/[id]/route');
+    const res = await DELETE(makeRequest('sp1'), {
+      params: Promise.resolve({ id: 'sp1' }),
+    });
+
+    expect(res.status).toBe(409);
+    expect(m.spaceDelete).not.toHaveBeenCalled();
   });
 });

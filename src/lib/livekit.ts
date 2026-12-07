@@ -780,9 +780,13 @@ export async function startRecording(
 }
 
 /**
- * Stop an in-flight egress. Returns `true` on success, `false` otherwise.
- * Like `startRecording` this is best-effort — callers should not abort the
- * caller flow on a failure here.
+ * Stop an in-flight egress. Returns `true` when the egress is confirmed not
+ * running any more — the stop call succeeded, or LiveKit reports the egress
+ * already ended / no longer exists (calling stopEgress on one of those still
+ * throws). Returns `false` only for a genuine failure (API error, timeout):
+ * the egress may still be running, so callers must not treat that the same
+ * as a stop (issue #721) — they should leave their own state untouched so a
+ * retry can try the stop again.
  */
 export async function stopRecording(egressId: string): Promise<boolean> {
   if (!egressId) return false;
@@ -790,9 +794,26 @@ export async function stopRecording(egressId: string): Promise<boolean> {
     const egress = getEgressClient();
     await egress.stopEgress(egressId);
     return true;
-  } catch {
+  } catch (err) {
+    if (isEgressAlreadyEnded(err)) return true;
+    logger.warn('livekit.stop_recording.failed', { egressId, err: serializeError(err) });
     return false;
   }
+}
+
+/**
+ * True for LiveKit's own twirp `not_found` on an egress id that no longer
+ * exists — there is nothing left to stop, so the caller should treat this
+ * the same as a successful stop (issue #721). Keyed on the twirp `code`
+ * alone, not a bare HTTP `status` or message match: a 404 can also come
+ * from a proxy/LB in front of LiveKit with the egress still running, and
+ * misreading that as "already ended" would reopen the exact orphan-egress
+ * hole this issue closes.
+ */
+function isEgressAlreadyEnded(err: unknown): boolean {
+  const e = err as { code?: unknown } | null;
+  if (!e || typeof e !== 'object') return false;
+  return e.code === 'not_found';
 }
 
 // ---------------------------------------------------------------------------

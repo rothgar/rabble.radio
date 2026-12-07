@@ -23,7 +23,7 @@ const {
   mockDeleteLiveStatus: vi.fn(),
   mockSetAudienceSubscriptions: vi.fn(async () => 0),
   mockBroadcastRoomData: vi.fn(async () => true),
-  mockStopRecording: vi.fn(async () => false),
+  mockStopRecording: vi.fn(async () => true),
   mockFindActiveRecordingForSpace: vi.fn(),
   mockCompleteRecording: vi.fn(async () => true),
   mockFailRecording: vi.fn(async () => undefined),
@@ -103,6 +103,17 @@ describe('endLiveShow', () => {
     mockCompleteRecording.mockResolvedValueOnce(false);
     await endLiveShow('sp1', { did: 'did:plc:host' });
     expect(mockFailRecording).toHaveBeenCalledWith('eg1');
+  });
+
+  it('leaves the recording starting when the egress stop fails (issue #721)', async () => {
+    mockFindActiveRecordingForSpace.mockResolvedValueOnce({ egressId: 'eg1' });
+    mockStopRecording.mockResolvedValueOnce(false);
+    await endLiveShow('sp1', { did: 'did:plc:host' });
+    // The egress may still be running: neither completeRecording nor
+    // failRecording may run, so the row stays `starting` and both delete
+    // routes keep refusing to delete around it.
+    expect(mockCompleteRecording).not.toHaveBeenCalled();
+    expect(mockFailRecording).not.toHaveBeenCalled();
   });
 
   it('swallows a recording lookup failure', async () => {

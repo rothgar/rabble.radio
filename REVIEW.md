@@ -2505,3 +2505,24 @@ to edge.
   more than a hint needs this same forward-resolution check before it
   reaches a redirect, a render, or a write — not just a doc comment saying
   the cache alone isn't trusted.
+- A second, independent forgery vector in the same fix, caught by a
+  re-audit: `resolveHandleToDid(trimmed)` (the URL's own handle resolving
+  forward to a DID) proves only that `trimmed`'s own DNS/well-known record
+  points at that DID — anyone who controls a domain can point its
+  `_atproto` record at someone else's DID with no say from that DID at
+  all, the mirror image of the `alsoKnownAs` forgery above. The
+  handle-path branch's `(await currentHandleFor(liveDid)) ?? trimmed`
+  treated `trimmed` itself as the current handle whenever the DID-document
+  check couldn't confirm anything (a target host whose own handle happens
+  to be `handle.invalid`, or any `plc.directory`/`bsky.social` error or
+  rate limit — made easy to hit repeatedly since this route is uncached,
+  the gap issue #711 tracks), writing the attacker's domain into the real
+  host's `User.handle` and redirecting every card and link on their shows
+  to it. Fixed by never falling back to `trimmed`: an unconfirmed
+  `currentHandleFor` result now renders (and, if different from what was
+  typed, redirects to) the previously-confirmed cached `user.handle`
+  instead, storing nothing new. A handle resolving forward to a DID is a
+  lookup key only, never evidence of anything on its own, in either
+  direction — any future code on this path needs both checks (claim
+  resolves forward, *and* the looked-up identifier resolves back) before
+  trusting either one alone.

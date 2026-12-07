@@ -356,6 +356,60 @@ describe('resolveHostByIdentifier', () => {
     });
   });
 
+  // A re-audit found a second forgery vector in the same fix: resolveHandleToDid
+  // only proves the URL's own handle forward-resolves to a DID (anyone who
+  // controls a domain can point its _atproto record at someone else's DID,
+  // with no say from that DID at all) — it does not confirm the DID actually
+  // claims that handle back. The handle-path branch fell back to trusting
+  // the URL's handle verbatim whenever the DID-document check couldn't
+  // confirm anything, and wrote it into the real host's own User.handle.
+  describe('a handle that merely forward-resolves to a DID is never trusted or stored as that host\'s current handle (security re-audit, issue #680)', () => {
+    it('does not store or redirect to an attacker-controlled domain when the real host\'s own handle is unverifiable', async () => {
+      mockResolveHandleToDid.mockImplementation(async (handle: string) =>
+        handle === 'evil.example' ? 'did:plc:victim' : null
+      );
+      mockUserFindUnique.mockResolvedValueOnce(user({ did: 'did:plc:victim', handle: 'victim.bsky.social' }));
+      mockResolveDidDocument.mockResolvedValueOnce({ id: 'did:plc:victim' });
+      mockHandleFromDidDocument.mockReturnValueOnce('handle.invalid'); // e.g. lapsed DNS on a domain handle
+
+      const resolved = await resolveHostByIdentifier('evil.example');
+
+      expect(resolved?.user.handle).toBe('victim.bsky.social');
+      expect(resolved?.user.handle).not.toBe('evil.example');
+      expect(mockUserUpdate).not.toHaveBeenCalled();
+    });
+
+    it('does not store or redirect to an attacker-controlled domain when the DID document is unreachable', async () => {
+      mockResolveHandleToDid.mockImplementation(async (handle: string) =>
+        handle === 'evil.example' ? 'did:plc:victim' : null
+      );
+      mockUserFindUnique.mockResolvedValueOnce(user({ did: 'did:plc:victim', handle: 'victim.bsky.social' }));
+      mockResolveDidDocument.mockRejectedValueOnce(new Error('503'));
+
+      const resolved = await resolveHostByIdentifier('evil.example');
+
+      expect(resolved?.user.handle).toBe('victim.bsky.social');
+      expect(resolved?.user.handle).not.toBe('evil.example');
+      expect(mockUserUpdate).not.toHaveBeenCalled();
+    });
+
+    it('control: redirects to the real confirmed handle and writes nothing once the cache already matches it', async () => {
+      mockResolveHandleToDid.mockImplementation(async (handle: string) => {
+        if (handle === 'evil.example' || handle === 'victim.bsky.social') return 'did:plc:victim';
+        return null;
+      });
+      mockUserFindUnique.mockResolvedValueOnce(user({ did: 'did:plc:victim', handle: 'victim.bsky.social' }));
+      mockResolveDidDocument.mockResolvedValueOnce({ id: 'did:plc:victim' });
+      mockHandleFromDidDocument.mockReturnValueOnce('victim.bsky.social');
+
+      const resolved = await resolveHostByIdentifier('evil.example');
+
+      expect(resolved?.user.handle).toBe('victim.bsky.social');
+      expect(resolved?.redirectHandle).toBe('victim.bsky.social');
+      expect(mockUserUpdate).not.toHaveBeenCalled();
+    });
+  });
+
   it('is not found when a stale handle has no cached owner at all', async () => {
     mockResolveHandleToDid.mockRejectedValueOnce(new Error('404'));
     mockUserFindFirst.mockResolvedValueOnce(null);

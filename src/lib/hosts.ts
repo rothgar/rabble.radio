@@ -190,6 +190,14 @@ async function refreshCachedHandle(
  * trusted from the cached `User.handle` alone — the cache can be stale, or
  * (once a released handle is reclaimed) point at the wrong person.
  *
+ * A handle resolving forward to a DID (`resolveHandleToDid`) only proves
+ * that handle's own DNS/well-known record claims the DID — anyone who
+ * controls a domain can point it at someone else's DID with no say from
+ * that DID at all. So a handle is only ever shown, redirected to, or
+ * written to `User.handle` once `currentHandleFor` independently confirms
+ * the DID's own document agrees; otherwise the identifier is used purely as
+ * a lookup key and the previously-confirmed cached handle is what's shown.
+ *
  * Returns null when there is no `User` row for the resolved DID (nobody has
  * signed into Rabble as them) or for the reserved system host, which has no
  * page of its own.
@@ -218,7 +226,20 @@ export async function resolveHostByIdentifier(identifier: string): Promise<Resol
     if (isSystemHost(liveDid)) return null;
     const user = await prisma.user.findUnique({ where: { did: liveDid } });
     if (!user) return null;
-    const currentHandle = (await currentHandleFor(liveDid)) ?? trimmed;
+    // resolveHandleToDid only proves trimmed's own DNS/well-known record
+    // points at this DID (forward-only) — anyone who controls a domain can
+    // point its _atproto record at someone else's DID with no say from
+    // that DID at all. Never treat trimmed itself as confirmed, or an
+    // unrelated domain could get written into this host's own
+    // User.handle and have every card and link on their shows redirect to
+    // it. Only a handle currentHandleFor independently confirms against
+    // the DID document is current; otherwise keep showing (and storing)
+    // the previously-confirmed cached handle.
+    const currentHandle = await currentHandleFor(liveDid);
+    if (!currentHandle) {
+      const redirectHandle = user.handle.toLowerCase() === trimmed.toLowerCase() ? null : user.handle;
+      return { user: toResolvedUser(user, user.handle), redirectHandle };
+    }
     await refreshCachedHandle(liveDid, user.handle, currentHandle);
     const redirectHandle = currentHandle.toLowerCase() === trimmed.toLowerCase() ? null : currentHandle;
     return { user: toResolvedUser(user, currentHandle), redirectHandle };

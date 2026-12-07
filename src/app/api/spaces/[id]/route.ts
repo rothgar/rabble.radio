@@ -9,8 +9,10 @@
 // and everyone in the room gets a `space_updated` data message.
 //
 // DELETE /api/spaces/[id] -> host-only destructive delete. Ends live state
-// (if applicable) and removes the space row. Recording/S3 cleanup is
-// intentionally NOT performed here; that is handled by a separate job.
+// (if applicable), removes the space row (Recording.space cascades its
+// recording rows), then best-effort deletes those recordings' S3 objects —
+// after the row delete, so a failed row delete never leaves an object gone
+// out from under a recording that's still listed as available.
 
 import { NextResponse, type NextRequest } from 'next/server';
 import {
@@ -39,6 +41,7 @@ import { isAnonymousIdentity } from '@/lib/anonymous';
 import { kickFromSpace } from '@/lib/stage';
 import { normalizeTags } from '@/lib/tags';
 import { isValidMood } from '@/lib/music';
+import { deleteRecordingObjects, listRecordingObjectsForSpace } from '@/lib/recording';
 import { prisma } from '@/lib/db';
 import { logger } from '@/lib/logger';
 import { check, ValidationError, validationErrorResponse } from '@/lib/validation';
@@ -446,7 +449,24 @@ export async function DELETE(
       }
     }
 
+    // Read the recordings' S3 locations before the space row (and so its
+    // Recording rows, which cascade) is gone: deleting the objects first
+    // would leave them gone even if the row delete below then fails,
+    // turning a retryable DB error into a broken, unplayable recording.
+    let objectRefs: Awaited<ReturnType<typeof listRecordingObjectsForSpace>> = [];
+    try {
+      objectRefs = await listRecordingObjectsForSpace(space.id);
+    } catch (err) {
+      logger.warn('space.delete.recordings_list_failed', { err, spaceId: space.id });
+    }
+
     await prisma.space.delete({ where: { id: space.id } });
+
+    if (objectRefs.length > 0) {
+      await deleteRecordingObjects(objectRefs).catch((err) => {
+        logger.warn('space.delete.recordings_failed', { err, spaceId: space.id });
+      });
+    }
 
     return NextResponse.json({ ok: true }, { status: 200 });
   } catch (err) {

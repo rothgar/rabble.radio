@@ -372,6 +372,52 @@ export class RecordingStateError extends Error {
 }
 
 /**
+ * Delete one recording: its S3 object (best-effort) and its DB row. A
+ * published recording leaves the podcast feed as soon as the row is gone,
+ * since the feed queries list `Recording` rows directly. Returns null when
+ * the row does not exist.
+ */
+export async function deleteRecording(id: string): Promise<RecordingRow | null> {
+  const current = await getRecordingById(id);
+  if (!current) return null;
+  await deleteObject(current.s3Key, current.s3Bucket).catch(() => false);
+  await prisma.recording.delete({ where: { id } });
+  return current;
+}
+
+export interface RecordingObjectRef {
+  s3Key: string;
+  s3Bucket: string;
+}
+
+/**
+ * The S3 location of every recording belonging to one show, read before its
+ * `Space` row is deleted: `Recording.space` cascades the DB rows
+ * (`prisma/schema.prisma`), so this is the last chance to know which
+ * objects that cascade is about to orphan.
+ */
+export async function listRecordingObjectsForSpace(spaceId: string): Promise<RecordingObjectRef[]> {
+  const rows = await prisma.recording.findMany({ where: { spaceId } });
+  return rows.map((raw) => {
+    const row = rowToRecording(raw as unknown as Record<string, unknown>);
+    return { s3Key: row.s3Key, s3Bucket: row.s3Bucket };
+  });
+}
+
+/**
+ * Best-effort delete of the given S3 objects. Called *after* the `Space`
+ * row that owned them is gone: if that delete fails, nothing here has run
+ * yet and no object is lost; if it fails here instead, the objects are
+ * merely orphaned (storage cost only), never a DB row pointing at a
+ * recording whose file is already gone.
+ */
+export async function deleteRecordingObjects(refs: RecordingObjectRef[]): Promise<void> {
+  for (const { s3Key, s3Bucket } of refs) {
+    await deleteObject(s3Key, s3Bucket).catch(() => false);
+  }
+}
+
+/**
  * Mark a recording as completed: sets `endedAt`, attempts to populate
  * `sizeBytes` from S3, generates a fresh signed URL, and flips status to
  * `available`.

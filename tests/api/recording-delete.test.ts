@@ -6,16 +6,28 @@
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 import { NextRequest } from 'next/server';
 
-const m = vi.hoisted(() => ({
-  getCurrentUser: vi.fn(),
-  getRecordingById: vi.fn(),
-  deleteRecording: vi.fn(),
-}));
+const m = vi.hoisted(() => {
+  class RecordingStateError extends Error {
+    code: string;
+    constructor(code: string, message: string) {
+      super(message);
+      this.name = 'RecordingStateError';
+      this.code = code;
+    }
+  }
+  return {
+    getCurrentUser: vi.fn(),
+    getRecordingById: vi.fn(),
+    deleteRecording: vi.fn(),
+    RecordingStateError,
+  };
+});
 
 vi.mock('@/lib/session', () => ({ getCurrentUser: m.getCurrentUser }));
 vi.mock('@/lib/recording', () => ({
   getRecordingById: m.getRecordingById,
   deleteRecording: m.deleteRecording,
+  RecordingStateError: m.RecordingStateError,
 }));
 vi.mock('@/lib/logger', () => ({
   logger: { info: vi.fn(), warn: vi.fn(), error: vi.fn(), debug: vi.fn() },
@@ -79,5 +91,17 @@ describe('DELETE /api/recordings/[id]', () => {
     const { DELETE } = await import('@/app/api/recordings/[id]/route');
     const res = await DELETE(req(), ctx);
     expect(res.status).toBe(500);
+  });
+
+  it('409s a recording whose egress is still running (issue #709)', async () => {
+    m.getRecordingById.mockResolvedValueOnce(rec({ status: 'starting' }));
+    m.deleteRecording.mockRejectedValueOnce(
+      new m.RecordingStateError('in_progress', 'Recording is still in progress.')
+    );
+    const { DELETE } = await import('@/app/api/recordings/[id]/route');
+    const res = await DELETE(req(), ctx);
+    expect(res.status).toBe(409);
+    const body = await res.json();
+    expect(body.error).toBe('in_progress');
   });
 });

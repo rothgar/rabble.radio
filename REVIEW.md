@@ -1015,6 +1015,27 @@ to edge.
   this republish) actually keeps it current first; right now only create and
   delete do.
 
+## src/app/api/spaces/[id]/route.ts (DELETE must never remove a space whose egress is still running)
+
+- `DELETE`'s live-show teardown (issue #709) gates on `space.isLive` *or* a
+  `starting` recording (`findActiveRecordingForSpace(...)?.status ===
+  'starting'`), not `isLive` alone: `endLiveShow` flips `isLive` false
+  before it stops the egress (`src/lib/live.ts`), so a transient failure
+  between those two steps (a D1 hiccup in
+  `endShowSession`/`clearStageForSpace`, a LiveKit API error in
+  `setAudienceSubscriptions`) leaves the row already not-live with its
+  egress still recording. A host's retry that only checked `isLive` would
+  then skip the teardown entirely and delete the space with the egress
+  still running — the exact orphan state #709 fixes, reopened by the retry.
+  The check must stay narrowed to `starting`: `findActiveRecordingForSpace`
+  also matches `available` (egress already stopped, nothing left to tear
+  down), and `endLiveShow` unconditionally deletes the host's one Bluesky
+  live-status record — running it for every space with any past recording
+  would wipe the banner of a show the host has live elsewhere right now.
+  Any future change to this gate must keep the invariant: a space is never
+  deleted while an active recording still points at a running egress, and
+  the teardown never runs when there isn't one.
+
 ## custom-worker.ts, src/lib/downloads.ts and src/lib/music.ts (routes answered before Next.js)
 
 - A route whose shared `serve*` function branches on `method === 'HEAD'`

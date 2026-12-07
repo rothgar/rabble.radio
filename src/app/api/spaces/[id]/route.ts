@@ -8,11 +8,16 @@
 // show is on air the Bluesky live status is republished with the new title,
 // and everyone in the room gets a `space_updated` data message.
 //
-// DELETE /api/spaces/[id] -> host-only destructive delete. Ends live state
-// (if applicable), removes the space row (Recording.space cascades its
-// recording rows), then best-effort deletes those recordings' S3 objects —
-// after the row delete, so a failed row delete never leaves an object gone
-// out from under a recording that's still listed as available.
+// DELETE /api/spaces/[id] -> host-only destructive delete. If the show is
+// live, or an active recording is still pointing at a running egress (a
+// retry after a partial teardown, issue #709), ends it the way the "end"
+// action does (endLiveShow: stop the egress, turn audience subscriptions
+// off) before anything else, so no egress is left running against a room
+// whose row is about to disappear. Then removes the space row
+// (Recording.space cascades its recording rows), then best-effort deletes
+// those recordings' S3 objects — after the row delete, so a failed row
+// delete never leaves an object gone out from under a recording that's
+// still listed as available.
 
 import { NextResponse, type NextRequest } from 'next/server';
 import {
@@ -21,17 +26,16 @@ import {
   resolveSpace,
   resolveSpaceForUser,
   setCalendarEvent,
-  setSpaceLive,
   SPACE_STATUS,
   toPublicSpace,
   updateSpace,
 } from '@/lib/spaces';
+import { endLiveShow } from '@/lib/live';
 import { getCurrentUser } from '@/lib/session';
 import { jsonError, readJson, requireUser } from '@/lib/api';
 import { decoratePublicSpaces, withPlanBadges } from '@/lib/space-extras';
 import {
   CALENDAR_EVENT_STATUS,
-  deleteLiveStatus,
   publishCalendarEvent,
   publishLiveStatus,
   updateCalendarEventStatus,
@@ -41,7 +45,11 @@ import { isAnonymousIdentity } from '@/lib/anonymous';
 import { kickFromSpace } from '@/lib/stage';
 import { normalizeTags } from '@/lib/tags';
 import { isValidMood } from '@/lib/music';
-import { deleteRecordingObjects, listRecordingObjectsForSpace } from '@/lib/recording';
+import {
+  deleteRecordingObjects,
+  findActiveRecordingForSpace,
+  listRecordingObjectsForSpace,
+} from '@/lib/recording';
 import { prisma } from '@/lib/db';
 import { logger } from '@/lib/logger';
 import { check, ValidationError, validationErrorResponse } from '@/lib/validation';
@@ -417,16 +425,17 @@ export async function DELETE(
   }
 
   try {
-    if (space.isLive) {
-      await setSpaceLive(space.id, false);
-      try {
-        await deleteLiveStatus({ session: { did: user.did, handle: user.handle } });
-      } catch (err) {
-        logger.warn('space.delete.atproto_failed', {
-          err,
-          spaceId: space.id,
-        });
-      }
+    // Not just `space.isLive`: a retry after a transient failure partway
+    // through a previous `endLiveShow` (DB hiccup, LiveKit API error) can
+    // land with `isLive` already false but the egress still running
+    // (issue #709 — see REVIEW.md). Only a `starting` recording can still
+    // have a running egress — `available` means stopRecording already
+    // succeeded — so this must not catch every past recording: endLiveShow
+    // also deletes the host's single Bluesky live-status record, which
+    // would wipe the banner of a show they have live elsewhere right now.
+    const activeRecording = space.isLive ? null : await findActiveRecordingForSpace(space.id);
+    if (space.isLive || activeRecording?.status === 'starting') {
+      await endLiveShow(space.id, { did: user.did, handle: user.handle });
     }
 
     if (space.calendarEventUri) {

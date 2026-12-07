@@ -699,6 +699,7 @@ export function SpacePageClient({
               isAuthenticated={isAuthenticated}
               reminded={reminded}
               scheduledAt={scheduledAt}
+              pill
             />
           </div>
         )}
@@ -712,6 +713,24 @@ export function SpacePageClient({
             />
           </div>
         ) : null}
+        {offAir ? (
+          <div className="flex flex-col items-start gap-2">
+            <Button
+              type="button"
+              onClick={() => {
+                void onJoin();
+              }}
+              disabled={joining}
+              size="sm"
+              pill
+              data-testid="join-button"
+            >
+              <SignalMark size={16} motion={joining ? 'in-repeat' : undefined} />
+              {joining ? t('joining') : t('join')}
+            </Button>
+            <p className="text-xs text-[var(--color-text-tertiary)]">{t('audienceReady')}</p>
+          </div>
+        ) : null}
         {hostState.did && !isHostless ? (
           <div className="flex flex-wrap items-center gap-2">
             <FollowHostButton
@@ -720,6 +739,8 @@ export function SpacePageClient({
               isAuthenticated={isAuthenticated}
               following={hostSubscribed}
               loginNext={`/show/${spaceId}`}
+              pill
+              avatarUrl={hostState.avatarUrl}
             />
             {tipsEnabled ? (
               <TipHostButton
@@ -728,6 +749,7 @@ export function SpacePageClient({
                 returnPath={`/show/${spaceId}`}
                 spaceId={spaceId}
                 size="md"
+                pill
               />
             ) : null}
           </div>
@@ -740,24 +762,8 @@ export function SpacePageClient({
               isAuthenticated={isAuthenticated}
               following={showFollowed}
               loginNext={`/show/${spaceId}`}
+              pill
             />
-          </div>
-        ) : null}
-        {offAir ? (
-          <div className="flex flex-col items-start gap-2">
-            <Button
-              type="button"
-              onClick={() => {
-                void onJoin();
-              }}
-              disabled={joining}
-              size="sm"
-              data-testid="join-button"
-            >
-              <SignalMark size={16} motion={joining ? 'in-repeat' : undefined} />
-              {joining ? t('joining') : t('join')}
-            </Button>
-            <p className="text-xs text-[var(--color-text-tertiary)]">{t('audienceReady')}</p>
           </div>
         ) : null}
       </section>

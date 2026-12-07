@@ -22,4 +22,14 @@ describe('<Button />', () => {
     const results = await axe(container);
     expect(results.violations.some((v) => v.id === 'button-name')).toBe(true);
   });
+
+  it('switches to a full radius when pill is set, rounded-sm by default (issue #678)', () => {
+    const { rerender, getByRole } = render(<Button>Sign in</Button>);
+    expect(getByRole('button').className).toContain('rounded-sm');
+    expect(getByRole('button').className).not.toContain('rounded-full');
+
+    rerender(<Button pill>Join</Button>);
+    expect(getByRole('button').className).toContain('rounded-full');
+    expect(getByRole('button').className).not.toContain('rounded-sm');
+  });
 });

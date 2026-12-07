@@ -643,6 +643,73 @@ describe('SpacePageClient scheduled and replay branches', () => {
     expect(joinRow?.className).toContain('items-start');
   });
 
+  it('puts Join before the follow buttons and renders all three round, like the in-show host controls (issue #678)', () => {
+    renderPage(
+      <SpacePageClient
+        {...baseProps()}
+        isHost={false}
+        isLive={false}
+        status="active"
+        reminded={false}
+        isNamedShow
+        host={{ did: 'did:plc:host', handle: 'host.bsky.social', avatarUrl: 'https://cdn.example/host.png' }}
+      />
+    );
+    const joinButton = screen.getByTestId('join-button');
+    const followHostButton = screen.getByTestId('follow-host-button');
+    const followShowButton = screen.getByTestId('follow-show-button');
+
+    // DOCUMENT_POSITION_FOLLOWING on (join, X) means X comes after join.
+    expect(
+      joinButton.compareDocumentPosition(followHostButton) & Node.DOCUMENT_POSITION_FOLLOWING
+    ).toBeTruthy();
+    expect(
+      joinButton.compareDocumentPosition(followShowButton) & Node.DOCUMENT_POSITION_FOLLOWING
+    ).toBeTruthy();
+
+    expect(joinButton.className).toContain('rounded-full');
+    expect(followHostButton.className).toContain('rounded-full');
+    expect(followShowButton.className).toContain('rounded-full');
+    // The Tip button sits in the same row as Follow host; it stays round
+    // too, or the card reads as one round button beside a square one.
+    expect(screen.getByTestId('tip-host-button').className).toContain('rounded-full');
+    expect(screen.getByTestId('follow-host-avatar')).toHaveAttribute('src', 'https://cdn.example/host.png');
+  });
+
+  it('falls back to the bell icon if the host avatar fails to load (issue #678)', async () => {
+    renderPage(
+      <SpacePageClient
+        {...baseProps()}
+        isHost={false}
+        isLive={false}
+        status="active"
+        reminded={false}
+        host={{ did: 'did:plc:host', handle: 'host.bsky.social', avatarUrl: 'https://cdn.example/broken.png' }}
+      />
+    );
+    const avatar = screen.getByTestId('follow-host-avatar');
+    fireEvent.error(avatar);
+    await waitFor(() => expect(screen.queryByTestId('follow-host-avatar')).toBeNull());
+    expect(screen.getByTestId('follow-host-button').className).toContain('rounded-full');
+  });
+
+  it('keeps Notify me round alongside the round follow buttons on a scheduled show (issue #678)', () => {
+    renderPage(
+      <SpacePageClient
+        {...baseProps()}
+        isHost={false}
+        isLive={false}
+        status="scheduled"
+        scheduledAt="2026-11-08T10:00:00.000Z"
+        reminded={false}
+        isNamedShow
+      />
+    );
+    expect(screen.getByTestId('notify-me-button').className).toContain('rounded-full');
+    expect(screen.getByTestId('follow-host-button').className).toContain('rounded-full');
+    expect(screen.getByTestId('follow-show-button').className).toContain('rounded-full');
+  });
+
   it('aligns the Notify me row like the other scheduled rows instead of stretching full width (issue #431)', () => {
     renderPage(
       <SpacePageClient

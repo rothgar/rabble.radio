@@ -58,4 +58,27 @@ describe('FollowHostButton', () => {
     fireEvent.click(screen.getByTestId('follow-host-button'));
     await waitFor(() => expect(screen.getByTestId('follow-host-error').textContent).toBe('nope'));
   });
+
+  it('renders round with the host avatar leading it when pill is set (issue #678)', () => {
+    render(
+      <FollowHostButton
+        hostDid="did:h"
+        hostName="@host"
+        isAuthenticated
+        following={false}
+        pill
+        avatarUrl="https://cdn.example/host.png"
+      />
+    );
+    expect(screen.getByTestId('follow-host-button').className).toContain('rounded-full');
+    expect(screen.getByTestId('follow-host-avatar')).toHaveAttribute('src', 'https://cdn.example/host.png');
+  });
+
+  it('falls back to the bell icon when pill is set but there is no avatar', () => {
+    render(
+      <FollowHostButton hostDid="did:h" hostName="@host" isAuthenticated following={false} pill />
+    );
+    expect(screen.getByTestId('follow-host-button').className).toContain('rounded-full');
+    expect(screen.queryByTestId('follow-host-avatar')).toBeNull();
+  });
 });

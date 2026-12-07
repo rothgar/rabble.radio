@@ -2393,3 +2393,23 @@ to edge.
   either grid that is not a person's `Avatar` needs `.planRingWell()` on
   its own fixed-size circle to stay aligned, the same way `Avatar` reserves
   it internally.
+
+## src/components/SpacePageClient.tsx (the off-air card's `pill` buttons stop at that card)
+
+- Issue #678 gave `Button` a `pill` prop (`full` radius) and used it on
+  every action in the off-air/scheduled card — Join, Notify me, Follow the
+  host (plus its round avatar), Tip and Follow the show — so the card reads
+  round as a set. It deliberately left the other three hand-rolled
+  join-family elements this file already carries ("Open the studio",
+  "Listen", the live "Join the show", all sharing `data-testid="join-button"`
+  or `"listen-button"` across branches) square: those only render once the
+  show is live or the viewer is the host, never alongside the off-air card,
+  so there is no round-next-to-square seam today. The "fixed-position
+  dialogs" note above already tracks these three as hand-rolled and asks
+  "check whether `Button` has grown (or should grow) a variant that fits its
+  shape" before patching another property onto them — `pill` is now that
+  variant. A future change that makes any of them round (or that lets the
+  off-air card and a live state render together, e.g. an optimistic
+  transition) should move them onto `<Button pill>` rather than hand-rolling
+  `rounded-full` a second time, and re-check this file for a round button
+  sitting next to one of these three squares.

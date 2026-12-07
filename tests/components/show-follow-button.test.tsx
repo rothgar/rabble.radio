@@ -58,4 +58,11 @@ describe('ShowFollowButton', () => {
     fireEvent.click(screen.getByTestId('follow-show-button'));
     await waitFor(() => expect(screen.getByTestId('follow-show-error').textContent).toBe('nope'));
   });
+
+  it('renders round when pill is set (issue #678)', () => {
+    render(
+      <ShowFollowButton spaceId="sp1" showTitle="The Weekly Show" isAuthenticated following={false} pill />
+    );
+    expect(screen.getByTestId('follow-show-button').className).toContain('rounded-full');
+  });
 });

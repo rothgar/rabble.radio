@@ -13,6 +13,7 @@ import { getCurrentUser } from '@/lib/session';
 import { checkHostEligibility, hostIneligibleMessage } from '@/lib/host-eligibility';
 import { canUsePaidFeatures } from '@/lib/paid-features';
 import { weeklyShowUsage } from '@/lib/weekly-show-limit';
+import { defaultShowTitle } from '@/lib/spaces';
 
 export const dynamic = 'force-dynamic';
 
@@ -54,7 +55,11 @@ export default async function NewShowPage(): Promise<ReactElement> {
           {hostIneligibleMessage(eligibility)}
         </p>
       ) : (
-        <CreateSpaceForm paidFeatures={paidFeatures} weeklyShowUsage={showUsage} />
+        <CreateSpaceForm
+          paidFeatures={paidFeatures}
+          weeklyShowUsage={showUsage}
+          defaultTitle={defaultShowTitle(user.handle, user.displayName)}
+        />
       )}
     </PageLayout>
   );

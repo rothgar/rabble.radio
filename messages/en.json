@@ -454,7 +454,6 @@
   "CreateSpaceForm": {
     "titleLabel": "Title",
     "titlePlaceholder": "e.g. Weekly Builders Roundup",
-    "titlePlaceholderNow": "Leave blank to name it after you",
     "optional": "(optional)",
     "whenLabel": "When",
     "modeNowHint": "Open the studio and go on air when you're ready",

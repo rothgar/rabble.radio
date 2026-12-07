@@ -454,7 +454,6 @@
   "CreateSpaceForm": {
     "titleLabel": "タイトル",
     "titlePlaceholder": "例: 毎週ビルダーズ・ラウンドアップ",
-    "titlePlaceholderNow": "空欄にするとホスト名で作成されます",
     "optional": "(任意)",
     "whenLabel": "開始時刻",
     "modeNowHint": "スタジオを開き、準備ができたら配信を開始します",

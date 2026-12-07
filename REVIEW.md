@@ -2430,3 +2430,23 @@ to edge.
   transition) should move them onto `<Button pill>` rather than hand-rolling
   `rounded-full` a second time, and re-check this file for a round button
   sitting next to one of these three squares.
+
+## src/components/CreateSpaceForm.tsx (Start-now title placeholder has no app counterpart)
+
+- Issue #674 replaced the generic Start-now title placeholder with the
+  host's actual default show title (`defaultShowTitle`, computed in
+  `src/app/stations/new/page.tsx` and passed down as `defaultTitle`), since
+  the old hint ("Leave blank to name it after you") didn't say what name the
+  host would actually get. The Start a show screen isn't one of the
+  `mobile-apps` skill's wire-contract flows, but its placeholder copy is
+  still static text that exists on all three platforms and still drifted:
+  Android's `create_title_placeholder_now`
+  (`android/app/src/main/res/values/strings.xml:274`, with its own ja copy at
+  `values-ja/strings.xml:274`) is a real localized string resource, and iOS's
+  (`ios/Rabble/Views/CreateShowView.swift:78`) is a hardcoded literal — only
+  the iOS one is actually hardcoded. Filed as issue #700, `status/blocked` on
+  #674, rather than fixed here. Any future change to this placeholder (or a
+  parity pass through the Start a show screen) should carry it to both apps
+  — Android's through its string resources (both locales), iOS's by editing
+  the literal — instead of leaving this note to describe the gap a third
+  time.

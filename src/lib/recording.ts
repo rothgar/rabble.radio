@@ -376,10 +376,24 @@ export class RecordingStateError extends Error {
  * published recording leaves the podcast feed as soon as the row is gone,
  * since the feed queries list `Recording` rows directly. Returns null when
  * the row does not exist.
+ *
+ * Refuses a `starting` recording (issue #709): its egress is still running,
+ * and track-composite egress only uploads the file once it ends, so
+ * deleting now would drop the row out from under a file that lands in the
+ * bucket later with nothing pointing at it, while the egress itself keeps
+ * recording the room after the row says there's nothing to show for it. The
+ * host ends the show first, which stops the egress and moves the recording
+ * out of `starting`.
  */
 export async function deleteRecording(id: string): Promise<RecordingRow | null> {
   const current = await getRecordingById(id);
   if (!current) return null;
+  if (current.status === 'starting') {
+    throw new RecordingStateError(
+      'in_progress',
+      'Recording is still in progress. End the show before deleting it.'
+    );
+  }
   await deleteObject(current.s3Key, current.s3Bucket).catch(() => false);
   await prisma.recording.delete({ where: { id } });
   return current;

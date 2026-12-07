@@ -8,7 +8,7 @@
 
 import { NextResponse, type NextRequest } from 'next/server';
 import { jsonError, requireUser } from '@/lib/api';
-import { deleteRecording, getRecordingById } from '@/lib/recording';
+import { deleteRecording, getRecordingById, RecordingStateError } from '@/lib/recording';
 import { logger } from '@/lib/logger';
 
 export const dynamic = 'force-dynamic';
@@ -38,6 +38,9 @@ export async function DELETE(
     logger.info('recording.delete', { id, did: user.did });
     return NextResponse.json({ ok: true }, { status: 200 });
   } catch (err) {
+    if (err instanceof RecordingStateError) {
+      return jsonError(409, err.code, err.message);
+    }
     logger.error('recording.delete.failed', { err, id });
     return jsonError(500, 'delete_failed', 'Failed to delete recording.');
   }

@@ -356,6 +356,20 @@ describe('deleteRecording', () => {
     expect(await deleteRecording('nope')).toBeNull();
     expect(m.delete).not.toHaveBeenCalled();
   });
+
+  it('refuses a recording whose egress is still running', async () => {
+    m.findUnique.mockResolvedValue(row({ status: 'starting' }));
+    let caught: unknown;
+    try {
+      await deleteRecording('rec1');
+    } catch (err) {
+      caught = err;
+    }
+    expect(caught).toBeInstanceOf(RecordingStateError);
+    expect((caught as RecordingStateError).code).toBe('in_progress');
+    expect(m.deleteObject).not.toHaveBeenCalled();
+    expect(m.delete).not.toHaveBeenCalled();
+  });
 });
 
 describe('listRecordingObjectsForSpace', () => {

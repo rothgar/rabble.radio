@@ -20,19 +20,19 @@ const prisma = prismaStub({ space: ['delete'], showAiring: ['delete', 'deleteMan
 
 const {
   mockResolveSpaceForUser,
-  mockSetSpaceLive,
-  mockDeleteLiveStatus,
+  mockEndLiveShow,
   mockUpdateCalendarEventStatus,
   mockListRecordingObjectsForSpace,
   mockDeleteRecordingObjects,
+  mockFindActiveRecordingForSpace,
   mockLogger,
 } = vi.hoisted(() => ({
   mockResolveSpaceForUser: vi.fn(),
-  mockSetSpaceLive: vi.fn(),
-  mockDeleteLiveStatus: vi.fn(),
+  mockEndLiveShow: vi.fn(),
   mockUpdateCalendarEventStatus: vi.fn(),
   mockListRecordingObjectsForSpace: vi.fn(),
   mockDeleteRecordingObjects: vi.fn(),
+  mockFindActiveRecordingForSpace: vi.fn(),
   mockLogger: {
     info: vi.fn(),
     warn: vi.fn(),
@@ -48,14 +48,16 @@ vi.mock('@/lib/session', () => ({
 
 vi.mock('@/lib/spaces', () => ({
   resolveSpaceForUser: mockResolveSpaceForUser,
-  setSpaceLive: mockSetSpaceLive,
   toPublicSpace: vi.fn((s: unknown) => s),
   originFromRequest: (request: Request) => new URL(request.url).origin,
   defaultPublicOrigin: () => 'https://rabble.invalid',
 }));
 
+vi.mock('@/lib/live', () => ({
+  endLiveShow: mockEndLiveShow,
+}));
+
 vi.mock('@/lib/atproto', () => ({
-  deleteLiveStatus: mockDeleteLiveStatus,
   updateCalendarEventStatus: mockUpdateCalendarEventStatus,
   CALENDAR_EVENT_STATUS: {
     scheduled: 'community.lexicon.calendar.event#scheduled',
@@ -66,6 +68,7 @@ vi.mock('@/lib/atproto', () => ({
 vi.mock('@/lib/recording', () => ({
   listRecordingObjectsForSpace: mockListRecordingObjectsForSpace,
   deleteRecordingObjects: mockDeleteRecordingObjects,
+  findActiveRecordingForSpace: mockFindActiveRecordingForSpace,
 }));
 
 vi.mock('@/lib/db', () => ({ prisma }));
@@ -86,11 +89,11 @@ beforeEach(() => {
   // Space deletion always succeeds unless a test wants to simulate failure.
   prisma.space.delete.mockResolvedValue({ id: 'sp1' });
   // External cleanup helpers succeed by default.
-  mockSetSpaceLive.mockResolvedValue(undefined);
-  mockDeleteLiveStatus.mockResolvedValue({ ok: true });
+  mockEndLiveShow.mockResolvedValue({ space: {}, atproto: { ok: true } });
   mockUpdateCalendarEventStatus.mockResolvedValue({ ok: true });
   mockListRecordingObjectsForSpace.mockResolvedValue([]);
   mockDeleteRecordingObjects.mockResolvedValue(undefined);
+  mockFindActiveRecordingForSpace.mockResolvedValue(null);
 });
 
 function makeRequest(id: string) {
@@ -152,7 +155,7 @@ describe('DELETE /api/spaces/[id]', () => {
     expect(body.ok).toBe(false);
     expect(body.error).toBe('forbidden');
     expect(prisma.space.delete).not.toHaveBeenCalled();
-    expect(mockSetSpaceLive).not.toHaveBeenCalled();
+    expect(mockEndLiveShow).not.toHaveBeenCalled();
   });
 
   it('returns 404 when resolveSpaceForUser returns null', async () => {
@@ -184,9 +187,8 @@ describe('DELETE /api/spaces/[id]', () => {
     const body = await res.json();
     expect(body).toEqual({ ok: true });
 
-    // Not live → live-state helpers must NOT be called.
-    expect(mockSetSpaceLive).not.toHaveBeenCalled();
-    expect(mockDeleteLiveStatus).not.toHaveBeenCalled();
+    // Not live → the live-show teardown must NOT be called.
+    expect(mockEndLiveShow).not.toHaveBeenCalled();
     // The space row is removed.
     expect(prisma.space.delete).toHaveBeenCalledTimes(1);
     expect(prisma.space.delete).toHaveBeenCalledWith({
@@ -194,7 +196,7 @@ describe('DELETE /api/spaces/[id]', () => {
     });
   });
 
-  it('clears live state and banner before deleting a live space', async () => {
+  it('ends the live show (stopping its egress) before deleting the space row', async () => {
     mockGetCurrentUser.mockResolvedValueOnce(HOST);
     mockResolveSpaceForUser.mockResolvedValueOnce({
       space: makeSpace({ isLive: true }),
@@ -209,49 +211,95 @@ describe('DELETE /api/spaces/[id]', () => {
     const body = await res.json();
     expect(body).toEqual({ ok: true });
 
-    // Live-state helpers fire before the row is removed.
-    expect(mockSetSpaceLive).toHaveBeenCalledWith('sp1', false);
-    expect(mockDeleteLiveStatus).toHaveBeenCalledTimes(1);
-    expect(mockDeleteLiveStatus).toHaveBeenCalledWith({
-      session: { did: HOST.did, handle: HOST.handle },
+    // The show is ended the way the "end" action ends it (src/lib/live.ts),
+    // which stops any active recording's egress and turns audience
+    // subscriptions off, before the row is removed (issue #709).
+    expect(mockEndLiveShow).toHaveBeenCalledWith('sp1', {
+      did: HOST.did,
+      handle: HOST.handle,
     });
-
-    // Ordering: setSpaceLive → deleteLiveStatus → prisma.space.delete.
-    expect(callIndex(mockSetSpaceLive)).toBeLessThan(callIndex(mockDeleteLiveStatus));
-    expect(callIndex(mockDeleteLiveStatus)).toBeLessThan(callIndex(prisma.space.delete));
+    expect(callIndex(mockEndLiveShow)).toBeLessThan(callIndex(prisma.space.delete));
 
     expect(prisma.space.delete).toHaveBeenCalledWith({
       where: { id: 'sp1' },
     });
   });
 
-  it('still deletes the space when deleteLiveStatus throws', async () => {
+  it('500s and does not delete the space when ending the live show fails', async () => {
     mockGetCurrentUser.mockResolvedValueOnce(HOST);
     mockResolveSpaceForUser.mockResolvedValueOnce({
       space: makeSpace({ isLive: true }),
       isHost: true,
     });
-    // ATProto banner removal is best-effort; if it throws, deletion must
-    // continue.
-    mockDeleteLiveStatus.mockRejectedValueOnce(
-      new Error('PDS unavailable')
-    );
+    // Ending the show stops the egress; failing here must not fall through
+    // to deleting the row, or the egress is left running with nothing left
+    // to show for it (the bug issue #709 fixes).
+    mockEndLiveShow.mockRejectedValueOnce(new Error('LiveKit unavailable'));
+
+    const { DELETE } = await import('@/app/api/spaces/[id]/route');
+    const res = await DELETE(makeRequest('sp1'), {
+      params: Promise.resolve({ id: 'sp1' }),
+    });
+    expect(res.status).toBe(500);
+    expect(prisma.space.delete).not.toHaveBeenCalled();
+  });
+
+  it('still ends the show on retry when isLive already flipped false but an egress is still active (issue #709)', async () => {
+    // A previous DELETE's endLiveShow got partway through (setSpaceLive(false)
+    // already landed) before failing, so this retry sees isLive: false — but
+    // the recording it left behind is still "starting", meaning its egress
+    // never got stopped. The route must not treat "not live" as "nothing to
+    // tear down".
+    mockGetCurrentUser.mockResolvedValueOnce(HOST);
+    mockResolveSpaceForUser.mockResolvedValueOnce({
+      space: makeSpace({ isLive: false }),
+      isHost: true,
+    });
+    mockFindActiveRecordingForSpace.mockResolvedValueOnce({
+      id: 'rec1',
+      spaceId: 'sp1',
+      egressId: 'eg1',
+      status: 'starting',
+    });
 
     const { DELETE } = await import('@/app/api/spaces/[id]/route');
     const res = await DELETE(makeRequest('sp1'), {
       params: Promise.resolve({ id: 'sp1' }),
     });
     expect(res.status).toBe(200);
-    const body = await res.json();
-    expect(body).toEqual({ ok: true });
 
-    expect(mockSetSpaceLive).toHaveBeenCalledWith('sp1', false);
-    expect(mockDeleteLiveStatus).toHaveBeenCalledTimes(1);
-    // The route should log a warning rather than propagate the error.
-    expect(mockLogger.warn).toHaveBeenCalled();
-    expect(prisma.space.delete).toHaveBeenCalledWith({
-      where: { id: 'sp1' },
+    expect(mockFindActiveRecordingForSpace).toHaveBeenCalledWith('sp1');
+    expect(mockEndLiveShow).toHaveBeenCalledWith('sp1', {
+      did: HOST.did,
+      handle: HOST.handle,
     });
+    expect(callIndex(mockEndLiveShow)).toBeLessThan(callIndex(prisma.space.delete));
+  });
+
+  it('does not end a show for an offline space whose past recording already finished', async () => {
+    // A space can carry an "available" recording long after the show ended
+    // — the gate must stay narrowed to "starting" (still-running egress),
+    // or every such delete would run endLiveShow and wipe the Bluesky
+    // live-status banner of a show the host has live elsewhere right now.
+    mockGetCurrentUser.mockResolvedValueOnce(HOST);
+    mockResolveSpaceForUser.mockResolvedValueOnce({
+      space: makeSpace({ isLive: false }),
+      isHost: true,
+    });
+    mockFindActiveRecordingForSpace.mockResolvedValueOnce({
+      id: 'rec1',
+      spaceId: 'sp1',
+      egressId: 'eg1',
+      status: 'available',
+    });
+
+    const { DELETE } = await import('@/app/api/spaces/[id]/route');
+    const res = await DELETE(makeRequest('sp1'), {
+      params: Promise.resolve({ id: 'sp1' }),
+    });
+    expect(res.status).toBe(200);
+    expect(mockEndLiveShow).not.toHaveBeenCalled();
+    expect(prisma.space.delete).toHaveBeenCalledWith({ where: { id: 'sp1' } });
   });
 
   it('best-effort deletes the show\'s recording objects after removing the space row (issue #681)', async () => {

@@ -102,6 +102,11 @@ vi.mock('@/lib/paid-features', () => ({
 vi.mock('@/lib/plans', () => ({
   limitsFor: mockLimitsFor,
   PLAN_DISPLAY_NAMES: { free: 'Free', plus: 'Plus', pro: 'Pro', admin: 'Admin' },
+  // src/lib/show-limits.ts reads PLAN_LIMITS.free.* at import time (not just
+  // inside a function), so the mock needs it even though nothing here
+  // exercises a show limit directly: @/app/api/spaces/[id]/route now pulls
+  // in @/lib/live (issue #709), which imports show-limits.
+  PLAN_LIMITS: { free: { maxListeners: 50, maxShowMinutes: 60 } },
 }));
 
 vi.mock('@/lib/audience', () => ({

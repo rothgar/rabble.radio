@@ -457,7 +457,9 @@ to confirm the job would actually fail the way the workflow intends).
   debug APK, drive it with `adb shell input`, and take screenshots with
   `adb exec-out screencap -p`. If Gradle still answers PKIX or "Could not
   resolve" for a plugin, check `~/.gradle/gradle.properties` exists (pre-harness
-  writes it) before anything else.
+  writes it) before anything else. That file also turns the Gradle daemon
+  and Kotlin's compile daemon off for box builds, so a build leaves no
+  `GradleDaemon`/`KotlinCompileDaemon` process running once it exits.
 
   **`10.0.2.2` can be refused** (`Failed to connect to /10.0.2.2:3000`, even
   though `adb shell ping 10.0.2.2` succeeds) in some boxes' networking: TCP to

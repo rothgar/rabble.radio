@@ -1,0 +1,157 @@
+// tests/lib/host-resolution.test.ts
+//
+// Issue #711: /hosts/<handle> identity resolution must be cached per
+// identifier, bounded by a timeout, and must not re-resolve on every view.
+//
+// These tests pin the "Done when" of #711:
+//   - repeated views of the same identifier inside the cache window make no
+//     further network calls, and
+//   - a hung identity endpoint cannot hang a page render forever.
+
+import { describe, it, expect, vi, beforeEach } from 'vitest';
+
+const { findUnique, findFirst, update } = vi.hoisted(() => ({
+  findUnique: vi.fn(),
+  findFirst: vi.fn(),
+  update: vi.fn(),
+}));
+
+vi.mock('@/lib/db', () => ({
+  prisma: {
+    user: { findUnique, findFirst, update },
+  },
+}));
+
+import { resolveHostByIdentifier, __resetHostResolutionCacheForTests } from '@/lib/hosts';
+
+const DID = 'did:plc:abc123';
+const HANDLE = 'host.bsky.social';
+
+function jsonResponse(body: unknown, status = 200): Response {
+  return new Response(JSON.stringify(body), {
+    status,
+    headers: { 'content-type': 'application/json' },
+  });
+}
+
+function userRow() {
+  return {
+    did: DID,
+    handle: HANDLE,
+    displayName: 'Host',
+    avatarUrl: null,
+    firstTipAt: null,
+  };
+}
+
+/** Counting fetch: handle lookup -> DID, DID document -> the host's handle. */
+function installNetworkSpy() {
+  const spy = vi
+    .spyOn(globalThis, 'fetch')
+    .mockImplementation((input: RequestInfo | URL) => {
+      const url = String(input);
+      if (url.includes('com.atproto.identity.resolveHandle')) {
+        return Promise.resolve(jsonResponse({ did: DID }));
+      }
+      return Promise.resolve(
+        jsonResponse({ id: DID, alsoKnownAs: [`at://${HANDLE}`] })
+      );
+    });
+  return spy;
+}
+
+beforeEach(() => {
+  vi.clearAllMocks();
+  findUnique.mockResolvedValue(userRow());
+  findFirst.mockResolvedValue(null);
+  update.mockResolvedValue({});
+  __resetHostResolutionCacheForTests();
+});
+
+describe('resolveHostByIdentifier caching', () => {
+  it('makes no further network calls for a repeat view of the same identifier', async () => {
+    const spy = installNetworkSpy();
+
+    const first = await resolveHostByIdentifier(HANDLE);
+    expect(first).not.toBeNull();
+    const afterFirstView = spy.mock.calls.length;
+    expect(afterFirstView).toBeGreaterThan(0);
+
+    // A second view of the same identifier inside the cache window must not
+    // hit the network again.
+    await resolveHostByIdentifier(HANDLE);
+    expect(spy.mock.calls.length).toBe(afterFirstView);
+  });
+});
+
+describe('resolveHostByIdentifier timeouts', () => {
+  it('settles when the identity endpoint never responds', async () => {
+    vi.spyOn(globalThis, 'fetch').mockImplementation(
+      () =>
+        new Promise<Response>(() => {
+          /* never settles */
+        })
+    );
+
+    const settled = await Promise.race([
+      resolveHostByIdentifier(HANDLE).then(
+        () => 'resolved',
+        () => 'rejected'
+      ),
+      new Promise<'timed-out'>((resolve) =>
+        setTimeout(() => resolve('timed-out'), 8000)
+      ),
+    ]);
+
+    expect(settled).not.toBe('timed-out');
+  }, 20000);
+});
+
+// Security audit on #711: the per-identifier cache stores the in-flight
+// promise, not just its eventual value. A caller's own wait on that promise
+// is bounded (above), but without also evicting the entry, every other call
+// for the same identifier inside the TTL would wait out the same timeout
+// again and get the same stale null — a single dropped connection (or
+// transient failure) turning into a standing 404 for the rest of the
+// 5-minute window instead of costing only its own caller.
+describe('resolveHostByIdentifier does not let a dead resolution poison the cache (security audit, issue #711)', () => {
+  it('retries after an awaiter times out, rather than reusing the hung promise for the rest of the window', async () => {
+    // Nothing bounds a D1 call itself (only the atproto fetches get a
+    // timeout) — this simulates the originating request's own context
+    // tearing down mid-query (issues #128/#214), leaving the promise
+    // permanently unsettled.
+    findUnique.mockImplementationOnce(
+      () =>
+        new Promise(() => {
+          /* never settles */
+        })
+    );
+
+    const first = await resolveHostByIdentifier(DID);
+    expect(first).toBeNull();
+
+    // findUnique behaves normally again. Without eviction, this would still
+    // be awaiting the first (hung) promise for the rest of the TTL.
+    const spy = installNetworkSpy();
+    const second = await resolveHostByIdentifier(DID);
+    expect(second?.user.did).toBe(DID);
+    expect(spy.mock.calls.length).toBeGreaterThan(0);
+  }, 20000);
+
+  it('retries after a step throws, rather than caching the failure for the rest of the window', async () => {
+    // A transient failure (a network error, not a permanent "no such
+    // handle") partway through the handle branch.
+    vi.spyOn(globalThis, 'fetch').mockImplementation(() => Promise.reject(new Error('network blip')));
+
+    const first = await resolveHostByIdentifier(HANDLE);
+    expect(first).toBeNull();
+
+    // The endpoint recovers. A second view inside the cache window must
+    // retry rather than serve the first failure's cached null for the rest
+    // of the TTL.
+    const spy = installNetworkSpy();
+    const second = await resolveHostByIdentifier(HANDLE);
+    expect(second).not.toBeNull();
+    expect(spy.mock.calls.length).toBeGreaterThan(0);
+  });
+});

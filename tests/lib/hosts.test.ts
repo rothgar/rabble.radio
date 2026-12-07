@@ -35,7 +35,7 @@ vi.mock('@/lib/atproto-runtime', () => ({
   handleFromDidDocument: mockHandleFromDidDocument,
 }));
 
-import { getTopHosts, resolveHostByIdentifier } from '@/lib/hosts';
+import { getTopHosts, resolveHostByIdentifier, __resetHostResolutionCacheForTests } from '@/lib/hosts';
 
 const NOW = new Date('2025-01-02T00:00:00Z');
 
@@ -72,6 +72,10 @@ function space(overrides: Record<string, unknown>) {
 beforeEach(() => {
   vi.resetAllMocks();
   mockUserUpdate.mockResolvedValue(undefined);
+  // Several cases below reuse the same identifier (e.g. 'alice.old')
+  // expecting a fresh resolution each time; the resolution cache added for
+  // issue #711 would otherwise serve an earlier case's cached result.
+  __resetHostResolutionCacheForTests();
 });
 
 describe('getTopHosts', () => {
@@ -231,7 +235,7 @@ describe('resolveHostByIdentifier', () => {
       where: { did: 'did:plc:alice' },
       data: { handle: 'alice.new' },
     });
-    expect(mockResolveHandleToDid).toHaveBeenCalledWith('alice.new');
+    expect(mockResolveHandleToDid).toHaveBeenCalledWith('alice.new', { signal: expect.any(AbortSignal) });
   });
 
   it('404s (returns null) for a DID with no User row', async () => {

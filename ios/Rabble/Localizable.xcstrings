@@ -2674,17 +2674,6 @@
         }
       }
     },
-    "Leave blank to name it after you": {
-      "extractionState": "manual",
-      "localizations": {
-        "ja": {
-          "stringUnit": {
-            "state": "needs_review",
-            "value": "空欄にするとホスト名で作成されます"
-          }
-        }
-      }
-    },
     "e.g. Weekly Builders Roundup": {
       "extractionState": "manual",
       "localizations": {

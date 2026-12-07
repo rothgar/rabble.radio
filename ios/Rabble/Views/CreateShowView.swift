@@ -31,6 +31,14 @@ struct CreateShowView: View {
 
     private var paidFeatures: Bool { me?.paidFeatures ?? false }
 
+    /// The title a Start-now show gets when the host leaves the title
+    /// blank, shown as that field's placeholder (issue #700) instead of a
+    /// generic hint.
+    private var defaultTitle: String {
+        guard let me else { return "" }
+        return Self.defaultShowTitle(handle: me.handle, displayName: me.displayName)
+    }
+
     private var submitLabel: LocalizedStringKey {
         if submitting { return "Creating…" }
         return mode == .now ? "Start now" : "Schedule"
@@ -75,7 +83,7 @@ struct CreateShowView: View {
                 }
             }
             TextField(
-                mode == .now ? "Leave blank to name it after you" : "e.g. Weekly Builders Roundup",
+                mode == .now ? defaultTitle : String(localized: "e.g. Weekly Builders Roundup"),
                 text: $title
             )
             .font(RabbleFont.style(.body))
@@ -295,6 +303,17 @@ struct CreateShowView: View {
 
     private var maxScheduleDate: Date {
         Date().addingTimeInterval(30 * 24 * 60 * 60)
+    }
+
+    /// Mirrors `defaultShowTitle` in src/lib/spaces.ts: the title a
+    /// Start-now show gets when the host leaves the title blank.
+    static func defaultShowTitle(handle: String, displayName: String?) -> String {
+        let trimmedHandle = handle.trimmingCharacters(in: .whitespacesAndNewlines)
+        let handleOrFallback = trimmedHandle.isEmpty ? "new host" : trimmedHandle
+        let fallback = handleOrFallback.hasPrefix("@") ? handleOrFallback : "@\(handleOrFallback)"
+        let trimmedDisplayName = displayName?.trimmingCharacters(in: .whitespacesAndNewlines)
+        let name = (trimmedDisplayName?.isEmpty == false) ? trimmedDisplayName! : fallback
+        return "The \(name) show"
     }
 
     /// Snap a chosen time up to the next 15-minute boundary, matching the

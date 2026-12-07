@@ -2431,22 +2431,30 @@ to edge.
   `rounded-full` a second time, and re-check this file for a round button
   sitting next to one of these three squares.
 
-## src/components/CreateSpaceForm.tsx (Start-now title placeholder has no app counterpart)
+## android/.../CreateShowScreen.kt, ios/.../CreateShowView.swift (Start-now title placeholder, issue #700)
 
-- Issue #674 replaced the generic Start-now title placeholder with the
-  host's actual default show title (`defaultShowTitle`, computed in
-  `src/app/stations/new/page.tsx` and passed down as `defaultTitle`), since
-  the old hint ("Leave blank to name it after you") didn't say what name the
-  host would actually get. The Start a show screen isn't one of the
-  `mobile-apps` skill's wire-contract flows, but its placeholder copy is
-  still static text that exists on all three platforms and still drifted:
-  Android's `create_title_placeholder_now`
-  (`android/app/src/main/res/values/strings.xml:274`, with its own ja copy at
-  `values-ja/strings.xml:274`) is a real localized string resource, and iOS's
-  (`ios/Rabble/Views/CreateShowView.swift:78`) is a hardcoded literal — only
-  the iOS one is actually hardcoded. Filed as issue #700, `status/blocked` on
-  #674, rather than fixed here. Any future change to this placeholder (or a
-  parity pass through the Start a show screen) should carry it to both apps
-  — Android's through its string resources (both locales), iOS's by editing
-  the literal — instead of leaving this note to describe the gap a third
-  time.
+- Both apps now compute the Start-now title placeholder the same way the
+  web does (`defaultShowTitle` in `src/lib/spaces.ts`, mirrored as a plain
+  function on each platform): the host's actual default show title, from
+  the already-fetched `me`/`Me` object, never a translated hint. That
+  function's own output ("The X show") is deliberately not run through
+  either platform's localization — it's the real title the server would
+  assign, in every locale, the same way the web's `defaultTitle` isn't a
+  message-catalog string either. A prior note here said only iOS's
+  placeholder was "actually hardcoded" because Android's was a string
+  resource; that was backwards for localization purposes — iOS's hint also
+  had a `ja` entry, in `Localizable.xcstrings`, not just Android's
+  `values-ja/strings.xml` — but it doesn't matter now that both are gone:
+  neither still carries a translated hint to compare.
+- Gotcha hit while building this: on iOS, `TextField(_:text:)` resolves to
+  the untranslated `StringProtocol` overload as soon as either branch of a
+  ternary given as its title is a `String` (not a string literal), even
+  when the other branch is a literal that used to go through
+  `LocalizedStringKey` and `Localizable.xcstrings`. `CreateShowView.swift`'s
+  schedule-mode placeholder ("e.g. Weekly Builders Roundup") is still
+  meant to be localized, so it's wrapped in `String(localized:)` to force
+  the catalog lookup explicitly rather than relying on the TextField
+  initializer's inference. Any future placeholder in this file built from
+  a ternary against a computed `String` needs the same explicit
+  `String(localized:)` on its still-translated sibling, or it silently
+  loses its `ja` copy exactly this way.

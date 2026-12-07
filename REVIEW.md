@@ -2539,3 +2539,18 @@ to edge.
   direction — any future code on this path needs both checks (claim
   resolves forward, *and* the looked-up identifier resolves back) before
   trusting either one alone.
+
+## prisma/schema.prisma (BlueskyMention.reason)
+
+- `reason` is a trust discriminator, not just a provenance tag. A
+  `'mention'`/`'reply'`/`'quote'` row came through
+  `app.bsky.notification.listNotifications`, which only surfaces posts that
+  interacted with the rabble.radio account; a `'link'` row (issue #671)
+  came from `app.bsky.feed.searchPosts`, an open, unauthenticated-shaped
+  search over any post that merely contains the domain string, including
+  spam accounts never filtered by that notification pipeline. Nothing
+  renders `BlueskyMention` yet, so there's no consumer to get this wrong
+  today — but the first one that renders a row's `text` or `authorHandle`
+  must treat a `'link'` row as at least as untrusted as the others (text,
+  never HTML; validate before `href`), and should not assume `'link'` rows
+  carry the same interaction signal the other three reasons do.

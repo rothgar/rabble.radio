@@ -678,6 +678,37 @@ export async function listMentionNotifications(
   }));
 }
 
+/**
+ * Search the one most-recent page of public posts linking to `domain` (the
+ * site-link watcher, issue #671), from the given app-password session. The
+ * filtering is the lexicon's own typed `domain` param, not text parsing: the
+ * `q` the lexicon requires is sent as `*`, the same "match everything" value
+ * the search backend's own query parser falls back to once a query has no
+ * free-text left in it (e.g. after pulling a `domain:`/`from:` facet out of
+ * `q` and finding nothing else), so the domain param alone decides the
+ * result set. `sort: 'latest'` is the lexicon's own documented default, but
+ * named explicitly since a watcher that takes one uncursored page per tick
+ * depends on it: `'top'` (engagement-ranked) would silently miss a fresh,
+ * low-engagement link post once older high-engagement ones fill the page.
+ * Like `listMentionNotifications`, no cursor is kept between ticks: the
+ * caller dedups by `uri` instead.
+ */
+export async function listLinkPosts(
+  session: AppPasswordSession,
+  domain: string
+): Promise<MentionNotification[]> {
+  const agent = new Agent(fetchHandlerForAppPasswordSession(session));
+  const { data } = await agent.app.bsky.feed.searchPosts({ q: '*', domain, sort: 'latest' });
+  return data.posts.map((p) => ({
+    uri: p.uri,
+    authorDid: p.author.did,
+    authorHandle: p.author.handle,
+    reason: 'link',
+    text: typeof p.record.text === 'string' ? p.record.text : null,
+    indexedAt: p.indexedAt,
+  }));
+}
+
 const BLOCKS_PAGE_SIZE = 100;
 
 /**

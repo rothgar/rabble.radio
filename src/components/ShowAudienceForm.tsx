@@ -2,13 +2,11 @@
 
 // src/components/ShowAudienceForm.tsx
 //
-// Host-only "Who can join" card in the studio sidebar (issue #331). Every
-// "Start a show" button creates the show instantly and opens the studio,
-// skipping CreateSpaceForm, so this is where most hosts restrict a show
-// before going on air. Each choice saves on its own (PATCH
-// /api/spaces/[id]): a restriction left unsaved when the host goes on air
-// would silently put the show out to everyone, so there is no Save button
-// to forget.
+// "Who can join" picker (issue #331), saving each choice on its own (PATCH
+// /api/spaces/[id]) as soon as it's made. Audience is fixed at creation,
+// collected by CreateSpaceForm, and no longer editable afterwards (issue
+// #676), so nothing in the room renders this any more; it's unused pending
+// a settled place to edit a show after the fact.
 
 import { useCallback, useState, type ReactElement } from 'react';
 import { useTranslations } from 'next-intl';

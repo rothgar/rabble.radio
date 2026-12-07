@@ -894,7 +894,7 @@ describe('<SpaceRoom /> show-ended follow popup (issue #22)', () => {
   });
 });
 
-describe('<SpaceRoom /> show details editing while live (issue #53)', () => {
+describe('<SpaceRoom /> show details editing (issue #53, #676)', () => {
   it('hides the editable show details from the host once the show is live', () => {
     const { queryByTestId } = render(
       <SpaceRoom {...baseProps({ role: 'host', isHost: true, isLive: true })} />
@@ -903,12 +903,12 @@ describe('<SpaceRoom /> show details editing while live (issue #53)', () => {
     expect(queryByTestId('show-details-form')).toBeNull();
   });
 
-  it('still lets the host edit show details before the show goes live', () => {
-    const { getByTestId } = render(
+  it('also hides it before the show goes live: title, topics and audience are fixed at creation', () => {
+    const { queryByTestId } = render(
       <SpaceRoom {...baseProps({ role: 'host', isHost: true, isLive: false })} />
     );
 
-    expect(getByTestId('show-details-form')).toBeTruthy();
+    expect(queryByTestId('show-details-form')).toBeNull();
   });
 });
 

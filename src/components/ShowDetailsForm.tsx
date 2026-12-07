@@ -2,12 +2,13 @@
 
 // src/components/ShowDetailsForm.tsx
 //
-// Host-only card inside the live room for renaming the show and changing
-// its station topics before going on air. Shows have no description to
-// edit any more (the field was dropped from the UI; the column stays for
-// old rows and the apps). PATCHes
-// /api/spaces/[id] and reports the saved values back to the room so the
-// header updates in place.
+// Renames a show and changes its station topics by PATCHing
+// /api/spaces/[id] and reporting the saved values back to the caller. Title
+// and topics are fixed once the show is created (issue #676), so nothing in
+// the room renders this any more; it's unused pending a settled place to
+// edit a show after the fact. Shows have no description to edit any more
+// (the field was dropped from the UI; the column stays for old rows and the
+// apps).
 
 import { useCallback, useEffect, useRef, useState, type FormEvent, type ReactElement } from 'react';
 import { useTranslations } from 'next-intl';

@@ -386,6 +386,13 @@ to edge.
   predates this gate. Check both apps' gating whenever a host-only editing
   control on web picks up a new `!isLive`/on-air condition; filed as issue
   #56 for this one.
+- Issue #676 went further: title, topics and who-can-join are now fixed at
+  creation, so `RoomSidebar` never renders `ShowDetailsForm`/`ShowAudienceForm`
+  at all any more (not just hidden once live) — `isLive` no longer gates
+  anything here. `ShowScreen.kt`'s and `ShowView.swift`'s `Edit` affordances
+  still let the host change these after creation; filed as issue #698 to
+  bring the apps in line. Check both apps whenever this file's rendering
+  condition for a host-only editing control changes again.
 
 ## src/components/MusicCard.tsx (host editing, on stage vs. audience while live)
 

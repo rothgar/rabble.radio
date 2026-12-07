@@ -56,6 +56,7 @@ import kotlinx.coroutines.launch
 import radio.rabble.android.R
 import radio.rabble.android.Tags
 import radio.rabble.android.data.Invitee
+import radio.rabble.android.data.Me
 import radio.rabble.android.data.RabbleApi
 import java.time.Instant
 import java.time.LocalDate
@@ -82,10 +83,12 @@ fun CreateShowScreen(
 ) {
     val scope = rememberCoroutineScope()
 
-    var paidFeatures by remember { mutableStateOf(false) }
+    var me by remember { mutableStateOf<Me?>(null) }
     LaunchedEffect(Unit) {
-        paidFeatures = runCatching { api.me() }.getOrNull()?.paidFeatures ?: false
+        me = runCatching { api.me() }.getOrNull()
     }
+    val paidFeatures = me?.paidFeatures ?: false
+    val defaultTitle = me?.let { defaultShowTitle(it.handle, it.displayName) } ?: ""
 
     var title by remember { mutableStateOf("") }
     var tags by remember { mutableStateOf<List<String>>(emptyList()) }
@@ -183,10 +186,8 @@ fun CreateShowScreen(
                     singleLine = true,
                     placeholder = {
                         Text(
-                            stringResource(
-                                if (scheduleMode) R.string.create_title_placeholder_schedule
-                                else R.string.create_title_placeholder_now
-                            )
+                            if (scheduleMode) stringResource(R.string.create_title_placeholder_schedule)
+                            else defaultTitle
                         )
                     },
                     modifier = Modifier.fillMaxWidth(),
@@ -429,6 +430,18 @@ private fun ModeOption(
             Text(hint, color = RabbleColors.TextTertiary, style = MaterialTheme.typography.bodySmall)
         }
     }
+}
+
+/**
+ * Mirrors `defaultShowTitle` in src/lib/spaces.ts: the title a Start-now
+ * show gets when the host leaves the title blank, shown as that field's
+ * placeholder (issue #700) instead of a generic hint.
+ */
+internal fun defaultShowTitle(handle: String, displayName: String?): String {
+    val trimmedHandle = handle.trim().ifBlank { "new host" }
+    val fallback = if (trimmedHandle.startsWith("@")) trimmedHandle else "@$trimmedHandle"
+    val name = displayName?.trim()?.ifBlank { null } ?: fallback
+    return "The $name show"
 }
 
 private const val MAX_TAGS = 3

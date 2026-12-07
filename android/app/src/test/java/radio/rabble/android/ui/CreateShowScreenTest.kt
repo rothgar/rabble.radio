@@ -2,11 +2,35 @@ package radio.rabble.android.ui
 
 import java.time.LocalDateTime
 import java.util.Locale
+import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNotEquals
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
 class CreateShowScreenTest {
+
+    // defaultShowTitle (issue #700) mirrors defaultShowTitle in
+    // src/lib/spaces.ts, so the Start-now title placeholder matches the
+    // title the server would actually assign.
+
+    @Test
+    fun `defaultShowTitle builds a title from the handle when there is no display name`() {
+        assertEquals("The @alice.bsky.social show", defaultShowTitle("alice.bsky.social", null))
+        assertEquals("The @bob show", defaultShowTitle("@bob", null))
+    }
+
+    @Test
+    fun `defaultShowTitle prefers the display name over the handle when one is set`() {
+        assertEquals(
+            "The Alice Example show",
+            defaultShowTitle("alice.bsky.social", "Alice Example"),
+        )
+    }
+
+    @Test
+    fun `defaultShowTitle falls back to the handle when the display name is blank`() {
+        assertEquals("The @alice.bsky.social show", defaultShowTitle("alice.bsky.social", "  "))
+    }
 
     // formatDateTime (issue #498) used to hand-build "yyyy-MM-dd HH:mm", the
     // same English order and digits in every locale; it now follows the

@@ -580,6 +580,11 @@ struct FlowLayout: Layout {
 struct ShowCard: View {
     let show: Show
     var viewerDid: String? = nil
+    /// The host's own Rabble page (issue #695): set only where the card sits
+    /// in a tappable list (station cards), so the handle gets its own tap
+    /// target, `highPriorityGesture` winning the same way the avatar's
+    /// follow toggle already does against the enclosing show-open button.
+    var onOpenHost: ((String) -> Void)? = nil
 
     var body: some View {
         VStack(alignment: .leading, spacing: 10) {
@@ -587,7 +592,7 @@ struct ShowCard: View {
                 HostFollowAvatar(host: show.host, following: show.hostSubscribed, isHost: viewerDid == show.host.did)
                 VStack(alignment: .leading, spacing: 2) {
                     Text(show.title).font(RabbleFont.style(.headline)).lineLimit(1).foregroundStyle(RabbleColors.text)
-                    Text("@\(show.host.handle)").font(RabbleFont.style(.caption)).foregroundStyle(RabbleColors.textTertiary).lineLimit(1)
+                    handle
                 }
                 Spacer(minLength: 8)
                 if show.isLive {
@@ -622,6 +627,18 @@ struct ShowCard: View {
             }
         }
         .card()
+    }
+
+    @ViewBuilder
+    private var handle: some View {
+        let text = Text("@\(show.host.handle)").font(RabbleFont.style(.caption)).foregroundStyle(RabbleColors.textTertiary).lineLimit(1)
+        if let onOpenHost {
+            text
+                .contentShape(Rectangle())
+                .highPriorityGesture(TapGesture().onEnded { onOpenHost(show.host.did) })
+        } else {
+            text
+        }
     }
 
     private var forYouLine: String {

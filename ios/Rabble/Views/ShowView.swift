@@ -206,7 +206,8 @@ struct ShowView: View {
             onToggleMic: { model.toggleMic() },
             onStepDown: { model.stage("leave") },
             shareURL: shareURL(show),
-            onInvite: model.isHostOfShow ? { model.invite($0) } : nil
+            onInvite: model.isHostOfShow ? { model.invite($0) } : nil,
+            onOpenHost: { nav.push(.host(did: $0)) }
         )
         if showReplay, let replay = show.replay {
             // Off air with a recording: play it instead of opening an empty stage.
@@ -280,6 +281,7 @@ private struct StudioBox: View {
     let onStepDown: () -> Void
     let shareURL: URL
     var onInvite: ((String) -> Void)?
+    var onOpenHost: (String) -> Void = { _ in }
 
     // Only the outline's colour crossfades; the width snaps (mirrors
     // Android, where only the colour goes through `animateColorAsState`).
@@ -329,7 +331,13 @@ private struct StudioBox: View {
                         Color.clear.preference(key: AvatarCentreKey.self, value: [show.host.did: CGPoint(x: frame.midX, y: frame.minY)])
                     }
                 )
-                Text(show.host.label).foregroundStyle(RabbleColors.textSecondary)
+                // The host's own Rabble page (issue #695, mirroring web's
+                // internalProfileHref on SpeakerCard, #680): its own tap
+                // target, separate from the avatar's follow/mic toggle above.
+                Text(show.host.label)
+                    .foregroundStyle(RabbleColors.textSecondary)
+                    .contentShape(Rectangle())
+                    .highPriorityGesture(TapGesture().onEnded { onOpenHost(show.host.did) })
             }
             if !show.tags.isEmpty {
                 FlowLayout(spacing: 6) { ForEach(show.tags, id: \.self) { Pill(text: Text(verbatim: $0)) } }

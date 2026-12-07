@@ -9,7 +9,7 @@
 // permission so the ReminderToasts poller (and the push the host's go-live
 // triggers) can raise a system notification.
 
-import type { ReactElement } from 'react';
+import { useState, type ReactElement } from 'react';
 import { BellSimple, BellSimpleRinging } from '@phosphor-icons/react';
 import { useTranslations } from 'next-intl';
 import { FollowToggleButton } from '@/components/FollowToggleButton';
@@ -22,6 +22,11 @@ export interface FollowHostButtonProps {
   size?: 'sm' | 'md' | 'lg';
   /** Where to send a signed-out visitor back to after they log in. */
   loginNext?: string;
+  /** Full radius with the host's round avatar leading it, matching the show
+   *  page's round join/follow row (issue #678); omits `avatarUrl` falls
+   *  back to the bell icon. */
+  pill?: boolean;
+  avatarUrl?: string | null;
   onChange?: (following: boolean) => void;
 }
 
@@ -32,9 +37,27 @@ export function FollowHostButton({
   following,
   size = 'md',
   loginNext,
+  pill = false,
+  avatarUrl = null,
   onChange,
 }: FollowHostButtonProps): ReactElement {
   const t = useTranslations('FollowHostButton');
+  // Mirrors HostAvatarButton's broken-image handling: a stale CDN URL falls
+  // back to the bell icon instead of an empty 20px gap (issue #678 review).
+  const [avatarBroken, setAvatarBroken] = useState(false);
+  const avatar =
+    pill && avatarUrl && !avatarBroken ? (
+      <span className="h-5 w-5 shrink-0 overflow-hidden rounded-full bg-[var(--color-surface-raised)] ring-1 ring-[var(--color-border)]">
+        {/* eslint-disable-next-line @next/next/no-img-element */}
+        <img
+          src={avatarUrl}
+          alt=""
+          className="h-full w-full object-cover"
+          onError={() => setAvatarBroken(true)}
+          data-testid="follow-host-avatar"
+        />
+      </span>
+    ) : undefined;
   return (
     <FollowToggleButton
       endpoint={`/api/hosts/${encodeURIComponent(hostDid)}/follow`}
@@ -43,6 +66,8 @@ export function FollowHostButton({
       active={following}
       signInHref={loginNext ? `/login?next=${encodeURIComponent(loginNext)}` : '/login'}
       size={size}
+      pill={pill}
+      leading={avatar}
       onChange={onChange}
       icons={{ off: BellSimple, on: BellSimpleRinging }}
       testIdPrefix="follow-host"

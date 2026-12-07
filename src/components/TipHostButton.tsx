@@ -23,6 +23,8 @@ export interface TipHostButtonProps {
   returnPath: string;
   spaceId?: string | null;
   size?: 'sm' | 'md' | 'lg';
+  /** Full radius, matching the show page's round join/follow row (issue #678). */
+  pill?: boolean;
   className?: string;
 }
 
@@ -35,6 +37,7 @@ export function TipHostButton({
   returnPath,
   spaceId = null,
   size = 'md',
+  pill = false,
   className = '',
 }: TipHostButtonProps): ReactElement {
   const t = useTranslations('TipHostButton');
@@ -77,6 +80,7 @@ export function TipHostButton({
         type="button"
         variant="secondary"
         size={size}
+        pill={pill}
         className={className}
         onClick={() => setOpen(true)}
         data-testid="tip-host-button"

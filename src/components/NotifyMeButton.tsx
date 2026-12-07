@@ -18,6 +18,8 @@ export interface NotifyMeButtonProps {
   reminded: boolean;
   scheduledAt?: string | null;
   size?: 'sm' | 'md' | 'lg';
+  /** Full radius, matching the show page's round join/follow row (issue #678). */
+  pill?: boolean;
   onChange?: (reminded: boolean) => void;
 }
 
@@ -27,6 +29,7 @@ export function NotifyMeButton({
   reminded,
   scheduledAt = null,
   size = 'md',
+  pill = false,
   onChange,
 }: NotifyMeButtonProps): ReactElement {
   return (
@@ -37,6 +40,7 @@ export function NotifyMeButton({
       active={reminded}
       signInHref={`/login?next=${encodeURIComponent(`/show/${spaceId}`)}`}
       size={size}
+      pill={pill}
       onChange={onChange}
       icons={{ off: Bell, on: BellRinging }}
       testIdPrefix="notify-me"

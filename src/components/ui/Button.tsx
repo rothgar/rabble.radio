@@ -8,6 +8,9 @@ interface BaseProps {
   variant?: Variant;
   size?: Size;
   fullWidth?: boolean;
+  /** Full radius instead of `sm` (issue #678): the join/follow pills on the
+   *  show page, matching the room's round control-bar buttons. */
+  pill?: boolean;
   className?: string;
   children: React.ReactNode;
 }
@@ -39,10 +42,11 @@ const sizeClasses: Record<Size, string> = {
   lg: 'min-h-touch px-5  text-title  gap-2 font-display',
 };
 
-function classes(variant: Variant, size: Size, fullWidth: boolean, extra = '') {
+function classes(variant: Variant, size: Size, fullWidth: boolean, pill: boolean, extra = '') {
   return [
     'inline-flex items-center justify-center',
-    'rounded-sm font-semibold',
+    pill ? 'rounded-full' : 'rounded-sm',
+    'font-semibold',
     'pressable',
     'focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--color-accent-2)] focus-visible:ring-offset-2 focus-visible:ring-offset-[var(--color-bg)]',
     'disabled:opacity-40 disabled:pointer-events-none',
@@ -58,13 +62,14 @@ export function Button(props: Props): ReactElement {
     variant = 'primary',
     size = 'md',
     fullWidth = false,
+    pill = false,
     className = '',
     children,
     href,
     ...rest
   } = props;
 
-  const cls = classes(variant, size, fullWidth, className);
+  const cls = classes(variant, size, fullWidth, pill, className);
 
   if (href !== undefined) {
     return (

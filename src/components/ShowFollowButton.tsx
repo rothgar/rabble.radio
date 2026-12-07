@@ -22,6 +22,8 @@ export interface ShowFollowButtonProps {
   size?: 'sm' | 'md' | 'lg';
   /** Where to send a signed-out visitor back to after they log in. */
   loginNext?: string;
+  /** Full radius, matching the show page's round join/follow row (issue #678). */
+  pill?: boolean;
   onChange?: (following: boolean) => void;
 }
 
@@ -32,6 +34,7 @@ export function ShowFollowButton({
   following,
   size = 'md',
   loginNext,
+  pill = false,
   onChange,
 }: ShowFollowButtonProps): ReactElement {
   const t = useTranslations('ShowFollowButton');
@@ -43,6 +46,7 @@ export function ShowFollowButton({
       active={following}
       signInHref={loginNext ? `/login?next=${encodeURIComponent(loginNext)}` : '/login'}
       size={size}
+      pill={pill}
       onChange={onChange}
       icons={{ off: BellSimple, on: BellSimpleRinging }}
       testIdPrefix="follow-show"

@@ -35,6 +35,10 @@ export interface FollowToggleButtonProps {
   labels: FollowToggleButtonLabels;
   testIdPrefix: string;
   size?: 'sm' | 'md' | 'lg';
+  /** Full radius, matching the show page's round join/follow row (issue #678). */
+  pill?: boolean;
+  /** Replaces the off/on icon, e.g. the host's round avatar (issue #678). */
+  leading?: ReactNode;
   onChange?: (active: boolean) => void;
 }
 
@@ -48,6 +52,8 @@ export function FollowToggleButton({
   labels,
   testIdPrefix,
   size = 'md',
+  pill = false,
+  leading,
   onChange,
 }: FollowToggleButtonProps): ReactElement {
   const { active, busy, error, push, toggle } = useFollowToggle({
@@ -63,8 +69,8 @@ export function FollowToggleButton({
 
   if (!isAuthenticated) {
     return (
-      <Button href={signInHref} size={size} variant="secondary" data-testid={`${testIdPrefix}-signin`}>
-        <OffIcon size={18} aria-hidden /> {labels.signIn}
+      <Button href={signInHref} size={size} pill={pill} variant="secondary" data-testid={`${testIdPrefix}-signin`}>
+        {leading ?? <OffIcon size={18} aria-hidden />} {labels.signIn}
       </Button>
     );
   }
@@ -74,6 +80,7 @@ export function FollowToggleButton({
       <Button
         type="button"
         size={size}
+        pill={pill}
         variant={active ? 'secondary' : 'primary'}
         disabled={busy}
         aria-pressed={active}
@@ -82,7 +89,7 @@ export function FollowToggleButton({
         }}
         data-testid={`${testIdPrefix}-button`}
       >
-        {active ? <OnIcon size={18} aria-hidden /> : <OffIcon size={18} aria-hidden />}
+        {leading ?? (active ? <OnIcon size={18} aria-hidden /> : <OffIcon size={18} aria-hidden />)}
         {busy ? 'Saving…' : active ? labels.on : labels.off}
       </Button>
       <p className="text-caption text-[var(--color-text-secondary)]" data-testid={`${testIdPrefix}-hint`}>

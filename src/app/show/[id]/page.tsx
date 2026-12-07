@@ -404,11 +404,42 @@ export default function SpacePage(): ReactElement {
         className={inRoom ? 'flex w-full flex-col' : PAGE_MAIN_CLASSES}
       >
         {inRoom ? null : (
-          <header className="flex items-center gap-3">
-            <Link href="/stations" className={BACK_LINK_CLASSES}>
-              {t('backToStations')}
-            </Link>
-          </header>
+          <>
+            <header className="flex items-center gap-3">
+              <Link href="/stations" className={BACK_LINK_CLASSES}>
+                {t('backToStations')}
+              </Link>
+            </header>
+
+            <section
+              className="flex flex-col gap-3 rounded-lg border border-[var(--color-border)] bg-[var(--color-surface)] p-6"
+              data-testid="space-detail"
+            >
+              <div className="flex items-start justify-between gap-3">
+                <h1 className="text-2xl font-bold tracking-tight">
+                  {view.title}
+                </h1>
+                <span
+                  className={`shrink-0 rounded-full px-2 py-0.5 text-xs font-medium ${badge.className}`}
+                  data-testid="space-status-badge"
+                >
+                  {t(badge.labelKey)}
+                </span>
+              </div>
+              {view.status === 'scheduled' && view.scheduledAt ? (
+                <p
+                  className="rounded-md border border-[var(--color-accent)] bg-[var(--color-accent-muted)] px-3 py-2 text-sm text-[var(--color-text-on-ink)]"
+                  data-testid="scheduled-info"
+                >
+                  {t('scheduledFor')}{' '}
+                  <span className="font-medium">
+                    {formatLocalDateTime(view.scheduledAt, locale)}
+                  </span>
+                  .
+                </p>
+              ) : null}
+            </section>
+          </>
         )}
 
         <SpacePageClient
@@ -451,35 +482,6 @@ export default function SpacePage(): ReactElement {
 
         {inRoom ? null : (
           <>
-            <section
-              className="flex flex-col gap-3 rounded-lg border border-[var(--color-border)] bg-[var(--color-surface)] p-6"
-              data-testid="space-detail"
-            >
-              <div className="flex items-start justify-between gap-3">
-                <h1 className="text-2xl font-bold tracking-tight">
-                  {view.title}
-                </h1>
-                <span
-                  className={`shrink-0 rounded-full px-2 py-0.5 text-xs font-medium ${badge.className}`}
-                  data-testid="space-status-badge"
-                >
-                  {t(badge.labelKey)}
-                </span>
-              </div>
-              {view.status === 'scheduled' && view.scheduledAt ? (
-                <p
-                  className="rounded-md border border-[var(--color-accent)] bg-[var(--color-accent-muted)] px-3 py-2 text-sm text-[var(--color-text-on-ink)]"
-                  data-testid="scheduled-info"
-                >
-                  {t('scheduledFor')}{' '}
-                  <span className="font-medium">
-                    {formatLocalDateTime(view.scheduledAt, locale)}
-                  </span>
-                  .
-                </p>
-              ) : null}
-            </section>
-
             <section
               className="flex flex-col gap-2 rounded-lg border border-[var(--color-border)] bg-[var(--color-surface)] p-4"
               data-testid="show-share"

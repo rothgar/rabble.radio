@@ -650,6 +650,15 @@ for leaving and deleting. `button-hero` is the large size: the display face
 at 17px, 20px side padding. Focus is a 2px orange ring offset from the page.
 Disabled is 40% opacity. On the web: `<Button variant size href>`.
 
+The one exception is the show page's off-air card, before the host has gone
+live: Join, Notify me, Follow the host, Tip and Follow the show all take
+`full` radius together, matching the room's own round control-bar buttons.
+`<Button pill>` on the web; Follow the host also carries the host's round
+avatar in place of its bell icon. This card is round as a set — a show that
+is already live keeps its square Join/Listen/Open-the-studio controls
+(hand-rolled in `SpacePageClient.tsx`, not yet `Button`), so a round and a
+square button never appear together.
+
 ### Cards and panels
 
 `card` is the unit of every list: `surface` fill, `md` corners, 16px padding,

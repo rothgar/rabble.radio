@@ -203,6 +203,31 @@ describe('<SpacePage />', () => {
     expect(screen.getByTestId('footer-privacy-link')).toBeInTheDocument();
   });
 
+  it('puts the show title above the join/follow actions (issue #678)', async () => {
+    const space = makeSpace({ status: 'active', isLive: false, scheduledAt: null });
+    const viewer = makeUser(); // different did from host, so this is the off-air listener view
+
+    const fetchMock = vi.fn().mockImplementation((url: string) => {
+      if (url === '/api/spaces/sp1') {
+        return Promise.resolve(jsonResponse({ space }));
+      }
+      if (url === '/api/me') {
+        return Promise.resolve(jsonResponse(viewer));
+      }
+      if (url === '/api/spaces/sp1/recording') {
+        return Promise.resolve(jsonResponse({ recording: null }));
+      }
+      return Promise.reject(new Error(`unexpected url ${url}`));
+    });
+    vi.stubGlobal('fetch', fetchMock);
+
+    renderPage();
+
+    const title = await screen.findByTestId('space-detail');
+    const joinButton = await screen.findByTestId('join-button');
+    expect(title.compareDocumentPosition(joinButton) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+  });
+
   it('omits the recording block for non-host viewers', async () => {
     const space = makeSpace();
     const viewer = makeUser(); // different did from host

@@ -12,6 +12,7 @@ const m = vi.hoisted(() => ({
   findUnique: vi.fn(),
   update: vi.fn(),
   updateMany: vi.fn(),
+  delete: vi.fn(),
   spaceFindMany: vi.fn(),
   deleteObject: vi.fn(async () => true),
   getObjectSize: vi.fn(async () => 1234),
@@ -27,6 +28,7 @@ vi.mock('@/lib/db', () => ({
       findUnique: m.findUnique,
       update: m.update,
       updateMany: m.updateMany,
+      delete: m.delete,
     },
     space: {
       findMany: m.spaceFindMany,
@@ -44,6 +46,8 @@ vi.mock('@/lib/storage', () => ({
 import {
   buildRecordingKey,
   createRecording,
+  deleteRecording,
+  deleteRecordingObjects,
   expireOldRecordings,
   getPodcastHosts,
   getPublishedEpisodesForFollowedHosts,
@@ -51,6 +55,7 @@ import {
   getPublishedEpisodesForSpace,
   getRecordingById,
   getSpacesWithOwnPodcastFeeds,
+  listRecordingObjectsForSpace,
   RecordingStateError,
   setRecordingPublished,
   toPublicRecording,
@@ -327,5 +332,69 @@ describe('expireOldRecordings', () => {
     });
     // Published episodes are excluded by the query itself.
     expect(m.findMany.mock.calls[0][0].where.published).toBe(false);
+  });
+});
+
+describe('deleteRecording', () => {
+  it('deletes the S3 object and the row', async () => {
+    m.findUnique.mockResolvedValueOnce(row());
+    const deleted = await deleteRecording('rec1');
+    expect(deleted?.id).toBe('rec1');
+    expect(m.deleteObject).toHaveBeenCalledWith('recordings/space-sp1-1.mp4', 'rabble-dev-recordings');
+    expect(m.delete).toHaveBeenCalledWith({ where: { id: 'rec1' } });
+  });
+
+  it('still deletes the row when the S3 object is already gone', async () => {
+    m.findUnique.mockResolvedValueOnce(row());
+    m.deleteObject.mockResolvedValueOnce(false);
+    await deleteRecording('rec1');
+    expect(m.delete).toHaveBeenCalledWith({ where: { id: 'rec1' } });
+  });
+
+  it('returns null for an unknown recording', async () => {
+    m.findUnique.mockResolvedValueOnce(null);
+    expect(await deleteRecording('nope')).toBeNull();
+    expect(m.delete).not.toHaveBeenCalled();
+  });
+});
+
+describe('listRecordingObjectsForSpace', () => {
+  it('returns the S3 location of every recording for the space', async () => {
+    m.findMany.mockResolvedValueOnce([
+      row({ id: 'rec1', s3Key: 'recordings/a.mp4' }),
+      row({ id: 'rec2', s3Key: 'recordings/b.mp4' }),
+    ]);
+    const refs = await listRecordingObjectsForSpace('sp1');
+    expect(m.findMany).toHaveBeenCalledWith({ where: { spaceId: 'sp1' } });
+    expect(refs).toEqual([
+      { s3Key: 'recordings/a.mp4', s3Bucket: 'rabble-dev-recordings' },
+      { s3Key: 'recordings/b.mp4', s3Bucket: 'rabble-dev-recordings' },
+    ]);
+    expect(m.deleteObject).not.toHaveBeenCalled();
+  });
+
+  it('returns an empty list for a space with no recordings', async () => {
+    m.findMany.mockResolvedValueOnce([]);
+    expect(await listRecordingObjectsForSpace('sp1')).toEqual([]);
+  });
+});
+
+describe('deleteRecordingObjects', () => {
+  it('best-effort deletes every given object', async () => {
+    await deleteRecordingObjects([
+      { s3Key: 'recordings/a.mp4', s3Bucket: 'b1' },
+      { s3Key: 'recordings/b.mp4', s3Bucket: 'b2' },
+    ]);
+    expect(m.deleteObject).toHaveBeenCalledWith('recordings/a.mp4', 'b1');
+    expect(m.deleteObject).toHaveBeenCalledWith('recordings/b.mp4', 'b2');
+  });
+
+  it('keeps going when one object is already gone', async () => {
+    m.deleteObject.mockResolvedValueOnce(false);
+    await deleteRecordingObjects([
+      { s3Key: 'recordings/a.mp4', s3Bucket: 'b1' },
+      { s3Key: 'recordings/b.mp4', s3Bucket: 'b2' },
+    ]);
+    expect(m.deleteObject).toHaveBeenCalledTimes(2);
   });
 });

@@ -1,9 +1,9 @@
 // tests/api/space-delete.test.ts
 //
 // Exercises DELETE /api/spaces/[id]. Mocks the session/spaces/atproto/db
-// modules so we can drive auth, host role, live-state cleanup, and the
-// final prisma.space.delete call. Recording/S3 cleanup is intentionally
-// out of scope here (handled by a separate job).
+// modules so we can drive auth, host role, live-state cleanup, the
+// best-effort recording-object cleanup, and the final prisma.space.delete
+// call.
 
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 import { makeSpace } from '../helpers/factories';
@@ -23,12 +23,16 @@ const {
   mockSetSpaceLive,
   mockDeleteLiveStatus,
   mockUpdateCalendarEventStatus,
+  mockListRecordingObjectsForSpace,
+  mockDeleteRecordingObjects,
   mockLogger,
 } = vi.hoisted(() => ({
   mockResolveSpaceForUser: vi.fn(),
   mockSetSpaceLive: vi.fn(),
   mockDeleteLiveStatus: vi.fn(),
   mockUpdateCalendarEventStatus: vi.fn(),
+  mockListRecordingObjectsForSpace: vi.fn(),
+  mockDeleteRecordingObjects: vi.fn(),
   mockLogger: {
     info: vi.fn(),
     warn: vi.fn(),
@@ -59,6 +63,11 @@ vi.mock('@/lib/atproto', () => ({
   },
 }));
 
+vi.mock('@/lib/recording', () => ({
+  listRecordingObjectsForSpace: mockListRecordingObjectsForSpace,
+  deleteRecordingObjects: mockDeleteRecordingObjects,
+}));
+
 vi.mock('@/lib/db', () => ({ prisma }));
 
 vi.mock('@/lib/logger', () => ({
@@ -80,6 +89,8 @@ beforeEach(() => {
   mockSetSpaceLive.mockResolvedValue(undefined);
   mockDeleteLiveStatus.mockResolvedValue({ ok: true });
   mockUpdateCalendarEventStatus.mockResolvedValue({ ok: true });
+  mockListRecordingObjectsForSpace.mockResolvedValue([]);
+  mockDeleteRecordingObjects.mockResolvedValue(undefined);
 });
 
 function makeRequest(id: string) {
@@ -241,6 +252,82 @@ describe('DELETE /api/spaces/[id]', () => {
     expect(prisma.space.delete).toHaveBeenCalledWith({
       where: { id: 'sp1' },
     });
+  });
+
+  it('best-effort deletes the show\'s recording objects after removing the space row (issue #681)', async () => {
+    mockGetCurrentUser.mockResolvedValueOnce(HOST);
+    mockResolveSpaceForUser.mockResolvedValueOnce({
+      space: makeSpace({ isLive: false }),
+      isHost: true,
+    });
+    const refs = [{ s3Key: 'recordings/a.mp4', s3Bucket: 'b' }];
+    mockListRecordingObjectsForSpace.mockResolvedValueOnce(refs);
+
+    const { DELETE } = await import('@/app/api/spaces/[id]/route');
+    const res = await DELETE(makeRequest('sp1'), {
+      params: Promise.resolve({ id: 'sp1' }),
+    });
+    expect(res.status).toBe(200);
+    // Read before the row is gone, deleted only after: a failed row delete
+    // (a documented transient D1 failure mode) must never leave an object
+    // gone out from under a recording that's still listed as available.
+    expect(mockListRecordingObjectsForSpace).toHaveBeenCalledWith('sp1');
+    expect(mockDeleteRecordingObjects).toHaveBeenCalledWith(refs);
+    expect(callIndex(mockListRecordingObjectsForSpace)).toBeLessThan(callIndex(prisma.space.delete));
+    expect(callIndex(prisma.space.delete)).toBeLessThan(callIndex(mockDeleteRecordingObjects));
+  });
+
+  it('does not call deleteRecordingObjects when the show has no recordings', async () => {
+    mockGetCurrentUser.mockResolvedValueOnce(HOST);
+    mockResolveSpaceForUser.mockResolvedValueOnce({
+      space: makeSpace({ isLive: false }),
+      isHost: true,
+    });
+
+    const { DELETE } = await import('@/app/api/spaces/[id]/route');
+    const res = await DELETE(makeRequest('sp1'), {
+      params: Promise.resolve({ id: 'sp1' }),
+    });
+    expect(res.status).toBe(200);
+    expect(mockDeleteRecordingObjects).not.toHaveBeenCalled();
+  });
+
+  it('still deletes the space when listing its recordings throws', async () => {
+    mockGetCurrentUser.mockResolvedValueOnce(HOST);
+    mockResolveSpaceForUser.mockResolvedValueOnce({
+      space: makeSpace({ isLive: false }),
+      isHost: true,
+    });
+    mockListRecordingObjectsForSpace.mockRejectedValueOnce(new Error('D1 unavailable'));
+
+    const { DELETE } = await import('@/app/api/spaces/[id]/route');
+    const res = await DELETE(makeRequest('sp1'), {
+      params: Promise.resolve({ id: 'sp1' }),
+    });
+    expect(res.status).toBe(200);
+    expect(mockLogger.warn).toHaveBeenCalled();
+    expect(prisma.space.delete).toHaveBeenCalledWith({ where: { id: 'sp1' } });
+    expect(mockDeleteRecordingObjects).not.toHaveBeenCalled();
+  });
+
+  it('still responds ok when deleting the recording objects fails', async () => {
+    mockGetCurrentUser.mockResolvedValueOnce(HOST);
+    mockResolveSpaceForUser.mockResolvedValueOnce({
+      space: makeSpace({ isLive: false }),
+      isHost: true,
+    });
+    mockListRecordingObjectsForSpace.mockResolvedValueOnce([
+      { s3Key: 'recordings/a.mp4', s3Bucket: 'b' },
+    ]);
+    mockDeleteRecordingObjects.mockRejectedValueOnce(new Error('S3 unavailable'));
+
+    const { DELETE } = await import('@/app/api/spaces/[id]/route');
+    const res = await DELETE(makeRequest('sp1'), {
+      params: Promise.resolve({ id: 'sp1' }),
+    });
+    expect(res.status).toBe(200);
+    expect(mockLogger.warn).toHaveBeenCalled();
+    expect(prisma.space.delete).toHaveBeenCalledWith({ where: { id: 'sp1' } });
   });
 
   it('never touches ShowAiring rows (issue #479 weekly-cap integrity: deleting a show must not lower a host\'s weekly usage)', async () => {

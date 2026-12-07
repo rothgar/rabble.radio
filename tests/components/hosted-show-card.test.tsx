@@ -270,6 +270,96 @@ describe('<HostedShowCard />', () => {
     expect(screen.getByTestId('hosted-show-podcast-feed-toggle')).toBeDisabled();
   });
 
+  it('deletes a recording through the API after confirming, and removes its row', async () => {
+    const confirm = vi.fn().mockReturnValue(true);
+    vi.stubGlobal('confirm', confirm);
+    global.fetch = vi.fn().mockResolvedValue({ ok: true, status: 200, json: async () => ({ ok: true }) }) as unknown as typeof fetch;
+
+    render(<HostedShowCard space={space()} recordings={[available]} />);
+    fireEvent.click(screen.getByTestId('recording-delete'));
+
+    expect(confirm).toHaveBeenCalled();
+    await waitFor(() => expect(screen.queryByTestId('recording-rec1')).toBeNull());
+    const [url, init] = (global.fetch as unknown as ReturnType<typeof vi.fn>).mock.calls[0];
+    expect(url).toBe('/api/recordings/rec1');
+    expect((init as RequestInit).method).toBe('DELETE');
+    vi.unstubAllGlobals();
+  });
+
+  it('does not delete a recording when the confirm dialog is cancelled', async () => {
+    vi.stubGlobal('confirm', vi.fn().mockReturnValue(false));
+    global.fetch = vi.fn();
+
+    render(<HostedShowCard space={space()} recordings={[available]} />);
+    fireEvent.click(screen.getByTestId('recording-delete'));
+
+    expect(screen.getByTestId('recording-rec1')).toBeInTheDocument();
+    expect(global.fetch).not.toHaveBeenCalled();
+    vi.unstubAllGlobals();
+  });
+
+  it('surfaces an error when deleting a recording fails', async () => {
+    vi.stubGlobal('confirm', vi.fn().mockReturnValue(true));
+    global.fetch = vi.fn().mockResolvedValue({
+      ok: false,
+      status: 500,
+      json: async () => ({ error: 'delete_failed', message: 'Failed to delete recording.' }),
+    }) as unknown as typeof fetch;
+
+    render(<HostedShowCard space={space()} recordings={[available]} />);
+    fireEvent.click(screen.getByTestId('recording-delete'));
+
+    await waitFor(() =>
+      expect(screen.getByTestId('recording-error')).toHaveTextContent('Failed to delete recording.')
+    );
+    expect(screen.getByTestId('recording-rec1')).toBeInTheDocument();
+    vi.unstubAllGlobals();
+  });
+
+  it('deletes the show through the API after confirming', async () => {
+    vi.stubGlobal('confirm', vi.fn().mockReturnValue(true));
+    const reload = vi.spyOn(window.location, 'reload').mockImplementation(() => undefined);
+    global.fetch = vi.fn().mockResolvedValue({ ok: true, status: 200, json: async () => ({ ok: true }) }) as unknown as typeof fetch;
+
+    render(<HostedShowCard space={space()} recordings={[]} />);
+    fireEvent.click(screen.getByTestId('hosted-show-delete'));
+
+    await waitFor(() => expect(reload).toHaveBeenCalled());
+    const [url, init] = (global.fetch as unknown as ReturnType<typeof vi.fn>).mock.calls[0];
+    expect(url).toBe('/api/spaces/sp1');
+    expect((init as RequestInit).method).toBe('DELETE');
+    reload.mockRestore();
+    vi.unstubAllGlobals();
+  });
+
+  it('does not delete the show when the confirm dialog is cancelled', () => {
+    vi.stubGlobal('confirm', vi.fn().mockReturnValue(false));
+    global.fetch = vi.fn();
+
+    render(<HostedShowCard space={space()} recordings={[]} />);
+    fireEvent.click(screen.getByTestId('hosted-show-delete'));
+
+    expect(global.fetch).not.toHaveBeenCalled();
+    vi.unstubAllGlobals();
+  });
+
+  it('surfaces an error when deleting the show fails', async () => {
+    vi.stubGlobal('confirm', vi.fn().mockReturnValue(true));
+    global.fetch = vi.fn().mockResolvedValue({
+      ok: false,
+      status: 500,
+      json: async () => ({ error: 'internal_error', message: 'Failed to delete space.' }),
+    }) as unknown as typeof fetch;
+
+    render(<HostedShowCard space={space()} recordings={[]} />);
+    fireEvent.click(screen.getByTestId('hosted-show-delete'));
+
+    await waitFor(() =>
+      expect(screen.getByTestId('hosted-show-delete-error')).toHaveTextContent('Failed to delete space.')
+    );
+    vi.unstubAllGlobals();
+  });
+
   it('surfaces an error and leaves the feed off when the toggle request fails', async () => {
     global.fetch = vi.fn().mockResolvedValue({
       ok: false,

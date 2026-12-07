@@ -65,6 +65,7 @@ function RecordingRow({
   recording: initial,
   hasPodcastFeed,
   restricted,
+  onDeleted,
 }: {
   recording: HostedRecording;
   hasPodcastFeed: boolean;
@@ -72,6 +73,7 @@ function RecordingRow({
    *  be published, and an episode published before it turned restricted is
    *  no longer in any feed (issue #679). */
   restricted: boolean;
+  onDeleted: () => void;
 }): ReactElement {
   const t = useTranslations('HostedShowCard');
   const locale = useLocale();
@@ -105,6 +107,28 @@ function RecordingRow({
       setBusy(false);
     }
   }, [busy, recording.id, recording.published, t]);
+
+  const remove = useCallback(async () => {
+    if (busy) return;
+    if (!window.confirm(t('deleteRecordingConfirm'))) return;
+    setBusy(true);
+    setError(null);
+    try {
+      const res = await fetch(`/api/recordings/${encodeURIComponent(recording.id)}`, {
+        method: 'DELETE',
+      });
+      if (res.ok) {
+        onDeleted();
+        return;
+      }
+      const body = (await res.json().catch(() => ({}))) as { error?: string; message?: string };
+      setError(body.message || body.error || `HTTP ${res.status}`);
+    } catch (err) {
+      setError(err instanceof Error ? err.message : t('deleteRecordingFailed'));
+    } finally {
+      setBusy(false);
+    }
+  }, [busy, recording.id, onDeleted, t]);
 
   const playable = recording.status === 'available';
   // Publishing (not unpublishing) needs Pro: a lapsed Pro host can still take
@@ -153,7 +177,7 @@ function RecordingRow({
           </p>
         ) : null}
       </div>
-      <div className="flex shrink-0 items-center gap-2">
+      <div className="flex flex-wrap shrink-0 items-center gap-2">
         {playable ? (
           <Button
             href={`/api/recordings/${encodeURIComponent(recording.id)}/audio`}
@@ -177,6 +201,18 @@ function RecordingRow({
           data-testid="recording-publish-toggle"
         >
           {busy ? t('working') : recording.published ? t('unpublish') : t('publishEpisode')}
+        </Button>
+        <Button
+          type="button"
+          variant="danger"
+          size="sm"
+          disabled={busy}
+          onClick={() => {
+            void remove();
+          }}
+          data-testid="recording-delete"
+        >
+          {t('deleteRecording')}
         </Button>
       </div>
     </li>
@@ -314,14 +350,66 @@ function PodcastFeedToggle({ spaceId, enabled: initialEnabled, feedUrl: initialF
   );
 }
 
+/** Deletes the whole show (its recordings too); reloads the page on success
+ *  since the card itself, and the list it belongs to, live in the server
+ *  component above it. */
+function DeleteShowButton({ spaceId }: { spaceId: string }): ReactElement {
+  const t = useTranslations('HostedShowCard');
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+
+  const remove = useCallback(async () => {
+    if (busy) return;
+    if (!window.confirm(t('deleteShowConfirm'))) return;
+    setBusy(true);
+    setError(null);
+    try {
+      const res = await fetch(`/api/spaces/${encodeURIComponent(spaceId)}`, { method: 'DELETE' });
+      if (res.ok) {
+        window.location.reload();
+        return;
+      }
+      const body = (await res.json().catch(() => ({}))) as { error?: string; message?: string };
+      setError(body.message || body.error || `HTTP ${res.status}`);
+    } catch (err) {
+      setError(err instanceof Error ? err.message : t('deleteShowFailed'));
+    } finally {
+      setBusy(false);
+    }
+  }, [busy, spaceId, t]);
+
+  return (
+    <div className="flex flex-col items-start gap-1">
+      <Button
+        type="button"
+        variant="danger"
+        size="sm"
+        disabled={busy}
+        onClick={() => {
+          void remove();
+        }}
+        data-testid="hosted-show-delete"
+      >
+        {busy ? t('working') : t('deleteShow')}
+      </Button>
+      {error ? (
+        <span role="alert" className="text-caption text-[var(--color-live-text)]" data-testid="hosted-show-delete-error">
+          {error}
+        </span>
+      ) : null}
+    </div>
+  );
+}
+
 export function HostedShowCard({
   space,
-  recordings,
+  recordings: initialRecordings,
   canRecord = true,
   hasPodcastFeed = true,
 }: HostedShowCardProps): ReactElement {
   const t = useTranslations('HostedShowCard');
   const restricted = isRestrictedAudience(space.audience ?? SPACE_AUDIENCE.PUBLIC);
+  const [recordings, setRecordings] = useState(initialRecordings);
   const badge = statusLabel(space, (key) => t(key));
   const stats = [
     `${space.sessionCount} ${space.sessionCount === 1 ? t('show') : t('shows')}`,
@@ -353,7 +441,13 @@ export function HostedShowCard({
       {recordings.length > 0 ? (
         <ul className="flex flex-col gap-2" data-testid="hosted-show-recordings">
           {recordings.map((r) => (
-            <RecordingRow key={r.id} recording={r} hasPodcastFeed={hasPodcastFeed} restricted={restricted} />
+            <RecordingRow
+              key={r.id}
+              recording={r}
+              hasPodcastFeed={hasPodcastFeed}
+              restricted={restricted}
+              onDeleted={() => setRecordings((prev) => prev.filter((x) => x.id !== r.id))}
+            />
           ))}
         </ul>
       ) : canRecord ? (
@@ -378,13 +472,16 @@ export function HostedShowCard({
         restricted={restricted}
       />
 
-      <div className="flex flex-wrap gap-2">
-        {space.isLive ? null : (
-          <StartShowButton spaceId={space.id} size="sm" />
-        )}
-        <Button href={`/show/${encodeURIComponent(space.id)}`} variant="secondary" size="sm" data-testid="hosted-show-open">
-          {space.isLive ? t('backToRoom') : t('showPage')}
-        </Button>
+      <div className="flex flex-wrap items-start justify-between gap-2">
+        <div className="flex flex-wrap gap-2">
+          {space.isLive ? null : (
+            <StartShowButton spaceId={space.id} size="sm" />
+          )}
+          <Button href={`/show/${encodeURIComponent(space.id)}`} variant="secondary" size="sm" data-testid="hosted-show-open">
+            {space.isLive ? t('backToRoom') : t('showPage')}
+          </Button>
+        </div>
+        <DeleteShowButton spaceId={space.id} />
       </div>
     </Card>
   );

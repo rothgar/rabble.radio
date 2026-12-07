@@ -1,6 +1,6 @@
 'use client';
 
-import type { ReactElement, ReactNode } from 'react';
+import type { ReactElement } from 'react';
 import { useTranslations } from 'next-intl';
 
 export interface RoomHeaderHost {
@@ -16,24 +16,29 @@ export interface RoomHeaderProps {
   listenerCount: number;
   /** True while the host is broadcasting; false in the pre-show green room. */
   onAir?: boolean;
-  /** Rendered at the end of the status row (e.g. the feedback button). */
-  trailing?: ReactNode;
 }
 
 export function RoomHeader({
   title,
   listenerCount,
   onAir = true,
-  trailing,
 }: RoomHeaderProps): ReactElement {
   const t = useTranslations('RoomHeader');
   return (
     <header
-      className="flex flex-col gap-4"
+      className="flex flex-col gap-3"
       data-testid="room-header"
       data-on-air={onAir ? 'true' : 'false'}
     >
-      <div className="flex items-center gap-3">
+      <h1
+        className="text-2xl font-medium leading-tight tracking-tight text-[var(--color-text)] sm:text-3xl md:text-[42px]"
+        style={{ fontFamily: 'var(--font-heading)' }}
+        data-testid="room-title"
+      >
+        {title}
+      </h1>
+
+      <div className="flex flex-wrap items-center gap-3">
         {onAir ? (
           <span
             data-testid="live-tag"
@@ -54,22 +59,12 @@ export function RoomHeader({
             {t('offAir')}
           </span>
         )}
-        {trailing ? <span className="ml-auto">{trailing}</span> : null}
-      </div>
-
-      <h1
-        className="text-2xl font-medium leading-tight tracking-tight text-[var(--color-text)] sm:text-3xl md:text-[42px]"
-        style={{ fontFamily: 'var(--font-heading)' }}
-        data-testid="room-title"
-      >
-        {title}
-      </h1>
-
-      <div
-        className="flex items-center gap-2 text-sm text-[var(--color-text-tertiary)]"
-        data-testid="room-listener-count"
-      >
-        {t('listenersCount', { count: listenerCount })}
+        <span
+          className="text-sm text-[var(--color-text-tertiary)]"
+          data-testid="room-listener-count"
+        >
+          {t('listenersCount', { count: listenerCount })}
+        </span>
       </div>
     </header>
   );

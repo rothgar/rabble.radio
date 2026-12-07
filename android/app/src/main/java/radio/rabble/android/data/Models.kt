@@ -187,6 +187,8 @@ data class Show(
     val tags: List<String> = emptyList(),
     val createdAt: String = "",
     val updatedAt: String = "",
+    /** When this show was last live, or null if it never has been (issue #695: the host page's "Past shows" sort key, same as the web's PublicSpace). */
+    val lastLiveAt: String? = null,
     val host: PublicHost,
     val shareableUrl: String = "",
     val replay: Replay? = null,
@@ -239,6 +241,7 @@ data class Show(
             tags = o.optJSONArray("tags")?.toStringList() ?: emptyList(),
             createdAt = o.optString("createdAt", ""),
             updatedAt = o.optString("updatedAt", ""),
+            lastLiveAt = o.optNullableString("lastLiveAt"),
             host = PublicHost.fromJson(o.getJSONObject("host")),
             shareableUrl = o.optString("shareableUrl", ""),
             replay = o.optJSONObject("replay")?.let { Replay.fromJson(it) },
@@ -310,6 +313,75 @@ data class MyShows(val hosted: List<Show>, val joined: List<JoinedShow>) {
                 joined = if (joined == null) emptyList() else (0 until joined.length()).map { JoinedShow.fromJson(joined.getJSONObject(it)) },
             )
         }
+    }
+}
+
+/** A host's public profile, from GET /api/hosts/[did] (issue #695). */
+data class HostProfile(
+    val did: String,
+    val handle: String,
+    val displayName: String? = null,
+    val avatarUrl: String? = null,
+    val isSupporter: Boolean = false,
+    val planBadge: PlanBadge? = null,
+) {
+    companion object {
+        fun fromJson(o: JSONObject) = HostProfile(
+            did = o.getString("did"),
+            handle = o.getString("handle"),
+            displayName = o.optNullableString("displayName"),
+            avatarUrl = o.optNullableString("avatarUrl"),
+            isSupporter = o.optBoolean("isSupporter", false),
+            planBadge = o.optPlanBadge("planBadge"),
+        )
+    }
+}
+
+/** One of a host's published podcast episodes, from GET /api/hosts/[did]. */
+data class HostEpisode(
+    val id: String,
+    val startedAt: String,
+    val spaceId: String,
+    val spaceTitle: String,
+) {
+    companion object {
+        fun fromJson(o: JSONObject) = HostEpisode(
+            id = o.getString("id"),
+            startedAt = o.optString("startedAt", ""),
+            spaceId = o.getString("spaceId"),
+            spaceTitle = o.getString("spaceTitle"),
+        )
+
+        fun listFromJson(arr: JSONArray): List<HostEpisode> =
+            (0 until arr.length()).map { fromJson(arr.getJSONObject(it)) }
+    }
+}
+
+/**
+ * A host's own public page (issue #695, mirroring the web's
+ * `/hosts/<handle>`, #680): their profile, follow state, shows (bucketed
+ * on-device into live/upcoming/past the same way the web page does),
+ * published episodes and the stations they've hosted in.
+ */
+data class HostPage(
+    val host: HostProfile,
+    val isSelf: Boolean = false,
+    val following: Boolean = false,
+    val shows: List<Show> = emptyList(),
+    val episodes: List<HostEpisode> = emptyList(),
+    val stationTags: List<String> = emptyList(),
+    val feedUrl: String? = null,
+) {
+    companion object {
+        fun fromJson(o: JSONObject) = HostPage(
+            host = HostProfile.fromJson(o.getJSONObject("host")),
+            isSelf = o.optBoolean("isSelf", false),
+            following = o.optBoolean("following", false),
+            shows = o.optJSONArray("shows")?.let { Show.listFromJson(it) } ?: emptyList(),
+            episodes = o.optJSONArray("episodes")?.let { HostEpisode.listFromJson(it) } ?: emptyList(),
+            stationTags = o.optJSONArray("stationTags")?.toStringList() ?: emptyList(),
+            feedUrl = o.optNullableString("feedUrl"),
+        )
     }
 }
 

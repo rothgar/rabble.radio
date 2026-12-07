@@ -56,6 +56,11 @@ final class RabbleAPI {
         try await request(MyShows.self, path: "/api/me/shows")
     }
 
+    /// A host's own public page (issue #695): profile, shows, episodes and stations.
+    func hostPage(hostDid: String) async throws -> HostPage {
+        try await request(HostPage.self, path: "/api/hosts/\(hostDid)")
+    }
+
     /// Host only: delete a whole show, its recordings and S3 objects (issue #699).
     func deleteShow(id: String) async throws {
         _ = try await raw(path: "/api/spaces/\(id)", method: "DELETE", json: nil)

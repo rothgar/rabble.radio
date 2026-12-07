@@ -50,7 +50,7 @@ sealed interface StationState {
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-fun StationScreen(api: RabbleApi, session: SessionStore, tag: String, onOpenShow: (String) -> Unit, onBack: () -> Unit) {
+fun StationScreen(api: RabbleApi, session: SessionStore, tag: String, onOpenShow: (String) -> Unit, onOpenHost: (String) -> Unit, onBack: () -> Unit) {
     val context = LocalContext.current
     var state by remember { mutableStateOf<StationState>(StationState.Loading) }
     var reload by remember { mutableStateOf(0) }
@@ -88,7 +88,7 @@ fun StationScreen(api: RabbleApi, session: SessionStore, tag: String, onOpenShow
         when (val s = state) {
             StationState.Loading -> Loading()
             is StationState.Failed -> ErrorPanel(s.message) { reload++ }
-            is StationState.Ready -> ShowList(s.shows, api, session.hasSession(), me?.did, tag, padding, isRefreshing, { reload++ }, onOpenShow)
+            is StationState.Ready -> ShowList(s.shows, api, session.hasSession(), me?.did, tag, padding, isRefreshing, { reload++ }, onOpenShow, onOpenHost)
         }
     }
 }
@@ -105,6 +105,7 @@ private fun ShowList(
     isRefreshing: Boolean,
     onRefresh: () -> Unit,
     onOpen: (String) -> Unit,
+    onOpenHost: (String) -> Unit,
 ) {
     if (shows.isEmpty()) {
         Column(
@@ -145,7 +146,7 @@ private fun ShowList(
             horizontalArrangement = Arrangement.spacedBy(16.dp),
             modifier = Modifier.fillMaxSize().widthIn(max = ContentMaxWidth),
         ) {
-            items(shows, key = { it.id }) { show -> ShowCard(show, api, signedIn, viewerDid, onOpen) }
+            items(shows, key = { it.id }) { show -> ShowCard(show, api, signedIn, viewerDid, onOpen, onOpenHost) }
         }
     }
     }

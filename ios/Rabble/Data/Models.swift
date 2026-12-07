@@ -203,6 +203,8 @@ struct Show: Codable, Identifiable, Hashable {
     var tags: [String] = []
     var createdAt: String = ""
     var updatedAt: String = ""
+    /// When this show was last live, or nil if it never has been (issue #695: the host page's "Past shows" sort key, same as the web's PublicSpace).
+    var lastLiveAt: String?
     // Not `let`: host_changed (issue #317) replaces it in place when someone
     // claims a hostless placeholder show while we're already in the room.
     var host: PublicHost
@@ -241,7 +243,7 @@ struct Show: Codable, Identifiable, Hashable {
         case id, slug, title, description, isLive, status, scheduledAt, expiresAt
         case listenerCount, speakerCount, reactionCount, likeCount, sessionCount, totalListeners
         case hostsCount, audienceCount, shareCount
-        case tags, createdAt, updatedAt, host, shareableUrl, replay, reminded, hostFollowed, hostSubscribed
+        case tags, createdAt, updatedAt, lastLiveAt, host, shareableUrl, replay, reminded, hostFollowed, hostSubscribed
         case isNamedShow, showFollowed, followedInRoom, musicMood, musicOnStage
         case audience, inviteDids, hostPaidFeatures, recordings
     }
@@ -267,6 +269,7 @@ struct Show: Codable, Identifiable, Hashable {
         shareCount = c.opt(.shareCount, 0)
         tags = c.opt(.tags, [])
         createdAt = c.opt(.createdAt, "")
+        lastLiveAt = c.optional(.lastLiveAt)
         updatedAt = c.opt(.updatedAt, "")
         host = try c.decode(PublicHost.self, forKey: .host)
         shareableUrl = c.opt(.shareableUrl, "")
@@ -350,6 +353,79 @@ struct MyShows: Decodable {
         let c = try decoder.container(keyedBy: CodingKeys.self)
         hosted = c.opt(.hosted, [])
         joined = c.opt(.joined, [])
+    }
+}
+
+/// A host's public profile, from GET /api/hosts/[did] (issue #695).
+struct HostProfile: Decodable, Hashable {
+    let did: String
+    let handle: String
+    var displayName: String?
+    var avatarUrl: String?
+    var isSupporter: Bool = false
+    var planBadge: PlanBadge?
+
+    /// Display name when set, otherwise the handle with an @.
+    var label: String {
+        if let displayName, !displayName.trimmingCharacters(in: .whitespaces).isEmpty { return displayName }
+        return "@\(handle)"
+    }
+
+    enum CodingKeys: String, CodingKey { case did, handle, displayName, avatarUrl, isSupporter, planBadge }
+
+    init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        did = try c.decode(String.self, forKey: .did)
+        handle = c.opt(.handle, "")
+        displayName = c.optional(.displayName)
+        avatarUrl = c.optional(.avatarUrl)
+        isSupporter = c.opt(.isSupporter, false)
+        planBadge = c.optional(.planBadge)
+    }
+}
+
+/// One of a host's published podcast episodes, from GET /api/hosts/[did].
+struct HostEpisode: Decodable, Identifiable, Hashable {
+    let id: String
+    var startedAt: String = ""
+    let spaceId: String
+    var spaceTitle: String = ""
+
+    enum CodingKeys: String, CodingKey { case id, startedAt, spaceId, spaceTitle }
+
+    init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        id = try c.decode(String.self, forKey: .id)
+        startedAt = c.opt(.startedAt, "")
+        spaceId = try c.decode(String.self, forKey: .spaceId)
+        spaceTitle = c.opt(.spaceTitle, "")
+    }
+}
+
+/// A host's own public page (issue #695, mirroring the web's
+/// `/hosts/<handle>`, #680): their profile, follow state, shows (bucketed
+/// on-device into live/upcoming/past the same way the web page does),
+/// published episodes and the stations they've hosted in.
+struct HostPage: Decodable {
+    let host: HostProfile
+    var isSelf: Bool = false
+    var following: Bool = false
+    var shows: [Show] = []
+    var episodes: [HostEpisode] = []
+    var stationTags: [String] = []
+    var feedUrl: String?
+
+    enum CodingKeys: String, CodingKey { case host, isSelf, following, shows, episodes, stationTags, feedUrl }
+
+    init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        host = try c.decode(HostProfile.self, forKey: .host)
+        isSelf = c.opt(.isSelf, false)
+        following = c.opt(.following, false)
+        shows = c.opt(.shows, [])
+        episodes = c.opt(.episodes, [])
+        stationTags = c.opt(.stationTags, [])
+        feedUrl = c.optional(.feedUrl)
     }
 }
 

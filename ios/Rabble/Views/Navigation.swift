@@ -3,6 +3,7 @@ import SwiftUI
 enum Route: Hashable {
     case station(String)
     case show(id: String, autoJoin: Bool)
+    case host(did: String)
     case me
     case admin
     case about

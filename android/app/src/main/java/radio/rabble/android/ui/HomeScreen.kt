@@ -86,6 +86,7 @@ fun HomeScreen(
     sessionVersion: Int,
     onOpenShow: (String) -> Unit,
     onOpenStation: (String) -> Unit,
+    onOpenHost: (String) -> Unit,
     onCreateShow: () -> Unit,
     onLogin: () -> Unit,
     onOpenMe: () -> Unit,
@@ -179,6 +180,7 @@ fun HomeScreen(
                 onRefresh = { reload++ },
                 onOpenShow = onOpenShow,
                 onOpenStation = onOpenStation,
+                onOpenHost = onOpenHost,
                 onCreateShow = onCreateShow,
                 onLogin = onLogin,
                 searchQuery = searchQuery,
@@ -204,6 +206,7 @@ private fun HomeContent(
     onRefresh: () -> Unit,
     onOpenShow: (String) -> Unit,
     onOpenStation: (String) -> Unit,
+    onOpenHost: (String) -> Unit,
     onCreateShow: () -> Unit,
     onLogin: () -> Unit,
     searchQuery: String,
@@ -274,7 +277,7 @@ private fun HomeContent(
                     )
                 }
             } else {
-                items(searchResults ?: emptyList(), key = { "search-" + it.id }) { ShowCard(it, api, signedIn, viewerDid, onOpenShow) }
+                items(searchResults ?: emptyList(), key = { "search-" + it.id }) { ShowCard(it, api, signedIn, viewerDid, onOpenShow, onOpenHost) }
             }
         }
         item(span = { GridItemSpan(maxLineSpan) }) {
@@ -302,15 +305,15 @@ private fun HomeContent(
                     Text(stringResource(R.string.home_for_you_subtitle), color = RabbleColors.TextSecondary, style = MaterialTheme.typography.bodySmall)
                 }
             }
-            items(forYou, key = { "fy-" + it.id }) { ShowCard(it, api, signedIn, viewerDid, onOpenShow) }
+            items(forYou, key = { "fy-" + it.id }) { ShowCard(it, api, signedIn, viewerDid, onOpenShow, onOpenHost) }
         }
         if (onAir.isNotEmpty()) {
             item(span = { GridItemSpan(maxLineSpan) }) { SectionLabel(stringResource(R.string.home_section_on_air)) }
-            items(onAir, key = { "live-" + it.id }) { ShowCard(it, api, signedIn, viewerDid, onOpenShow) }
+            items(onAir, key = { "live-" + it.id }) { ShowCard(it, api, signedIn, viewerDid, onOpenShow, onOpenHost) }
         }
         if (offAir.isNotEmpty()) {
             item(span = { GridItemSpan(maxLineSpan) }) { SectionLabel(if (sections.anyLive) stringResource(R.string.home_section_popular_mixed) else stringResource(R.string.home_section_popular)) }
-            items(offAir, key = { it.id }) { ShowCard(it, api, signedIn, viewerDid, onOpenShow) }
+            items(offAir, key = { it.id }) { ShowCard(it, api, signedIn, viewerDid, onOpenShow, onOpenHost) }
         }
         if (stations.isNotEmpty()) {
             item(span = { GridItemSpan(maxLineSpan) }) {

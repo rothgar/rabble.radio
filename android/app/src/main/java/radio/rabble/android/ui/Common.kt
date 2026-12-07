@@ -421,7 +421,14 @@ fun HostRow(hosts: List<PublicHost>) {
 
 /** One show in a list: host avatar, title, on-air badge, counts and tags. */
 @Composable
-fun ShowCard(show: Show, api: RabbleApi, signedIn: Boolean, viewerDid: String?, onOpen: (String) -> Unit) {
+fun ShowCard(
+    show: Show,
+    api: RabbleApi,
+    signedIn: Boolean,
+    viewerDid: String?,
+    onOpen: (String) -> Unit,
+    onOpenHost: ((String) -> Unit)? = null,
+) {
     val (following, busy, toggle) = rememberHostFollowToggle(api, show.host.did, show.hostSubscribed)
     Card(Modifier.clickable(role = Role.Button) { onOpen(show.id) }) {
         Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
@@ -430,7 +437,20 @@ fun ShowCard(show: Show, api: RabbleApi, signedIn: Boolean, viewerDid: String?, 
                 Spacer(Modifier.width(12.dp))
                 Column(Modifier.weight(1f)) {
                     Text(show.title, style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold, maxLines = 1)
-                    Text("@${show.host.handle}", color = RabbleColors.TextTertiary, style = MaterialTheme.typography.labelSmall, maxLines = 1)
+                    // A host's own page (issue #695), not the show's: a
+                    // separate clickable from the card's own, so it wins the
+                    // tap instead of opening the show underneath it.
+                    Text(
+                        "@${show.host.handle}",
+                        color = RabbleColors.TextTertiary,
+                        style = MaterialTheme.typography.labelSmall,
+                        maxLines = 1,
+                        modifier = if (onOpenHost != null) {
+                            Modifier.clickable(role = Role.Button) { onOpenHost(show.host.did) }
+                        } else {
+                            Modifier
+                        },
+                    )
                 }
                 when {
                     show.isLive -> LiveBadge()

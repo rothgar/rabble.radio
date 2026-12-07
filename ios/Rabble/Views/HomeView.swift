@@ -60,6 +60,7 @@ struct HomeView: View {
                 switch route {
                 case .station(let tag): StationView(tag: tag)
                 case .show(let id, let autoJoin): ShowView(env: env, showId: id, autoJoin: autoJoin)
+                case .host(let did): HostView(hostDid: did)
                 case .me: MeView()
                 case .admin: AdminView()
                 case .about: AboutView()
@@ -190,7 +191,7 @@ struct HomeView: View {
         Button {
             nav.goToShow(id: show.id, title: show.title, hostingShow: env.hostingShow)
         } label: {
-            ShowCard(show: show, viewerDid: me?.did)
+            ShowCard(show: show, viewerDid: me?.did, onOpenHost: { nav.push(.host(did: $0)) })
         }
         .buttonStyle(.plain)
     }

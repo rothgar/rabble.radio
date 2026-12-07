@@ -36,7 +36,7 @@ struct StationView: View {
                                     Button {
                                         nav.goToShow(id: show.id, title: show.title, hostingShow: env.hostingShow)
                                     } label: {
-                                        ShowCard(show: show, viewerDid: me?.did)
+                                        ShowCard(show: show, viewerDid: me?.did, onOpenHost: { nav.push(.host(did: $0)) })
                                     }
                                     .buttonStyle(.plain)
                                 }

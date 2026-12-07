@@ -176,7 +176,7 @@ class ModelsTest {
         "isLive":true,"status":"live","scheduledAt":"2026-01-01T00:00:00Z","expiresAt":"2026-01-02T00:00:00Z",
         "listenerCount":12,"speakerCount":3,"reactionCount":7,"likeCount":42,"sessionCount":5,"totalListeners":100,
         "hostsCount":2,"audienceCount":15,"shareCount":9,
-        "tags":["music","chill"],"createdAt":"2025-12-01T00:00:00Z","updatedAt":"2025-12-02T00:00:00Z",
+        "tags":["music","chill"],"createdAt":"2025-12-01T00:00:00Z","updatedAt":"2025-12-02T00:00:00Z","lastLiveAt":"2025-12-03T00:00:00Z",
         "host":{"did":"did:plc:host","handle":"host.bsky.social"},
         "shareableUrl":"https://rabble.radio/s/show-1",
         "replay":{"recordingId":"rec-1","audioUrl":"/replays/rec-1.m4a"},
@@ -211,6 +211,7 @@ class ModelsTest {
         assertEquals(listOf("music", "chill"), show.tags)
         assertEquals("2025-12-01T00:00:00Z", show.createdAt)
         assertEquals("2025-12-02T00:00:00Z", show.updatedAt)
+        assertEquals("2025-12-03T00:00:00Z", show.lastLiveAt)
         assertEquals("did:plc:host", show.host.did)
         assertEquals("https://rabble.radio/s/show-1", show.shareableUrl)
         assertEquals("rec-1", show.replay?.recordingId)
@@ -228,6 +229,11 @@ class ModelsTest {
         assertEquals("did:plc:inv", show.inviteDids[0].did)
         assertEquals("inv.bsky.social", show.inviteDids[0].handle)
         assertTrue(show.hostPaidFeatures)
+    }
+
+    @Test
+    fun `Show defaults a missing lastLiveAt to null`() {
+        assertNull(Show.fromJson(showJsonWithout("lastLiveAt")).lastLiveAt)
     }
 
     @Test
@@ -486,6 +492,75 @@ class ModelsTest {
     fun `MyShows defaults missing joined to an empty list`() {
         val o = JSONObject(fullMyShowsJson).apply { remove("joined") }
         assertEquals(emptyList<JoinedShow>(), MyShows.fromJson(o).joined)
+    }
+
+    // HostPage (issue #695)
+
+    private val fullHostPageJson = """{
+        "host":{"did":"did:plc:alice","handle":"alice.bsky.social","displayName":"Alice","avatarUrl":"https://example.com/a.png","isSupporter":true,"planBadge":"dj"},
+        "isSelf":false,
+        "following":true,
+        "shows":[{"id":"show-1","title":"Friday Jam","host":{"did":"did:plc:alice","handle":"alice.bsky.social"}}],
+        "episodes":[{"id":"rec-1","startedAt":"2025-01-01T00:00:00.000Z","spaceId":"show-1","spaceTitle":"Friday Jam"}],
+        "stationTags":["Music"],
+        "feedUrl":"https://rabble.radio/podcast/alice.bsky.social/feed.xml"
+    }"""
+
+    @Test
+    fun `HostPage parses a full payload`() {
+        val page = HostPage.fromJson(JSONObject(fullHostPageJson))
+        assertEquals("did:plc:alice", page.host.did)
+        assertEquals("alice.bsky.social", page.host.handle)
+        assertEquals("Alice", page.host.displayName)
+        assertTrue(page.host.isSupporter)
+        assertEquals(PlanBadge.DJ, page.host.planBadge)
+        assertFalse(page.isSelf)
+        assertTrue(page.following)
+        assertEquals(1, page.shows.size)
+        assertEquals("show-1", page.shows[0].id)
+        assertEquals(1, page.episodes.size)
+        assertEquals("rec-1", page.episodes[0].id)
+        assertEquals("show-1", page.episodes[0].spaceId)
+        assertEquals("Friday Jam", page.episodes[0].spaceTitle)
+        assertEquals(listOf("Music"), page.stationTags)
+        assertEquals("https://rabble.radio/podcast/alice.bsky.social/feed.xml", page.feedUrl)
+    }
+
+    @Test
+    fun `HostPage defaults missing isSelf, following and feedUrl`() {
+        val o = JSONObject(fullHostPageJson).apply {
+            remove("isSelf")
+            remove("following")
+            put("feedUrl", JSONObject.NULL)
+        }
+        val page = HostPage.fromJson(o)
+        assertFalse(page.isSelf)
+        assertFalse(page.following)
+        assertNull(page.feedUrl)
+    }
+
+    @Test
+    fun `HostPage defaults missing shows, episodes and stationTags to empty lists`() {
+        val o = JSONObject(fullHostPageJson).apply {
+            remove("shows")
+            remove("episodes")
+            remove("stationTags")
+        }
+        val page = HostPage.fromJson(o)
+        assertEquals(emptyList<Show>(), page.shows)
+        assertEquals(emptyList<HostEpisode>(), page.episodes)
+        assertEquals(emptyList<String>(), page.stationTags)
+    }
+
+    @Test
+    fun `HostProfile defaults a missing isSupporter to false and planBadge to null`() {
+        val o = JSONObject(fullHostPageJson).getJSONObject("host").apply {
+            remove("isSupporter")
+            remove("planBadge")
+        }
+        val host = HostProfile.fromJson(o)
+        assertFalse(host.isSupporter)
+        assertNull(host.planBadge)
     }
 
     // Me

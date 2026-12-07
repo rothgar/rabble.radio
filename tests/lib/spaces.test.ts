@@ -87,6 +87,7 @@ import {
   getSpaces,
   getSpaceById,
   getSpaceBySlug,
+  getSpacesForHost,
   getSpacesForUser,
   generateSlugSuffix,
   isSpaceVisible,
@@ -330,6 +331,31 @@ describe('getSpacesForUser', () => {
     mockSpaceFindMany.mockResolvedValueOnce([]);
     await getSpacesForUser(null, new Date('2025-01-02T00:00:00Z'));
     const where = mockSpaceFindMany.mock.calls[0][0].where;
+    expect(where.AND).toContainEqual({ audience: 'public' });
+  });
+});
+
+describe('getSpacesForHost (issue #680)', () => {
+  it('shows the host every one of their own spaces, visibility aside', async () => {
+    mockSpaceFindMany.mockResolvedValueOnce([]);
+    await getSpacesForHost(HOST_DID, HOST_DID, new Date('2025-01-02T00:00:00Z'));
+    const where = mockSpaceFindMany.mock.calls[0][0].where;
+    expect(where).toEqual({ hostId: HOST_DID });
+  });
+
+  it('restricts another viewer to what visibleSpacesWhere allows (issue #331)', async () => {
+    mockSpaceFindMany.mockResolvedValueOnce([]);
+    await getSpacesForHost(HOST_DID, 'did:plc:someoneElse', new Date('2025-01-02T00:00:00Z'));
+    const where = mockSpaceFindMany.mock.calls[0][0].where;
+    expect(where.hostId).toBe(HOST_DID);
+    expect(where.AND).toContainEqual({ audience: 'public' });
+  });
+
+  it('restricts an anonymous viewer the same way', async () => {
+    mockSpaceFindMany.mockResolvedValueOnce([]);
+    await getSpacesForHost(HOST_DID, null, new Date('2025-01-02T00:00:00Z'));
+    const where = mockSpaceFindMany.mock.calls[0][0].where;
+    expect(where.hostId).toBe(HOST_DID);
     expect(where.AND).toContainEqual({ audience: 'public' });
   });
 });

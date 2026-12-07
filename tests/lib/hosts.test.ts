@@ -1,22 +1,41 @@
 // tests/lib/hosts.test.ts
 //
-// Exercises the getTopHosts ranking logic against a mocked Prisma client.
+// Exercises the getTopHosts ranking logic and the resolveHostByIdentifier
+// DID/handle resolution (issue #680) against a mocked Prisma client.
 
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 
-const { mockSpaceFindMany } = vi.hoisted(() => ({
-  mockSpaceFindMany: vi.fn(),
-}));
+const { mockSpaceFindMany, mockUserFindUnique, mockUserFindFirst, mockUserUpdate, mockResolveHandleToDid, mockResolveDidDocument, mockHandleFromDidDocument } =
+  vi.hoisted(() => ({
+    mockSpaceFindMany: vi.fn(),
+    mockUserFindUnique: vi.fn(),
+    mockUserFindFirst: vi.fn(),
+    mockUserUpdate: vi.fn(),
+    mockResolveHandleToDid: vi.fn(),
+    mockResolveDidDocument: vi.fn(),
+    mockHandleFromDidDocument: vi.fn(),
+  }));
 
 vi.mock('@/lib/db', () => ({
   prisma: {
     space: {
       findMany: mockSpaceFindMany,
     },
+    user: {
+      findUnique: mockUserFindUnique,
+      findFirst: mockUserFindFirst,
+      update: mockUserUpdate,
+    },
   },
 }));
 
-import { getTopHosts } from '@/lib/hosts';
+vi.mock('@/lib/atproto-runtime', () => ({
+  resolveHandleToDid: mockResolveHandleToDid,
+  resolveDidDocument: mockResolveDidDocument,
+  handleFromDidDocument: mockHandleFromDidDocument,
+}));
+
+import { getTopHosts, resolveHostByIdentifier } from '@/lib/hosts';
 
 const NOW = new Date('2025-01-02T00:00:00Z');
 
@@ -51,7 +70,8 @@ function space(overrides: Record<string, unknown>) {
 }
 
 beforeEach(() => {
-  vi.clearAllMocks();
+  vi.resetAllMocks();
+  mockUserUpdate.mockResolvedValue(undefined);
 });
 
 describe('getTopHosts', () => {
@@ -182,5 +202,110 @@ describe('getTopHosts', () => {
     const hosts = await getTopHosts(10, NOW);
     expect(hosts.find((h) => h.host.did === 'did:plc:hostA')).toBeUndefined();
     expect(hosts.find((h) => h.host.did === 'did:plc:hostB')).toBeDefined();
+  });
+});
+
+function user(overrides: Record<string, unknown> = {}) {
+  return {
+    did: 'did:plc:alice',
+    handle: 'alice.bsky.social',
+    displayName: 'Alice',
+    avatarUrl: null,
+    firstTipAt: null,
+    ...overrides,
+  };
+}
+
+describe('resolveHostByIdentifier', () => {
+  it('looks a DID up directly, refreshing the cached handle from the DID document', async () => {
+    mockUserFindUnique.mockResolvedValueOnce(user());
+    mockResolveDidDocument.mockResolvedValueOnce({ id: 'did:plc:alice' });
+    mockHandleFromDidDocument.mockReturnValueOnce('alice.new');
+
+    const resolved = await resolveHostByIdentifier('did:plc:alice');
+
+    expect(resolved?.user.handle).toBe('alice.new');
+    expect(resolved?.redirectHandle).toBeNull();
+    expect(mockUserUpdate).toHaveBeenCalledWith({
+      where: { did: 'did:plc:alice' },
+      data: { handle: 'alice.new' },
+    });
+    expect(mockResolveHandleToDid).not.toHaveBeenCalled();
+  });
+
+  it('404s (returns null) for a DID with no User row', async () => {
+    mockUserFindUnique.mockResolvedValueOnce(null);
+    mockResolveDidDocument.mockResolvedValueOnce({ id: 'did:plc:nobody' });
+    mockHandleFromDidDocument.mockReturnValueOnce('nobody.bsky.social');
+
+    expect(await resolveHostByIdentifier('did:plc:nobody')).toBeNull();
+  });
+
+  it('404s for the reserved system host DID', async () => {
+    expect(await resolveHostByIdentifier('did:rabble:system')).toBeNull();
+    expect(mockUserFindUnique).not.toHaveBeenCalled();
+  });
+
+  it('resolves a handle that still matches the DID document, no redirect', async () => {
+    mockResolveHandleToDid.mockResolvedValueOnce('did:plc:alice');
+    mockUserFindUnique.mockResolvedValueOnce(user());
+    mockResolveDidDocument.mockResolvedValueOnce({ id: 'did:plc:alice' });
+    mockHandleFromDidDocument.mockReturnValueOnce('alice.bsky.social');
+
+    const resolved = await resolveHostByIdentifier('alice.bsky.social');
+
+    expect(resolved?.user.did).toBe('did:plc:alice');
+    expect(resolved?.redirectHandle).toBeNull();
+    expect(mockUserUpdate).not.toHaveBeenCalled();
+  });
+
+  it('redirects to the current handle when the DID document disagrees with the cache', async () => {
+    mockResolveHandleToDid.mockResolvedValueOnce('did:plc:alice');
+    mockUserFindUnique.mockResolvedValueOnce(user({ handle: 'alice.old' }));
+    mockResolveDidDocument.mockResolvedValueOnce({ id: 'did:plc:alice' });
+    mockHandleFromDidDocument.mockReturnValueOnce('alice.new');
+
+    const resolved = await resolveHostByIdentifier('alice.old');
+
+    expect(resolved?.redirectHandle).toBe('alice.new');
+    expect(resolved?.user.handle).toBe('alice.new');
+    expect(mockUserUpdate).toHaveBeenCalledWith({
+      where: { did: 'did:plc:alice' },
+      data: { handle: 'alice.new' },
+    });
+  });
+
+  it('falls back to the cache and redirects when a released handle no longer resolves live', async () => {
+    mockResolveHandleToDid.mockRejectedValueOnce(new Error('404'));
+    mockUserFindFirst.mockResolvedValueOnce(user({ handle: 'alice.old' }));
+    mockResolveDidDocument.mockResolvedValueOnce({ id: 'did:plc:alice' });
+    mockHandleFromDidDocument.mockReturnValueOnce('alice.new');
+
+    const resolved = await resolveHostByIdentifier('alice.old');
+
+    expect(resolved?.redirectHandle).toBe('alice.new');
+    expect(mockUserFindFirst).toHaveBeenCalledWith({ where: { handle: 'alice.old' } });
+  });
+
+  it('is not found when a stale handle has no cached owner at all', async () => {
+    mockResolveHandleToDid.mockRejectedValueOnce(new Error('404'));
+    mockUserFindFirst.mockResolvedValueOnce(null);
+
+    expect(await resolveHostByIdentifier('nobody.bsky.social')).toBeNull();
+  });
+
+  it('does not redirect on an unconfirmable stale handle (DID document unreachable)', async () => {
+    mockResolveHandleToDid.mockRejectedValueOnce(new Error('404'));
+    mockUserFindFirst.mockResolvedValueOnce(user({ handle: 'alice.old' }));
+    mockResolveDidDocument.mockRejectedValueOnce(new Error('network down'));
+
+    expect(await resolveHostByIdentifier('alice.old')).toBeNull();
+  });
+
+  it('is not found when a live handle resolves to a DID nobody has signed into Rabble as', async () => {
+    mockResolveHandleToDid.mockResolvedValueOnce('did:plc:stranger');
+    mockUserFindUnique.mockResolvedValueOnce(null);
+
+    expect(await resolveHostByIdentifier('stranger.bsky.social')).toBeNull();
   });
 });

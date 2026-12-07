@@ -1,14 +1,20 @@
 // src/lib/hosts.ts
 //
-// Service functions for the "Top Hosts" page. Ranks space hosts by how
-// engaged their rooms are (live audience + speakers + reactions) and surfaces
-// any upcoming scheduled spaces so people can grab calendar reminders.
+// Service functions for the "Top Hosts" page and each host's own public
+// page (issue #680). Ranks space hosts by how engaged their rooms are (live
+// audience + speakers + reactions) and surfaces any upcoming scheduled
+// spaces so people can grab calendar reminders.
 
 import { prisma } from '@/lib/db';
 import { SPACE_STATUS, spaceInclude, withTags, type SpaceWithHost } from '@/lib/spaces';
 import { isSystemHost } from '@/lib/system-host';
 import { SPACE_AUDIENCE } from '@/lib/audience';
 import { planBadgesFor, type PlanBadge } from '@/lib/plans';
+import {
+  handleFromDidDocument,
+  resolveDidDocument,
+  resolveHandleToDid,
+} from '@/lib/atproto-runtime';
 
 export interface TopHost {
   /** Host profile (public fields only). */
@@ -106,4 +112,120 @@ export async function getTopHosts(
   );
   for (const h of ranked) h.host.planBadge = badges.get(h.host.did) ?? null;
   return ranked;
+}
+
+export interface ResolvedHostUser {
+  did: string;
+  handle: string;
+  displayName: string | null;
+  avatarUrl: string | null;
+  firstTipAt: Date | null;
+}
+
+export interface ResolvedHost {
+  user: ResolvedHostUser;
+  /**
+   * Set when `identifier` was a handle that isn't this DID's current one:
+   * the caller should permanently redirect to `/hosts/<redirectHandle>`.
+   */
+  redirectHandle: string | null;
+}
+
+type HostRow = {
+  did: string;
+  handle: string;
+  displayName: string | null;
+  avatarUrl: string | null;
+  firstTipAt: Date | null;
+};
+
+function toResolvedUser(row: HostRow, handle: string): ResolvedHostUser {
+  return {
+    did: row.did,
+    handle,
+    displayName: row.displayName,
+    avatarUrl: row.avatarUrl,
+    firstTipAt: row.firstTipAt,
+  };
+}
+
+/**
+ * The DID's current handle, read from its own DID document — never the
+ * cached `User.handle`, which can be stale or (once released) belong to
+ * someone else. Null on any resolution failure: an inability to check is
+ * never treated as confirmation (same rule `resolveDidMigrationTarget`
+ * follows in src/lib/atproto-runtime.ts).
+ */
+async function currentHandleFor(did: string): Promise<string | null> {
+  try {
+    const doc = await resolveDidDocument(did);
+    const handle = handleFromDidDocument(doc);
+    return handle === 'handle.invalid' ? null : handle;
+  } catch {
+    return null;
+  }
+}
+
+async function refreshCachedHandle(
+  did: string,
+  cachedHandle: string,
+  currentHandle: string | null
+): Promise<void> {
+  if (!currentHandle || currentHandle === cachedHandle) return;
+  await prisma.user.update({ where: { did }, data: { handle: currentHandle } }).catch(() => undefined);
+}
+
+/**
+ * Resolve a `/hosts/[handle]` URL segment to a host, keyed by DID (issue
+ * #680). `identifier` may be the DID itself (always authoritative, no
+ * redirect) or a handle: resolved to a DID through atproto identity
+ * resolution and then checked back against that DID's own document, never
+ * trusted from the cached `User.handle` alone — the cache can be stale, or
+ * (once a released handle is reclaimed) point at the wrong person.
+ *
+ * Returns null when there is no `User` row for the resolved DID (nobody has
+ * signed into Rabble as them) or for the reserved system host, which has no
+ * page of its own.
+ */
+export async function resolveHostByIdentifier(identifier: string): Promise<ResolvedHost | null> {
+  const trimmed = identifier.trim();
+  if (!trimmed) return null;
+
+  if (trimmed.startsWith('did:')) {
+    if (isSystemHost(trimmed)) return null;
+    const user = await prisma.user.findUnique({ where: { did: trimmed } });
+    if (!user) return null;
+    const currentHandle = await currentHandleFor(trimmed);
+    await refreshCachedHandle(trimmed, user.handle, currentHandle);
+    return { user: toResolvedUser(user, currentHandle ?? user.handle), redirectHandle: null };
+  }
+
+  let liveDid: string | null = null;
+  try {
+    liveDid = await resolveHandleToDid(trimmed);
+  } catch {
+    liveDid = null;
+  }
+
+  if (liveDid) {
+    if (isSystemHost(liveDid)) return null;
+    const user = await prisma.user.findUnique({ where: { did: liveDid } });
+    if (!user) return null;
+    const currentHandle = (await currentHandleFor(liveDid)) ?? trimmed;
+    await refreshCachedHandle(liveDid, user.handle, currentHandle);
+    const redirectHandle = currentHandle.toLowerCase() === trimmed.toLowerCase() ? null : currentHandle;
+    return { user: toResolvedUser(user, currentHandle), redirectHandle };
+  }
+
+  // The handle doesn't currently resolve to anyone — maybe it's one this
+  // host used to have. Fall back to the cache to find who, then confirm
+  // through their own DID document before trusting it; never redirect on
+  // the cache's say alone.
+  const cached = await prisma.user.findFirst({ where: { handle: trimmed } });
+  if (!cached || isSystemHost(cached.did)) return null;
+  const currentHandle = await currentHandleFor(cached.did);
+  if (!currentHandle) return null;
+  await refreshCachedHandle(cached.did, cached.handle, currentHandle);
+  const redirectHandle = currentHandle.toLowerCase() === trimmed.toLowerCase() ? null : currentHandle;
+  return { user: toResolvedUser(cached, currentHandle), redirectHandle };
 }

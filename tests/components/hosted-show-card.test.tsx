@@ -204,6 +204,72 @@ describe('<HostedShowCard />', () => {
     expect(screen.queryByTestId('recording-publish-locked-note')).toBeNull();
   });
 
+  it('locks the publish toggle for a restricted show, with no upgrade tag (issue #685)', () => {
+    render(<HostedShowCard space={space({ audience: 'invited' })} recordings={[available]} />);
+    const toggle = screen.getByTestId('recording-publish-toggle');
+    expect(toggle).toBeDisabled();
+    expect(screen.getByTestId('recording-publish-locked-note')).toHaveTextContent(
+      "This show restricts who can join, so its recordings can't be published to a podcast feed."
+    );
+    expect(screen.queryByTestId('paid-tag')).toBeNull();
+  });
+
+  it('still lets a host unpublish a restricted show\'s already-published episode (issue #685)', () => {
+    render(
+      <HostedShowCard space={space({ audience: 'invited' })} recordings={[{ ...available, published: true }]} />
+    );
+    const toggle = screen.getByTestId('recording-publish-toggle');
+    expect(toggle).not.toBeDisabled();
+    expect(toggle).toHaveTextContent('Unpublish');
+    expect(screen.queryByTestId('recording-publish-locked-note')).toBeNull();
+  });
+
+  it('says a restricted show\'s published episode is in no feed instead of claiming it is (issue #685)', () => {
+    render(
+      <HostedShowCard
+        space={space({ audience: 'followers' })}
+        recordings={[{ ...available, published: true, publishedAt: '2026-11-02T00:00:00.000Z' }]}
+      />
+    );
+    expect(screen.getByTestId('recording-rec1')).toHaveTextContent(
+      'Not in any feed — this show restricts who can join'
+    );
+    expect(screen.getByTestId('recording-rec1')).not.toHaveTextContent('Published to your podcast feed');
+  });
+
+  it('locks the per-show podcast feed toggle and hides its URL for a restricted show (issue #685)', () => {
+    render(
+      <HostedShowCard
+        space={space({
+          audience: 'following',
+          podcastFeedEnabled: true,
+          podcastFeedUrl: 'https://rabble.rodeo/podcast/me.bsky.social/show/sp1/feed.xml',
+        })}
+        recordings={[]}
+      />
+    );
+    expect(screen.getByTestId('hosted-show-podcast-feed')).toHaveTextContent(
+      'This show restricts who can join, so its feed has no episodes in it.'
+    );
+    expect(screen.queryByTestId('hosted-show-podcast-feed-url')).toBeNull();
+  });
+
+  it('still lets a host turn off an already-enabled feed for a restricted show (issue #685)', () => {
+    render(
+      <HostedShowCard
+        space={space({ audience: 'invited', podcastFeedEnabled: true, podcastFeedUrl: 'https://x/feed.xml' })}
+        recordings={[]}
+      />
+    );
+    expect(screen.getByTestId('hosted-show-podcast-feed-toggle')).not.toBeDisabled();
+    expect(screen.getByTestId('hosted-show-podcast-feed-toggle')).toHaveTextContent('Turn off');
+  });
+
+  it('blocks turning on the podcast feed for a restricted show with no feed yet (issue #685)', () => {
+    render(<HostedShowCard space={space({ audience: 'invited' })} recordings={[]} />);
+    expect(screen.getByTestId('hosted-show-podcast-feed-toggle')).toBeDisabled();
+  });
+
   it('surfaces an error and leaves the feed off when the toggle request fails', async () => {
     global.fetch = vi.fn().mockResolvedValue({
       ok: false,

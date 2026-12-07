@@ -13,6 +13,7 @@ import { PaidTag } from '@/components/PaidTag';
 import { StartShowButton } from '@/components/StartShowButton';
 import { formatLocalDateTime, formatSize } from '@/lib/format';
 import { PLAN_DISPLAY_NAMES } from '@/lib/plans';
+import { isRestrictedAudience, SPACE_AUDIENCE } from '@/lib/audience';
 import type { PublicSpace } from '@/types';
 
 export interface HostedRecording {
@@ -63,9 +64,14 @@ function statusLabel(space: PublicSpace, t: (key: string) => string): { label: s
 function RecordingRow({
   recording: initial,
   hasPodcastFeed,
+  restricted,
 }: {
   recording: HostedRecording;
   hasPodcastFeed: boolean;
+  /** The show restricts who can join (issue #331): its recordings can never
+   *  be published, and an episode published before it turned restricted is
+   *  no longer in any feed (issue #679). */
+  restricted: boolean;
 }): ReactElement {
   const t = useTranslations('HostedShowCard');
   const locale = useLocale();
@@ -103,7 +109,12 @@ function RecordingRow({
   const playable = recording.status === 'available';
   // Publishing (not unpublishing) needs Pro: a lapsed Pro host can still take
   // an already-published episode down, just not add a new one (issue #481).
-  const publishLocked = !hasPodcastFeed && !recording.published;
+  // A restricted show's recording can never be published either (issue
+  // #679): same locked shape, a different reason.
+  const publishLocked = !recording.published && (restricted || !hasPodcastFeed);
+  // Published before the show turned restricted: still "published", but the
+  // feed queries now filter to public shows, so it's in no feed (issue #679).
+  const noLongerInFeed = restricted && recording.published;
   const meta = [formatLocalDateTime(recording.startedAt, locale), formatSize(recording.sizeBytes)]
     .filter(Boolean)
     .join(' · ');
@@ -119,9 +130,11 @@ function RecordingRow({
         <span className="text-caption text-[var(--color-text-tertiary)]">
           {recording.status === 'available'
             ? recording.published
-              ? recording.publishedAt
-                ? t('publishedToFeedAt', { date: formatLocalDateTime(recording.publishedAt, locale) })
-                : t('publishedToFeed')
+              ? noLongerInFeed
+                ? t('restrictedNotInFeed')
+                : recording.publishedAt
+                  ? t('publishedToFeedAt', { date: formatLocalDateTime(recording.publishedAt, locale) })
+                  : t('publishedToFeed')
               : t('notPublished')
             : recording.status === 'starting'
               ? t('processing')
@@ -136,7 +149,7 @@ function RecordingRow({
         ) : null}
         {publishLocked ? (
           <p className="text-caption text-[var(--color-text-secondary)]" data-testid="recording-publish-locked-note">
-            {t('publishLockedMessage', { plan: PLAN_DISPLAY_NAMES.pro })}
+            {restricted ? t('restrictedPublishLockedMessage') : t('publishLockedMessage', { plan: PLAN_DISPLAY_NAMES.pro })}
           </p>
         ) : null}
       </div>
@@ -151,7 +164,7 @@ function RecordingRow({
             {t('download')}
           </Button>
         ) : null}
-        {publishLocked ? <PaidTag /> : null}
+        {publishLocked && !restricted ? <PaidTag /> : null}
         <Button
           type="button"
           variant={recording.published ? 'secondary' : 'primary'}
@@ -213,10 +226,15 @@ function ShareLine({
 }
 
 /** Toggle to turn a show's own podcast feed, scoped to just its episodes, on or off. */
-function PodcastFeedToggle({ spaceId, enabled: initialEnabled, feedUrl: initialFeedUrl }: {
+function PodcastFeedToggle({ spaceId, enabled: initialEnabled, feedUrl: initialFeedUrl, restricted }: {
   spaceId: string;
   enabled: boolean;
   feedUrl: string | null;
+  /** The show restricts who can join (issue #331): its own feed query now
+   *  filters to public shows, so turning it on gets nothing into any feed,
+   *  and an already-enabled feed from before the show turned restricted has
+   *  nothing to share (issue #679). */
+  restricted: boolean;
 }): ReactElement {
   const t = useTranslations('HostedShowCard');
   const [enabled, setEnabled] = useState(initialEnabled);
@@ -262,14 +280,14 @@ function PodcastFeedToggle({ spaceId, enabled: initialEnabled, feedUrl: initialF
         <div className="flex min-w-0 flex-col gap-0.5">
           <span className="text-label font-semibold text-[var(--color-text)]">{t('feedTitle')}</span>
           <span className="text-caption text-[var(--color-text-tertiary)]">
-            {enabled ? t('feedOn') : t('feedOff')}
+            {restricted ? t('feedRestrictedMessage') : enabled ? t('feedOn') : t('feedOff')}
           </span>
         </div>
         <Button
           type="button"
           variant={enabled ? 'secondary' : 'primary'}
           size="sm"
-          disabled={busy}
+          disabled={busy || (restricted && !enabled)}
           onClick={() => {
             void toggle();
           }}
@@ -284,7 +302,7 @@ function PodcastFeedToggle({ spaceId, enabled: initialEnabled, feedUrl: initialF
           {error}
         </span>
       ) : null}
-      {enabled && feedUrl ? (
+      {enabled && feedUrl && !restricted ? (
         <ShareLine
           url={feedUrl}
           testId="hosted-show-podcast-feed-share"
@@ -303,6 +321,7 @@ export function HostedShowCard({
   hasPodcastFeed = true,
 }: HostedShowCardProps): ReactElement {
   const t = useTranslations('HostedShowCard');
+  const restricted = isRestrictedAudience(space.audience ?? SPACE_AUDIENCE.PUBLIC);
   const badge = statusLabel(space, (key) => t(key));
   const stats = [
     `${space.sessionCount} ${space.sessionCount === 1 ? t('show') : t('shows')}`,
@@ -334,7 +353,7 @@ export function HostedShowCard({
       {recordings.length > 0 ? (
         <ul className="flex flex-col gap-2" data-testid="hosted-show-recordings">
           {recordings.map((r) => (
-            <RecordingRow key={r.id} recording={r} hasPodcastFeed={hasPodcastFeed} />
+            <RecordingRow key={r.id} recording={r} hasPodcastFeed={hasPodcastFeed} restricted={restricted} />
           ))}
         </ul>
       ) : canRecord ? (
@@ -356,6 +375,7 @@ export function HostedShowCard({
         spaceId={space.id}
         enabled={space.podcastFeedEnabled}
         feedUrl={space.podcastFeedUrl}
+        restricted={restricted}
       />
 
       <div className="flex flex-wrap gap-2">

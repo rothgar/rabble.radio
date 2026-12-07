@@ -187,4 +187,22 @@ describe('/me', () => {
     expect(joined).toHaveTextContent('@other.bsky.social');
     expect(screen.getByTestId('joined-show-role')).toHaveTextContent('Listened');
   });
+
+  it('excludes a restricted show\'s published recording from the podcast feed count (issue #685)', async () => {
+    m.getHostedSpaces.mockResolvedValueOnce([hostedSpace({ audience: 'invited' })]);
+    m.getRecordingsForHost.mockResolvedValueOnce([
+      {
+        id: 'rec1',
+        spaceId: 'sp1',
+        status: 'available',
+        sizeBytes: 2048,
+        published: true,
+        contentType: 'video/mp4',
+      },
+    ]);
+    const { default: MePage } = await import('@/app/me/page');
+    render(await MePage());
+
+    expect(screen.getByTestId('me-podcast-feed')).toHaveTextContent('Nothing published yet.');
+  });
 });

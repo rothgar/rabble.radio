@@ -12,6 +12,7 @@ import { defaultPublicOrigin, getHostedSpaces, toPublicSpace } from '@/lib/space
 import { getJoinedShows } from '@/lib/metrics';
 import { getRecordingsForHost, toPublicRecording } from '@/lib/recording';
 import { getOrCreateFollowingFeedToken } from '@/lib/feed-token';
+import { isRestrictedAudience, SPACE_AUDIENCE } from '@/lib/audience';
 import { showLimitsFor } from '@/lib/show-limits';
 import { PLAN_DISPLAY_NAMES, planBadgesFor, type PlanBadge } from '@/lib/plans';
 import { SiteHeader } from '@/components/SiteHeaderServer';
@@ -80,7 +81,14 @@ export default async function MePage(): Promise<ReactElement> {
   const name = profile?.displayName?.trim() || `@${handle}`;
   const feedUrl = `${origin}/podcast/${encodeURIComponent(handle)}/feed.xml`;
   const followingFeedUrl = `${origin}/podcast/following/${encodeURIComponent(followingFeedToken)}/feed.xml`;
-  const publishedCount = recordingRows.filter((r) => r.published).length;
+  // getPublishedEpisodesForHost (the feed this count describes) filters to
+  // `audience: "public"` shows (issue #679): a restricted show's published
+  // recording counts here as "published" but is in no feed, so it's excluded
+  // the same way (issue #685).
+  const restrictedSpaceIds = new Set(
+    hosted.filter((s) => isRestrictedAudience(s.audience ?? SPACE_AUDIENCE.PUBLIC)).map((s) => s.id)
+  );
+  const publishedCount = recordingRows.filter((r) => r.published && !restrictedSpaceIds.has(r.spaceId)).length;
 
   return (
     <>

@@ -4,7 +4,7 @@
 // (rather than infers) a did:plc identity migrated to a new DID.
 
 import { describe, it, expect, vi } from 'vitest';
-import { didAuditLogUrl, resolveDidMigrationTarget } from '@/lib/atproto-runtime';
+import { didAuditLogUrl, resolveDidMigrationTarget, identityResolver } from '@/lib/atproto-runtime';
 
 function jsonResponse(body: unknown, status = 200): Response {
   return new Response(JSON.stringify(body), {
@@ -80,5 +80,41 @@ describe('resolveDidMigrationTarget', () => {
     const result = await resolveDidMigrationTarget('did:web:example.com', { fetchImpl });
     expect(result).toBeNull();
     expect(fetchImpl).not.toHaveBeenCalled();
+  });
+});
+
+describe('identityResolver.resolve (issue #714)', () => {
+  it('does not trust a DID-provided alsoKnownAs that does not forward-resolve to that DID', async () => {
+    const DID = 'did:plc:attacker123';
+    // DID document claims a handle the caller does not own; it does not
+    // resolve back to this DID.
+    const fetchImpl = vi
+      .fn()
+      .mockResolvedValueOnce(jsonResponse({ id: DID, alsoKnownAs: ['at://victim.bsky.social'] }))
+      .mockResolvedValueOnce(jsonResponse({ did: 'did:plc:victim-actual' }));
+    const result = await identityResolver.resolve(DID, { fetchImpl });
+    // A DID-provided alsoKnownAs must be forward-verified before it is trusted.
+    expect(result.handle).not.toBe('victim.bsky.social');
+    expect(result.handle).toBe('handle.invalid');
+  });
+
+  it('trusts a DID-provided alsoKnownAs that forward-resolves back to the same DID', async () => {
+    const DID = 'did:plc:alice';
+    const fetchImpl = vi
+      .fn()
+      .mockResolvedValueOnce(jsonResponse({ id: DID, alsoKnownAs: ['at://alice.bsky.social'] }))
+      .mockResolvedValueOnce(jsonResponse({ did: DID }));
+    const result = await identityResolver.resolve(DID, { fetchImpl });
+    expect(result.handle).toBe('alice.bsky.social');
+  });
+
+  it('falls back to no handle claim when the forward lookup itself fails', async () => {
+    const DID = 'did:plc:alice';
+    const fetchImpl = vi
+      .fn()
+      .mockResolvedValueOnce(jsonResponse({ id: DID, alsoKnownAs: ['at://alice.bsky.social'] }))
+      .mockResolvedValueOnce(new Response('', { status: 503 }));
+    const result = await identityResolver.resolve(DID, { fetchImpl });
+    expect(result.handle).toBe('handle.invalid');
   });
 });

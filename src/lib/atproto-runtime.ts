@@ -153,14 +153,23 @@ export async function resolveDidMigrationTarget(
 export const identityResolver = {
   async resolve(
     identifier: string,
-    options?: { signal?: AbortSignal; noCache?: boolean }
+    options?: { signal?: AbortSignal; noCache?: boolean; fetchImpl?: typeof fetch }
   ): Promise<ResolvedIdentity> {
     const isDid = identifier.startsWith('did:');
     const did = isDid ? identifier : await resolveHandleToDid(identifier, options);
     const didDoc = await resolveDidDocument(did, options);
-    const handle = handleFromDidDocument(didDoc);
+    let handle = handleFromDidDocument(didDoc);
     if (!isDid && handle.toLowerCase() !== identifier.toLowerCase()) {
       throw new Error(`Handle ${identifier} does not match its DID document`);
+    }
+    // A DID document's `alsoKnownAs` is self-asserted: forward-verify it
+    // resolves back to this same DID before trusting it (issue #714). A
+    // claim that doesn't round-trip, or can't be checked, is dropped rather
+    // than trusted — the DID document itself (service endpoints etc.) is
+    // still returned.
+    if (isDid && handle !== HANDLE_INVALID) {
+      const forwardDid = await resolveHandleToDid(handle, options).catch(() => null);
+      if (forwardDid !== did) handle = HANDLE_INVALID;
     }
     return { did, didDoc, handle };
   },

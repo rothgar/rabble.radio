@@ -372,6 +372,25 @@ describe('syncSubscription', () => {
     expect(fakeRow).toEqual({ status: 'canceled', lastEventAt: T1 });
   });
 
+  it('resolves two same-second events racing to create the first row by a Stripe read, not by dropping the loser (issue #690)', async () => {
+    const { syncSubscription } = await import('@/lib/subscriptions');
+    // Both deliveries read "no row" before either creates: simulated here by
+    // having this delivery's own `create` observe, at the moment it runs,
+    // that the other same-second delivery (a Pro) already won the race and
+    // created the row first — a genuine same-second tie, not staleness.
+    mockCreateSubscription.mockImplementationOnce(() => {
+      fakeRow = { plan: 'pro', status: 'active', currentPeriodEnd: null, cancelAtPeriodEnd: false, lastEventAt: T1 };
+      return Promise.reject(Object.assign(new Error('Unique constraint failed'), { code: 'P2002' }));
+    });
+    mockSubscriptionsRetrieve.mockResolvedValue(stripeSubscription({ status: 'active' })); // Stripe's state: Plus
+    await syncSubscription(stripeSubscription({ status: 'active' }), T1, ENV); // the newest delivery, Plus
+    expect(mockCreateSubscription).toHaveBeenCalledTimes(1); // never retried as a blind `create`
+    expect(mockSubscriptionsRetrieve).toHaveBeenCalledTimes(1);
+    expect(fakeRow).toEqual(
+      expect.objectContaining({ plan: 'plus', status: 'active', lastEventAt: T1 })
+    );
+  });
+
   it('is idempotent: redelivering the same event (same timestamp) writes the same state again', async () => {
     const { syncSubscription } = await import('@/lib/subscriptions');
     await syncSubscription(stripeSubscription(), T1, ENV);

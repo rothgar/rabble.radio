@@ -15,13 +15,15 @@
 // non-terminal payload applies only over a row from strictly before the
 // event's own second — a same-second row already holding that same content
 // is a no-op, and a genuine same-second conflict with another event is
-// resolved by a live Stripe read instead of either payload (issue #573). A
-// completed subscription Checkout only saves the Stripe customer id here —
-// Stripe fires a paired `customer.subscription.created` with the actual
-// row. A renewal's
-// `invoice.payment_failed` is logged only: Stripe also fires
-// `customer.subscription.updated` for that same status change to
-// "past_due", which is what syncs it.
+// resolved by a live Stripe read instead of either payload (issue #573).
+// That same resolution also covers two same-second deliveries racing to
+// create the very first row: the loser's `create` fails on the unique
+// constraint, and is resolved the same way rather than dropped (issue
+// #690). A completed subscription Checkout only saves the Stripe customer
+// id here — Stripe fires a paired `customer.subscription.created` with the
+// actual row. A renewal's `invoice.payment_failed` is logged only: Stripe
+// also fires `customer.subscription.updated` for that same status change
+// to "past_due", which is what syncs it.
 
 import { NextResponse, type NextRequest } from 'next/server';
 import { constructWebhookEvent, PaymentsConfigError } from '@/lib/payments';

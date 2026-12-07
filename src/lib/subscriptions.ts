@@ -97,9 +97,15 @@ function sameInstant(a: Date | null, b: Date | null): boolean {
 /** `create`, or — on losing a unique-constraint race to a row that already
  * exists — one retry of the same guarded `updateMany`, logging only if that
  * retry misses too (a row this delivery must not touch: stale or
- * terminal). Shared by every dead end `syncSubscription`'s guard can reach,
- * so each only has to decide whether it's reached one, never how to leave
- * it (issue #573, issue #534). */
+ * terminal). Shared by every dead end `syncSubscription`'s guard can reach
+ * where the row that beat it is already known to be one this delivery must
+ * not touch — a terminal row, or (pass 1, a terminal payload) any row the
+ * live guard itself still matches — so each only has to decide whether it's
+ * reached one, never how to leave it (issue #573, issue #534). A pass-0 miss
+ * that turns out to have no row at all investigates a lost create race
+ * itself instead of calling this, since that race's winner can be a
+ * same-second row no retry of this same guard could ever match (issue
+ * #690). */
 async function createOrRetryGuardedUpdate(
   guardedWhere: object,
   data: SubscriptionRowData,
@@ -318,8 +324,16 @@ function didFromSubscription(subscription: Stripe.Subscription): string | null {
  * reach `create` — a same-second tie resolves by a Stripe read and pass 1's
  * own guarded write, and a merely stale row breaks with no write at all. A
  * `create` that loses a unique-constraint race means a row exists after
- * all, and a retry of the same guarded update decides between "no row" (it
- * was just created) and the row having gone terminal in the meantime.
+ * all: for pass 1 and a terminal payload, the live guard a retried
+ * `updateMany` re-checks already covers whatever row could have beaten it,
+ * so that retry alone decides between "no row" (it was just created) and
+ * the row having gone terminal in the meantime. A pass-0 miss on a
+ * non-terminal payload is different — its own guard is built to *never*
+ * match the same-second row a same-second race is won by — so losing that
+ * race instead goes around and investigates the row that won it exactly
+ * like any other miss: a redelivery is a no-op, a later-second row is
+ * dropped as stale, and a genuine same-second tie still resolves by a
+ * Stripe read and pass 1's own guarded write (issue #690).
  */
 export async function syncSubscription(
   subscription: Stripe.Subscription,
@@ -405,13 +419,39 @@ export async function syncSubscription(
     // it — tells those apart without ever deciding the write itself
     // (issue #573: a read taken first is exactly what let a stale delivery
     // win by landing its write after a newer one's).
-    const existing = await prisma.subscription.findFirst({
+    let existing = await prisma.subscription.findFirst({
       where: { provider: 'stripe', externalId: sub.id },
       select: { plan: true, status: true, currentPeriodEnd: true, cancelAtPeriodEnd: true, lastEventAt: true },
     });
-    if (!existing || TERMINAL_SUBSCRIPTION_STATUSES.has(existing.status)) {
+    if (existing && TERMINAL_SUBSCRIPTION_STATUSES.has(existing.status)) {
       await createOrRetryGuardedUpdate(guardedWhere, data, 'stripe', sub.id, eventCreatedAt);
       break;
+    }
+    if (!existing) {
+      // As far as this read saw, no row exists yet — create it. Losing
+      // that race (a unique-constraint conflict) means a *different*
+      // same-second delivery's create landed between our read and our own:
+      // a retry of this pass-0 guarded update could never match that row
+      // (it's built to exclude every same-second row, by design), so
+      // instead this goes around and investigates the row that won the
+      // race exactly like any other miss, below (issue #690).
+      try {
+        await prisma.subscription.create({ data: { ...data, provider: 'stripe', externalId: sub.id } });
+        break;
+      } catch (err) {
+        if (!isUniqueConstraintError(err)) throw err;
+      }
+      existing = await prisma.subscription.findFirst({
+        where: { provider: 'stripe', externalId: sub.id },
+        select: { plan: true, status: true, currentPeriodEnd: true, cancelAtPeriodEnd: true, lastEventAt: true },
+      });
+      if (!existing) {
+        throw new Error(`subscriptions.webhook: lost a create race for ${sub.id} but no row exists afterward`);
+      }
+      if (TERMINAL_SUBSCRIPTION_STATUSES.has(existing.status)) {
+        await createOrRetryGuardedUpdate(guardedWhere, data, 'stripe', sub.id, eventCreatedAt);
+        break;
+      }
     }
     // `existing.lastEventAt` can't be null here: pass 0's own `lastEventAt:
     // null` branch would have matched that row directly. So this miss means

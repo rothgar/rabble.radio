@@ -150,17 +150,24 @@ function toResolvedUser(row: HostRow, handle: string): ResolvedHostUser {
 }
 
 /**
- * The DID's current handle, read from its own DID document — never the
- * cached `User.handle`, which can be stale or (once released) belong to
- * someone else. Null on any resolution failure: an inability to check is
- * never treated as confirmation (same rule `resolveDidMigrationTarget`
- * follows in src/lib/atproto-runtime.ts).
+ * The DID's current handle, read from its own DID document and confirmed
+ * bidirectionally — never the cached `User.handle`, which can be stale or
+ * (once released) belong to someone else, and never the document's
+ * `alsoKnownAs` alone, which is only the DID controller's own claim: any
+ * account can set it to someone else's handle. A claim counts only once it
+ * also resolves forward to this same DID (the same check
+ * `identityResolver.resolve` makes at sign-in, in
+ * src/lib/atproto-runtime.ts). Null on any resolution failure or mismatch:
+ * an inability to check is never treated as confirmation (same rule
+ * `resolveDidMigrationTarget` follows in src/lib/atproto-runtime.ts).
  */
 async function currentHandleFor(did: string): Promise<string | null> {
   try {
     const doc = await resolveDidDocument(did);
     const handle = handleFromDidDocument(doc);
-    return handle === 'handle.invalid' ? null : handle;
+    if (handle === 'handle.invalid') return null;
+    const forwardDid = await resolveHandleToDid(handle);
+    return forwardDid === did ? handle : null;
   } catch {
     return null;
   }

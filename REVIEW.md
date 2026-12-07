@@ -2479,3 +2479,29 @@ to edge.
   a ternary against a computed `String` needs the same explicit
   `String(localized:)` on its still-translated sibling, or it silently
   loses its `ja` copy exactly this way.
+
+## src/lib/hosts.ts (currentHandleFor must verify a DID document's claim forward, not just read it)
+
+- A DID document's `alsoKnownAs` is only the DID controller's own claim —
+  any Bluesky account can sign a PLC operation setting it to someone else's
+  `at://<handle>`. `identityResolver.resolve` (src/lib/atproto-runtime.ts)
+  already knows this and only trusts a handle once `resolveHandleToDid`
+  independently resolves it back to the same DID; issue #680's first pass
+  of `currentHandleFor` read `handleFromDidDocument` alone and skipped that
+  forward check, so `resolveHostByIdentifier`'s `/hosts/[handle]` page would
+  render and store an attacker-chosen DID's forged claim to a victim's
+  handle — including writing it into the victim's handle onto the
+  attacker's own `User.handle` row via `refreshCachedHandle`, which then
+  also poisoned the stale-handle cache fallback at the bottom of the
+  function for the real victim's own handle. Caught by a security audit
+  before merge. Fixed by making `currentHandleFor` call `resolveHandleToDid`
+  on the document's claimed handle and only returning it when that
+  independent resolution agrees it points back to the same DID; otherwise
+  it returns null the same as any other unconfirmable case ("an inability
+  to check is never treated as confirmation" — the rule already on this
+  function's own doc comment, and the one `resolveDidMigrationTarget`
+  follows a few sections above). Any future code that reads a claim out of
+  a DID document (or any other identity-adjacent cache) and treats it as
+  more than a hint needs this same forward-resolution check before it
+  reaches a redirect, a render, or a write — not just a doc comment saying
+  the cache alone isn't trusted.

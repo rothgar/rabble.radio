@@ -217,10 +217,11 @@ function user(overrides: Record<string, unknown> = {}) {
 }
 
 describe('resolveHostByIdentifier', () => {
-  it('looks a DID up directly, refreshing the cached handle from the DID document', async () => {
+  it('looks a DID up directly, refreshing the cached handle once the claim resolves back to the same DID', async () => {
     mockUserFindUnique.mockResolvedValueOnce(user());
     mockResolveDidDocument.mockResolvedValueOnce({ id: 'did:plc:alice' });
     mockHandleFromDidDocument.mockReturnValueOnce('alice.new');
+    mockResolveHandleToDid.mockResolvedValueOnce('did:plc:alice'); // forward check confirms the claim
 
     const resolved = await resolveHostByIdentifier('did:plc:alice');
 
@@ -230,7 +231,7 @@ describe('resolveHostByIdentifier', () => {
       where: { did: 'did:plc:alice' },
       data: { handle: 'alice.new' },
     });
-    expect(mockResolveHandleToDid).not.toHaveBeenCalled();
+    expect(mockResolveHandleToDid).toHaveBeenCalledWith('alice.new');
   });
 
   it('404s (returns null) for a DID with no User row', async () => {
@@ -247,7 +248,9 @@ describe('resolveHostByIdentifier', () => {
   });
 
   it('resolves a handle that still matches the DID document, no redirect', async () => {
-    mockResolveHandleToDid.mockResolvedValueOnce('did:plc:alice');
+    mockResolveHandleToDid.mockImplementation(async (handle: string) =>
+      handle === 'alice.bsky.social' ? 'did:plc:alice' : null
+    );
     mockUserFindUnique.mockResolvedValueOnce(user());
     mockResolveDidDocument.mockResolvedValueOnce({ id: 'did:plc:alice' });
     mockHandleFromDidDocument.mockReturnValueOnce('alice.bsky.social');
@@ -259,8 +262,11 @@ describe('resolveHostByIdentifier', () => {
     expect(mockUserUpdate).not.toHaveBeenCalled();
   });
 
-  it('redirects to the current handle when the DID document disagrees with the cache', async () => {
-    mockResolveHandleToDid.mockResolvedValueOnce('did:plc:alice');
+  it('redirects to the current handle when the DID document disagrees with the cache, once the new handle confirms forward', async () => {
+    mockResolveHandleToDid.mockImplementation(async (handle: string) => {
+      if (handle === 'alice.old' || handle === 'alice.new') return 'did:plc:alice';
+      return null;
+    });
     mockUserFindUnique.mockResolvedValueOnce(user({ handle: 'alice.old' }));
     mockResolveDidDocument.mockResolvedValueOnce({ id: 'did:plc:alice' });
     mockHandleFromDidDocument.mockReturnValueOnce('alice.new');
@@ -275,8 +281,12 @@ describe('resolveHostByIdentifier', () => {
     });
   });
 
-  it('falls back to the cache and redirects when a released handle no longer resolves live', async () => {
-    mockResolveHandleToDid.mockRejectedValueOnce(new Error('404'));
+  it('falls back to the cache and redirects when a released handle no longer resolves live, once the new handle confirms forward', async () => {
+    mockResolveHandleToDid.mockImplementation(async (handle: string) => {
+      if (handle === 'alice.old') throw new Error('404');
+      if (handle === 'alice.new') return 'did:plc:alice';
+      return null;
+    });
     mockUserFindFirst.mockResolvedValueOnce(user({ handle: 'alice.old' }));
     mockResolveDidDocument.mockResolvedValueOnce({ id: 'did:plc:alice' });
     mockHandleFromDidDocument.mockReturnValueOnce('alice.new');
@@ -285,6 +295,65 @@ describe('resolveHostByIdentifier', () => {
 
     expect(resolved?.redirectHandle).toBe('alice.new');
     expect(mockUserFindFirst).toHaveBeenCalledWith({ where: { handle: 'alice.old' } });
+  });
+
+  // A security audit on issue #680 found that a DID document's alsoKnownAs
+  // claim was trusted on its own, with no check that the claimed handle
+  // actually resolves back to that DID — so any account could sign a PLC
+  // operation claiming someone else's handle and have it rendered, stored
+  // and served as that victim's. These three reproduce the audit's three
+  // bullet points against the fix (src/lib/hosts.ts's currentHandleFor).
+  describe('a forged alsoKnownAs claim never passes as the current handle (security audit, issue #680)', () => {
+    it('does not render or store a victim handle an attacker DID document merely claims', async () => {
+      mockUserFindUnique.mockResolvedValueOnce(user({ did: 'did:plc:attacker', handle: 'attacker.bsky.social' }));
+      mockResolveDidDocument.mockResolvedValueOnce({ id: 'did:plc:attacker' });
+      mockHandleFromDidDocument.mockReturnValueOnce('victim.bsky.social'); // forged alsoKnownAs
+      // The forward check: the victim's handle really belongs to the victim's own DID.
+      mockResolveHandleToDid.mockResolvedValueOnce('did:plc:victim');
+
+      const resolved = await resolveHostByIdentifier('did:plc:attacker');
+
+      expect(resolved?.user.handle).toBe('attacker.bsky.social');
+      expect(resolved?.user.handle).not.toBe('victim.bsky.social');
+      expect(mockUserUpdate).not.toHaveBeenCalled();
+    });
+
+    it('does not pick up a forged claim, or write it to the cache, when visited by the attacker\'s own real handle', async () => {
+      mockResolveHandleToDid.mockImplementation(async (handle: string) => {
+        if (handle === 'attacker.bsky.social') return 'did:plc:attacker'; // genuine forward resolution
+        if (handle === 'victim.bsky.social') return 'did:plc:victim'; // the claim doesn't point back here
+        return null;
+      });
+      mockUserFindUnique.mockResolvedValueOnce(user({ did: 'did:plc:attacker', handle: 'attacker.bsky.social' }));
+      mockResolveDidDocument.mockResolvedValueOnce({ id: 'did:plc:attacker' });
+      mockHandleFromDidDocument.mockReturnValueOnce('victim.bsky.social'); // forged alsoKnownAs
+
+      const resolved = await resolveHostByIdentifier('attacker.bsky.social');
+
+      expect(resolved?.user.handle).toBe('attacker.bsky.social');
+      expect(resolved?.redirectHandle).toBeNull();
+      expect(mockUserUpdate).not.toHaveBeenCalled();
+    });
+
+    it('does not serve an attacker\'s poisoned cache row for the victim\'s own handle when live resolution errors', async () => {
+      // The victim's handle fails to resolve live (a resolver error or rate
+      // limit — "couldn't check", not "released"), so the code falls back
+      // to the cache; a stale or corrupted row there points at the
+      // attacker's DID under the victim's handle.
+      mockResolveHandleToDid
+        .mockRejectedValueOnce(new Error('rate limited'))
+        // The fallback's own forward check: the victim's handle really
+        // resolves to the victim's DID, not the attacker's.
+        .mockResolvedValueOnce('did:plc:victim');
+      mockUserFindFirst.mockResolvedValueOnce(
+        user({ did: 'did:plc:attacker', handle: 'victim.bsky.social' })
+      );
+      mockResolveDidDocument.mockResolvedValueOnce({ id: 'did:plc:attacker' });
+      mockHandleFromDidDocument.mockReturnValueOnce('victim.bsky.social'); // forged alsoKnownAs
+
+      expect(await resolveHostByIdentifier('victim.bsky.social')).toBeNull();
+      expect(mockUserUpdate).not.toHaveBeenCalled();
+    });
   });
 
   it('is not found when a stale handle has no cached owner at all', async () => {

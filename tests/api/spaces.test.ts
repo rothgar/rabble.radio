@@ -42,6 +42,7 @@ const {
   mockCanUsePaidFeatures,
   mockUpdateSpace,
   mockLimitsFor,
+  mockIsBlocked,
 } = vi.hoisted(() => ({
   mockCreateSpace: vi.fn(),
   mockGetSpaces: vi.fn(),
@@ -87,6 +88,7 @@ const {
   mockUpdateSpace: vi.fn(),
   // Recording allowed by default: hostCanRecord (issue #481) has its own tests further down.
   mockLimitsFor: vi.fn(async () => ({ canRecord: true })),
+  mockIsBlocked: vi.fn(async () => false),
 }));
 
 vi.mock('@/lib/paid-features', () => ({
@@ -201,6 +203,11 @@ vi.mock('@/lib/logger', () => ({
 vi.mock('@/lib/push', () => ({
   pushHostFollowersOnScheduled: mockPushHostFollowersOnScheduled,
 }));
+
+vi.mock('@/lib/stage', async () => {
+  const actual = await vi.importActual<typeof import('@/lib/stage')>('@/lib/stage');
+  return { ...actual, isBlocked: mockIsBlocked };
+});
 
 function makeSpaceRow(overrides: Record<string, unknown> = {}) {
   return {
@@ -1468,6 +1475,46 @@ describe('GET /api/spaces/[id]', () => {
         params: Promise.resolve({ id: 'sp1' }),
       });
       expect(mockListShowInvites).not.toHaveBeenCalled();
+    });
+  });
+
+  describe('a blocked listener (issue #687)', () => {
+    beforeEach(() => {
+      mockGetSpaceById.mockResolvedValue(makeSpaceRow({ audience: 'followers' }));
+      mockCanJoinRestrictedSpace.mockResolvedValue(true);
+    });
+
+    it('404s a viewer the host blocked even though they still clear the audience gate', async () => {
+      mockGetCurrentUser.mockResolvedValueOnce({ did: 'did:plc:blocked', handle: 'bob.bsky.social' });
+      mockIsBlocked.mockResolvedValueOnce(true);
+
+      const { GET } = await import('@/app/api/spaces/[id]/route');
+      const res = await GET(new NextRequest('http://localhost/api/spaces/sp1'), {
+        params: Promise.resolve({ id: 'sp1' }),
+      });
+      expect(res.status).toBe(404);
+      expect(mockCanJoinRestrictedSpace).not.toHaveBeenCalled();
+    });
+
+    it('still allows an unblocked viewer who clears the gate', async () => {
+      mockGetCurrentUser.mockResolvedValueOnce({ did: 'did:plc:carol', handle: 'carol.bsky.social' });
+
+      const { GET } = await import('@/app/api/spaces/[id]/route');
+      const res = await GET(new NextRequest('http://localhost/api/spaces/sp1'), {
+        params: Promise.resolve({ id: 'sp1' }),
+      });
+      expect(res.status).toBe(200);
+    });
+
+    it('never checks the host against their own block list', async () => {
+      mockGetCurrentUser.mockResolvedValueOnce({ did: 'did:plc:host123', handle: 'alice.bsky.social' });
+
+      const { GET } = await import('@/app/api/spaces/[id]/route');
+      const res = await GET(new NextRequest('http://localhost/api/spaces/sp1'), {
+        params: Promise.resolve({ id: 'sp1' }),
+      });
+      expect(res.status).toBe(200);
+      expect(mockIsBlocked).not.toHaveBeenCalled();
     });
   });
 

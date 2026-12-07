@@ -106,3 +106,52 @@ describe('resolveHostByIdentifier timeouts', () => {
     expect(settled).not.toBe('timed-out');
   }, 20000);
 });
+
+// Security audit on #711: the per-identifier cache stores the in-flight
+// promise, not just its eventual value. A caller's own wait on that promise
+// is bounded (above), but without also evicting the entry, every other call
+// for the same identifier inside the TTL would wait out the same timeout
+// again and get the same stale null — a single dropped connection (or
+// transient failure) turning into a standing 404 for the rest of the
+// 5-minute window instead of costing only its own caller.
+describe('resolveHostByIdentifier does not let a dead resolution poison the cache (security audit, issue #711)', () => {
+  it('retries after an awaiter times out, rather than reusing the hung promise for the rest of the window', async () => {
+    // Nothing bounds a D1 call itself (only the atproto fetches get a
+    // timeout) — this simulates the originating request's own context
+    // tearing down mid-query (issues #128/#214), leaving the promise
+    // permanently unsettled.
+    findUnique.mockImplementationOnce(
+      () =>
+        new Promise(() => {
+          /* never settles */
+        })
+    );
+
+    const first = await resolveHostByIdentifier(DID);
+    expect(first).toBeNull();
+
+    // findUnique behaves normally again. Without eviction, this would still
+    // be awaiting the first (hung) promise for the rest of the TTL.
+    const spy = installNetworkSpy();
+    const second = await resolveHostByIdentifier(DID);
+    expect(second?.user.did).toBe(DID);
+    expect(spy.mock.calls.length).toBeGreaterThan(0);
+  }, 20000);
+
+  it('retries after a step throws, rather than caching the failure for the rest of the window', async () => {
+    // A transient failure (a network error, not a permanent "no such
+    // handle") partway through the handle branch.
+    vi.spyOn(globalThis, 'fetch').mockImplementation(() => Promise.reject(new Error('network blip')));
+
+    const first = await resolveHostByIdentifier(HANDLE);
+    expect(first).toBeNull();
+
+    // The endpoint recovers. A second view inside the cache window must
+    // retry rather than serve the first failure's cached null for the rest
+    // of the TTL.
+    const spy = installNetworkSpy();
+    const second = await resolveHostByIdentifier(HANDLE);
+    expect(second).not.toBeNull();
+    expect(spy.mock.calls.length).toBeGreaterThan(0);
+  });
+});

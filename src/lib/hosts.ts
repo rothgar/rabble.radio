@@ -162,7 +162,7 @@ function toResolvedUser(row: HostRow, handle: string): ResolvedHostUser {
  * an inability to check is never treated as confirmation (same rule
  * `resolveDidMigrationTarget` follows in src/lib/atproto-runtime.ts).
  */
-async function currentHandleFor(did: string): Promise<string | null> {
+async function currentHandleFor(did: string, quality: ResolutionQuality): Promise<string | null> {
   try {
     // One timeout for the whole chain, not one per fetch: a hung `did:web`
     // host's own server must not be able to hold a page render open just
@@ -180,6 +180,11 @@ async function currentHandleFor(did: string): Promise<string | null> {
       'hosts.current_handle_timeout'
     );
   } catch {
+    // Reaching here means the check itself failed — a thrown network error
+    // or the timeout above — not that it completed and came back negative;
+    // see `ResolutionQuality` below for why that distinction matters to the
+    // cache.
+    quality.degraded = true;
     return null;
   }
 }
@@ -259,15 +264,32 @@ async function withTimeout<T>(promise: Promise<T>, ms: number, event: string): P
  * that same promise would otherwise hang with it. Racing per caller, every
  * time, is what keeps one dead context from taking every cache-hit awaiter
  * down with it (see the REVIEW.md note on this file).
+ *
+ * A hung promise is also a hung *cache entry*: left in place, every later
+ * caller for the same identifier would wait out this same timeout again for
+ * the rest of the TTL, turning one dropped connection into a standing 404
+ * for that host's page and feed (caught by the security audit on #711).
+ * Evicting it here — only if the cache still points at this exact promise,
+ * never a newer registration that already replaced it — lets the next call
+ * start a fresh resolution instead of joining the same dead one.
  */
-function withAwaiterTimeout(promise: Promise<ResolvedHost | null>): Promise<ResolvedHost | null> {
-  return withTimeout(promise, RESOLUTION_AWAIT_TIMEOUT_MS, 'hosts.resolution_timeout').catch(
-    () => null
-  );
+function withAwaiterTimeout(key: string, promise: Promise<ResolvedHost | null>): Promise<ResolvedHost | null> {
+  return withTimeout(promise, RESOLUTION_AWAIT_TIMEOUT_MS, 'hosts.resolution_timeout').catch(() => {
+    if (resolutionCache.get(key)?.promise === promise) resolutionCache.delete(key);
+    return null;
+  });
 }
 
 type CachedResolution = { promise: Promise<ResolvedHost | null>; expiresAt: number };
 let resolutionCache = new Map<string, CachedResolution>();
+// Mutated by `currentHandleFor` and the top-level handle resolution below:
+// set once a step inside a resolution threw or timed out, so the caller that
+// registered it knows the answer it got — true or null alike — rests on an
+// incomplete check, not a confirmed one ("an inability to check is never
+// treated as confirmation", `currentHandleFor`'s own rule above). A result
+// produced from one of these should not be cached as if it were authoritative
+// for the next five minutes (also caught by the security audit on #711).
+type ResolutionQuality = { degraded: boolean };
 
 // Test-only: reset the module-level cache so unit tests don't leak a
 // resolution across cases that reuse the same identifier. Not exported via
@@ -302,26 +324,45 @@ export function resolveHostByIdentifier(identifier: string): Promise<ResolvedHos
 
   const now = Date.now();
   const cached = resolutionCache.get(trimmed);
-  if (cached && cached.expiresAt > now) return withAwaiterTimeout(cached.promise);
+  if (cached && cached.expiresAt > now) return withAwaiterTimeout(trimmed, cached.promise);
 
   if (resolutionCache.size >= RESOLUTION_CACHE_MAX_ENTRIES) {
     const oldestKey = resolutionCache.keys().next().value;
     if (oldestKey !== undefined) resolutionCache.delete(oldestKey);
   }
-  const promise = resolveHostByIdentifierUncached(trimmed);
+  const quality: ResolutionQuality = { degraded: false };
+  const promise = resolveHostByIdentifierUncached(trimmed, quality);
   resolutionCache.set(trimmed, { promise, expiresAt: now + RESOLUTION_CACHE_TTL_MS });
-  // A rejected lookup (e.g. the database itself unreachable) must not
-  // poison the cache for the rest of the window; let the next call retry.
-  promise.catch(() => resolutionCache.delete(trimmed));
-  return withAwaiterTimeout(promise);
+  promise.then(
+    () => {
+      // A degraded result (some step threw or timed out) is a guess, not a
+      // confirmed answer — caching it for the full window would keep
+      // serving that guess long after the transient failure that produced
+      // it has passed (security audit, issue #711). Only evict if the cache
+      // still points at this exact promise, never a newer registration.
+      if (quality.degraded && resolutionCache.get(trimmed)?.promise === promise) {
+        resolutionCache.delete(trimmed);
+      }
+    },
+    () => {
+      // A rejected lookup (e.g. the database itself unreachable) must not
+      // poison the cache for the rest of the window either; let the next
+      // call retry.
+      if (resolutionCache.get(trimmed)?.promise === promise) resolutionCache.delete(trimmed);
+    }
+  );
+  return withAwaiterTimeout(trimmed, promise);
 }
 
-async function resolveHostByIdentifierUncached(trimmed: string): Promise<ResolvedHost | null> {
+async function resolveHostByIdentifierUncached(
+  trimmed: string,
+  quality: ResolutionQuality
+): Promise<ResolvedHost | null> {
   if (trimmed.startsWith('did:')) {
     if (isSystemHost(trimmed)) return null;
     const user = await prisma.user.findUnique({ where: { did: trimmed } });
     if (!user) return null;
-    const currentHandle = await currentHandleFor(trimmed);
+    const currentHandle = await currentHandleFor(trimmed, quality);
     await refreshCachedHandle(trimmed, user.handle, currentHandle);
     return { user: toResolvedUser(user, currentHandle ?? user.handle), redirectHandle: null };
   }
@@ -334,6 +375,7 @@ async function resolveHostByIdentifierUncached(trimmed: string): Promise<Resolve
       'hosts.handle_resolution_timeout'
     );
   } catch {
+    quality.degraded = true;
     liveDid = null;
   }
 
@@ -350,7 +392,7 @@ async function resolveHostByIdentifierUncached(trimmed: string): Promise<Resolve
     // it. Only a handle currentHandleFor independently confirms against
     // the DID document is current; otherwise keep showing (and storing)
     // the previously-confirmed cached handle.
-    const currentHandle = await currentHandleFor(liveDid);
+    const currentHandle = await currentHandleFor(liveDid, quality);
     if (!currentHandle) {
       const redirectHandle = user.handle.toLowerCase() === trimmed.toLowerCase() ? null : user.handle;
       return { user: toResolvedUser(user, user.handle), redirectHandle };
@@ -366,7 +408,7 @@ async function resolveHostByIdentifierUncached(trimmed: string): Promise<Resolve
   // the cache's say alone.
   const cached = await prisma.user.findFirst({ where: { handle: trimmed } });
   if (!cached || isSystemHost(cached.did)) return null;
-  const currentHandle = await currentHandleFor(cached.did);
+  const currentHandle = await currentHandleFor(cached.did, quality);
   if (!currentHandle) return null;
   await refreshCachedHandle(cached.did, cached.handle, currentHandle);
   const redirectHandle = currentHandle.toLowerCase() === trimmed.toLowerCase() ? null : currentHandle;

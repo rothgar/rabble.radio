@@ -109,6 +109,29 @@ data class Replay(
     }
 }
 
+/** One hosted show's recording, from GET /api/me/shows (issue #699): enough
+ *  to list and delete it from the Me screen. */
+data class HostedRecording(
+    val id: String,
+    val status: String,
+    val startedAt: String,
+    val endedAt: String?,
+    val sizeBytes: Long?,
+) {
+    companion object {
+        fun fromJson(o: JSONObject) = HostedRecording(
+            id = o.getString("id"),
+            status = o.optString("status", "available"),
+            startedAt = o.optString("startedAt", ""),
+            endedAt = o.optNullableString("endedAt"),
+            sizeBytes = if (o.isNull("sizeBytes")) null else o.optLong("sizeBytes"),
+        )
+
+        fun listFromJson(arr: JSONArray): List<HostedRecording> =
+            (0 until arr.length()).map { fromJson(arr.getJSONObject(it)) }
+    }
+}
+
 /** One episode of the listener's "shows I follow" following feed (GET /api/me). */
 data class FollowingFeedEpisode(
     val replay: Replay,
@@ -188,6 +211,8 @@ data class Show(
     val inviteDids: List<Invitee> = emptyList(),
     /** Host-only: the host has a paid plan, so restricting who can join is unlocked. */
     val hostPaidFeatures: Boolean = false,
+    /** Host-only, from GET /api/me/shows: this show's recordings (issue #699). */
+    val recordings: List<HostedRecording> = emptyList(),
 ) {
     /** Worth surfacing in "For you": a followed host, or a follow in the room. */
     val forYou: Boolean get() = hostFollowed || followedInRoom.isNotEmpty()
@@ -232,6 +257,7 @@ data class Show(
                 (0 until arr.length()).mapNotNull { i -> arr.optJSONObject(i)?.let(Invitee::fromJson) }
             } ?: emptyList(),
             hostPaidFeatures = o.optBoolean("hostPaidFeatures", false),
+            recordings = o.optJSONArray("recordings")?.let { HostedRecording.listFromJson(it) } ?: emptyList(),
         )
 
         fun listFromJson(arr: JSONArray): List<Show> =

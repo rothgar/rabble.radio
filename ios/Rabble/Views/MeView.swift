@@ -16,6 +16,16 @@ struct MeView: View {
     @State private var copiedFeedUrl = false
     @AppStorage(Appearance.storageKey) private var appearance: String = Appearance.system.rawValue
 
+    // Delete controls (issue #699): one hosted show or one of its recordings,
+    // with a confirm step before the delete fires, mirroring the web
+    // account page's HostedShowCard.
+    @State private var deleteShowTarget: Show?
+    @State private var deleteShowBusyId: String?
+    @State private var showDeleteErrors: [String: String] = [:]
+    @State private var deleteRecordingTarget: HostedRecording?
+    @State private var recordingBusyId: String?
+    @State private var recordingErrors: [String: String] = [:]
+
     var body: some View {
         Group {
             if let me, let shows {
@@ -38,6 +48,60 @@ struct MeView: View {
         }
         .task(id: env.sessionVersion) { await load() }
         .onAppear { Diagnostics.screen = "me" }
+        .alert(
+            "Delete this show?",
+            isPresented: Binding(get: { deleteShowTarget != nil }, set: { if !$0 { deleteShowTarget = nil } })
+        ) {
+            Button("Cancel", role: .cancel) { deleteShowTarget = nil }
+            Button("Delete show", role: .destructive) {
+                if let show = deleteShowTarget { deleteShow(show) }
+                deleteShowTarget = nil
+            }
+        } message: {
+            Text("This removes its recordings, ends it if it's live right now, and can't be undone.")
+        }
+        .alert(
+            "Delete this recording?",
+            isPresented: Binding(get: { deleteRecordingTarget != nil }, set: { if !$0 { deleteRecordingTarget = nil } })
+        ) {
+            Button("Cancel", role: .cancel) { deleteRecordingTarget = nil }
+            Button("Delete", role: .destructive) {
+                if let recording = deleteRecordingTarget { deleteRecording(recording) }
+                deleteRecordingTarget = nil
+            }
+        } message: {
+            Text("This removes it from your podcast feed and can't be undone.")
+        }
+    }
+
+    /// Host only: delete the whole show, its recordings and S3 objects.
+    private func deleteShow(_ show: Show) {
+        deleteShowBusyId = show.id
+        showDeleteErrors[show.id] = nil
+        Task {
+            do {
+                try await env.api.deleteShow(id: show.id)
+                await load()
+            } catch {
+                showDeleteErrors[show.id] = error.localizedDescription
+            }
+            deleteShowBusyId = nil
+        }
+    }
+
+    /// Host only: delete one recording; a published one leaves the podcast feed immediately.
+    private func deleteRecording(_ recording: HostedRecording) {
+        recordingBusyId = recording.id
+        recordingErrors[recording.id] = nil
+        Task {
+            do {
+                try await env.api.deleteRecording(id: recording.id)
+                await load()
+            } catch {
+                recordingErrors[recording.id] = error.localizedDescription
+            }
+            recordingBusyId = nil
+        }
     }
 
     private func load() async {
@@ -258,8 +322,50 @@ struct MeView: View {
                         .buttonStyle(.bordered).wideButton(height: 44)
                 }
             }
+            if !show.recordings.isEmpty {
+                VStack(alignment: .leading, spacing: 6) {
+                    ForEach(show.recordings) { recording in recordingRow(recording) }
+                }
+            }
+            VStack(alignment: .leading, spacing: 4) {
+                Button(deleteShowBusyId == show.id ? "Working…" : "Delete show", role: .destructive) {
+                    deleteShowTarget = show
+                }
+                .buttonStyle(.bordered)
+                .disabled(deleteShowBusyId == show.id)
+                .wideButton(height: 44)
+                if let message = showDeleteErrors[show.id] {
+                    Text(message).font(RabbleFont.style(.caption)).foregroundStyle(RabbleColors.liveText)
+                }
+            }
         }
         .card()
+    }
+
+    /// One recording under a hosted show, with its own delete control (issue #699).
+    private func recordingRow(_ recording: HostedRecording) -> some View {
+        HStack(alignment: .top, spacing: 8) {
+            VStack(alignment: .leading, spacing: 2) {
+                Text(recordingMeta(recording)).font(RabbleFont.style(.caption)).foregroundStyle(RabbleColors.textSecondary)
+                if let message = recordingErrors[recording.id] {
+                    Text(message).font(RabbleFont.style(.caption)).foregroundStyle(RabbleColors.liveText)
+                }
+            }
+            Spacer(minLength: 8)
+            Button(recordingBusyId == recording.id ? "Working…" : "Delete", role: .destructive) {
+                deleteRecordingTarget = recording
+            }
+            .disabled(recordingBusyId == recording.id)
+            .frame(minHeight: 44)
+        }
+    }
+
+    private func recordingMeta(_ recording: HostedRecording) -> String {
+        let parts = [
+            recording.startedAt.isEmpty ? nil : formatWhen(recording.startedAt),
+            formatRecordingSize(recording.sizeBytes),
+        ].compactMap { $0 }
+        return parts.isEmpty ? String(localized: "Recording") : parts.joined(separator: " · ")
     }
 
     private func joinedCard(_ joined: JoinedShow) -> some View {
@@ -277,4 +383,12 @@ struct MeView: View {
         }
         .card()
     }
+}
+
+/// `1.2 MB` / `840 KB`; nil when the size isn't known yet (still recording).
+private func formatRecordingSize(_ bytes: Int64?) -> String? {
+    guard let bytes, bytes > 0 else { return nil }
+    let mb = Double(bytes) / (1024 * 1024)
+    if mb >= 1 { return String(format: "%.1f MB", mb) }
+    return "\(Int((Double(bytes) / 1024).rounded())) KB"
 }

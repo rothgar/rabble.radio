@@ -29,6 +29,7 @@
     <string name="action_pause">一時停止</string>
     <string name="action_play">再生</string>
     <string name="action_clear_search">検索をクリア</string>
+    <string name="action_delete">削除</string>
     <string name="back">戻る</string>
     <string name="state_on">オン</string>
     <string name="state_off">オフ</string>
@@ -126,6 +127,12 @@
     <string name="me_episodes_empty">フォロー中のホストが公開したエピソードがここに表示されます。</string>
     <string name="me_joined_section">参加した番組 · %1$d</string>
     <string name="me_joined_empty">あなたが聴いたり発言したりした番組がここに表示されます。</string>
+    <string name="me_recording_fallback">録音</string>
+    <string name="me_delete_recording_confirm">この録音を削除しますか? ポッドキャストフィードから削除され、元に戻せません。</string>
+    <string name="me_delete_recording_failed">録音を削除できませんでした。</string>
+    <string name="me_delete_show">番組を削除</string>
+    <string name="me_delete_show_confirm">この番組を削除しますか? 録音も削除され、配信中であれば終了し、元に戻せません。</string>
+    <string name="me_delete_show_failed">番組を削除できませんでした。</string>
     <string name="me_debug_crash_label">デバッグ: 強制的にクラッシュさせる</string>
     <string name="me_start_show_body">番組を始めるとスタジオが開きます。下で別の番組から開始しない限り、セッションはデフォルトの番組に記録されます。</string>
     <string name="about">このアプリについて</string>

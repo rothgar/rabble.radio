@@ -3267,6 +3267,83 @@
           }
         }
       }
+    },
+    "Delete this show?": {
+      "extractionState": "manual",
+      "localizations": {
+        "ja": {
+          "stringUnit": {
+            "state": "needs_review",
+            "value": "この番組を削除しますか?"
+          }
+        }
+      }
+    },
+    "This removes its recordings, ends it if it's live right now, and can't be undone.": {
+      "extractionState": "manual",
+      "localizations": {
+        "ja": {
+          "stringUnit": {
+            "state": "needs_review",
+            "value": "録音も削除され、配信中であれば終了し、元に戻せません。"
+          }
+        }
+      }
+    },
+    "Delete show": {
+      "extractionState": "manual",
+      "localizations": {
+        "ja": {
+          "stringUnit": {
+            "state": "needs_review",
+            "value": "番組を削除"
+          }
+        }
+      }
+    },
+    "Delete this recording?": {
+      "extractionState": "manual",
+      "localizations": {
+        "ja": {
+          "stringUnit": {
+            "state": "needs_review",
+            "value": "この録音を削除しますか?"
+          }
+        }
+      }
+    },
+    "This removes it from your podcast feed and can't be undone.": {
+      "extractionState": "manual",
+      "localizations": {
+        "ja": {
+          "stringUnit": {
+            "state": "needs_review",
+            "value": "ポッドキャストフィードから削除され、元に戻せません。"
+          }
+        }
+      }
+    },
+    "Delete": {
+      "extractionState": "manual",
+      "localizations": {
+        "ja": {
+          "stringUnit": {
+            "state": "needs_review",
+            "value": "削除"
+          }
+        }
+      }
+    },
+    "Recording": {
+      "extractionState": "manual",
+      "localizations": {
+        "ja": {
+          "stringUnit": {
+            "state": "needs_review",
+            "value": "録音"
+          }
+        }
+      }
     }
   },
   "version": "1.0"

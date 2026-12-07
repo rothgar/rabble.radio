@@ -154,7 +154,11 @@ two theme files mirror them.
   build at a dev server with `-PrabbleBaseUrl=http://10.0.2.2:3000`. In a
   discobox all of it works: the SDK, JDK and Gradle come from `nix-shell`,
   pre-harness gives Gradle the box's proxy and CA, and `/dev/kvm` runs the
-  emulator (an API 35 AVD boots in about half a minute). Verify Android
+  emulator (an API 35 AVD boots in about half a minute). Box builds also run
+  daemon-free (`~/.gradle/gradle.properties` sets `org.gradle.daemon=false`
+  and an in-process Kotlin compiler) so no `GradleDaemon`/
+  `KotlinCompileDaemon` JVM outlives the build; CI and local dev outside a
+  box keep their daemons. Verify Android
   changes on the emulator with screenshots, as the web is verified in
   Chromium (`verify-recipes`, Android). Say in the PR what was built and run.
 - **iOS**: macOS only (`ios/README.md`: sync to the Mac mini, `xcodebuild`

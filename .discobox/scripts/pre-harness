@@ -100,6 +100,10 @@ systemProp.http.nonProxyHosts=$nonproxy
 systemProp.javax.net.ssl.trustStore=$store
 systemProp.javax.net.ssl.trustStoreType=PKCS12
 systemProp.javax.net.ssl.trustStorePassword=changeit
+# A box's Gradle and Kotlin daemons otherwise idle for up to 3h after a
+# build, holding ~6G combined that the host doesn't get back.
+org.gradle.daemon=false
+kotlin.compiler.execution.strategy=in-process
 PROPS
   fi
 fi

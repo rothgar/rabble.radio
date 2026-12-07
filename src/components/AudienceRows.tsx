@@ -5,16 +5,12 @@ import type { ReactElement } from 'react';
 import { Hand, MusicNotes, Plus } from '@phosphor-icons/react';
 import { useTranslations } from 'next-intl';
 import type { AudienceMember } from '@/components/AudienceBubbles';
-import { ShareEntry } from '@/components/ShareEntry';
 import { PlanRing } from '@/components/ui';
 
 export interface AudienceRowsProps {
   audience: AudienceMember[];
   invitedSet: Set<string>;
   onInvite: (identity: string) => void;
-  spaceId: string;
-  shareableUrl: string;
-  title: string;
   /** Music removed from stage while live (issue #111); null when there is none to invite back. */
   musicGuest?: { onInvite: () => void } | null;
   /**
@@ -156,14 +152,10 @@ export function AudienceRows({
   audience,
   invitedSet,
   onInvite,
-  spaceId,
-  shareableUrl,
-  title,
   musicGuest = null,
   stageCap = null,
 }: AudienceRowsProps): ReactElement {
   const t = useTranslations('AudienceRows');
-  const shareEntry = <ShareEntry variant="row" spaceId={spaceId} shareableUrl={shareableUrl} title={title} />;
   const musicRow = musicGuest ? <MusicRow onInvite={musicGuest.onInvite} /> : null;
   const stageCapBanner = stageCap ? (
     <div
@@ -177,7 +169,6 @@ export function AudienceRows({
   if (audience.length === 0) {
     return (
       <div className="flex flex-col gap-3" data-testid="audience-rows" data-count={0}>
-        {shareEntry}
         {stageCapBanner}
         {musicRow}
         {musicRow ? null : (
@@ -205,7 +196,6 @@ export function AudienceRows({
     ));
   return (
     <div className="flex flex-col gap-4" data-testid="audience-rows" data-count={audience.length}>
-      {shareEntry}
       {stageCapBanner}
       {raised.length > 0 ? (
         <section

@@ -12,18 +12,11 @@ const audience = [
   { identity: 'did:plc:c', name: 'Cy', handle: 'cy.test', avatarUrl: null, handRaised: true },
 ];
 
-const shareProps = { spaceId: 'sp1', shareableUrl: 'https://rabble.example/space/sp1', title: 'My Space' };
-
 describe('AudienceRows', () => {
   it('groups raised hands first with their own heading and an invite button', () => {
     const onInvite = vi.fn();
     render(
-      <AudienceRows
-        audience={audience}
-        invitedSet={new Set(['did:plc:c'])}
-        onInvite={onInvite}
-        {...shareProps}
-      />
+      <AudienceRows audience={audience} invitedSet={new Set(['did:plc:c'])} onInvite={onInvite} />
     );
     const raised = screen.getByTestId('raised-hands');
     expect(raised.getAttribute('data-count')).toBe('2');
@@ -38,14 +31,7 @@ describe('AudienceRows', () => {
   });
 
   it('gives each row an avatar test id a reaction chip can anchor to (#383)', () => {
-    render(
-      <AudienceRows
-        audience={audience}
-        invitedSet={new Set()}
-        onInvite={() => undefined}
-        {...shareProps}
-      />
-    );
+    render(<AudienceRows audience={audience} invitedSet={new Set()} onInvite={() => undefined} />);
     for (const member of audience) {
       expect(screen.getByTestId(`audience-row-avatar-${member.identity}`)).toBeInTheDocument();
     }
@@ -53,20 +39,15 @@ describe('AudienceRows', () => {
 
   it('omits the raised-hands group when nobody has a hand up', () => {
     render(
-      <AudienceRows
-        audience={[audience[0]]}
-        invitedSet={new Set()}
-        onInvite={() => undefined}
-        {...shareProps}
-      />
+      <AudienceRows audience={[audience[0]]} invitedSet={new Set()} onInvite={() => undefined} />
     );
     expect(screen.queryByTestId('raised-hands')).toBeNull();
     expect(screen.getByTestId('audience-rows').getAttribute('data-count')).toBe('1');
   });
 
-  it('shows a share entry first, even with no listeners', () => {
-    render(<AudienceRows audience={[]} invitedSet={new Set()} onInvite={() => undefined} {...shareProps} />);
-    expect(screen.getByTestId('share-entry-row')).toBeInTheDocument();
+  it('does not show a share entry (the stage tile covers it, #673)', () => {
+    render(<AudienceRows audience={[]} invitedSet={new Set()} onInvite={() => undefined} />);
+    expect(screen.queryByTestId('share-entry-row')).toBeNull();
     expect(screen.getByTestId('audience-rows-empty')).toBeInTheDocument();
   });
 
@@ -78,7 +59,6 @@ describe('AudienceRows', () => {
         invitedSet={new Set()}
         onInvite={() => undefined}
         musicGuest={{ onInvite }}
-        {...shareProps}
       />
     );
     expect(screen.queryByTestId('audience-rows-empty')).toBeNull();
@@ -93,7 +73,6 @@ describe('AudienceRows', () => {
         invitedSet={new Set()}
         onInvite={() => undefined}
         musicGuest={{ onInvite: vi.fn() }}
-        {...shareProps}
       />
     );
     expect(screen.getByTestId('audience-row-music')).toBeInTheDocument();
@@ -109,7 +88,6 @@ describe('AudienceRows stage size cap (issue #485)', () => {
         invitedSet={new Set()}
         onInvite={() => undefined}
         stageCap={{ limit: 3, isFreeHost: true }}
-        {...shareProps}
       />
     );
     const banner = screen.getByTestId('stage-cap-banner');
@@ -127,7 +105,6 @@ describe('AudienceRows stage size cap (issue #485)', () => {
         invitedSet={new Set()}
         onInvite={() => undefined}
         stageCap={{ limit: 6, isFreeHost: false }}
-        {...shareProps}
       />
     );
     const banner = screen.getByTestId('stage-cap-banner');
@@ -143,7 +120,6 @@ describe('AudienceRows stage size cap (issue #485)', () => {
         invitedSet={new Set()}
         onInvite={onInvite}
         stageCap={{ limit: 1, isFreeHost: true }}
-        {...shareProps}
       />
     );
     fireEvent.click(screen.getByTestId(`audience-invite-${audience[0].identity}`));
@@ -157,7 +133,6 @@ describe('AudienceRows stage size cap (issue #485)', () => {
         invitedSet={new Set()}
         onInvite={() => undefined}
         stageCap={null}
-        {...shareProps}
       />
     );
     expect(screen.queryByTestId('stage-cap-banner')).toBeNull();
@@ -173,7 +148,6 @@ describe('AudienceRows stage size cap (issue #485)', () => {
         invitedSet={new Set()}
         onInvite={() => undefined}
         stageCap={{ limit: 3, isFreeHost: true }}
-        {...shareProps}
       />
     );
     expect(screen.getByTestId('stage-cap-banner')).toBeInTheDocument();
@@ -187,7 +161,6 @@ describe('AudienceRows invite button press/hover feedback (DESIGN.md Motion & Mi
         audience={[audience[0]]}
         invitedSet={new Set()}
         onInvite={() => undefined}
-        {...shareProps}
       />
     );
     const className = screen.getByTestId('audience-invite-did:plc:a').className;

@@ -1215,9 +1215,6 @@ function Inner({
       <AudienceRows
         audience={audienceMembers}
         musicGuest={musicInAudience ? { onInvite: inviteMusicToStage } : null}
-        spaceId={spaceId}
-        shareableUrl={shareableUrl}
-        title={title}
         invitedSet={invitedSet}
         stageCap={stageCap}
         onInvite={handleInvite}

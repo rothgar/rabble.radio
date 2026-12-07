@@ -703,10 +703,21 @@
     "you": "YOU"
   },
   "HostCard": {
-    "viewOnBluesky": "View on Bluesky",
+    "viewProfile": "View profile",
     "onAirAudience": "On-air audience",
     "upcomingCount": "Upcoming · {count}",
     "noUpcoming": "No upcoming scheduled spaces."
+  },
+  "HostPage": {
+    "viewOnBluesky": "View on Bluesky",
+    "noShowsYet": "No public shows yet.",
+    "noShowsYetHint": "Once they host a public show, it'll show up here.",
+    "liveNow": "Live now",
+    "upcoming": "Upcoming",
+    "pastShows": "Past shows",
+    "episodes": "Episodes",
+    "podcastFeedLink": "Podcast feed",
+    "stations": "Stations"
   },
   "ShowListCard": {
     "onAir": "On air",

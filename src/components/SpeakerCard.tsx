@@ -3,6 +3,7 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import type { ReactElement, RefObject } from 'react';
 import { createPortal } from 'react-dom';
+import Link from 'next/link';
 import { MicrophoneSlash } from '@phosphor-icons/react';
 import { useTranslations } from 'next-intl';
 import { Button, PlanRing } from '@/components/ui';
@@ -125,6 +126,11 @@ export function SpeakerCard({
     setMenuOpen((v) => !v);
   }, []);
 
+  // The host's own on-stage card links to their Rabble host page (issue
+  // #680) instead of out to Bluesky; every other speaker still links out,
+  // since a non-host speaker has no page of their own on this site.
+  const internalProfileHref =
+    isHostCard && handle ? `/hosts/${encodeURIComponent(handle)}` : undefined;
   const profileUrl = handle
     ? `https://bsky.app/profile/${encodeURIComponent(handle)}`
     : undefined;
@@ -277,7 +283,17 @@ export function SpeakerCard({
               </span>
             ) : null}
           </div>
-          {handle ? (
+          {handle && internalProfileHref ? (
+            <Link
+              href={internalProfileHref}
+              onClick={(e) => e.stopPropagation()}
+              className="truncate text-xs text-[var(--color-accent-2-700)] hover:underline"
+              data-testid={`speaker-handle-${identity}`}
+              title={`@${handle}`}
+            >
+              @{handle}
+            </Link>
+          ) : handle ? (
             <a
               href={profileUrl}
               target="_blank"
@@ -299,17 +315,15 @@ export function SpeakerCard({
           ref={menuRef}
           data-testid={`speaker-menu-panel-${identity}`}
         >
-          {profileUrl ? (
-            <a
-              href={profileUrl}
-              target="_blank"
-              rel="noopener noreferrer"
+          {internalProfileHref ? (
+            <Link
+              href={internalProfileHref}
               className="block rounded-md px-2 py-1.5 text-[var(--color-text)] hover:bg-[var(--color-ink-muted)]"
               data-testid={`speaker-profile-${identity}`}
               onClick={() => setMenuOpen(false)}
             >
               {t('goToProfile')}
-            </a>
+            </Link>
           ) : null}
           {onMuteToggle ? (
             <button

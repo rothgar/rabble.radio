@@ -56,6 +56,12 @@ describe('HostCard', () => {
     expect(screen.queryByTestId('tip-host-button')).toBeNull();
   });
 
+  it('links the name and profile button to the host\'s own page, not out to Bluesky (#680)', () => {
+    render(<HostCard host={topHost()} rank={1} isAuthenticated={false} following={false} tipsEnabled />);
+    expect(screen.getByTestId('host-name-link').getAttribute('href')).toBe('/hosts/host.test');
+    expect(screen.getByTestId('host-profile-link').getAttribute('href')).toBe('/hosts/host.test');
+  });
+
   it('is not clickable to follow for a signed-out visitor', () => {
     render(<HostCard host={topHost()} rank={1} isAuthenticated={false} following={false} tipsEnabled />);
     expect(screen.queryByTestId('host-avatar-follow')).toBeNull();

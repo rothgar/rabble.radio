@@ -7,9 +7,9 @@
 // redirects to a fresh signed object URL on every request.
 
 import { NextResponse, type NextRequest } from 'next/server';
-import { prisma } from '@/lib/db';
 import { getPublishedEpisodesForHost, type PublishedEpisode } from '@/lib/recording';
 import { defaultPublicOrigin } from '@/lib/spaces';
+import { resolveHostByIdentifier } from '@/lib/hosts';
 import { feedAuthorName, renderFeed, type FeedHost } from '@/lib/podcast-feed';
 
 export const dynamic = 'force-dynamic';
@@ -40,7 +40,7 @@ export function renderPodcastFeed(
   return renderFeed(
     {
       title: `${name} on Rabble Radio`,
-      link: `${origin}/hosts`,
+      link: `${origin}/hosts/${encodeURIComponent(host.handle)}`,
       feedUrl: `${origin}/podcast/${encodeURIComponent(host.handle)}/feed.xml`,
       description: `Live shows hosted by ${name} on Rabble Radio.`,
       authorName: name,
@@ -60,12 +60,18 @@ export async function GET(
   if (!key) {
     return NextResponse.json({ error: 'not_found' }, { status: 404 });
   }
-  const user = key.startsWith('did:')
-    ? await prisma.user.findUnique({ where: { did: key } })
-    : await prisma.user.findFirst({ where: { handle: key } });
-  if (!user) {
+  const resolved = await resolveHostByIdentifier(key);
+  if (!resolved) {
     return NextResponse.json({ error: 'not_found' }, { status: 404 });
   }
+  const origin = defaultPublicOrigin();
+  if (resolved.redirectHandle) {
+    return NextResponse.redirect(
+      `${origin}/podcast/${encodeURIComponent(resolved.redirectHandle)}/feed.xml`,
+      301
+    );
+  }
+  const { user } = resolved;
   const episodes = await getPublishedEpisodesForHost(user.did);
   const xml = renderPodcastFeed(
     {
@@ -75,7 +81,7 @@ export async function GET(
       avatarUrl: user.avatarUrl ?? null,
     },
     episodes,
-    defaultPublicOrigin()
+    origin
   );
   return new NextResponse(xml, {
     status: 200,

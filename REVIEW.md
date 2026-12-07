@@ -2479,3 +2479,50 @@ to edge.
   a ternary against a computed `String` needs the same explicit
   `String(localized:)` on its still-translated sibling, or it silently
   loses its `ja` copy exactly this way.
+
+## src/lib/hosts.ts (currentHandleFor must verify a DID document's claim forward, not just read it)
+
+- A DID document's `alsoKnownAs` is only the DID controller's own claim —
+  any Bluesky account can sign a PLC operation setting it to someone else's
+  `at://<handle>`. `identityResolver.resolve` (src/lib/atproto-runtime.ts)
+  already knows this and only trusts a handle once `resolveHandleToDid`
+  independently resolves it back to the same DID; issue #680's first pass
+  of `currentHandleFor` read `handleFromDidDocument` alone and skipped that
+  forward check, so `resolveHostByIdentifier`'s `/hosts/[handle]` page would
+  render and store an attacker-chosen DID's forged claim to a victim's
+  handle — including writing it into the victim's handle onto the
+  attacker's own `User.handle` row via `refreshCachedHandle`, which then
+  also poisoned the stale-handle cache fallback at the bottom of the
+  function for the real victim's own handle. Caught by a security audit
+  before merge. Fixed by making `currentHandleFor` call `resolveHandleToDid`
+  on the document's claimed handle and only returning it when that
+  independent resolution agrees it points back to the same DID; otherwise
+  it returns null the same as any other unconfirmable case ("an inability
+  to check is never treated as confirmation" — the rule already on this
+  function's own doc comment, and the one `resolveDidMigrationTarget`
+  follows a few sections above). Any future code that reads a claim out of
+  a DID document (or any other identity-adjacent cache) and treats it as
+  more than a hint needs this same forward-resolution check before it
+  reaches a redirect, a render, or a write — not just a doc comment saying
+  the cache alone isn't trusted.
+- A second, independent forgery vector in the same fix, caught by a
+  re-audit: `resolveHandleToDid(trimmed)` (the URL's own handle resolving
+  forward to a DID) proves only that `trimmed`'s own DNS/well-known record
+  points at that DID — anyone who controls a domain can point its
+  `_atproto` record at someone else's DID with no say from that DID at
+  all, the mirror image of the `alsoKnownAs` forgery above. The
+  handle-path branch's `(await currentHandleFor(liveDid)) ?? trimmed`
+  treated `trimmed` itself as the current handle whenever the DID-document
+  check couldn't confirm anything (a target host whose own handle happens
+  to be `handle.invalid`, or any `plc.directory`/`bsky.social` error or
+  rate limit — made easy to hit repeatedly since this route is uncached,
+  the gap issue #711 tracks), writing the attacker's domain into the real
+  host's `User.handle` and redirecting every card and link on their shows
+  to it. Fixed by never falling back to `trimmed`: an unconfirmed
+  `currentHandleFor` result now renders (and, if different from what was
+  typed, redirects to) the previously-confirmed cached `user.handle`
+  instead, storing nothing new. A handle resolving forward to a DID is a
+  lookup key only, never evidence of anything on its own, in either
+  direction — any future code on this path needs both checks (claim
+  resolves forward, *and* the looked-up identifier resolves back) before
+  trusting either one alone.

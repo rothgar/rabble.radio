@@ -4,8 +4,9 @@
 // navigates to the show. Shows the host's profile picture, a stacked cluster
 // of audience avatars, and the hosts/shares metrics — all three cumulative
 // for the life of the show, not just who's there right now (issue #458).
-// Tag chips are rendered outside the clickable link to avoid nested
-// interactive elements.
+// The host's avatar links to their own host page (issue #680) rather than
+// the show; it and the tag chips are rendered outside the show's own link
+// to avoid nested interactive elements.
 
 import Link from 'next/link';
 import type { ReactElement } from 'react';
@@ -79,31 +80,39 @@ export function StationShowCard({
       className="rounded-md border border-[var(--color-border)] bg-[var(--color-surface)] p-4 transition hover:border-[var(--color-accent)] hover:bg-[var(--color-surface-raised)]"
       data-testid="station-show"
     >
-      <Link href={`/show/${show.id}`} className="flex flex-col gap-2.5">
+      <div className="flex flex-col gap-2.5">
         <div className="flex items-center gap-3">
-          <HostAvatar show={show} />
-          <div className="min-w-0">
+          <Link
+            href={`/hosts/${encodeURIComponent(show.host.handle)}`}
+            className="flex min-h-touch min-w-touch shrink-0 items-center justify-center"
+            data-testid="station-show-host-link"
+          >
+            <HostAvatar show={show} />
+          </Link>
+          <Link href={`/show/${show.id}`} className="min-w-0">
             <h3 className="truncate text-base font-semibold text-[var(--color-text)] group-hover:text-[var(--color-accent-2-700)]">
               {show.title}
             </h3>
             <p className="truncate text-xs text-[var(--color-text-tertiary)]">
               @{show.host.handle}
             </p>
+          </Link>
+        </div>
+        <Link href={`/show/${show.id}`} className="flex flex-col gap-2.5">
+          <AudienceStack count={show.audienceCount ?? 0} />
+          <div
+            className="flex flex-wrap items-center gap-3 text-xs text-[var(--color-text-secondary)]"
+            data-testid="station-show-metrics"
+          >
+            <span title={t('hostsTitle')}>
+              🎙️ {t('hostsCount', { count: show.hostsCount ?? 0 })}
+            </span>
+            <span title={t('sharesTitle')}>
+              🔗 {t('sharesCount', { count: show.shareCount ?? 0 })}
+            </span>
           </div>
-        </div>
-        <AudienceStack count={show.audienceCount ?? 0} />
-        <div
-          className="flex flex-wrap items-center gap-3 text-xs text-[var(--color-text-secondary)]"
-          data-testid="station-show-metrics"
-        >
-          <span title={t('hostsTitle')}>
-            🎙️ {t('hostsCount', { count: show.hostsCount ?? 0 })}
-          </span>
-          <span title={t('sharesTitle')}>
-            🔗 {t('sharesCount', { count: show.shareCount ?? 0 })}
-          </span>
-        </div>
-      </Link>
+        </Link>
+      </div>
       {show.tags.length > 0 ? (
         <div className="mt-2 flex flex-wrap gap-1" data-testid="station-show-tags">
           {show.tags.map((t) => (

@@ -31,6 +31,15 @@ function renderCard() {
   return screen.getByTestId('station-show-metrics');
 }
 
+describe('StationShowCard host link (issue #680)', () => {
+  it('links the host avatar to their own host page, not the show', () => {
+    renderCard();
+    expect(screen.getByTestId('station-show-host-link').getAttribute('href')).toBe(
+      '/hosts/alice.bsky.social'
+    );
+  });
+});
+
 describe('StationShowCard metrics', () => {
   it('shows the cumulative audience, not the live listener count', () => {
     renderCard();

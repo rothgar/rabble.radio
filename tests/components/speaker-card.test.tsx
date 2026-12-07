@@ -227,3 +227,24 @@ describe('<SpeakerCard /> plan ring', () => {
     expect(screen.getByTestId('speaker-muted-badge-did:plc:guest')).toBeInTheDocument();
   });
 });
+
+describe('<SpeakerCard /> profile link (issue #680)', () => {
+  it('links the host\'s own card to their Rabble host page, not out to Bluesky', () => {
+    render(<SpeakerCard {...baseProps()} handle="alice.bsky.social" isHostCard onReport={vi.fn()} />);
+    const handleLink = screen.getByTestId('speaker-handle-did:plc:guest');
+    expect(handleLink.getAttribute('href')).toBe('/hosts/alice.bsky.social');
+    expect(handleLink).not.toHaveAttribute('target');
+
+    fireEvent.click(screen.getByTestId('speaker-menu-trigger-did:plc:guest'));
+    expect(screen.getByTestId('speaker-profile-did:plc:guest').getAttribute('href')).toBe(
+      '/hosts/alice.bsky.social'
+    );
+  });
+
+  it('still links a non-host speaker out to Bluesky', () => {
+    render(<SpeakerCard {...baseProps()} handle="bob.bsky.social" />);
+    const handleLink = screen.getByTestId('speaker-handle-did:plc:guest');
+    expect(handleLink.getAttribute('href')).toBe('https://bsky.app/profile/bob.bsky.social');
+    expect(handleLink).toHaveAttribute('target', '_blank');
+  });
+});

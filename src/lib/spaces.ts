@@ -832,6 +832,27 @@ export async function getSpacesForUser(
 }
 
 /**
+ * Every space a given host has, for their public host page (issue #680).
+ * The host sees all of their own spaces, including a restricted (#331) or
+ * expired one with no replay; anyone else sees only what `visibleSpacesWhere`
+ * would surface on the home page or in search.
+ */
+export async function getSpacesForHost(
+  hostId: string,
+  viewerDid: string | null,
+  now: Date = new Date()
+): Promise<SpaceWithHost[]> {
+  const where =
+    viewerDid === hostId ? { hostId } : { hostId, ...visibleSpacesWhere(now) };
+  const rows = await prisma.space.findMany({
+    where,
+    orderBy: { createdAt: 'desc' },
+    include: spaceInclude,
+  });
+  return rows.map(withTags);
+}
+
+/**
  * Free-text search over the spaces visible to `userDid`: matches a title,
  * description, host handle/display name or tag that contains `query`
  * (case-insensitive), matched in JS rather than a SQL `LIKE` so a `%` or `_`
@@ -873,7 +894,7 @@ function spaceMatchesSearch(space: SpaceWithHost, needle: string): boolean {
  * Build the Prisma `where` clause used to select spaces that should be
  * visible to a non-host viewer.
  */
-function visibleSpacesWhere(now: Date): Record<string, unknown> {
+export function visibleSpacesWhere(now: Date): Record<string, unknown> {
   const scheduledWindowStart = new Date(
     now.getTime() - SCHEDULED_VISIBILITY_WINDOW_MS
   );

@@ -2,11 +2,13 @@
 
 // src/components/HostCard.tsx
 //
-// Renders a single ranked host on the /hosts page: profile, Bluesky link,
-// popularity, and any upcoming scheduled spaces with calendar options. The
-// avatar is itself a follow/unfollow quick-toggle (issue #240), sharing
-// `following` state with the FollowHostButton below it so the two never
-// disagree.
+// Renders a single ranked host on the /hosts page: profile, a link to their
+// own host page, popularity, and any upcoming scheduled spaces with
+// calendar options. The avatar is itself a follow/unfollow quick-toggle
+// (issue #240), sharing `following` state with the FollowHostButton below
+// it so the two never disagree. The name/avatar link to the host's own
+// page (issue #680) rather than out to Bluesky — that link lives on the
+// host page itself.
 
 import { useState, type ReactElement } from 'react';
 import Link from 'next/link';
@@ -38,7 +40,7 @@ export function HostCard({
 }: HostCardProps): ReactElement {
   const t = useTranslations('HostCard');
   const locale = useLocale();
-  const profileUrl = `https://bsky.app/profile/${encodeURIComponent(host.host.handle)}`;
+  const profileHref = `/hosts/${encodeURIComponent(host.host.handle)}`;
   const origin = defaultPublicOrigin();
   const name = host.host.displayName?.trim() || host.host.handle;
   const [following, setFollowing] = useState(initialFollowing);
@@ -66,7 +68,13 @@ export function HostCard({
           onChange={setFollowing}
         />
         <div className="min-w-0 flex-1">
-          <p className="truncate text-sm font-semibold text-[var(--color-text)]">{name}</p>
+          <Link
+            href={profileHref}
+            className="block truncate text-sm font-semibold text-[var(--color-text)] hover:underline"
+            data-testid="host-name-link"
+          >
+            {name}
+          </Link>
           <p className="truncate text-xs text-[var(--color-text-secondary)]">@{host.host.handle}</p>
           {host.host.isSupporter ? (
             <div className="mt-1">
@@ -74,15 +82,13 @@ export function HostCard({
             </div>
           ) : null}
         </div>
-        <a
-          href={profileUrl}
-          target="_blank"
-          rel="noopener noreferrer"
+        <Link
+          href={profileHref}
           className="shrink-0 rounded-md border border-[var(--color-border)] px-2.5 py-1.5 text-xs font-medium text-[var(--color-accent-2-700)] hover:bg-[var(--color-ink-muted)]"
           data-testid="host-profile-link"
         >
-          {t('viewOnBluesky')}
-        </a>
+          {t('viewProfile')}
+        </Link>
       </div>
 
       <div className="flex items-center gap-3 text-xs text-[var(--color-text-secondary)]" data-testid="host-popularity">

@@ -182,7 +182,6 @@ final class ShowModel: ObservableObject {
     @Published var moodBusy = false
     @Published var musicStageBusy = false
     @Published var claiming = false
-    @Published var editing = false
     @Published var confirmLeave = false
     /// Top centre of each member's avatar in the show coordinate space, kept fresh by the tiles.
     var avatarCentres: [String: CGPoint] = [:]
@@ -494,21 +493,6 @@ final class ShowModel: ObservableObject {
         leave()
         room = .failed(resetsAt.map { String(localized: "You've used your listening time this week. Resets \(formatWhen($0)).") }
             ?? String(localized: "You've used your listening time this week."))
-    }
-
-    /// Host only. Rename the show from inside the room.
-    func saveDetails(title: String) {
-        Task {
-            do {
-                show = try await env.api.updateShow(
-                    showId: showId,
-                    title: title.trimmingCharacters(in: .whitespacesAndNewlines)
-                )
-            } catch {
-                update { $0.notice = error.localizedDescription }
-            }
-            editing = false
-        }
     }
 
     func setMusicMood(_ mood: String?) {

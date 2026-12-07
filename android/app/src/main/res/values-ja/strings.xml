@@ -18,8 +18,6 @@
     <string name="action_share">シェア</string>
     <string name="action_copied">コピーしました！</string>
     <string name="action_copy_link">リンクをコピー</string>
-    <string name="action_edit">編集</string>
-    <string name="action_save">保存</string>
     <string name="action_leave">退出</string>
     <string name="action_stay">残る</string>
     <string name="action_not_now">今はしない</string>
@@ -172,7 +170,6 @@
     <string name="show_notice_on_air">配信を開始しました。リスナーにステージの音声が聞こえています。</string>
     <string name="show_notice_off_air_stopped">配信を終了しました。録音が停止しました。</string>
     <string name="show_error_on_air_state">配信中の切り替えに失敗しました。</string>
-    <string name="show_error_save_details">番組の詳細を保存できませんでした。</string>
     <string name="room_notification_channel">ライブ番組の再生</string>
     <string name="room_notification_channel_description">他のアプリを使用中も番組の再生を継続します。</string>
     <string name="room_notification_pause">一時停止</string>
@@ -250,10 +247,6 @@
     <string name="show_lower_hand">挙手を下げる</string>
     <string name="show_raise_hand">挙手して発言</string>
     <string name="show_leave_desc">番組を退出する</string>
-    <string name="show_details_title">番組の詳細</string>
-    <string name="show_details_title_label">タイトル</string>
-    <string name="show_details_description_label">番組の内容は？</string>
-    <string name="show_details_topics_note">トピック（ステーション）は今のところWebから設定できます。</string>
     <string name="show_music_error">音楽を再生できませんでした (%1$s/%2$s)。</string>
     <string name="show_music_live_note">ルームにいる全員に再生されます。録音されません。</string>
     <string name="show_music_preshow_note">配信が始まるまで、ルームで待機している全員に再生されます。録音されません。</string>
@@ -306,7 +299,6 @@
     <string name="audience_invite_search_placeholder">ハンドルを検索</string>
     <string name="audience_invite_empty">まだ招待された人はいません。上でハンドルを検索してください。</string>
     <string name="audience_invite_remove">%1$sを削除</string>
-    <string name="show_audience_scheduled_note">予約した番組は誰でも参加できます。参加者を制限するには、今すぐ番組を開始してください。</string>
 
     <!-- 週間配信回数の上限(issue #479/#517)、ウェブのCreateSpaceFormと同じ文言 -->
     <string name="weekly_show_limit_message">今週は%1$d回配信し、プランの上限に達しました。</string>

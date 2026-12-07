@@ -66,14 +66,6 @@ final class RabbleAPI {
         return try await request(OnAirResponse.self, path: "/api/spaces/\(showId)/live", method: "POST", json: body)
     }
 
-    /// Host only: rename the show from inside the room.
-    func updateShow(showId: String, title: String? = nil, tags: [String]? = nil) async throws -> Show {
-        var body: [String: Any] = [:]
-        if let title { body["title"] = title }
-        if let tags { body["tags"] = tags }
-        return try await request(ShowEnvelope.self, path: "/api/spaces/\(showId)", method: "PATCH", json: body).space
-    }
-
     /// Create a show (mirrors the web's CreateSpaceForm). With `scheduledAt`
     /// the show is scheduled (always public); otherwise it starts now and the
     /// caller can navigate straight into the room. `audience`/`inviteDids`
@@ -95,16 +87,6 @@ final class RabbleAPI {
             }
         }
         return try await request(ShowEnvelope.self, path: "/api/spaces", method: "POST", json: body).space
-    }
-
-    /// Host only: set who can join (PATCH /api/spaces/[id]). Mirrors the
-    /// web's ShowAudienceForm, which PATCHes on every pick.
-    func setAudience(showId: String, audience: String, inviteDids: [Invitee]? = nil) async throws -> Show {
-        var body: [String: Any] = ["audience": audience]
-        if let inviteDids {
-            body["inviteDids"] = Self.inviteDidsPayload(inviteDids)
-        }
-        return try await request(ShowEnvelope.self, path: "/api/spaces/\(showId)", method: "PATCH", json: body).space
     }
 
     /// The inviteDids wire shape: [{did, handle?}].

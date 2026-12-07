@@ -23,6 +23,7 @@ const {
   mockOAuthStateFindUnique,
   mockGetProfile,
   mockResolveDidMigrationTarget,
+  mockResolveHandleToDid,
   mockImportFollowsOnSignup,
 } = vi.hoisted(() => {
   return {
@@ -37,6 +38,7 @@ const {
     mockOAuthStateFindUnique: vi.fn(),
     mockGetProfile: vi.fn(),
     mockResolveDidMigrationTarget: vi.fn(),
+    mockResolveHandleToDid: vi.fn(),
     mockImportFollowsOnSignup: vi.fn(),
   };
 });
@@ -61,7 +63,11 @@ vi.mock('@/lib/auth', () => {
 
 vi.mock('@/lib/atproto-runtime', async (importOriginal) => {
   const actual = await importOriginal<typeof import('@/lib/atproto-runtime')>();
-  return { ...actual, resolveDidMigrationTarget: mockResolveDidMigrationTarget };
+  return {
+    ...actual,
+    resolveDidMigrationTarget: mockResolveDidMigrationTarget,
+    resolveHandleToDid: mockResolveHandleToDid,
+  };
 });
 
 vi.mock('@/lib/db', () => {
@@ -261,6 +267,8 @@ describe('GET /api/auth/bluesky/callback', () => {
       displayName: 'Alice',
       avatarUrl: 'https://cdn.local/avatar.png',
     });
+    // The claimed handle genuinely resolves back to this DID.
+    mockResolveHandleToDid.mockResolvedValueOnce('did:plc:abc');
 
     const { GET } = await import('@/app/api/auth/bluesky/callback/route');
     const req = new NextRequest(
@@ -303,6 +311,7 @@ describe('GET /api/auth/bluesky/callback', () => {
       displayName: 'Alice',
       avatarUrl: null,
     });
+    mockResolveHandleToDid.mockResolvedValueOnce('did:plc:abc');
 
     const { GET } = await import('@/app/api/auth/bluesky/callback/route');
     const req = new NextRequest(
@@ -328,6 +337,7 @@ describe('GET /api/auth/bluesky/callback', () => {
       handle: 'bad.bsky.social',
       bannedAt: new Date('2026-11-18T00:00:00Z'),
     });
+    mockResolveHandleToDid.mockResolvedValueOnce('did:plc:banned');
 
     const { GET } = await import('@/app/api/auth/bluesky/callback/route');
     const req = new NextRequest(
@@ -466,6 +476,7 @@ describe('GET /api/auth/bluesky/callback', () => {
       displayName: 'Alice',
       avatarUrl: null,
     });
+    mockResolveHandleToDid.mockResolvedValueOnce('did:plc:new');
 
     const { GET } = await import('@/app/api/auth/bluesky/callback/route');
     const req = new NextRequest(
@@ -500,6 +511,7 @@ describe('GET /api/auth/bluesky/callback', () => {
       displayName: 'Alice',
       avatarUrl: null,
     });
+    mockResolveHandleToDid.mockResolvedValueOnce('did:plc:new');
 
     const { GET } = await import('@/app/api/auth/bluesky/callback/route');
     const req = new NextRequest(
@@ -508,6 +520,81 @@ describe('GET /api/auth/bluesky/callback', () => {
     const res = await GET(req);
 
     expect(mockExecuteRaw).not.toHaveBeenCalled();
+    expect(res.status).toBe(302);
+  });
+
+  it('does not persist a PDS-claimed handle that does not forward-resolve to the signed-in DID (issue #714)', async () => {
+    // A malicious or compromised PDS can answer getProfile with any handle
+    // it likes for the DID that just completed OAuth with it — the session
+    // only proves control of the DID, not of the claimed handle.
+    mockCallback.mockResolvedValueOnce({
+      session: { sub: 'did:plc:attacker', did: () => 'did:plc:attacker' },
+      state: null,
+    });
+    mockGetProfile.mockResolvedValueOnce({
+      data: { did: 'did:plc:attacker', handle: 'victim.bsky.social', displayName: 'Victim' },
+    });
+    mockFindUnique.mockResolvedValueOnce(undefined);
+    mockFindFirst.mockResolvedValueOnce(null);
+    mockUpsert.mockResolvedValueOnce({
+      id: 'u3',
+      did: 'did:plc:attacker',
+      handle: 'handle.invalid',
+      displayName: 'Victim',
+      avatarUrl: null,
+    });
+    // The real victim.bsky.social resolves to someone else's DID, not the
+    // attacker's.
+    mockResolveHandleToDid.mockResolvedValueOnce('did:plc:victim-actual');
+
+    const { GET } = await import('@/app/api/auth/bluesky/callback/route');
+    const req = new NextRequest(
+      'http://localhost/api/auth/bluesky/callback?code=abc&state=s1'
+    );
+    const res = await GET(req);
+
+    expect(mockResolveHandleToDid).toHaveBeenCalledWith('victim.bsky.social');
+    expect(mockUpsert.mock.calls[0][0]).toMatchObject({
+      where: { did: 'did:plc:attacker' },
+      create: { handle: 'handle.invalid' },
+      update: { handle: 'handle.invalid' },
+    });
+    const sealed = cookieJar.get('bs_spaces_session');
+    const sessionData = JSON.parse(Buffer.from(sealed!, 'base64').toString('utf8')) as {
+      bluesky?: { handle?: string };
+    };
+    expect(sessionData.bluesky?.handle).toBe('handle.invalid');
+    expect(res.status).toBe(302);
+  });
+
+  it('falls back to no handle claim when the forward lookup itself cannot be checked', async () => {
+    mockCallback.mockResolvedValueOnce({
+      session: { sub: 'did:plc:flaky', did: () => 'did:plc:flaky' },
+      state: null,
+    });
+    mockGetProfile.mockResolvedValueOnce({
+      data: { did: 'did:plc:flaky', handle: 'someone.bsky.social', displayName: null },
+    });
+    mockFindUnique.mockResolvedValueOnce(undefined);
+    mockFindFirst.mockResolvedValueOnce(null);
+    mockUpsert.mockResolvedValueOnce({
+      id: 'u4',
+      did: 'did:plc:flaky',
+      handle: 'handle.invalid',
+      displayName: null,
+      avatarUrl: null,
+    });
+    mockResolveHandleToDid.mockRejectedValueOnce(new Error('resolver unreachable'));
+
+    const { GET } = await import('@/app/api/auth/bluesky/callback/route');
+    const req = new NextRequest(
+      'http://localhost/api/auth/bluesky/callback?code=abc&state=s1'
+    );
+    const res = await GET(req);
+
+    expect(mockUpsert.mock.calls[0][0]).toMatchObject({
+      create: { handle: 'handle.invalid' },
+    });
     expect(res.status).toBe(302);
   });
 

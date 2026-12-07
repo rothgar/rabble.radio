@@ -24,7 +24,7 @@ export interface DidDocumentLike {
   [key: string]: unknown;
 }
 
-const HANDLE_INVALID = 'handle.invalid';
+export const HANDLE_INVALID = 'handle.invalid';
 
 /** `redirect: "error"` emulation for runtimes that only know follow/manual. */
 export const workerFetch: typeof fetch = async (input, init) => {

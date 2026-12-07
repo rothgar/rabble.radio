@@ -103,15 +103,15 @@ export interface SpaceRoomProps {
   stageSlot?: ReactNode;
   /** Title shown in the room header. */
   title: string;
-  /** Station topics; editable by the host from the sidebar. */
+  /** Station topics; fixed at creation, not editable in the room (issue #676). */
   tags?: string[];
-  /** Who may join (issue #331); the host changes it from the sidebar before going on air. */
+  /** Who may join (issue #331); fixed at creation, not editable in the room (issue #676). */
   audience?: string;
   /** Host-only: the allowlist of an "invited" show. */
   inviteDids?: ShowInviteEntry[];
   /** Host-only: restricting who can join is unlocked (a paid plan). */
   hostPaidFeatures?: boolean;
-  /** Called when the host saves new details, or another client broadcasts them. */
+  /** Called when another client broadcasts new show details. */
   onSpaceUpdated?: (details: ShowDetails) => void;
   /** Host metadata shown in the header. */
   host: {
@@ -666,11 +666,6 @@ function Inner({
   onShowEndedForDurationLimit,
   neverWentLive,
   scheduled,
-  tags,
-  // Who may join, not the listener list `audience` below.
-  audience: showAudience,
-  inviteDids,
-  hostPaidFeatures,
   onSpaceUpdated,
   onHostChanged,
   onAirBusy,
@@ -1347,19 +1342,7 @@ function Inner({
           </div>
         }
         sidebar={
-          <RoomSidebar
-            spaceId={spaceId}
-            isHost={isHost}
-            isLive={isLive}
-            title={title}
-            tags={tags}
-            onSpaceUpdated={onSpaceUpdated}
-            recording={recording}
-            audience={showAudience}
-            inviteDids={inviteDids}
-            hostPaidFeatures={hostPaidFeatures}
-            scheduled={scheduled}
-          />
+          <RoomSidebar spaceId={spaceId} isHost={isHost} recording={recording} />
         }
         bottomBar={
           <BottomControlBar

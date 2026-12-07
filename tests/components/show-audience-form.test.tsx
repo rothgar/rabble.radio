@@ -1,13 +1,12 @@
 // tests/components/show-audience-form.test.tsx
 //
-// The studio's "Who can join" card (issue #331): every "Start a show"
-// button lands the host here instead of on CreateSpaceForm, so this is
-// where a show is restricted before it goes on air.
+// The "Who can join" picker (issue #331). Audience is fixed at creation and
+// no longer editable afterwards (issue #676); this tests the component
+// directly since nothing in the room renders it any more.
 
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 import { fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { ShowAudienceForm } from '@/components/ShowAudienceForm';
-import { RoomSidebar } from '@/components/RoomSidebar';
 
 function mockFetch(response: { ok: boolean; status: number; body: unknown }) {
   const fn = vi.fn().mockResolvedValue({
@@ -94,26 +93,5 @@ describe('<ShowAudienceForm />', () => {
     render(<ShowAudienceForm spaceId="sp1" scheduled />);
     expect(screen.queryByTestId('audience-picker')).toBeNull();
     expect(screen.getByTestId('show-audience-scheduled')).toBeInTheDocument();
-  });
-});
-
-describe('<RoomSidebar /> audience card', () => {
-  it('shows the host the picker before going on air', () => {
-    mockFetch({ ok: true, status: 200, body: {} });
-    render(
-      <RoomSidebar spaceId="sp1" isHost isLive={false} title="My show" recording={null} audience="invited" />
-    );
-    expect(screen.getByTestId('show-audience-form')).toBeInTheDocument();
-    expect(screen.getByTestId('audience-option-invited')).toHaveAttribute('aria-checked', 'true');
-  });
-
-  it('hides it once live, and from anyone but the host', () => {
-    mockFetch({ ok: true, status: 200, body: {} });
-    const { rerender } = render(
-      <RoomSidebar spaceId="sp1" isHost isLive title="My show" recording={null} />
-    );
-    expect(screen.queryByTestId('show-audience-form')).toBeNull();
-    rerender(<RoomSidebar spaceId="sp1" isHost={false} isLive={false} title="My show" recording={null} />);
-    expect(screen.queryByTestId('show-audience-form')).toBeNull();
   });
 });

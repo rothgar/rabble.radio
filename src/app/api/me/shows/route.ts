@@ -1,6 +1,6 @@
 // src/app/api/me/shows/route.ts
 //
-// GET /api/me/shows -> { hosted: PublicSpace[], joined: JoinedShowSummary[] }
+// GET /api/me/shows -> { hosted: HostedShowSummary[], joined: JoinedShowSummary[] }
 // The signed-in user's own shows (every show they host, most recently live
 // first, including ended and expired ones) and the shows they took part in.
 // Backs the account screen in the native apps; the web account page renders
@@ -13,9 +13,23 @@ import { getJoinedShows } from '@/lib/metrics';
 import { decoratePublicSpaces } from '@/lib/space-extras';
 import { getFollowedHostDids } from '@/lib/host-follows';
 import { planBadgesFor, type PlanBadge } from '@/lib/plans';
+import { getRecordingsForHost, toPublicRecording } from '@/lib/recording';
+import type { PublicSpace } from '@/types';
 
 export const dynamic = 'force-dynamic';
 export const runtime = 'nodejs';
+
+/** One hosted show's recording, enough to list and delete it (issue #699);
+ *  the web account page reads the richer PublicRecording for publishing. */
+export interface HostedRecording {
+  id: string;
+  status: string;
+  startedAt: string;
+  endedAt: string | null;
+  sizeBytes: number | null;
+}
+
+export type HostedShowSummary = PublicSpace & { recordings: HostedRecording[] };
 
 export interface JoinedShowSummary {
   sessionId: string;
@@ -37,15 +51,29 @@ export interface JoinedShowSummary {
 export async function GET(request: NextRequest): Promise<NextResponse> {
   const user = await requireUser();
   if (user instanceof NextResponse) return user;
-  const [hostedRows, joinedRows] = await Promise.all([
+  const [hostedRows, joinedRows, recordingRows] = await Promise.all([
     getHostedSpaces(user.did),
     getJoinedShows(user.did),
+    // Display/delete only, like every lookup here: a failure shows the show
+    // with no recordings rather than failing the whole listing.
+    getRecordingsForHost(user.did).catch(() => []),
   ]);
+  const recordingsBySpace = new Map<string, HostedRecording[]>();
+  for (const row of recordingRows) {
+    const pub = toPublicRecording(row);
+    const list = recordingsBySpace.get(row.spaceId) ?? [];
+    list.push({ id: pub.id, status: pub.status, startedAt: pub.startedAt, endedAt: pub.endedAt, sizeBytes: pub.sizeBytes });
+    recordingsBySpace.set(row.spaceId, list);
+  }
   const origin = originFromRequest(request);
-  const hosted = await decoratePublicSpaces(
+  const decorated = await decoratePublicSpaces(
     hostedRows.map((s) => toPublicSpace(s, origin)),
     user.did
   );
+  const hosted: HostedShowSummary[] = decorated.map((space) => ({
+    ...space,
+    recordings: recordingsBySpace.get(space.id) ?? [],
+  }));
   // A lookup, like every one in decoratePublicSpaces: if it fails the
   // listing still renders, just without the avatar's follow ring.
   const joinedHostDids = joinedRows.map((j) => j.space.host.did);

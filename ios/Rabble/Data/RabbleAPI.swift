@@ -56,6 +56,16 @@ final class RabbleAPI {
         try await request(MyShows.self, path: "/api/me/shows")
     }
 
+    /// Host only: delete a whole show, its recordings and S3 objects (issue #699).
+    func deleteShow(id: String) async throws {
+        _ = try await raw(path: "/api/spaces/\(id)", method: "DELETE", json: nil)
+    }
+
+    /// Host only: delete one recording; a published one leaves the podcast feed immediately (issue #699).
+    func deleteRecording(id: String) async throws {
+        _ = try await raw(path: "/api/recordings/\(id)", method: "DELETE", json: nil)
+    }
+
     /// Host only: go on air (start broadcasting + recording) or off air.
     /// `reason` is sent only when ending the show (`"duration_limit"` when
     /// the host's own client ends it for reaching its duration cap, issue

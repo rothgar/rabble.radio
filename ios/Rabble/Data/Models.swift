@@ -90,6 +90,27 @@ struct Replay: Codable, Hashable {
     }
 }
 
+/// One hosted show's recording, from GET /api/me/shows (issue #699): enough
+/// to list and delete it from the Me screen.
+struct HostedRecording: Codable, Identifiable, Hashable {
+    let id: String
+    var status: String = "available"
+    var startedAt: String = ""
+    var endedAt: String?
+    var sizeBytes: Int64?
+
+    enum CodingKeys: String, CodingKey { case id, status, startedAt, endedAt, sizeBytes }
+
+    init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        id = try c.decode(String.self, forKey: .id)
+        status = c.opt(.status, "available")
+        startedAt = c.opt(.startedAt, "")
+        endedAt = c.optional(.endedAt)
+        sizeBytes = c.optional(.sizeBytes)
+    }
+}
+
 /// One episode of the listener's "shows I follow" following feed (GET /api/me).
 struct FollowingFeedEpisode: Codable, Hashable, Identifiable {
     let replay: Replay
@@ -210,6 +231,8 @@ struct Show: Codable, Identifiable, Hashable {
     /// audiences are unlocked (src/lib/paid-features.ts). Only GET
     /// /api/spaces/[id] carries it; other responses decode it as false.
     var hostPaidFeatures: Bool = false
+    /// Host only, from GET /api/me/shows: this show's recordings (issue #699).
+    var recordings: [HostedRecording] = []
 
     /// Worth surfacing in "For you": a followed host, or a follow in the room.
     var forYou: Bool { hostFollowed || !followedInRoom.isEmpty }
@@ -220,7 +243,7 @@ struct Show: Codable, Identifiable, Hashable {
         case hostsCount, audienceCount, shareCount
         case tags, createdAt, updatedAt, host, shareableUrl, replay, reminded, hostFollowed, hostSubscribed
         case isNamedShow, showFollowed, followedInRoom, musicMood, musicOnStage
-        case audience, inviteDids, hostPaidFeatures
+        case audience, inviteDids, hostPaidFeatures, recordings
     }
 
     init(from decoder: Decoder) throws {
@@ -259,6 +282,7 @@ struct Show: Codable, Identifiable, Hashable {
         audience = c.opt(.audience, "public")
         inviteDids = c.opt(.inviteDids, [])
         hostPaidFeatures = c.opt(.hostPaidFeatures, false)
+        recordings = c.opt(.recordings, [])
     }
 }
 

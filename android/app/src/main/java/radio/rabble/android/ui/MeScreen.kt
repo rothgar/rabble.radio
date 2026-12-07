@@ -23,6 +23,7 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.filled.ContentCopy
 import androidx.compose.material.icons.filled.Share
+import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
@@ -58,6 +59,7 @@ import radio.rabble.android.BuildConfig
 import radio.rabble.android.R
 import radio.rabble.android.data.Diagnostics
 import radio.rabble.android.data.FollowingFeedEpisode
+import radio.rabble.android.data.HostedRecording
 import radio.rabble.android.data.JoinedShow
 import radio.rabble.android.data.Me
 import radio.rabble.android.data.MyShows
@@ -254,10 +256,12 @@ private fun MeContent(
             items(s.shows.hosted, key = { "hosted-" + it.id }) { show ->
                 HostedShowCard(
                     show = show,
+                    api = api,
                     starting = startingId == show.id,
                     onOpen = { onOpenShow(show.id) },
                     onStart = { onStart(show.id) },
                     onShare = { onShare(show) },
+                    onChanged = onRefresh,
                 )
             }
             item(span = { GridItemSpan(maxLineSpan) }) {
@@ -412,9 +416,27 @@ private fun FollowingFeedCard(feedUrl: String, onShare: () -> Unit, onCopy: () -
     }
 }
 
-/** One hosted show: status, lifetime numbers, share link, new session. */
+/**
+ * One hosted show: status, lifetime numbers, share link, new session, each
+ * recording with its own delete control, and deleting the whole show
+ * (issue #699, mirroring the web account page's HostedShowCard).
+ */
 @Composable
-private fun HostedShowCard(show: Show, starting: Boolean, onOpen: () -> Unit, onStart: () -> Unit, onShare: () -> Unit) {
+private fun HostedShowCard(
+    show: Show,
+    api: RabbleApi,
+    starting: Boolean,
+    onOpen: () -> Unit,
+    onStart: () -> Unit,
+    onShare: () -> Unit,
+    onChanged: () -> Unit,
+) {
+    val scope = rememberCoroutineScope()
+    var deleteShowBusy by remember(show.id) { mutableStateOf(false) }
+    var deleteShowError by remember(show.id) { mutableStateOf<String?>(null) }
+    var confirmDeleteShow by remember(show.id) { mutableStateOf(false) }
+    val deleteShowFailedMessage = stringResource(R.string.me_delete_show_failed)
+
     Card {
         Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
             Row(verticalAlignment = Alignment.CenterVertically) {
@@ -450,6 +472,13 @@ private fun HostedShowCard(show: Show, starting: Boolean, onOpen: () -> Unit, on
                 )
                 IconButton(onClick = onShare) { Icon(Icons.Default.Share, contentDescription = stringResource(R.string.share_show_link_desc), tint = RabbleColors.Accent) }
             }
+            if (show.recordings.isNotEmpty()) {
+                Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                    show.recordings.forEach { recording ->
+                        RecordingDeleteRow(recording = recording, api = api, onDeleted = onChanged)
+                    }
+                }
+            }
             Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 if (show.isLive) {
                     Button(onClick = onOpen, modifier = Modifier.weight(1f).height(44.dp)) { Text(stringResource(R.string.show_back_to_room)) }
@@ -460,8 +489,125 @@ private fun HostedShowCard(show: Show, starting: Boolean, onOpen: () -> Unit, on
                     OutlinedButton(onClick = onOpen, modifier = Modifier.weight(1f).height(44.dp)) { Text(stringResource(R.string.show_page)) }
                 }
             }
+            Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                OutlinedButton(
+                    onClick = { confirmDeleteShow = true },
+                    enabled = !deleteShowBusy,
+                    modifier = Modifier.fillMaxWidth().height(44.dp),
+                ) {
+                    Text(
+                        if (deleteShowBusy) stringResource(R.string.action_working_ellipsis) else stringResource(R.string.me_delete_show),
+                        color = RabbleColors.LiveText,
+                    )
+                }
+                if (deleteShowError != null) {
+                    Text(deleteShowError.orEmpty(), color = RabbleColors.LiveText, style = MaterialTheme.typography.labelSmall)
+                }
+            }
         }
     }
+
+    if (confirmDeleteShow) {
+        AlertDialog(
+            onDismissRequest = { confirmDeleteShow = false },
+            title = { Text(stringResource(R.string.me_delete_show)) },
+            text = { Text(stringResource(R.string.me_delete_show_confirm)) },
+            confirmButton = {
+                TextButton(
+                    onClick = {
+                        confirmDeleteShow = false
+                        deleteShowBusy = true
+                        deleteShowError = null
+                        scope.launch {
+                            try {
+                                api.deleteShow(show.id)
+                                onChanged()
+                            } catch (e: Exception) {
+                                deleteShowError = e.message ?: deleteShowFailedMessage
+                            } finally {
+                                deleteShowBusy = false
+                            }
+                        }
+                    },
+                    modifier = Modifier.height(44.dp),
+                ) { Text(stringResource(R.string.me_delete_show), color = RabbleColors.LiveText) }
+            },
+            dismissButton = { TextButton(onClick = { confirmDeleteShow = false }, modifier = Modifier.height(44.dp)) { Text(stringResource(R.string.action_cancel)) } },
+        )
+    }
+}
+
+/** One recording under a hosted show, with its own delete control (issue #699). */
+@Composable
+private fun RecordingDeleteRow(recording: HostedRecording, api: RabbleApi, onDeleted: () -> Unit) {
+    val scope = rememberCoroutineScope()
+    var busy by remember(recording.id) { mutableStateOf(false) }
+    var error by remember(recording.id) { mutableStateOf<String?>(null) }
+    var confirmDelete by remember(recording.id) { mutableStateOf(false) }
+    val deleteFailedMessage = stringResource(R.string.me_delete_recording_failed)
+    val meta = listOfNotNull(
+        recording.startedAt.takeIf { it.isNotEmpty() }?.let { formatWhen(it) },
+        formatRecordingSize(recording.sizeBytes),
+    ).joinToString(" · ").ifEmpty { stringResource(R.string.me_recording_fallback) }
+
+    Row(
+        Modifier.fillMaxWidth(),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Column(Modifier.weight(1f)) {
+            Text(meta, color = RabbleColors.TextSecondary, style = MaterialTheme.typography.labelSmall)
+            if (error != null) {
+                Text(error.orEmpty(), color = RabbleColors.LiveText, style = MaterialTheme.typography.labelSmall)
+            }
+        }
+        Spacer(Modifier.width(8.dp))
+        TextButton(
+            onClick = { confirmDelete = true },
+            enabled = !busy,
+            modifier = Modifier.height(44.dp),
+        ) {
+            Text(
+                if (busy) stringResource(R.string.action_working_ellipsis) else stringResource(R.string.action_delete),
+                color = RabbleColors.LiveText,
+            )
+        }
+    }
+
+    if (confirmDelete) {
+        AlertDialog(
+            onDismissRequest = { confirmDelete = false },
+            title = { Text(stringResource(R.string.action_delete)) },
+            text = { Text(stringResource(R.string.me_delete_recording_confirm)) },
+            confirmButton = {
+                TextButton(
+                    onClick = {
+                        confirmDelete = false
+                        busy = true
+                        error = null
+                        scope.launch {
+                            try {
+                                api.deleteRecording(recording.id)
+                                onDeleted()
+                            } catch (e: Exception) {
+                                error = e.message ?: deleteFailedMessage
+                            } finally {
+                                busy = false
+                            }
+                        }
+                    },
+                    modifier = Modifier.height(44.dp),
+                ) { Text(stringResource(R.string.action_delete), color = RabbleColors.LiveText) }
+            },
+            dismissButton = { TextButton(onClick = { confirmDelete = false }, modifier = Modifier.height(44.dp)) { Text(stringResource(R.string.action_cancel)) } },
+        )
+    }
+}
+
+/** `1.2 MB` / `840 KB`; null when the size isn't known yet (still recording). */
+private fun formatRecordingSize(bytes: Long?): String? {
+    if (bytes == null || bytes <= 0) return null
+    val mb = bytes / (1024.0 * 1024.0)
+    return if (mb >= 1) String.format(java.util.Locale.US, "%.1f MB", mb) else "${Math.round(bytes / 1024.0)} KB"
 }
 
 @Composable

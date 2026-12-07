@@ -132,6 +132,16 @@ class RabbleApi(
     /** The signed-in user's hosted and joined shows. */
     suspend fun myShows(): MyShows = MyShows.fromJson(request(get("/api/me/shows")))
 
+    /** Host only: delete a whole show, its recordings and S3 objects (issue #699). */
+    suspend fun deleteShow(showId: String) {
+        request(delete("/api/spaces/$showId", JSONObject()))
+    }
+
+    /** Host only: delete one recording; a published one leaves the podcast feed immediately (issue #699). */
+    suspend fun deleteRecording(recordingId: String) {
+        request(delete("/api/recordings/$recordingId", JSONObject()))
+    }
+
     /**
      * Host only: go on air (start broadcasting + recording) or off air.
      * [reason] is sent only when ending the show (`"duration_limit"` when

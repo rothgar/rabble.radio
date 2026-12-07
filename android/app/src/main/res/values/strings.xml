@@ -27,6 +27,7 @@
     <string name="action_pause">Pause</string>
     <string name="action_play">Play</string>
     <string name="action_clear_search">Clear search</string>
+    <string name="action_delete">Delete</string>
     <string name="back">Back</string>
     <string name="state_on">On</string>
     <string name="state_off">Off</string>
@@ -124,6 +125,12 @@
     <string name="me_episodes_empty">Published episodes from hosts you follow will show up here.</string>
     <string name="me_joined_section">SHOWS YOU JOINED · %1$d</string>
     <string name="me_joined_empty">Shows you listen to or speak on will show up here.</string>
+    <string name="me_recording_fallback">Recording</string>
+    <string name="me_delete_recording_confirm">Delete this recording? This removes it from your podcast feed and can\'t be undone.</string>
+    <string name="me_delete_recording_failed">Could not delete the recording.</string>
+    <string name="me_delete_show">Delete show</string>
+    <string name="me_delete_show_confirm">Delete this show? This removes its recordings, ends it if it\'s live right now, and can\'t be undone.</string>
+    <string name="me_delete_show_failed">Could not delete the show.</string>
     <string name="me_debug_crash_label">Debug: force a crash</string>
     <string name="me_start_show_body">Start a show to open your studio. Sessions land in your default show unless you start one from a different show below.</string>
     <string name="about">About</string>

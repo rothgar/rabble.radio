@@ -10,6 +10,7 @@ const m = vi.hoisted(() => ({
   decoratePublicSpaces: vi.fn(),
   getFollowedHostDids: vi.fn(),
   planBadgesFor: vi.fn(),
+  getRecordingsForHost: vi.fn(),
 }));
 
 vi.mock('@/lib/session', () => ({ getCurrentUser: m.getCurrentUser }));
@@ -27,6 +28,10 @@ vi.mock('@/lib/metrics', () => ({ getJoinedShows: m.getJoinedShows }));
 vi.mock('@/lib/space-extras', () => ({ decoratePublicSpaces: m.decoratePublicSpaces }));
 vi.mock('@/lib/host-follows', () => ({ getFollowedHostDids: m.getFollowedHostDids }));
 vi.mock('@/lib/plans', () => ({ planBadgesFor: m.planBadgesFor }));
+vi.mock('@/lib/recording', () => ({
+  getRecordingsForHost: m.getRecordingsForHost,
+  toPublicRecording: (r: { id: string; status: string; startedAt: string; endedAt: string | null; sizeBytes: number | null }) => r,
+}));
 
 import { GET } from '@/app/api/me/shows/route';
 
@@ -39,6 +44,7 @@ beforeEach(() => {
     spaces.map((s) => ({ ...(s as object), replay: null, reminded: false }))
   );
   m.getFollowedHostDids.mockResolvedValue(new Set());
+  m.getRecordingsForHost.mockResolvedValue([]);
 });
 
 describe('GET /api/me/shows', () => {
@@ -74,7 +80,14 @@ describe('GET /api/me/shows', () => {
     expect(res.status).toBe(200);
     const body = (await res.json()) as { hosted: unknown[]; joined: unknown[] };
     expect(body.hosted).toEqual([
-      { id: 'sp1', title: 'Friday jams', shareableUrl: 'https://rabble.rodeo/show/sp1', replay: null, reminded: false },
+      {
+        id: 'sp1',
+        title: 'Friday jams',
+        shareableUrl: 'https://rabble.rodeo/show/sp1',
+        replay: null,
+        reminded: false,
+        recordings: [],
+      },
     ]);
     expect(m.decoratePublicSpaces).toHaveBeenCalledWith(expect.any(Array), 'did:plc:me');
     expect(m.getFollowedHostDids).toHaveBeenCalledWith('did:plc:me', ['did:plc:h']);
@@ -186,5 +199,27 @@ describe('GET /api/me/shows', () => {
     expect(res.status).toBe(200);
     const body = (await res.json()) as { joined: Array<{ space: { hostSubscribed: boolean } }> };
     expect(body.joined[0].space.hostSubscribed).toBe(false);
+  });
+
+  // Issue #699: the apps' Me screen needs each hosted show's recordings to
+  // offer the same delete controls the web account page has.
+  it('groups each hosted show with its own recordings', async () => {
+    m.getCurrentUser.mockResolvedValue({ did: 'did:plc:me', handle: 'me.test' });
+    m.getHostedSpaces.mockResolvedValue([
+      { id: 'sp1', title: 'Friday jams' },
+      { id: 'sp2', title: 'Saturday jams' },
+    ]);
+    m.getJoinedShows.mockResolvedValue([]);
+    m.getRecordingsForHost.mockResolvedValue([
+      { id: 'rec1', spaceId: 'sp1', status: 'available', startedAt: '2026-11-01T10:00:00.000Z', endedAt: '2026-11-01T11:00:00.000Z', sizeBytes: 1024 },
+      { id: 'rec2', spaceId: 'sp1', status: 'failed', startedAt: '2026-11-02T10:00:00.000Z', endedAt: null, sizeBytes: null },
+    ]);
+    const res = await GET(req());
+    const body = (await res.json()) as { hosted: Array<{ id: string; recordings: unknown[] }> };
+    expect(body.hosted.find((s) => s.id === 'sp1')?.recordings).toEqual([
+      { id: 'rec1', status: 'available', startedAt: '2026-11-01T10:00:00.000Z', endedAt: '2026-11-01T11:00:00.000Z', sizeBytes: 1024 },
+      { id: 'rec2', status: 'failed', startedAt: '2026-11-02T10:00:00.000Z', endedAt: null, sizeBytes: null },
+    ]);
+    expect(body.hosted.find((s) => s.id === 'sp2')?.recordings).toEqual([]);
   });
 });

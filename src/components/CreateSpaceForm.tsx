@@ -110,11 +110,16 @@ export interface CreateSpaceFormProps {
    * scheduling one rather than finding out after pressing Go live.
    * Undefined or a null `limit` shows nothing (unlimited). */
   weeklyShowUsage?: WeeklyShowUsageView;
+  /** The title a Start-now show gets when the host leaves the title blank
+   * (`defaultShowTitle`), shown as that field's placeholder (issue #674) so
+   * the host sees the name they'd get rather than a generic hint. */
+  defaultTitle: string;
 }
 
 export function CreateSpaceForm({
   paidFeatures = false,
   weeklyShowUsage,
+  defaultTitle,
 }: CreateSpaceFormProps): ReactElement {
   const t = useTranslations('CreateSpaceForm');
   const router = useRouter();
@@ -353,7 +358,7 @@ export function CreateSpaceForm({
           maxLength={200}
           value={title}
           onChange={(e) => setTitle(e.target.value)}
-          placeholder={mode === 'now' ? t('titlePlaceholderNow') : t('titlePlaceholder')}
+          placeholder={mode === 'now' ? defaultTitle : t('titlePlaceholder')}
           className="rounded-md border border-[var(--color-border)] bg-[var(--color-surface)] px-3 py-2 text-sm text-[var(--color-text)] placeholder-[var(--color-text-tertiary)] focus:border-[var(--color-accent-2)] focus:outline-none"
           data-testid="title-input"
         />

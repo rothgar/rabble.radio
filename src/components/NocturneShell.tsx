@@ -8,6 +8,8 @@ import type { ReactElement, ReactNode } from 'react';
 
 export interface NocturneShellProps {
   navAvatar?: ReactNode;
+  /** Rendered in the nav bar, e.g. the feedback button (issue #677). */
+  feedback?: ReactNode;
   header: ReactNode;
   main: ReactNode;
   sidebar: ReactNode;
@@ -16,6 +18,7 @@ export interface NocturneShellProps {
 
 export function NocturneShell({
   navAvatar,
+  feedback,
   header,
   main,
   sidebar,
@@ -43,6 +46,7 @@ export function NocturneShell({
         </Link>
         <div className="flex items-center gap-2">
           <ThemeToggle />
+          {feedback}
           <div data-testid="nocturne-nav-avatar">{navAvatar}</div>
         </div>
       </header>

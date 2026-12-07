@@ -1319,13 +1319,13 @@ function Inner({
       {stageSlot}
       <NocturneShell
         navAvatar={navAvatar}
+        feedback={<FeedbackButton variant="icon" spaceId={spaceId} />}
         header={
           <RoomHeader
             title={title}
             host={host}
             listenerCount={listenerCount}
             onAir={isLive}
-            trailing={<FeedbackButton variant="icon" spaceId={spaceId} />}
           />
         }
         main={

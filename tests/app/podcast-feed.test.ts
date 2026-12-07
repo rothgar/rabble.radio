@@ -7,13 +7,12 @@ import { describe, it, expect, vi, beforeEach } from 'vitest';
 import { NextRequest } from 'next/server';
 
 const m = vi.hoisted(() => ({
-  userFindUnique: vi.fn(),
-  userFindFirst: vi.fn(),
+  resolveHostByIdentifier: vi.fn(),
   getPublishedEpisodesForHost: vi.fn(),
 }));
 
-vi.mock('@/lib/db', () => ({
-  prisma: { user: { findUnique: m.userFindUnique, findFirst: m.userFindFirst } },
+vi.mock('@/lib/hosts', () => ({
+  resolveHostByIdentifier: m.resolveHostByIdentifier,
 }));
 vi.mock('@/lib/recording', () => ({
   getPublishedEpisodesForHost: m.getPublishedEpisodesForHost,
@@ -85,7 +84,7 @@ describe('renderPodcastFeed', () => {
 
 describe('GET /podcast/[handle]/feed.xml', () => {
   it('resolves a handle and serves RSS', async () => {
-    m.userFindFirst.mockResolvedValueOnce(host);
+    m.resolveHostByIdentifier.mockResolvedValueOnce({ user: host, redirectHandle: null });
     m.getPublishedEpisodesForHost.mockResolvedValueOnce([episode()]);
     const res = await GET(new NextRequest('http://localhost/podcast/alice.bsky.social/feed.xml'), {
       params: Promise.resolve({ handle: 'alice.bsky.social' }),
@@ -93,21 +92,21 @@ describe('GET /podcast/[handle]/feed.xml', () => {
     expect(res.status).toBe(200);
     expect(res.headers.get('content-type')).toContain('application/rss+xml');
     expect(await res.text()).toContain('<item>');
-    expect(m.userFindFirst).toHaveBeenCalledWith({ where: { handle: 'alice.bsky.social' } });
+    expect(m.resolveHostByIdentifier).toHaveBeenCalledWith('alice.bsky.social');
   });
 
   it('accepts a DID instead of a handle', async () => {
-    m.userFindUnique.mockResolvedValueOnce(host);
+    m.resolveHostByIdentifier.mockResolvedValueOnce({ user: host, redirectHandle: null });
     m.getPublishedEpisodesForHost.mockResolvedValueOnce([]);
     const res = await GET(new NextRequest('http://localhost/podcast/did:plc:host/feed.xml'), {
       params: Promise.resolve({ handle: 'did:plc:host' }),
     });
     expect(res.status).toBe(200);
-    expect(m.userFindUnique).toHaveBeenCalledWith({ where: { did: 'did:plc:host' } });
+    expect(m.resolveHostByIdentifier).toHaveBeenCalledWith('did:plc:host');
   });
 
   it('404s for an unknown host', async () => {
-    m.userFindFirst.mockResolvedValueOnce(null);
+    m.resolveHostByIdentifier.mockResolvedValueOnce(null);
     const res = await GET(new NextRequest('http://localhost/podcast/nobody/feed.xml'), {
       params: Promise.resolve({ handle: 'nobody' }),
     });
@@ -120,7 +119,19 @@ describe('GET /podcast/[handle]/feed.xml', () => {
     });
     expect(res.status).toBe(404);
     expect(await res.json()).toEqual({ error: 'not_found' });
-    expect(m.userFindFirst).not.toHaveBeenCalled();
-    expect(m.userFindUnique).not.toHaveBeenCalled();
+    expect(m.resolveHostByIdentifier).not.toHaveBeenCalled();
+  });
+
+  it('redirects permanently to the current handle when it has changed (issue #680)', async () => {
+    m.resolveHostByIdentifier.mockResolvedValueOnce({
+      user: { ...host, handle: 'alice.new' },
+      redirectHandle: 'alice.new',
+    });
+    const res = await GET(new NextRequest('http://localhost/podcast/alice.bsky.social/feed.xml'), {
+      params: Promise.resolve({ handle: 'alice.bsky.social' }),
+    });
+    expect(res.status).toBe(301);
+    expect(res.headers.get('location')).toBe('https://rabble.rodeo/podcast/alice.new/feed.xml');
+    expect(m.getPublishedEpisodesForHost).not.toHaveBeenCalled();
   });
 });

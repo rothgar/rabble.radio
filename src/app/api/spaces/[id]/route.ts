@@ -441,6 +441,22 @@ export async function DELETE(
     const activeRecording = space.isLive ? null : await findActiveRecordingForSpace(space.id);
     if (space.isLive || activeRecording?.status === 'starting') {
       await endLiveShow(space.id, { did: user.did, handle: user.handle });
+
+      // endLiveShow leaves the recording `starting` when stopping its egress
+      // failed for a real reason (issue #721): the egress may still be
+      // running, so deleting the space now would orphan it exactly like the
+      // partial-teardown retry issue #709 fixed. Surface a retryable error
+      // instead of deleting around a live egress.
+      const stillRecording = await findActiveRecordingForSpace(space.id);
+      if (stillRecording?.status === 'starting') {
+        logger.warn('space.delete.egress_still_running', { spaceId: space.id });
+        return jsonError(
+          409,
+          'egress_still_running',
+          'Could not stop the recording. Try again in a moment.',
+          { ok: false }
+        );
+      }
     }
 
     if (space.calendarEventUri) {

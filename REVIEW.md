@@ -1035,6 +1035,19 @@ to edge.
   Any future change to this gate must keep the invariant: a space is never
   deleted while an active recording still points at a running egress, and
   the teardown never runs when there isn't one.
+- "`available` means stopRecording already succeeded" only became true with
+  issue #721: before it, `endLiveShow` (`src/lib/live.ts`) called
+  `completeRecording` (which sets `available`) regardless of what
+  `stopRecording` returned, so a LiveKit API error or timeout during the
+  stop still flipped the row to `available` with the egress possibly still
+  running — the DELETE route above would then see `available`, not
+  `starting`, and delete around it. `stopRecording` (`src/lib/livekit.ts`)
+  now only returns `false` for a genuine failure (distinct from the egress
+  already having ended, which it treats as success), and `endLiveShow`
+  leaves the row `starting` on `false` instead of completing it. The DELETE
+  route also re-checks `findActiveRecordingForSpace` after calling
+  `endLiveShow` and refuses (409) if it is still `starting`, rather than
+  trusting that `endLiveShow` always clears the egress.
 
 ## custom-worker.ts, src/lib/downloads.ts and src/lib/music.ts (routes answered before Next.js)
 

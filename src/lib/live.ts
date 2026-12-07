@@ -85,14 +85,21 @@ export async function endLiveShow(
     ...(reason ? { reason } : {}),
   });
 
-  // Stop any active recording for this space. Best-effort.
+  // Stop any active recording for this space. Best-effort, except that a
+  // real stop failure (the egress may still be running) must leave the row
+  // `starting` rather than `available` (issue #721): both delete routes key
+  // off that status to refuse deleting around a running egress.
   try {
     const active = await findActiveRecordingForSpace(spaceId);
     if (active) {
-      await stopRecording(active.egressId);
-      const completed = await completeRecording(active.egressId);
-      if (!completed) {
-        await failRecording(active.egressId).catch(() => undefined);
+      const stopped = await stopRecording(active.egressId);
+      if (stopped) {
+        const completed = await completeRecording(active.egressId);
+        if (!completed) {
+          await failRecording(active.egressId).catch(() => undefined);
+        }
+      } else {
+        logger.error('recording.stop.egress_still_running', { spaceId, egressId: active.egressId });
       }
     }
   } catch (err) {

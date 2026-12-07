@@ -31,8 +31,13 @@ interface FakeRoomServiceClient {
   sendData: ReturnType<typeof vi.fn>;
 }
 
+interface FakeEgressClient {
+  stopEgress: ReturnType<typeof vi.fn>;
+}
+
 const tokenInstances: FakeAccessToken[] = [];
 const roomClients: FakeRoomServiceClient[] = [];
+const egressClients: FakeEgressClient[] = [];
 
 vi.mock('livekit-server-sdk', () => {
   function AccessToken(
@@ -72,6 +77,11 @@ vi.mock('livekit-server-sdk', () => {
     roomClients.push(this);
   }
 
+  function EgressClient(this: FakeEgressClient) {
+    this.stopEgress = vi.fn().mockResolvedValue(undefined);
+    egressClients.push(this);
+  }
+
   return {
     AccessToken: AccessToken as unknown as new (
       apiKey?: string,
@@ -82,6 +92,14 @@ vi.mock('livekit-server-sdk', () => {
       apiKey?: string,
       apiSecret?: string
     ) => FakeRoomServiceClient,
+    EgressClient: EgressClient as unknown as new (
+      host: string,
+      apiKey?: string,
+      apiSecret?: string
+    ) => FakeEgressClient,
+    EncodedFileOutput: class {},
+    EncodedFileType: { MP4: 0 },
+    S3Upload: class {},
     DataPacket_Kind: { RELIABLE: 0, LOSSY: 1 },
   };
 });
@@ -104,8 +122,10 @@ import {
   getLiveKitClient,
   getLiveKitConfig,
   getLiveKitWsUrl,
+  getEgressClient,
   LiveKitConfigError,
   roomNameForSpace,
+  stopRecording,
 } from '@/lib/livekit';
 
 const ENV_KEYS = [
@@ -124,6 +144,7 @@ beforeEach(() => {
   process.env.LIVEKIT_API_SECRET = 'test-secret-with-enough-length-1234567890';
   tokenInstances.length = 0;
   roomClients.length = 0;
+  egressClients.length = 0;
   for (const t of tokenInstances) {
     t.toJwt.mockClear();
   }
@@ -306,6 +327,42 @@ describe('createRoom', () => {
     roomClients.length = 0;
     (getLiveKitClient().createRoom as unknown as ReturnType<typeof vi.fn>).mockRejectedValueOnce(new Error('boom'));
     await expect(createRoom('abc123')).rejects.toThrow('boom');
+  });
+});
+
+describe('stopRecording (issue #721)', () => {
+  it('returns true once stopEgress succeeds', async () => {
+    await expect(stopRecording('eg1')).resolves.toBe(true);
+    expect(getEgressClient().stopEgress).toHaveBeenCalledWith('eg1');
+  });
+
+  it('returns true when the egress already ended (twirp not_found)', async () => {
+    (getEgressClient().stopEgress as unknown as ReturnType<typeof vi.fn>).mockRejectedValueOnce(
+      Object.assign(new Error('egress does not exist'), { code: 'not_found' })
+    );
+    await expect(stopRecording('eg1')).resolves.toBe(true);
+  });
+
+  it('returns false for a genuine stop failure, leaving the egress possibly still running', async () => {
+    (getEgressClient().stopEgress as unknown as ReturnType<typeof vi.fn>).mockRejectedValueOnce(
+      new Error('deadline exceeded')
+    );
+    await expect(stopRecording('eg1')).resolves.toBe(false);
+  });
+
+  it('returns false without calling LiveKit for an empty egress id', async () => {
+    await expect(stopRecording('')).resolves.toBe(false);
+    expect(getEgressClient().stopEgress).not.toHaveBeenCalled();
+  });
+
+  it('returns false for a bare 404 or "not found" message without the twirp not_found code', async () => {
+    // A proxy/LB in front of LiveKit can answer its own 404 with the egress
+    // still running — only the twirp `code` is LiveKit's own signal that
+    // the egress is actually gone (security review round 1, issue #721).
+    (getEgressClient().stopEgress as unknown as ReturnType<typeof vi.fn>).mockRejectedValueOnce(
+      Object.assign(new Error('Not Found'), { status: 404 })
+    );
+    await expect(stopRecording('eg1')).resolves.toBe(false);
   });
 });
 

@@ -8,6 +8,7 @@ import { NextResponse, type NextRequest } from 'next/server';
 import { Agent } from '@atproto/api';
 import { prisma } from '@/lib/db';
 import { getOAuthClient } from '@/lib/auth';
+import { resolveHandleToDid, HANDLE_INVALID } from '@/lib/atproto-runtime';
 import { getSession, setSession, getAndClearLoginRedirect } from '@/lib/session';
 import { createLogger, correlationIdFromRequest } from '@/lib/logger';
 import { warmFollowCache } from '@/lib/follows';
@@ -122,6 +123,16 @@ export async function GET(request: NextRequest): Promise<NextResponse> {
         },
         { status: 500 }
       );
+    }
+
+    // The PDS answering `getProfile` is whoever the signed-in DID's own
+    // service endpoint points to — a self-hosted PDS can answer anything.
+    // Forward-verify the claimed handle resolves back to this same DID
+    // before persisting it (issue #714); otherwise don't trust it. A claim
+    // that can't be checked is treated the same as a mismatch.
+    if (handle !== did) {
+      const verifiedDid = await resolveHandleToDid(handle).catch(() => null);
+      if (verifiedDid !== did) handle = HANDLE_INVALID;
     }
 
     let user;

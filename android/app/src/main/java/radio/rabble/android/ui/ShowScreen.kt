@@ -284,7 +284,7 @@ private val REACTIONS = listOf("👍", "❤️", "😂", "🎉", "👏")
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-fun ShowScreen(app: RabbleApp, showId: String, sessionVersion: Int, onLogin: () -> Unit, onBack: () -> Unit, onOpenMe: () -> Unit = {}, autoJoin: Boolean = false) {
+fun ShowScreen(app: RabbleApp, showId: String, sessionVersion: Int, onLogin: () -> Unit, onBack: () -> Unit, onOpenMe: () -> Unit = {}, onOpenHost: (String) -> Unit = {}, autoJoin: Boolean = false) {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
     var state by remember { mutableStateOf<ShowState>(ShowState.Loading) }
@@ -748,6 +748,7 @@ fun ShowScreen(app: RabbleApp, showId: String, sessionVersion: Int, onLogin: () 
                             onInvite = ::invite,
                             onToggleOnAir = { setOnAir(!(connected?.onAir ?: false)) },
                             onStepDown = { stage("leave") },
+                            onOpenHost = onOpenHost,
                         )
                         if (showReplay && replay != null) {
                             // Off air with a recording: play it instead of opening an empty stage.
@@ -879,6 +880,7 @@ private fun StudioBox(
     onInvite: (String) -> Unit,
     onToggleOnAir: () -> Unit,
     onStepDown: () -> Unit,
+    onOpenHost: (String) -> Unit,
 ) {
     val outlineColor by androidx.compose.animation.animateColorAsState(
         targetValue = if (onAir) RabbleColors.Live else RabbleColors.Border,
@@ -909,7 +911,14 @@ private fun StudioBox(
                     }
                 }
                 Spacer(Modifier.width(8.dp))
-                Text(show.host.displayName ?: "@${show.host.handle}", color = RabbleColors.TextSecondary)
+                // The host's own Rabble page (issue #695, mirroring web's
+                // internalProfileHref on SpeakerCard, #680): a separate
+                // clickable from the avatar's own follow/mic toggle above.
+                Text(
+                    show.host.displayName ?: "@${show.host.handle}",
+                    color = RabbleColors.TextSecondary,
+                    modifier = Modifier.clickable(role = Role.Button) { onOpenHost(show.host.did) },
+                )
             }
             if (show.tags.isNotEmpty()) Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) { show.tags.forEach { Pill(it) } }
 

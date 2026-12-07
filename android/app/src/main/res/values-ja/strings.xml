@@ -68,6 +68,17 @@
     <string name="station_empty_body">ホストが番組に %1$s タグを付けると、ここに表示されます。</string>
     <string name="station_on_air_suffix"> · 配信中</string>
 
+    <string name="host_page_error_load">このホストを読み込めませんでした。</string>
+    <string name="host_page_no_shows_yet">公開中の番組はまだありません。</string>
+    <string name="host_page_no_shows_yet_hint">公開の番組を配信すると、ここに表示されます。</string>
+    <string name="host_page_live_now">配信中</string>
+    <string name="host_page_upcoming">今後の番組</string>
+    <string name="host_page_past_shows">過去の番組</string>
+    <string name="host_page_episodes">エピソード</string>
+    <string name="host_page_podcast_feed">ポッドキャストフィード</string>
+    <string name="host_page_stations">ステーション</string>
+    <string name="host_page_following">%1$s をフォロー中</string>
+
     <string name="feedback_report_a_problem">問題の報告</string>
     <string name="feedback_category_problem">何かが壊れています</string>
     <string name="feedback_category_idea">提案</string>

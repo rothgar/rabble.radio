@@ -18,6 +18,7 @@ import radio.rabble.android.ui.AboutScreen
 import radio.rabble.android.ui.AdminScreen
 import radio.rabble.android.ui.CreateShowScreen
 import radio.rabble.android.ui.HomeScreen
+import radio.rabble.android.ui.HostScreen
 import radio.rabble.android.ui.LoginScreen
 import radio.rabble.android.ui.MeScreen
 import radio.rabble.android.ui.RabbleTheme
@@ -65,6 +66,7 @@ object Routes {
     const val HOME = "home"
     const val STATION = "station/{tag}"
     const val SHOW = "show/{id}?autoJoin={autoJoin}"
+    const val HOST = "host/{did}"
     const val CREATE = "create"
     const val LOGIN = "login"
     const val ME = "me"
@@ -72,6 +74,7 @@ object Routes {
     const val ABOUT = "about"
     fun station(tag: String) = "station/" + URLEncoder.encode(tag, "UTF-8")
     fun show(id: String, autoJoin: Boolean = false) = "show/$id?autoJoin=$autoJoin"
+    fun host(did: String) = "host/" + URLEncoder.encode(did, "UTF-8")
 }
 
 @Composable
@@ -97,6 +100,7 @@ fun RabbleNav(app: RabbleApp, pendingShowId: androidx.compose.runtime.MutableSta
                 sessionVersion = sessionVersion,
                 onOpenShow = { nav.navigate(Routes.show(it)) },
                 onOpenStation = { nav.navigate(Routes.station(it)) },
+                onOpenHost = { nav.navigate(Routes.host(it)) },
                 onCreateShow = { nav.navigate(Routes.CREATE) },
                 onLogin = { nav.navigate(Routes.LOGIN) },
                 onOpenMe = { nav.navigate(Routes.ME) },
@@ -143,6 +147,7 @@ fun RabbleNav(app: RabbleApp, pendingShowId: androidx.compose.runtime.MutableSta
                 session = app.session,
                 tag = tag,
                 onOpenShow = { nav.navigate(Routes.show(it)) },
+                onOpenHost = { nav.navigate(Routes.host(it)) },
                 onBack = { nav.popBackStack() },
             )
         }
@@ -160,6 +165,18 @@ fun RabbleNav(app: RabbleApp, pendingShowId: androidx.compose.runtime.MutableSta
                 onLogin = { nav.navigate(Routes.LOGIN) },
                 onBack = { nav.popBackStack() },
                 onOpenMe = { nav.navigate(Routes.ME) },
+                onOpenHost = { nav.navigate(Routes.host(it)) },
+            )
+        }
+        composable(Routes.HOST) { entry ->
+            val did = URLDecoder.decode(entry.arguments?.getString("did") ?: "", "UTF-8")
+            HostScreen(
+                api = app.api,
+                session = app.session,
+                hostDid = did,
+                onOpenShow = { nav.navigate(Routes.show(it)) },
+                onOpenStation = { nav.navigate(Routes.station(it)) },
+                onBack = { nav.popBackStack() },
             )
         }
         composable(Routes.LOGIN) {

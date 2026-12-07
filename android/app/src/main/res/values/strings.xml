@@ -68,6 +68,17 @@
     <string name="station_empty_body">When a host tags a show with %1$s, it will appear here.</string>
     <string name="station_on_air_suffix"> · on air</string>
 
+    <string name="host_page_error_load">Could not load this host.</string>
+    <string name="host_page_no_shows_yet">No public shows yet.</string>
+    <string name="host_page_no_shows_yet_hint">Once they host a public show, it\'ll show up here.</string>
+    <string name="host_page_live_now">Live now</string>
+    <string name="host_page_upcoming">Upcoming</string>
+    <string name="host_page_past_shows">Past shows</string>
+    <string name="host_page_episodes">Episodes</string>
+    <string name="host_page_podcast_feed">Podcast feed</string>
+    <string name="host_page_stations">Stations</string>
+    <string name="host_page_following">Following %1$s</string>
+
     <string name="feedback_report_a_problem">Report a problem</string>
     <string name="feedback_category_problem">Something\'s broken</string>
     <string name="feedback_category_idea">Suggestion</string>

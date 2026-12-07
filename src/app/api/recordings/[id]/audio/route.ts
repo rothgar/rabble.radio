@@ -10,7 +10,11 @@
 // publishing only controls the podcast feed. A restricted show's (issue
 // #331) recording applies the same audience gate as GET /api/spaces/[id]
 // (issue #679): the id is a cuid, so not guessable, but anyone admitted to
-// the show could otherwise forward this link to people who weren't.
+// the show could otherwise forward this link to people who weren't. A
+// listener the host blocked (src/lib/stage.ts#isBlocked) is refused even
+// if they'd otherwise clear that gate — the same as the join route (issue
+// #687) — since blocking only drops them from the live room, not from the
+// invite list or follow graph the gate checks.
 // Recordings that are not ready are only described to their host.
 
 import { NextResponse, type NextRequest } from 'next/server';
@@ -18,6 +22,7 @@ import { getCurrentUser } from '@/lib/session';
 import { getRecordingById, signedUrlFor } from '@/lib/recording';
 import { getSpaceById } from '@/lib/spaces';
 import { canJoinRestrictedSpace, isRestrictedAudience } from '@/lib/audience';
+import { isBlocked } from '@/lib/stage';
 import { logger } from '@/lib/logger';
 
 export const dynamic = 'force-dynamic';
@@ -52,7 +57,9 @@ export async function GET(
   if (isRestrictedAudience(space.audience)) {
     const user = await getCurrentUser();
     const isHost = user?.did === recording.hostDid;
-    const allowed = isHost || (user !== null && (await canJoinRestrictedSpace(space, user.did)));
+    const blocked = !isHost && user !== null && (await isBlocked(space.id, user.did));
+    const allowed =
+      !blocked && (isHost || (user !== null && (await canJoinRestrictedSpace(space, user.did))));
     if (!allowed) {
       return NextResponse.json({ error: 'not_found' }, { status: 404 });
     }

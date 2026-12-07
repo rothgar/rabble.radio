@@ -42,7 +42,7 @@ import {
 } from '@/lib/atproto';
 import { broadcastRoomData, getLiveKitClient, roomNameForSpace } from '@/lib/livekit';
 import { isAnonymousIdentity } from '@/lib/anonymous';
-import { kickFromSpace } from '@/lib/stage';
+import { isBlocked, kickFromSpace } from '@/lib/stage';
 import { normalizeTags } from '@/lib/tags';
 import { isValidMood } from '@/lib/music';
 import {
@@ -94,9 +94,14 @@ export async function GET(
   // A restricted show (issue #331) stays unreadable, not just unlisted, to
   // anyone who isn't its host and doesn't clear the same audience gate the
   // join route enforces — otherwise the id/slug alone would still leak its
-  // title, description and host to an outsider who could never join it.
+  // title, description and host to an outsider who could never join it. A
+  // listener the host blocked is refused the same way even if they'd
+  // otherwise clear that gate (issue #687): blocking only drops them from
+  // the live room, not from the invite list or follow graph the gate checks.
   if (!isHost && isRestrictedAudience(space.audience)) {
-    const allowed = viewer !== null && (await canJoinRestrictedSpace(space, viewer.did));
+    const blocked = viewer !== null && (await isBlocked(space.id, viewer.did));
+    const allowed =
+      !blocked && viewer !== null && (await canJoinRestrictedSpace(space, viewer.did));
     if (!allowed) {
       return jsonError(404, 'not_found');
     }

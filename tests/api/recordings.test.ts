@@ -15,6 +15,7 @@ const m = vi.hoisted(() => ({
   limitsFor: vi.fn(),
   getSpaceById: vi.fn(),
   canJoinRestrictedSpace: vi.fn(),
+  isBlocked: vi.fn(async () => false),
 }));
 
 vi.mock('@/lib/session', () => ({ getCurrentUser: m.getCurrentUser }));
@@ -31,6 +32,10 @@ vi.mock('@/lib/spaces', () => ({ getSpaceById: m.getSpaceById }));
 vi.mock('@/lib/audience', async () => {
   const actual = await vi.importActual<typeof import('@/lib/audience')>('@/lib/audience');
   return { ...actual, canJoinRestrictedSpace: m.canJoinRestrictedSpace };
+});
+vi.mock('@/lib/stage', async () => {
+  const actual = await vi.importActual<typeof import('@/lib/stage')>('@/lib/stage');
+  return { ...actual, isBlocked: m.isBlocked };
 });
 vi.mock('@/lib/plans', () => ({
   limitsFor: m.limitsFor,
@@ -232,6 +237,24 @@ describe('GET /api/recordings/[id]/audio', () => {
       const res = await GET(get(), ctx);
       expect(res.status).toBe(302);
       expect(res.headers.get('location')).toBe('https://signed.example/file.mp4');
+    });
+
+    describe('a blocked listener (issue #687)', () => {
+      it('404s a still-invited viewer the host blocked', async () => {
+        m.getCurrentUser.mockResolvedValueOnce({ did: 'did:plc:blocked', handle: 'bob' });
+        m.canJoinRestrictedSpace.mockResolvedValueOnce(true);
+        m.isBlocked.mockResolvedValueOnce(true);
+        const { GET } = await import('@/app/api/recordings/[id]/audio/route');
+        expect((await GET(get(), ctx)).status).toBe(404);
+      });
+
+      it('never checks the host against their own block list', async () => {
+        m.getCurrentUser.mockResolvedValueOnce({ did: 'did:plc:host', handle: 'host' });
+        const { GET } = await import('@/app/api/recordings/[id]/audio/route');
+        const res = await GET(get(), ctx);
+        expect(res.status).toBe(302);
+        expect(m.isBlocked).not.toHaveBeenCalled();
+      });
     });
   });
 });

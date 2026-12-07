@@ -94,12 +94,27 @@ function sameInstant(a: Date | null, b: Date | null): boolean {
   return (a?.getTime() ?? null) === (b?.getTime() ?? null);
 }
 
+/** The row for `externalId`, if any — shared so every re-read in the
+ * pass-0 miss investigation below selects the exact same fields. */
+function findExistingSubscriptionRow(externalId: string) {
+  return prisma.subscription.findFirst({
+    where: { provider: 'stripe', externalId },
+    select: { plan: true, status: true, currentPeriodEnd: true, cancelAtPeriodEnd: true, lastEventAt: true },
+  });
+}
+
 /** `create`, or — on losing a unique-constraint race to a row that already
  * exists — one retry of the same guarded `updateMany`, logging only if that
  * retry misses too (a row this delivery must not touch: stale or
- * terminal). Shared by every dead end `syncSubscription`'s guard can reach,
- * so each only has to decide whether it's reached one, never how to leave
- * it (issue #573, issue #534). */
+ * terminal). Shared by every dead end `syncSubscription`'s guard can reach
+ * where the row that beat it is already known to be one this delivery must
+ * not touch — a terminal row, or (pass 1, a terminal payload) any row the
+ * live guard itself still matches — so each only has to decide whether it's
+ * reached one, never how to leave it (issue #573, issue #534). A pass-0 miss
+ * that turns out to have no row at all investigates a lost create race
+ * itself instead of calling this, since that race's winner can be a
+ * same-second row no retry of this same guard could ever match (issue
+ * #690). */
 async function createOrRetryGuardedUpdate(
   guardedWhere: object,
   data: SubscriptionRowData,
@@ -318,8 +333,16 @@ function didFromSubscription(subscription: Stripe.Subscription): string | null {
  * reach `create` — a same-second tie resolves by a Stripe read and pass 1's
  * own guarded write, and a merely stale row breaks with no write at all. A
  * `create` that loses a unique-constraint race means a row exists after
- * all, and a retry of the same guarded update decides between "no row" (it
- * was just created) and the row having gone terminal in the meantime.
+ * all: for pass 1 and a terminal payload, the live guard a retried
+ * `updateMany` re-checks already covers whatever row could have beaten it,
+ * so that retry alone decides between "no row" (it was just created) and
+ * the row having gone terminal in the meantime. A pass-0 miss on a
+ * non-terminal payload is different — its own guard is built to *never*
+ * match the same-second row a same-second race is won by — so losing that
+ * race instead goes around and investigates the row that won it exactly
+ * like any other miss: a redelivery is a no-op, a later-second row is
+ * dropped as stale, and a genuine same-second tie still resolves by a
+ * Stripe read and pass 1's own guarded write (issue #690).
  */
 export async function syncSubscription(
   subscription: Stripe.Subscription,
@@ -405,38 +428,92 @@ export async function syncSubscription(
     // it — tells those apart without ever deciding the write itself
     // (issue #573: a read taken first is exactly what let a stale delivery
     // win by landing its write after a newer one's).
-    const existing = await prisma.subscription.findFirst({
-      where: { provider: 'stripe', externalId: sub.id },
-      select: { plan: true, status: true, currentPeriodEnd: true, cancelAtPeriodEnd: true, lastEventAt: true },
-    });
-    if (!existing || TERMINAL_SUBSCRIPTION_STATUSES.has(existing.status)) {
-      await createOrRetryGuardedUpdate(guardedWhere, data, 'stripe', sub.id, eventCreatedAt);
+    //
+    // What that read finds is not always this event's own second or
+    // later, though: a *different*, older delivery's `create` can land in
+    // the gap between the `updateMany` above and the read below, or
+    // between this delivery's own lost `create` race (below) and the
+    // re-read that follows it — either leaves a row from an earlier
+    // second, which isn't a same-second tie at all, just the exact row the
+    // guarded update above already matches now that it exists. Every row
+    // found here is classified by its own second before anything decides
+    // what to do with it, instead of assuming it can only be this event's
+    // own second or later (issue #690, issue #694).
+    let existing: Awaited<ReturnType<typeof findExistingSubscriptionRow>> = null;
+    let haveRead = false;
+    let tieSub: Stripe.Subscription | null = null;
+    for (let attempt = 0; ; attempt++) {
+      if (attempt >= 5) {
+        throw new Error(`subscriptions.webhook: could not resolve ${sub.id} after ${attempt} contending writes`);
+      }
+      if (!haveRead) {
+        existing = await findExistingSubscriptionRow(sub.id);
+        haveRead = true;
+      }
+      if (existing && TERMINAL_SUBSCRIPTION_STATUSES.has(existing.status)) {
+        await createOrRetryGuardedUpdate(guardedWhere, data, 'stripe', sub.id, eventCreatedAt);
+        break;
+      }
+      if (!existing) {
+        // As far as this read saw, no row exists yet — create it. Losing
+        // that race (a unique-constraint conflict) means some other
+        // delivery's `create` landed between our read and our own: go
+        // around and classify the row that won it like any other one
+        // found here, rather than retrying this same guarded update, which
+        // by design can't match every row that could have beaten us (a
+        // same-second one, issue #690).
+        try {
+          await prisma.subscription.create({ data: { ...data, provider: 'stripe', externalId: sub.id } });
+          break;
+        } catch (err) {
+          if (!isUniqueConstraintError(err)) throw err;
+          haveRead = false;
+          continue;
+        }
+      }
+      // `existing.lastEventAt` can't be null here: the guarded update
+      // above (or, on an earlier lap here, its retry below) always matches
+      // a `lastEventAt: null` row directly — any row reaching this point
+      // already failed one of those.
+      const existingSecond = eventFloor(existing.lastEventAt as Date).getTime();
+      const eventSecond = eventFloor(eventCreatedAt).getTime();
+      if (existingSecond < eventSecond) {
+        const appliedEarlier = await prisma.subscription.updateMany({ where: guardedWhere, data });
+        if (appliedEarlier.count > 0) break;
+        // The row moved again between this read and that write — a
+        // different concurrent delivery, not this one. Go around and
+        // classify whatever it left behind.
+        haveRead = false;
+        continue;
+      }
+      if (existingSecond > eventSecond) {
+        // Unambiguously stale: the row already holds a later second's event.
+        logger.warn('subscriptions.webhook.ignored_stale_or_terminal_event', {
+          stripeSubscriptionId: sub.id,
+          eventCreatedAt,
+        });
+        break;
+      }
+      // Same second as the row's own event. A redelivery of the very same
+      // state needs no Stripe read; anything else is a genuine tie between
+      // two different same-second events, resolved only by Stripe's own
+      // current state, never by trusting whichever payload this is.
+      if (
+        existing.plan === plan &&
+        existing.status === sub.status &&
+        sameInstant(existing.currentPeriodEnd, currentPeriodEnd) &&
+        existing.cancelAtPeriodEnd === sub.cancel_at_period_end
+      ) {
+        break;
+      }
+      tieSub = await getStripeClient(env).subscriptions.retrieve(sub.id);
       break;
     }
-    // `existing.lastEventAt` can't be null here: pass 0's own `lastEventAt:
-    // null` branch would have matched that row directly. So this miss means
-    // the row's own event is from this event's second or a later one.
-    if (eventFloor(existing.lastEventAt as Date).getTime() > eventFloor(eventCreatedAt).getTime()) {
-      // Unambiguously stale: the row already holds a later second's event.
-      logger.warn('subscriptions.webhook.ignored_stale_or_terminal_event', {
-        stripeSubscriptionId: sub.id,
-        eventCreatedAt,
-      });
-      break;
+    if (tieSub) {
+      sub = tieSub;
+      continue;
     }
-    // Same second as the row's own event. A redelivery of the very same
-    // state needs no Stripe read; anything else is a genuine tie between
-    // two different same-second events, resolved only by Stripe's own
-    // current state, never by trusting whichever payload this is.
-    if (
-      existing.plan === plan &&
-      existing.status === sub.status &&
-      sameInstant(existing.currentPeriodEnd, currentPeriodEnd) &&
-      existing.cancelAtPeriodEnd === sub.cancel_at_period_end
-    ) {
-      break;
-    }
-    sub = await getStripeClient(env).subscriptions.retrieve(sub.id);
+    break;
   }
 
   const customerId = typeof sub.customer === 'string' ? sub.customer : sub.customer?.id;

@@ -3,8 +3,9 @@
 // Next.js's MetadataRoute.Sitemap convention: served at /sitemap.xml.
 // Lists the static public pages, every show visible to an anonymous viewer
 // (same set the home/stations pages show, src/lib/spaces.ts#getSpacesForUser),
-// one entry per station that has a show, and every podcast feed that
-// currently has a published episode (issue #502).
+// one entry per station that has a show, one entry per host with at least
+// one public show (issue #680), and every podcast feed that currently has a
+// published episode (issue #502).
 
 import type { MetadataRoute } from 'next';
 import { canonicalizeOrigin, defaultPublicOrigin, getSpacesForUser } from '@/lib/spaces';
@@ -34,12 +35,18 @@ export default async function sitemap(): Promise<MetadataRoute.Sitemap> {
   }));
 
   const stationTags = new Set<string>();
+  const hostHandles = new Set<string>();
   for (const space of shows) {
     const primary = primaryTagOf(space.tags);
     if (primary) stationTags.add(primary);
+    hostHandles.add(space.host.handle);
   }
   const stationEntries: MetadataRoute.Sitemap = [...stationTags].map((tag) => ({
     url: `${origin}/station/${encodeURIComponent(tag)}`,
+  }));
+
+  const hostEntries: MetadataRoute.Sitemap = [...hostHandles].map((handle) => ({
+    url: `${origin}/hosts/${encodeURIComponent(handle)}`,
   }));
 
   const podcastHostEntries: MetadataRoute.Sitemap = podcastHosts.map((host) => ({
@@ -54,6 +61,7 @@ export default async function sitemap(): Promise<MetadataRoute.Sitemap> {
     ...staticEntries,
     ...showEntries,
     ...stationEntries,
+    ...hostEntries,
     ...podcastHostEntries,
     ...podcastShowEntries,
   ];

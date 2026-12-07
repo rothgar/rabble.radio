@@ -703,10 +703,21 @@
     "you": "あなた"
   },
   "HostCard": {
-    "viewOnBluesky": "Blueskyで見る",
+    "viewProfile": "プロフィールを見る",
     "onAirAudience": "配信中の視聴者",
     "upcomingCount": "今後の番組 · {count}本",
     "noUpcoming": "今後の予定番組はありません。"
+  },
+  "HostPage": {
+    "viewOnBluesky": "Blueskyで見る",
+    "noShowsYet": "公開中の番組はまだありません。",
+    "noShowsYetHint": "公開の番組を配信すると、ここに表示されます。",
+    "liveNow": "配信中",
+    "upcoming": "今後の番組",
+    "pastShows": "過去の番組",
+    "episodes": "エピソード",
+    "podcastFeedLink": "ポッドキャストフィード",
+    "stations": "ステーション"
   },
   "ShowListCard": {
     "onAir": "配信中",

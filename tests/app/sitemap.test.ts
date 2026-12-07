@@ -1,8 +1,9 @@
 // tests/app/sitemap.test.ts
 //
 // /sitemap.xml lists the static public pages, every show visible to an
-// anonymous viewer, one entry per station with a show, and every podcast
-// feed that currently has a published episode (issue #502).
+// anonymous viewer, one entry per station with a show, one entry per host
+// with a public show (issue #680), and every podcast feed that currently
+// has a published episode (issue #502).
 
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 
@@ -27,11 +28,14 @@ vi.mock('@/lib/recording', () => ({
 
 import sitemap from '@/app/sitemap';
 
-function space(overrides: Partial<{ id: string; tags: string[]; updatedAt: Date }> = {}) {
+function space(
+  overrides: Partial<{ id: string; tags: string[]; updatedAt: Date; host: { handle: string } }> = {}
+) {
   return {
     id: 'sp1',
     tags: ['Music'],
     updatedAt: new Date('2026-11-01T00:00:00.000Z'),
+    host: { handle: 'alice.bsky.social' },
     ...overrides,
   };
 }
@@ -74,6 +78,20 @@ describe('sitemap', () => {
     expect(urls).toContain('https://rabble.rodeo/show/sp2');
     expect(urls.filter((u) => u === 'https://rabble.rodeo/station/Music')).toHaveLength(1);
     expect(mockGetSpacesForUser).toHaveBeenCalledWith(null);
+  });
+
+  it('lists each host with a public show once (issue #680)', async () => {
+    mockGetSpacesForUser.mockResolvedValue([
+      space({ id: 'sp1', host: { handle: 'alice.bsky.social' } }),
+      space({ id: 'sp2', host: { handle: 'alice.bsky.social' } }),
+      space({ id: 'sp3', host: { handle: 'bob.bsky.social' } }),
+    ]);
+    mockGetPodcastHosts.mockResolvedValue([]);
+    mockGetSpacesWithOwnPodcastFeeds.mockResolvedValue([]);
+    const entries = await sitemap();
+    const urls = entries.map((e) => e.url);
+    expect(urls.filter((u) => u === 'https://rabble.rodeo/hosts/alice.bsky.social')).toHaveLength(1);
+    expect(urls).toContain('https://rabble.rodeo/hosts/bob.bsky.social');
   });
 
   it('lists podcast feeds, both host-wide and per-show', async () => {

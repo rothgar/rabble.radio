@@ -10,6 +10,7 @@ import { SPACE_STATUS, spaceInclude, withTags, type SpaceWithHost } from '@/lib/
 import { isSystemHost } from '@/lib/system-host';
 import { SPACE_AUDIENCE } from '@/lib/audience';
 import { planBadgesFor, type PlanBadge } from '@/lib/plans';
+import { logger } from '@/lib/logger';
 import {
   handleFromDidDocument,
   resolveDidDocument,
@@ -163,11 +164,21 @@ function toResolvedUser(row: HostRow, handle: string): ResolvedHostUser {
  */
 async function currentHandleFor(did: string): Promise<string | null> {
   try {
-    const doc = await resolveDidDocument(did);
-    const handle = handleFromDidDocument(doc);
-    if (handle === 'handle.invalid') return null;
-    const forwardDid = await resolveHandleToDid(handle);
-    return forwardDid === did ? handle : null;
+    // One timeout for the whole chain, not one per fetch: a hung `did:web`
+    // host's own server must not be able to hold a page render open just
+    // because the second call got a fresh clock (issue #711).
+    const signal = AbortSignal.timeout(IDENTITY_RESOLUTION_TIMEOUT_MS);
+    return await withTimeout(
+      (async () => {
+        const doc = await resolveDidDocument(did, { signal });
+        const handle = handleFromDidDocument(doc);
+        if (handle === 'handle.invalid') return null;
+        const forwardDid = await resolveHandleToDid(handle, { signal });
+        return forwardDid === did ? handle : null;
+      })(),
+      IDENTITY_RESOLUTION_TIMEOUT_MS,
+      'hosts.current_handle_timeout'
+    );
   } catch {
     return null;
   }
@@ -180,6 +191,89 @@ async function refreshCachedHandle(
 ): Promise<void> {
   if (!currentHandle || currentHandle === cachedHandle) return;
   await prisma.user.update({ where: { did }, data: { handle: currentHandle } }).catch(() => undefined);
+}
+
+// Every lookup below costs at least one atproto handle resolution plus one
+// DID-document fetch, each an outbound request to bsky.social or the host's
+// own server. An anonymous `GET /hosts/<x>` or `GET /podcast/<x>/feed.xml`
+// does this on every view, and the host page itself calls the resolver
+// twice per view (`generateMetadata` and the page body) — so a crawler, a
+// loop over `/hosts/<random>`, or just normal repeat traffic turns into
+// that same multiple of outbound calls (issue #711). `resolveHostByIdentifier`
+// below caches the resolution (including a miss) per identifier for a short
+// window, keyed on the in-flight promise so two calls that land before the
+// first settles share it rather than racing their own resolutions; that
+// same window is what keeps `refreshCachedHandle`'s write off the read path
+// for repeat views, since a cache hit never reaches it.
+const IDENTITY_RESOLUTION_TIMEOUT_MS = 5_000;
+// The whole cached chain, D1 queries included, gets a longer ceiling than a
+// single atproto call: it's what bounds a *cache-hit* awaiter (see
+// `withAwaiterTimeout` below), not just the fetches, so it has to comfortably
+// outlast the worst legitimate (non-hung) uncached chain rather than race it.
+// The handle branch of `resolveHostByIdentifierUncached` runs the top-level
+// `resolveHandleToDid` and then `currentHandleFor` *sequentially*, each its
+// own `IDENTITY_RESOLUTION_TIMEOUT_MS`-bounded chain — so the worst real
+// case is two of those back to back, plus D1 round-trips, not one.
+const RESOLUTION_AWAIT_TIMEOUT_MS = 2 * IDENTITY_RESOLUTION_TIMEOUT_MS + 2_000;
+const RESOLUTION_CACHE_TTL_MS = 5 * 60 * 1000;
+// A crawler or a loop over /hosts/<random> is exactly the abuse this cache
+// also has to survive: each distinct identifier is its own cache key, so
+// without a cap the cache itself would grow without bound. Capped size over
+// a cache window means an identifier can be evicted before it expires under
+// sustained abuse, trading a few extra resolutions for a bounded cache.
+const RESOLUTION_CACHE_MAX_ENTRIES = 2_000;
+
+const TIMED_OUT = Symbol('host-identity-resolution-timeout');
+
+/**
+ * Race a call against a plain timer, not just an `AbortSignal` passed
+ * alongside it: an unresponsive endpoint only settles the call early if
+ * whatever's between here and the socket actually honours the signal, and a
+ * page render can't be left to find out the hard way (issue #711).
+ */
+async function withTimeout<T>(promise: Promise<T>, ms: number, event: string): Promise<T> {
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  const timeout = new Promise<typeof TIMED_OUT>((resolve) => {
+    timer = setTimeout(() => resolve(TIMED_OUT), ms);
+  });
+  try {
+    const result = await Promise.race([promise, timeout]);
+    if (result === TIMED_OUT) {
+      logger.warn(event, { timeoutMs: ms });
+      throw new Error(`${event} timed out after ${ms}ms`);
+    }
+    return result;
+  } finally {
+    if (timer) clearTimeout(timer);
+  }
+}
+
+/**
+ * Bounds one caller's wait on a (possibly shared, possibly cached) resolution
+ * promise, independent of whatever happens to that promise itself. A cached
+ * promise's D1 queries run on the *registering* request's own Prisma client
+ * (`src/lib/db.ts` keys that client per request `ExecutionContext`, issue
+ * #214); if that request's context is torn down before its queries settle,
+ * the Workers runtime can leave the promise permanently unsettled ("hung",
+ * issue #128) — and every other request that hit the cache and is awaiting
+ * that same promise would otherwise hang with it. Racing per caller, every
+ * time, is what keeps one dead context from taking every cache-hit awaiter
+ * down with it (see the REVIEW.md note on this file).
+ */
+function withAwaiterTimeout(promise: Promise<ResolvedHost | null>): Promise<ResolvedHost | null> {
+  return withTimeout(promise, RESOLUTION_AWAIT_TIMEOUT_MS, 'hosts.resolution_timeout').catch(
+    () => null
+  );
+}
+
+type CachedResolution = { promise: Promise<ResolvedHost | null>; expiresAt: number };
+let resolutionCache = new Map<string, CachedResolution>();
+
+// Test-only: reset the module-level cache so unit tests don't leak a
+// resolution across cases that reuse the same identifier. Not exported via
+// the public API surface.
+export function __resetHostResolutionCacheForTests(): void {
+  resolutionCache = new Map();
 }
 
 /**
@@ -202,10 +296,27 @@ async function refreshCachedHandle(
  * signed into Rabble as them) or for the reserved system host, which has no
  * page of its own.
  */
-export async function resolveHostByIdentifier(identifier: string): Promise<ResolvedHost | null> {
+export function resolveHostByIdentifier(identifier: string): Promise<ResolvedHost | null> {
   const trimmed = identifier.trim();
-  if (!trimmed) return null;
+  if (!trimmed) return Promise.resolve(null);
 
+  const now = Date.now();
+  const cached = resolutionCache.get(trimmed);
+  if (cached && cached.expiresAt > now) return withAwaiterTimeout(cached.promise);
+
+  if (resolutionCache.size >= RESOLUTION_CACHE_MAX_ENTRIES) {
+    const oldestKey = resolutionCache.keys().next().value;
+    if (oldestKey !== undefined) resolutionCache.delete(oldestKey);
+  }
+  const promise = resolveHostByIdentifierUncached(trimmed);
+  resolutionCache.set(trimmed, { promise, expiresAt: now + RESOLUTION_CACHE_TTL_MS });
+  // A rejected lookup (e.g. the database itself unreachable) must not
+  // poison the cache for the rest of the window; let the next call retry.
+  promise.catch(() => resolutionCache.delete(trimmed));
+  return withAwaiterTimeout(promise);
+}
+
+async function resolveHostByIdentifierUncached(trimmed: string): Promise<ResolvedHost | null> {
   if (trimmed.startsWith('did:')) {
     if (isSystemHost(trimmed)) return null;
     const user = await prisma.user.findUnique({ where: { did: trimmed } });
@@ -217,7 +328,11 @@ export async function resolveHostByIdentifier(identifier: string): Promise<Resol
 
   let liveDid: string | null = null;
   try {
-    liveDid = await resolveHandleToDid(trimmed);
+    liveDid = await withTimeout(
+      resolveHandleToDid(trimmed, { signal: AbortSignal.timeout(IDENTITY_RESOLUTION_TIMEOUT_MS) }),
+      IDENTITY_RESOLUTION_TIMEOUT_MS,
+      'hosts.handle_resolution_timeout'
+    );
   } catch {
     liveDid = null;
   }

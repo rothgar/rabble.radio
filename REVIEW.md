@@ -2539,6 +2539,27 @@ to edge.
   direction — any future code on this path needs both checks (claim
   resolves forward, *and* the looked-up identifier resolves back) before
   trusting either one alone.
+- `resolveHostByIdentifier`'s per-identifier resolution cache (issue #711)
+  registers one `Promise<ResolvedHost | null>` per cache key and lets every
+  caller that hits it — the host page's `generateMetadata` and page body,
+  a later view inside the TTL, the podcast feed route — await that same
+  promise. Its D1 queries (`findUnique`/`findFirst`/`update`) run on the
+  *registering* request's own Prisma client: `src/lib/db.ts` keys that
+  client per request `ExecutionContext` (issue #214's note, above), and if
+  that request's context is torn down before its queries settle, the
+  Workers runtime can leave the promise permanently unsettled rather than
+  rejecting it (issue #128's "hung" query). Without its own bound, every
+  other request sharing that cache entry would hang right along with the
+  dead one it has nothing to do with — the same failure #214 made through
+  DataLoader batching, reached here through the cache instead. Fixed by
+  racing *every* read of the cache — the registering call and every
+  cache-hit — against its own fresh timer (`withAwaiterTimeout`), not just
+  the one that first created the promise, so a dead origin's context can
+  only ever cost its own caller, never one that merely hit the cache. Any
+  future per-key promise cache that spans requests here (or anywhere D1
+  runs through `src/lib/db.ts`'s per-`ctx` client) needs this same
+  per-awaiter bound — caching the promise is sharing someone else's
+  unfinished request, not just its eventual answer.
 
 ## prisma/schema.prisma (BlueskyMention.reason)
 

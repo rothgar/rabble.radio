@@ -28,6 +28,7 @@ import {
   createAppPasswordSession,
   deleteLiveStatus,
   fetchBlockedDids,
+  listLinkPosts,
   listMentionNotifications,
   publishAppProfile,
   publishCalendarEvent,
@@ -872,6 +873,81 @@ describe('listMentionNotifications', () => {
     vi.stubGlobal('fetch', fetchMock);
 
     await expect(listMentionNotifications(session)).rejects.toThrow(/boom/);
+
+    vi.unstubAllGlobals();
+  });
+});
+
+describe('listLinkPosts', () => {
+  const session = {
+    did: 'did:plc:app123',
+    handle: 'rabble.radio',
+    accessJwt: 'jwt-token',
+    service: 'https://bsky.social',
+  };
+
+  function postFixture(overrides: Record<string, unknown> = {}) {
+    return {
+      uri: 'at://did:plc:alice/app.bsky.feed.post/abc',
+      cid: VALID_CID,
+      author: { did: 'did:plc:alice', handle: 'alice.bsky.social' },
+      record: { $type: 'app.bsky.feed.post', text: 'check out https://rabble.radio' },
+      indexedAt: '2026-01-01T00:00:00.000Z',
+      ...overrides,
+    };
+  }
+
+  it('sends the domain param with a wildcard q and maps the response', async () => {
+    const fetchMock = vi
+      .fn()
+      .mockResolvedValueOnce(jsonResponse({ posts: [postFixture()] }));
+    vi.stubGlobal('fetch', fetchMock);
+
+    const result = await listLinkPosts(session, 'rabble.radio');
+
+    expect(result).toEqual([
+      {
+        uri: 'at://did:plc:alice/app.bsky.feed.post/abc',
+        authorDid: 'did:plc:alice',
+        authorHandle: 'alice.bsky.social',
+        reason: 'link',
+        text: 'check out https://rabble.radio',
+        indexedAt: '2026-01-01T00:00:00.000Z',
+      },
+    ]);
+
+    const [url, init] = fetchMock.mock.calls[0];
+    const calledUrl = new URL(String(url));
+    expect(calledUrl.pathname).toBe('/xrpc/app.bsky.feed.searchPosts');
+    expect(calledUrl.searchParams.get('q')).toBe('*');
+    expect(calledUrl.searchParams.get('domain')).toBe('rabble.radio');
+    expect(calledUrl.searchParams.get('sort')).toBe('latest');
+    expect((init.headers as Headers).get('authorization')).toBe('Bearer jwt-token');
+
+    vi.unstubAllGlobals();
+  });
+
+  it('falls back to a null text when the record has none', async () => {
+    const fetchMock = vi.fn().mockResolvedValueOnce(
+      jsonResponse({
+        posts: [postFixture({ record: { $type: 'app.bsky.feed.post' } })],
+      })
+    );
+    vi.stubGlobal('fetch', fetchMock);
+
+    const [result] = await listLinkPosts(session, 'rabble.radio');
+    expect(result.text).toBeNull();
+
+    vi.unstubAllGlobals();
+  });
+
+  it('throws on HTTP errors', async () => {
+    const fetchMock = vi
+      .fn()
+      .mockResolvedValueOnce(jsonErrorResponse(500, 'InternalServerError', 'boom'));
+    vi.stubGlobal('fetch', fetchMock);
+
+    await expect(listLinkPosts(session, 'rabble.radio')).rejects.toThrow(/boom/);
 
     vi.unstubAllGlobals();
   });

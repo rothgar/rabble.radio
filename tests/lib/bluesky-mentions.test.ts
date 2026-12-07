@@ -20,14 +20,20 @@ vi.mock('@/lib/db', () => ({
   },
 }));
 
-const { mockCreateAppPasswordSession, mockListMentionNotifications } = vi.hoisted(() => ({
+const {
+  mockCreateAppPasswordSession,
+  mockListMentionNotifications,
+  mockListLinkPosts,
+} = vi.hoisted(() => ({
   mockCreateAppPasswordSession: vi.fn(),
   mockListMentionNotifications: vi.fn(),
+  mockListLinkPosts: vi.fn(),
 }));
 
 vi.mock('@/lib/atproto', () => ({
   createAppPasswordSession: mockCreateAppPasswordSession,
   listMentionNotifications: mockListMentionNotifications,
+  listLinkPosts: mockListLinkPosts,
 }));
 
 import { collectBlueskyMentions } from '@/lib/bluesky-mentions';
@@ -44,9 +50,22 @@ function notification(overrides: Record<string, unknown> = {}) {
   };
 }
 
+function linkPost(overrides: Record<string, unknown> = {}) {
+  return {
+    uri: 'at://did:plc:carol/app.bsky.feed.post/xyz',
+    authorDid: 'did:plc:carol',
+    authorHandle: 'carol.bsky.social',
+    reason: 'link',
+    text: 'check out https://rabble.radio',
+    indexedAt: '2026-01-01T00:00:00.000Z',
+    ...overrides,
+  };
+}
+
 beforeEach(() => {
   vi.clearAllMocks();
   mockFindMany.mockResolvedValue([]);
+  mockListLinkPosts.mockResolvedValue([]);
   mockCreateAppPasswordSession.mockResolvedValue({
     did: 'did:plc:rabble',
     accessJwt: 'jwt',
@@ -70,6 +89,7 @@ describe('collectBlueskyMentions', () => {
     expect(result).toEqual({ collected: 0 });
     expect(mockCreateAppPasswordSession).not.toHaveBeenCalled();
     expect(mockListMentionNotifications).not.toHaveBeenCalled();
+    expect(mockListLinkPosts).not.toHaveBeenCalled();
   });
 
   it('is a no-op when there are no new notifications', async () => {
@@ -154,6 +174,41 @@ describe('collectBlueskyMentions', () => {
     expect(mockCreateMany).toHaveBeenCalledWith({
       data: [expect.objectContaining({ uri: 'at://a', text: null })],
     });
+  });
+
+  it('searches both rabble.radio and rabble.rodeo for link posts each tick', async () => {
+    mockListMentionNotifications.mockResolvedValue([]);
+    mockListLinkPosts.mockResolvedValue([]);
+
+    await collectBlueskyMentions();
+
+    expect(mockListLinkPosts).toHaveBeenCalledWith(expect.anything(), 'rabble.radio');
+    expect(mockListLinkPosts).toHaveBeenCalledWith(expect.anything(), 'rabble.rodeo');
+  });
+
+  it('stores a link post found by the site-link watcher', async () => {
+    mockListMentionNotifications.mockResolvedValue([]);
+    mockListLinkPosts.mockImplementation(async (_session: unknown, domain: string) =>
+      domain === 'rabble.radio' ? [linkPost({ uri: 'at://link-a' })] : []
+    );
+
+    const result = await collectBlueskyMentions();
+
+    expect(result).toEqual({ collected: 1 });
+    expect(mockCreateMany).toHaveBeenCalledWith({
+      data: [expect.objectContaining({ uri: 'at://link-a', reason: 'link' })],
+    });
+  });
+
+  it('dedups a link post already stored from an earlier tick', async () => {
+    mockListMentionNotifications.mockResolvedValue([]);
+    mockListLinkPosts.mockResolvedValue([linkPost({ uri: 'at://link-a' })]);
+    mockFindMany.mockResolvedValue([{ uri: 'at://link-a' }]);
+
+    const result = await collectBlueskyMentions();
+
+    expect(result).toEqual({ collected: 0 });
+    expect(mockCreateMany).not.toHaveBeenCalled();
   });
 
   it('is a no-op and reports the error when the session fails', async () => {

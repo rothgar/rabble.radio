@@ -728,17 +728,23 @@ model ProfileCountCache {
   fetchedAt      DateTime @default(now())
 }
 
-/// A post that mentioned, replied to or quoted the rabble.radio account,
-/// captured by the mentions watcher (issue #670) from
-/// `app.bsky.notification.listNotifications` every cron tick. Deduped on
-/// the unique `uri`, like `Space.announcedAt` dedups the popular-show
+/// A post that mentioned, replied to or quoted the rabble.radio account, or
+/// linked to rabble.radio/rabble.rodeo without mentioning it, captured by
+/// the mentions watcher (issue #670) from
+/// `app.bsky.notification.listNotifications` and the site-link watcher
+/// (issue #671) from `app.bsky.feed.searchPosts`, every cron tick. Deduped
+/// on the unique `uri`, like `Space.announcedAt` dedups the popular-show
 /// watcher, so a missed tick never double-inserts a mention.
 model BlueskyMention {
   id           String   @id @default(cuid())
   uri          String   @unique
   authorDid    String
   authorHandle String
-  /// 'mention' | 'reply' | 'quote'
+  /// 'mention' | 'reply' | 'quote' | 'link'. Also a trust discriminator,
+  /// not just provenance: a 'link' row is an open, unfiltered site search
+  /// hit (any post merely containing the domain), unlike the other three
+  /// reasons, which only ever came from a post that interacted with the
+  /// account (see REVIEW.md).
   reason       String
   /// The mentioning/replying/quoting post's own text, when the notification
   /// carried it.

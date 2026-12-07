@@ -8,15 +8,25 @@
 // `ATPROTO_APP_PROFILE_*` secrets are unset so the dev Worker never calls
 // out. Dedup is the unique `BlueskyMention.uri`, not a stored cursor, so a
 // missed tick never loses a mention and a repeated one never double-inserts.
+//
+// The site-link watcher (issue #671) runs as a second pass the same tick:
+// `app.bsky.feed.searchPosts` for each of `LINK_WATCH_DOMAINS`, storing hits
+// with `reason: 'link'` in the same table, deduped the same way. This picks
+// up a post that links rabble.radio/rabble.rodeo without mentioning or
+// replying to the account, which `listMentionNotifications` alone misses.
 
 import { prisma } from '@/lib/db';
 import { logger } from '@/lib/logger';
 import {
   createAppPasswordSession,
   listMentionNotifications,
+  listLinkPosts,
   type AppPasswordSession,
 } from '@/lib/atproto';
 import { BIND_CHUNK_SIZE, chunk } from '@/lib/bind-limit';
+
+/** Domains the site-link watcher searches for each tick (issue #671). */
+const LINK_WATCH_DOMAINS = ['rabble.radio', 'rabble.rodeo'];
 
 /** Each BlueskyMention row binds 7 params (id, uri, authorDid, authorHandle,
  *  reason, text, indexedAt); stay under D1's per-statement bind limit on a
@@ -52,7 +62,11 @@ export async function collectBlueskyMentions(): Promise<CollectBlueskyMentionsRe
 
   let notifications;
   try {
-    notifications = await listMentionNotifications(session);
+    const [mentions, ...linkPosts] = await Promise.all([
+      listMentionNotifications(session),
+      ...LINK_WATCH_DOMAINS.map((domain) => listLinkPosts(session, domain)),
+    ]);
+    notifications = [...mentions, ...linkPosts.flat()];
   } catch (err) {
     logger.error('bluesky_mentions.collect.list_failed', { err });
     return { collected: 0, error: 'list_failed' };

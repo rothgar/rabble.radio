@@ -2,9 +2,10 @@
 //
 // POST /api/mentions/collect
 //
-// Bluesky mentions/replies watcher (issue #670): store any new mention,
-// reply or quote of the rabble.radio account as a `BlueskyMention` row.
-// Called by the Worker's cron trigger (custom-worker.ts) every five
+// Bluesky mentions/replies watcher (issue #670) and site-link watcher
+// (issue #671): store any new mention, reply or quote of the rabble.radio
+// account, or post linking rabble.radio/rabble.rodeo, as a `BlueskyMention`
+// row. Called by the Worker's cron trigger (custom-worker.ts) every five
 // minutes; outside callers get 403 (src/lib/cron.ts). A no-op when
 // ATPROTO_APP_PROFILE_PASSWORD isn't set, so the dev Worker never calls out.
 //

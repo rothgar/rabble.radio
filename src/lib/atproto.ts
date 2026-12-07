@@ -643,6 +643,41 @@ export async function publishPopularShowAnnouncement(
   }
 }
 
+/** A mention, reply or quote notification, narrowed to what the mentions watcher stores. */
+export interface MentionNotification {
+  uri: string;
+  authorDid: string;
+  authorHandle: string;
+  reason: string;
+  /** The post's own text, when the notification record carried it. */
+  text: string | null;
+  indexedAt: string;
+}
+
+/**
+ * Fetch the one most-recent page of mention/reply/quote notifications for
+ * the mentions watcher (issue #670), from the given app-password session.
+ * No cursor is kept between ticks: the caller dedups by `uri` instead
+ * (`BlueskyMention.uri`), so a missed tick never loses a mention and a
+ * repeated one never double-inserts.
+ */
+export async function listMentionNotifications(
+  session: AppPasswordSession
+): Promise<MentionNotification[]> {
+  const agent = new Agent(fetchHandlerForAppPasswordSession(session));
+  const { data } = await agent.app.bsky.notification.listNotifications({
+    reasons: ['mention', 'reply', 'quote'],
+  });
+  return data.notifications.map((n) => ({
+    uri: n.uri,
+    authorDid: n.author.did,
+    authorHandle: n.author.handle,
+    reason: n.reason,
+    text: typeof n.record.text === 'string' ? n.record.text : null,
+    indexedAt: n.indexedAt,
+  }));
+}
+
 const BLOCKS_PAGE_SIZE = 100;
 
 /**

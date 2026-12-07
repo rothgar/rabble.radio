@@ -727,3 +727,24 @@ model ProfileCountCache {
   followsCount   Int      @default(0)
   fetchedAt      DateTime @default(now())
 }
+
+/// A post that mentioned, replied to or quoted the rabble.radio account,
+/// captured by the mentions watcher (issue #670) from
+/// `app.bsky.notification.listNotifications` every cron tick. Deduped on
+/// the unique `uri`, like `Space.announcedAt` dedups the popular-show
+/// watcher, so a missed tick never double-inserts a mention.
+model BlueskyMention {
+  id           String   @id @default(cuid())
+  uri          String   @unique
+  authorDid    String
+  authorHandle String
+  /// 'mention' | 'reply' | 'quote'
+  reason       String
+  /// The mentioning/replying/quoting post's own text, when the notification
+  /// carried it.
+  text         String?
+  indexedAt    DateTime
+  createdAt    DateTime @default(now())
+
+  @@index([indexedAt])
+}

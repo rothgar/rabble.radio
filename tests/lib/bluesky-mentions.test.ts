@@ -36,7 +36,7 @@ vi.mock('@/lib/atproto', () => ({
   listLinkPosts: mockListLinkPosts,
 }));
 
-import { collectBlueskyMentions } from '@/lib/bluesky-mentions';
+import { blueskyPostUrl, collectBlueskyMentions, listMentions } from '@/lib/bluesky-mentions';
 
 function notification(overrides: Record<string, unknown> = {}) {
   return {
@@ -223,5 +223,52 @@ describe('collectBlueskyMentions', () => {
     const result = await collectBlueskyMentions();
     expect(result).toEqual({ collected: 0, error: 'list_failed' });
     expect(mockCreateMany).not.toHaveBeenCalled();
+  });
+});
+
+describe('blueskyPostUrl', () => {
+  it('builds a bsky.app link from the post uri and author did', () => {
+    expect(blueskyPostUrl('at://did:plc:alice/app.bsky.feed.post/abc', 'did:plc:alice')).toBe(
+      'https://bsky.app/profile/did%3Aplc%3Aalice/post/abc'
+    );
+  });
+
+  it('returns null for a uri with no rkey', () => {
+    expect(blueskyPostUrl('', 'did:plc:alice')).toBeNull();
+  });
+});
+
+describe('listMentions', () => {
+  it('returns rows newest first with a post url', async () => {
+    mockFindMany.mockResolvedValue([
+      {
+        id: 'm1',
+        uri: 'at://did:plc:alice/app.bsky.feed.post/abc',
+        authorDid: 'did:plc:alice',
+        authorHandle: 'alice.bsky.social',
+        reason: 'mention',
+        text: 'hey @rabble.radio',
+        indexedAt: new Date('2026-01-02T00:00:00Z'),
+      },
+    ]);
+
+    const rows = await listMentions();
+
+    expect(mockFindMany).toHaveBeenCalledWith({
+      orderBy: { indexedAt: 'desc' },
+      take: 200,
+    });
+    expect(rows).toEqual([
+      expect.objectContaining({
+        id: 'm1',
+        postUrl: 'https://bsky.app/profile/did%3Aplc%3Aalice/post/abc',
+      }),
+    ]);
+  });
+
+  it('clamps the limit', async () => {
+    mockFindMany.mockResolvedValue([]);
+    await listMentions(10000);
+    expect(mockFindMany).toHaveBeenCalledWith({ orderBy: { indexedAt: 'desc' }, take: 500 });
   });
 });

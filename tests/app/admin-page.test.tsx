@@ -318,20 +318,22 @@ describe('/admin', () => {
     expect(screen.queryByTestId('admin-stats-totals')).toBeNull();
   });
 
-  it('links to the Feedback and Reports pages near the top', async () => {
+  it('links to the Feedback, Reports and Mentions pages near the top', async () => {
     mockIsAdmin.mockReturnValue(true);
     mockListUsersForAdmin.mockResolvedValue([]);
     render(await AdminPage(pageProps()));
     expect(screen.getByTestId('admin-nav-feedback').getAttribute('href')).toBe('/admin/feedback');
     expect(screen.getByTestId('admin-nav-reports').getAttribute('href')).toBe('/admin/reports');
+    expect(screen.getByTestId('admin-nav-mentions').getAttribute('href')).toBe('/admin/mentions');
   });
 
-  it('hides the Feedback link for a platform admin who is not a feedback admin', async () => {
+  it('hides the Feedback and Mentions links for a platform admin who is not a feedback admin', async () => {
     mockIsAdmin.mockReturnValue(true);
     mockIsFeedbackAdmin.mockReturnValue(false);
     mockListUsersForAdmin.mockResolvedValue([]);
     render(await AdminPage(pageProps()));
     expect(screen.queryByTestId('admin-nav-feedback')).toBeNull();
+    expect(screen.queryByTestId('admin-nav-mentions')).toBeNull();
     expect(screen.getByTestId('admin-nav-reports')).toBeTruthy();
   });
 
@@ -344,13 +346,14 @@ describe('/admin', () => {
     expect(screen.getByTestId('admin-nav-feedback')).toBeTruthy();
   });
 
-  it('still shows Reports (but never Feedback) when neither sub-allowlist includes this admin', async () => {
+  it('still shows Reports (but never Feedback or Mentions) when neither sub-allowlist includes this admin', async () => {
     mockIsAdmin.mockReturnValue(true);
     mockIsFeedbackAdmin.mockReturnValue(false);
     mockIsReportAdmin.mockReturnValue(false);
     mockListUsersForAdmin.mockResolvedValue([]);
     render(await AdminPage(pageProps()));
     expect(screen.queryByTestId('admin-nav-feedback')).toBeNull();
+    expect(screen.queryByTestId('admin-nav-mentions')).toBeNull();
     expect(screen.getByTestId('admin-nav-reports')).toBeTruthy();
   });
 
@@ -382,13 +385,14 @@ describe('/admin', () => {
       expect(mockGetLocaleStats).not.toHaveBeenCalled();
     });
 
-    it('shows neither the overview, activity, leaderboards, locale stats nor Feedback', async () => {
+    it('shows neither the overview, activity, leaderboards, locale stats nor Feedback/Mentions', async () => {
       mockListUsersForAdmin.mockResolvedValue([]);
       render(await AdminPage(pageProps()));
       expect(screen.queryByTestId('admin-overview')).toBeNull();
       expect(screen.queryByTestId('admin-activity-overview')).toBeNull();
       expect(screen.queryByTestId('admin-locale-stats')).toBeNull();
       expect(screen.queryByTestId('admin-nav-feedback')).toBeNull();
+      expect(screen.queryByTestId('admin-nav-mentions')).toBeNull();
       expect(screen.getByTestId('admin-nav-reports')).toBeTruthy();
     });
 

@@ -1498,6 +1498,17 @@ to edge.
   Any new text on a `*-translucent` background needs its own pairing added here
   with the right `base`, not an assumption that the opaque row already covers it.
 
+- A fill token used as text colour is a second way the same file's enumerated
+  pairings miss a real combination: `--color-accent` ("Rebel Red") is tuned to
+  carry white text on top of it, not to read as text itself, and a link
+  styled `text-[var(--color-accent)]` (issue #672's `/admin/mentions`, caught
+  in its review before merge) never appears in `pairings` because nothing
+  there anchors on `--color-accent` as a foreground. Every other link/badge
+  in `src/` uses `--color-accent-2-700` for exactly this reason (`HostCard`,
+  `SpeakerCard`, `HostedShowCard`, `ShowListCard`). A new `text-[var(--color-accent*)]`
+  call site is a finding unless it is `--color-accent-2-700`/`-800`/`-900` or
+  already in `pairings`.
+
 ## scripts/lib/android-version.mjs (monotonic version/build numbers need a retry tiebreaker, and `GITHUB_RUN_ATTEMPT` only tells apart retries of *one* run)
 
 - A scheme whose whole job is "always higher than the last upload" has to

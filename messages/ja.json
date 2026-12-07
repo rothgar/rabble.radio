@@ -60,6 +60,12 @@
     "reportedLabel": "通報されたユーザー: ",
     "reportedByLabel": "通報者: "
   },
+  "AdminMentionsPage": {
+    "title": "言及",
+    "subtitle": "rabble.radio への言及・返信・引用・リンクを含む投稿（新しい順）",
+    "empty": "まだ言及はありません。",
+    "viewPost": "投稿を見る"
+  },
   "DownloadsPage": {
     "title": "Rabbleアプリを入手",
     "intro": "どこでも聴いて、リアクションして、ステージに立ちましょう。両アプリはいずれも現在テストビルドで、頻繁に更新されています。",
@@ -260,6 +266,7 @@
     "runningBuild": "ビルド {buildId} を実行中。",
     "feedback": "フィードバック",
     "reports": "レポート",
+    "mentions": "言及",
     "activity": "アクティビティ",
     "activitySubtitle": "直近7日間、およびそれ以前の7日間との比較。",
     "usersHeading": "ユーザー",

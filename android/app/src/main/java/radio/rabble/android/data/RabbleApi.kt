@@ -97,13 +97,6 @@ class RabbleApi(
         return Show.fromJson(request(post("/api/spaces", body)).getJSONObject("space"))
     }
 
-    /** Host only: change who may join an existing show (issue #331). */
-    suspend fun setShowAudience(showId: String, audience: String, inviteDids: List<Invitee>? = null): Show {
-        val body = JSONObject().put("audience", audience)
-        if (audience == "invited" && inviteDids != null) body.put("inviteDids", inviteDidsJson(inviteDids))
-        return Show.fromJson(request(patch("/api/spaces/$showId", body)).getJSONObject("space"))
-    }
-
     /**
      * Bluesky actor typeahead for the "invite someone" search. Hits the public
      * AppView directly (a different host than [baseUrl], so it bypasses the
@@ -149,15 +142,6 @@ class RabbleApi(
         val body = JSONObject().put("action", if (onAir) "start" else "end")
         if (reason != null) body.put("reason", reason)
         return OnAirResult.fromJson(request(post("/api/spaces/$showId/live", body)))
-    }
-
-    /** Host only: rename the show or set its description/tags from inside the room. */
-    suspend fun updateShow(showId: String, title: String? = null, description: String? = null, tags: List<String>? = null): Show {
-        val body = JSONObject()
-        if (title != null) body.put("title", title)
-        if (description != null) body.put("description", description)
-        if (tags != null) body.put("tags", org.json.JSONArray(tags))
-        return Show.fromJson(request(patch("/api/spaces/$showId", body)).getJSONObject("space"))
     }
 
     /** Host only: set the pre-show music mood (null for silence). */

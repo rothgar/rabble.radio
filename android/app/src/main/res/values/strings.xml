@@ -18,8 +18,6 @@
     <string name="action_share">Share</string>
     <string name="action_copied">Copied!</string>
     <string name="action_copy_link">Copy link</string>
-    <string name="action_edit">Edit</string>
-    <string name="action_save">Save</string>
     <string name="action_leave">Leave</string>
     <string name="action_stay">Stay</string>
     <string name="action_not_now">Not now</string>
@@ -172,7 +170,6 @@
     <string name="show_notice_on_air">You\'re on air. Listeners can hear the stage now.</string>
     <string name="show_notice_off_air_stopped">Off air. The recording has stopped.</string>
     <string name="show_error_on_air_state">Could not change on-air state.</string>
-    <string name="show_error_save_details">Could not save show details.</string>
     <string name="room_notification_channel">Live show playback</string>
     <string name="room_notification_channel_description">Keeps a show playing while you use other apps.</string>
     <string name="room_notification_pause">Pause</string>
@@ -250,10 +247,6 @@
     <string name="show_lower_hand">Lower hand</string>
     <string name="show_raise_hand">Raise hand to speak</string>
     <string name="show_leave_desc">Leave the show</string>
-    <string name="show_details_title">Show details</string>
-    <string name="show_details_title_label">Title</string>
-    <string name="show_details_description_label">What\'s the show about?</string>
-    <string name="show_details_topics_note">Topics (stations) can be set from the web for now.</string>
     <string name="show_music_error">Could not play music (%1$s/%2$s).</string>
     <string name="show_music_live_note">Plays for everyone in the room. It is not recorded.</string>
     <string name="show_music_preshow_note">Plays for everyone waiting in the room until you go on air. It is not recorded.</string>
@@ -306,7 +299,6 @@
     <string name="audience_invite_search_placeholder">Search a handle</string>
     <string name="audience_invite_empty">Nobody invited yet — search for a handle above.</string>
     <string name="audience_invite_remove">Remove %1$s</string>
-    <string name="show_audience_scheduled_note">A scheduled show is open to everyone. Start a show now to restrict who can join.</string>
 
     <!-- Weekly show allowance (issue #479/#517), matching the web's CreateSpaceForm copy -->
     <string name="weekly_show_limit_message">You\'ve aired %1$d shows this week, the most your plan allows.</string>

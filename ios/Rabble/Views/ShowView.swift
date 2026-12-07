@@ -87,7 +87,6 @@ struct ShowView: View {
                 .accessibilityLabel("Back")
             }
             ToolbarItemGroup(placement: .topBarTrailing) {
-                if model.isHost && !onAir { Button("Edit") { model.editing = true } }
                 FeedbackButton(showId: model.showId)
             }
             // The header echoes the show going on/off air once, alongside the on-air button's own
@@ -124,13 +123,6 @@ struct ShowView: View {
             Button("Not now", role: .cancel) { model.stage("decline") }
         } message: {
             Text("Join as a speaker, muted until you choose to unmute.")
-        }
-        .sheet(isPresented: $model.editing) {
-            if let show = model.show {
-                ShowDetailsSheet(title: show.title) { title in
-                    model.saveDetails(title: title)
-                }
-            }
         }
         .sheet(isPresented: $showLogin) {
             LoginView { showLogin = false; env.sessionVersion += 1 }
@@ -216,12 +208,6 @@ struct ShowView: View {
             shareURL: shareURL(show),
             onInvite: model.isHostOfShow ? { model.invite($0) } : nil
         )
-        if model.isHostOfShow, !onAir {
-            ShowAudienceCard(show: show) { newAudience, newInvitees in
-                model.show?.audience = newAudience
-                model.show?.inviteDids = newInvitees
-            }
-        }
         if showReplay, let replay = show.replay {
             // Off air with a recording: play it instead of opening an empty stage.
             ReplayPanel(
@@ -1342,134 +1328,5 @@ struct ReplayPanel: View {
             }
         }
         .card()
-    }
-}
-
-// MARK: - Edit
-
-private struct ShowDetailsSheet: View {
-    @Environment(\.dismiss) private var dismiss
-    @State private var title: String
-    let onSave: (String) -> Void
-
-    init(title: String, onSave: @escaping (String) -> Void) {
-        _title = State(initialValue: title)
-        self.onSave = onSave
-    }
-
-    var body: some View {
-        NavigationStack {
-            Form {
-                TextField("Title", text: $title)
-                    .onChange(of: title) { _, v in if v.count > 200 { title = String(v.prefix(200)) } }
-                Text("Topics (stations) can be set from the web for now.")
-                    .font(RabbleFont.style(.caption)).foregroundStyle(RabbleColors.textTertiary)
-            }
-            .scrollContentBackground(.hidden)
-            .background(RabbleColors.bg.ignoresSafeArea())
-            .navigationTitle("Show details")
-            .navigationBarTitleDisplayMode(.inline)
-            .toolbar {
-                ToolbarItem(placement: .topBarLeading) { Button("Cancel") { dismiss() } }
-                ToolbarItem(placement: .topBarTrailing) {
-                    Button("Save") { onSave(title) }
-                        .disabled(title.trimmingCharacters(in: .whitespaces).isEmpty)
-                }
-            }
-        }
-    }
-}
-
-/// Host-only "Who can join" card (issue #331), shown pre-air. Mirrors the web's
-/// ShowAudienceForm: every pick saves on its own (PATCH /api/spaces/[id]) so a
-/// restriction is never left unsaved when the host goes on air. A scheduled
-/// show can't be restricted, so it just says so.
-private struct ShowAudienceCard: View {
-    @EnvironmentObject private var env: AppEnvironment
-    let show: Show
-    let onSaved: (String, [Invitee]) -> Void
-
-    @State private var audience: String
-    @State private var invitees: [Invitee]
-    @State private var savedAudience: String
-    @State private var savedInvitees: [Invitee]
-    @State private var saving = false
-    @State private var error: String?
-    @State private var savedNote = false
-
-    init(show: Show, onSaved: @escaping (String, [Invitee]) -> Void) {
-        self.show = show
-        self.onSaved = onSaved
-        _audience = State(initialValue: show.audience)
-        _invitees = State(initialValue: show.inviteDids)
-        _savedAudience = State(initialValue: show.audience)
-        _savedInvitees = State(initialValue: show.inviteDids)
-    }
-
-    private var scheduled: Bool { show.status == "scheduled" }
-
-    var body: some View {
-        if scheduled {
-            VStack(alignment: .leading, spacing: 6) {
-                Text("Who can join")
-                    .font(RabbleFont.style(.subheadline, .semibold))
-                    .foregroundStyle(RabbleColors.text)
-                Text("A scheduled show is open to everyone. Start a show now to restrict who can join.")
-                    .font(RabbleFont.style(.caption))
-                    .foregroundStyle(RabbleColors.textTertiary)
-            }
-            .frame(maxWidth: .infinity, alignment: .leading)
-            .card()
-        } else {
-            VStack(alignment: .leading, spacing: 12) {
-                AudiencePicker(
-                    audience: audience,
-                    onAudienceChange: { save($0, invitees) },
-                    invitees: invitees,
-                    onInviteesChange: { save(audience, $0) },
-                    disabled: saving,
-                    locked: !show.hostPaidFeatures
-                )
-                if let error {
-                    Text(error)
-                        .font(RabbleFont.style(.caption))
-                        .foregroundStyle(RabbleColors.liveText)
-                }
-                if savedNote {
-                    Text("Saved")
-                        .font(RabbleFont.style(.caption))
-                        .foregroundStyle(RabbleColors.successText)
-                }
-            }
-            .card()
-        }
-    }
-
-    /// Optimistically apply the change, PATCH it, and revert on failure so the
-    /// card never claims a restriction that isn't in force.
-    private func save(_ newAudience: String, _ newInvitees: [Invitee]) {
-        audience = newAudience
-        invitees = newInvitees
-        saving = true
-        error = nil
-        savedNote = false
-        Task {
-            do {
-                _ = try await env.api.setAudience(
-                    showId: show.id,
-                    audience: newAudience,
-                    inviteDids: newAudience == "invited" ? newInvitees : nil
-                )
-                savedAudience = newAudience
-                savedInvitees = newInvitees
-                savedNote = true
-                onSaved(newAudience, newInvitees)
-            } catch {
-                self.audience = savedAudience
-                self.invitees = savedInvitees
-                self.error = error.localizedDescription
-            }
-            saving = false
-        }
     }
 }

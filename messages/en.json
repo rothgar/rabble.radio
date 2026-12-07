@@ -60,6 +60,12 @@
     "reportedLabel": "Reported: ",
     "reportedByLabel": "Reported by: "
   },
+  "AdminMentionsPage": {
+    "title": "Mentions",
+    "subtitle": "Posts mentioning, replying to, quoting or linking rabble.radio, newest first.",
+    "empty": "No mentions yet.",
+    "viewPost": "View post"
+  },
   "DownloadsPage": {
     "title": "Get the Rabble app",
     "intro": "Listen, react, and take the stage from anywhere. Both apps are test builds right now, updated often.",
@@ -260,6 +266,7 @@
     "runningBuild": "Running build {buildId}.",
     "feedback": "Feedback",
     "reports": "Reports",
+    "mentions": "Mentions",
     "activity": "Activity",
     "activitySubtitle": "Last 7 days, with the 7 days before that for trend.",
     "usersHeading": "Users",

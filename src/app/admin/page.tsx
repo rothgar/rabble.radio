@@ -324,8 +324,11 @@ export default async function AdminPage({
   // Feedback is admin-only regardless (issue #459): it carries emails and
   // free-text written to the owner, not to a moderator. Reports widen to
   // any admin or moderator, since a moderator needs the queue to judge a ban.
+  // Mentions is gated the same as Feedback (issue #672: it reuses
+  // isFeedbackAdmin rather than its own allowlist).
   const canSeeFeedback = admin && isFeedbackAdmin(user);
   const canSeeReports = isReportAdmin(user) || canModerate(user);
+  const canSeeMentions = admin && isFeedbackAdmin(user);
 
   return (
     <>
@@ -338,7 +341,7 @@ export default async function AdminPage({
               {t('runningBuild', { buildId: overview.buildId ?? 'unknown' })}
             </p>
           ) : null}
-          {canSeeFeedback || canSeeReports ? (
+          {canSeeFeedback || canSeeReports || canSeeMentions ? (
             <nav className="mt-3 flex gap-3" data-testid="admin-nav">
               {canSeeFeedback ? (
                 <Button href="/admin/feedback" variant="secondary" size="sm" data-testid="admin-nav-feedback">
@@ -348,6 +351,11 @@ export default async function AdminPage({
               {canSeeReports ? (
                 <Button href="/admin/reports" variant="secondary" size="sm" data-testid="admin-nav-reports">
                   {t('reports')}
+                </Button>
+              ) : null}
+              {canSeeMentions ? (
+                <Button href="/admin/mentions" variant="secondary" size="sm" data-testid="admin-nav-mentions">
+                  {t('mentions')}
                 </Button>
               ) : null}
             </nav>

@@ -14,6 +14,10 @@
 // with `reason: 'link'` in the same table, deduped the same way. This picks
 // up a post that links rabble.radio/rabble.rodeo without mentioning or
 // replying to the account, which `listMentionNotifications` alone misses.
+//
+// `/admin/mentions` (issue #672) reads the table back with `listMentions`,
+// gated by the same admin-DID check as `/admin/feedback`
+// (`isFeedbackAdmin`, src/lib/feedback.ts) rather than a check of its own.
 
 import { prisma } from '@/lib/db';
 import { logger } from '@/lib/logger';
@@ -37,6 +41,25 @@ const MENTION_CHUNK_SIZE = Math.floor(BIND_CHUNK_SIZE / 7);
 export interface CollectBlueskyMentionsResult {
   collected: number;
   error?: string;
+}
+
+export interface MentionRow {
+  id: string;
+  uri: string;
+  authorDid: string;
+  authorHandle: string;
+  reason: string;
+  text: string | null;
+  indexedAt: Date;
+  createdAt: Date;
+  postUrl: string;
+}
+
+/** The post's `at://<did>/app.bsky.feed.post/<rkey>` URI as a bsky.app link. */
+export function blueskyPostUrl(uri: string, authorDid: string): string | null {
+  const rkey = uri.split('/').pop();
+  if (!rkey) return null;
+  return `https://bsky.app/profile/${encodeURIComponent(authorDid)}/post/${encodeURIComponent(rkey)}`;
 }
 
 /**
@@ -106,4 +129,18 @@ export async function collectBlueskyMentions(): Promise<CollectBlueskyMentionsRe
   }
 
   return { collected: toInsert.length };
+}
+
+/** Newest captured mentions, replies, quotes and site links first. */
+export async function listMentions(limit = 200): Promise<MentionRow[]> {
+  const rows = await prisma.blueskyMention.findMany({
+    orderBy: { indexedAt: 'desc' },
+    take: Math.max(1, Math.min(limit, 500)),
+  });
+  return rows
+    .map((row) => {
+      const postUrl = blueskyPostUrl(row.uri, row.authorDid);
+      return postUrl ? { ...row, postUrl } : null;
+    })
+    .filter((row): row is MentionRow => row !== null);
 }

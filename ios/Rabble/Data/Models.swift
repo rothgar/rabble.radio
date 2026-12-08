@@ -225,7 +225,9 @@ struct Show: Codable, Identifiable, Hashable {
     var musicMood: String?
     /// Host only: whether music sits on stage or has been moved to "Listening" while live. Ignored off air.
     var musicOnStage: Bool = true
-    /// Who may join (issue #331): "public" (default), "followers", "following" or "invited".
+    /// Who may join (issue #331, multi-select #675): "public" (default) or a
+    /// comma-joined, OR'd set of "followers", "following" and "invited"
+    /// (see Audience.swift).
     var audience: String = "public"
     /// Host only: the named allowlist for an "invited" show.
     var inviteDids: [Invitee] = []

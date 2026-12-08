@@ -303,6 +303,7 @@
     <!-- Who can join (issues #331 / #506) -->
     <string name="paid_tag">有料</string>
     <string name="audience_who_can_join">参加できる人</string>
+    <string name="audience_select_any">当てはまるものをすべて選択</string>
     <string name="audience_public_label">すべての人</string>
     <string name="audience_public_hint">誰でも参加できます</string>
     <string name="audience_followers_label">フォロワー</string>

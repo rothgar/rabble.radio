@@ -303,6 +303,7 @@
     <!-- Who can join (issues #331 / #506) -->
     <string name="paid_tag">Paid</string>
     <string name="audience_who_can_join">Who can join</string>
+    <string name="audience_select_any">Select any that apply</string>
     <string name="audience_public_label">Everyone</string>
     <string name="audience_public_hint">Anyone can join</string>
     <string name="audience_followers_label">Your followers</string>

@@ -207,7 +207,9 @@ data class Show(
     val musicMood: String? = null,
     /** Host only: whether music sits on stage or has been moved to "Listening" while live. Ignored off air. */
     val musicOnStage: Boolean = true,
-    /** Who may join (issue #331): "public", "followers", "following" or "invited". */
+    /** Who may join (issue #331, multi-select #675): "public" or a
+     *  comma-joined, OR'd set of "followers", "following" and "invited"
+     *  (see Audience.kt). */
     val audience: String = "public",
     /** Host-only allowlist for an "invited" show; empty otherwise. */
     val inviteDids: List<Invitee> = emptyList(),

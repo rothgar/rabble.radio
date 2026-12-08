@@ -97,7 +97,7 @@ final class RabbleAPI {
         } else {
             body["startNow"] = true
             body["audience"] = audience
-            if audience == "invited" {
+            if Audience.hasMode("invited", in: audience) {
                 body["inviteDids"] = Self.inviteDidsPayload(inviteDids)
             }
         }

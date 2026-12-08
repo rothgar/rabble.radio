@@ -1,7 +1,9 @@
 import SwiftUI
 
-/// Who can join a show (issue #331): a 4-way choice mirroring Bluesky's own
-/// reply-gating options, plus a named allowlist for "People you invite".
+/// Who can join a show (issue #331, multi-select issue #675): "Everyone"
+/// (the exclusive default) or any OR'd combination of "Your followers",
+/// "People you follow" and "People you invite", plus a named allowlist for
+/// the "People you invite" option.
 /// Mirrors src/components/AudiencePicker.tsx.
 ///
 /// A controlled component: the parent owns `audience` and `invitees` and gets
@@ -20,11 +22,18 @@ struct AudiencePicker: View {
     @State private var suggestions: [ActorSuggestion] = []
     @State private var lockedNote = false
 
+    /// The modes currently OR'd into the stored audience (issue #675);
+    /// empty means "public", which the "Everyone" option represents.
+    private var selectedModes: [String] { Audience.selectedModes(in: audience) }
+
     var body: some View {
         VStack(alignment: .leading, spacing: 8) {
             Text("Who can join")
                 .font(RabbleFont.style(.subheadline, .semibold))
                 .foregroundStyle(RabbleColors.text)
+            Text("Select any that apply")
+                .font(RabbleFont.style(.caption))
+                .foregroundStyle(RabbleColors.textTertiary)
             VStack(spacing: 8) {
                 ForEach(AudienceOption.allCases) { option in
                     optionRow(option)
@@ -35,14 +44,16 @@ struct AudiencePicker: View {
                     .font(RabbleFont.style(.caption))
                     .foregroundStyle(RabbleColors.textSecondary)
             }
-            if audience == "invited" {
+            if Audience.hasMode("invited", in: audience) {
                 inviteEditor
             }
         }
     }
 
     private func optionRow(_ option: AudienceOption) -> some View {
-        let selected = audience == option.value
+        // "Everyone" is selected when no restricted mode is; the three
+        // restricted options are each selected when in the OR'd set.
+        let selected = option.value == "public" ? selectedModes.isEmpty : selectedModes.contains(option.value)
         let optionLocked = locked && option.value != "public"
         return Button {
             if optionLocked {
@@ -50,7 +61,7 @@ struct AudiencePicker: View {
                 return
             }
             lockedNote = false
-            onAudienceChange(option.value)
+            onAudienceChange(Audience.toggled(audience, option.value))
         } label: {
             VStack(alignment: .leading, spacing: 2) {
                 HStack(spacing: 6) {
@@ -76,6 +87,7 @@ struct AudiencePicker: View {
         .buttonStyle(.plain)
         .disabled(disabled)
         .frame(minHeight: 44)
+        .accessibilityAddTraits(selected ? .isSelected : [])
     }
 
     /// The named-allowlist editor, shown only for an "invited" show.

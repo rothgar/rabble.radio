@@ -28,7 +28,9 @@
 // greater `transactionId`, and one written before `lastTransactionId` existed
 // (no recorded id) is revived only by an authoritative source — the App Store
 // Server API or a Server Notification — never a client-submitted transaction
-// alone (issue #792). No older event may ever overwrite a newer one.
+// alone (issue #792). More generally, a client-submitted transaction can never
+// move a no-id row towards an entitling status (issue #800). No older event
+// may ever overwrite a newer one.
 // Apple's own `signedDate` carries millisecond precision (unlike Stripe's
 // whole-second `event.created`), so there's no same-second tie to break here
 // (issue #563 doesn't apply).
@@ -426,7 +428,9 @@ export interface SyncAppStoreSubscriptionInput {
    *  Apple's own servers) — as opposed to a client-submitted transaction.
    *  Only an authoritative source may revive a `revoked` row that has no
    *  recorded `lastTransactionId` (issue #792); a client-submitted
-   *  transaction alone never may. */
+   *  transaction alone never may. More generally, a client-submitted
+   *  transaction can never move a row with no recorded `lastTransactionId`
+   *  towards an entitling status (issue #800). */
   authoritative: boolean;
 }
 
@@ -435,26 +439,35 @@ export interface SyncAppStoreSubscriptionInput {
  * note on syncAppStoreSubscription). */
 const SYNC_MAX_ATTEMPTS = 3;
 
+/** The App Store subscription statuses that do *not* grant the subscriber
+ *  access. Every other status (`active`, `billing_retry`, `grace_period`) is
+ *  "entitling" — it grants access. Fail-closed: a status added later that is
+ *  not listed here is treated as entitling. */
+const NON_ENTITLING_STATUSES: ReadonlySet<AppStoreSubscriptionStatus> = new Set(['expired', 'revoked']);
+
 /**
  * Whether an incoming event may move a row that currently reflects
  * `existing`. Guards, all of which must pass:
  *
- *  1. **Revoked rows are sticky.** A `revoked` row is only *left* by a
- *     transaction with a *strictly greater* `transactionId`: re-submitting the
- *     very transaction that revoked it (an equal id) must not revive it
- *     (issue #792). A `revoked` row with no recorded `lastTransactionId`
- *     (written before that column existed) can be revived only by an
- *     *authoritative* source — the App Store Server API or a Server
- *     Notification — never by a client-submitted transaction alone.
+ *  1. **Rows with no recorded `lastTransactionId`** (written before that
+ *     column existed) have no id to order the event against, so a
+ *     client-submitted (non-authoritative) event can't be checked for
+ *     ordering. Such an event may therefore only move the row to a
+ *     *non-entitling* status (issue #800) — it must never move the row
+ *     towards an entitling one — and a `revoked` row is left only by an
+ *     *authoritative* source (App Store Server API / Server Notification),
+ *     never by a client-submitted transaction alone (issue #792).
  *  2. **Transaction ordering** — Apple mints a new, higher `transactionId`
  *     for every renewal/resubscribe under one `originalTransactionId`, so the
  *     row's `lastTransactionId` is its newest transaction so far. Only a
  *     transaction with an id >= that may move the row on. This is what keeps a
  *     replayed revocation of the *same* transaction, or a late refund of an
- *     *earlier* period, from clobbering a newer state (issue #784). Rows
- *     written before `lastTransactionId` existed have none recorded, so for
- *     them we fall back to the time ordering alone.
- *  3. **Time ordering** — even for the same-or-newer transaction, the event
+ *     *earlier* period, from clobbering a newer state (issue #784).
+ *  3. **Revoked rows are sticky.** A `revoked` row is only *left* by a
+ *     transaction with a *strictly greater* `transactionId`: re-submitting the
+ *     very transaction that revoked it (an equal id) must not revive it
+ *     (issue #792).
+ *  4. **Time ordering** — even for the same-or-newer transaction, the event
  *     must not be older than what the row already reflects, so a late or
  *     redelivered event can't rewind the row.
  */
@@ -462,18 +475,20 @@ function shouldApplyEvent(
   existing: { lastEventAt: Date | null; lastTransactionId: string | null; status: string | null },
   eventAt: Date,
   transactionId: string,
-  authoritative: boolean
+  authoritative: boolean,
+  status: AppStoreSubscriptionStatus
 ): boolean {
-  // A revoked row with no recorded transaction id (written before the
-  // lastTransactionId column existed) can only be revived by an authoritative
-  // source (App Store Server API / Server Notification), never by a
-  // client-submitted transaction alone (issue #792).
-  if (existing.status === 'revoked' && existing.lastTransactionId === null) {
-    if (!authoritative) return false;
-    return existing.lastEventAt === null || eventAt.getTime() >= existing.lastEventAt.getTime();
-  }
-
-  if (existing.lastTransactionId !== null) {
+  if (existing.lastTransactionId === null) {
+    // Written before the lastTransactionId column existed: no recorded id to
+    // order this event against, so a client-submitted (non-authoritative)
+    // event can't be checked for ordering. It may never move the row towards
+    // an entitling status (issue #800), and a revoked row is left only by an
+    // authoritative source (issue #792).
+    if (!authoritative) {
+      if (!NON_ENTITLING_STATUSES.has(status)) return false;
+      if (existing.status === 'revoked') return false;
+    }
+  } else {
     if (BigInt(transactionId) < BigInt(existing.lastTransactionId)) return false;
     // A revoked row is only left by a transaction with a *strictly* greater
     // id: a re-submission of the very transaction that revoked it (equal id)
@@ -560,7 +575,7 @@ export async function syncAppStoreSubscription(input: SyncAppStoreSubscriptionIn
       }
     }
 
-    if (!shouldApplyEvent(existing, eventAt, transactionId, authoritative)) {
+    if (!shouldApplyEvent(existing, eventAt, transactionId, authoritative, status)) {
       logger.info('app_store.sync.ignored_stale_event', {
         originalTransactionId,
         transactionId,

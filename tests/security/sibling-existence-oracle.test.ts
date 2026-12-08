@@ -240,9 +240,13 @@ vi.mock('@/lib/listen-limit', () => ({
 vi.mock('@/lib/plan-limit-events', () => ({
   recordPlanLimitEvent: vi.fn(async () => undefined),
 }));
-vi.mock('@/lib/space-access', () => ({
-  canAccessSpace: vi.fn(async () => true),
-}));
+
+// NOTE: @/lib/space-access is intentionally NOT mocked here. The co-hosts GET
+// route is exercised against the real gate (canAccessSpaceOrHost) so this file
+// keeps failing if that gate is ever removed from the handler (issue #797).
+// The gate's own primitives are driven through the mocks above: isBlocked
+// (mockIsBlocked), isShowHost (mockIsShowHost) and canJoinRestrictedSpace
+// (mockCanJoin).
 
 import { PATCH as patchSpace, DELETE as deleteSpace } from '@/app/api/spaces/[id]/route';
 import { POST as postLive } from '@/app/api/spaces/[id]/live/route';

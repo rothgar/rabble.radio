@@ -230,6 +230,30 @@ export async function releaseWeeklyShowSlot(id: string): Promise<void> {
   }
 }
 
+/**
+ * Undo a {@link claimCoHostWeeklySlot} for a start that failed after it
+ * (issue #682 audit): a co-host pressed On air and their slot was claimed
+ * before `setSpaceLive`, but the start then failed (e.g. the ATProto publish
+ * failed), so they must not be charged for a show that never aired. Deletes
+ * the `ShowAiring` row written for this airing: the claim's row is stamped
+ * with the claim time, which is always >= the session's `startedAt`, and no
+ * earlier airing for this space can have a `startedAt` at or after it, so
+ * the range matches exactly the row this airing wrote.
+ */
+export async function releaseCoHostWeeklySlot(
+  hostDid: string,
+  spaceId: string,
+  sessionStartedAt: Date
+): Promise<void> {
+  try {
+    await prisma.showAiring.deleteMany({
+      where: { hostDid, spaceId, startedAt: { gte: sessionStartedAt } },
+    });
+  } catch (err) {
+    logger.warn('cohost_weekly_slot.release_failed', { hostDid, spaceId, err });
+  }
+}
+
 // Pinned locale and zone, spelled out, so the message reads the same,
 // unambiguous way for everyone instead of silently taking on the server
 // runtime's zone (src/lib/push.ts follows the same rule for scheduled-show

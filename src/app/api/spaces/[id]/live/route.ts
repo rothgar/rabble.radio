@@ -72,6 +72,7 @@ import {
   broadcastRoomData,
   getRoomListenerIdentities,
   getRoomSpeakerIdentities,
+  muteParticipant,
   roomNameForSpace,
   setAudienceSubscriptions,
   startRecording,
@@ -103,6 +104,7 @@ import { canUsePaidFeatures, PAID_FEATURE_MESSAGES, PLAN_REQUIRED } from '@/lib/
 import {
   claimCoHostWeeklySlot,
   claimWeeklyShowSlot,
+  releaseCoHostWeeklySlot,
   releaseWeeklyShowSlot,
   weeklyShowLimitMessage,
   weeklyShowUsage,
@@ -360,6 +362,32 @@ export async function POST(
         }
       }
 
+      // A co-host pressing On air must hold a valid charge for this airing
+      // (issue #682 audit): claim their slot before the show goes live and
+      // refuse with weekly_show_limit if their weekly allowance is exhausted,
+      // rather than letting an out-of-allowance co-host take the show on air
+      // and only discovering it afterwards. The owner's own claim is the
+      // claimWeeklyShowSlot above; this is the co-host's equivalent. The slot
+      // is released again if the start fails below (atproto publish failure).
+      let coHostSlotClaimed = false;
+      if (user.did !== space.hostId) {
+        const coHostClaim = await claimCoHostWeeklySlot(
+          user.did,
+          space.id,
+          openSession?.startedAt ?? new Date()
+        );
+        if (!coHostClaim.charged) {
+          const usage = await weeklyShowUsage(user.did);
+          return jsonError(403, 'weekly_show_limit', weeklyShowLimitMessage(usage), {
+            ok: false,
+            limit: usage.limit,
+            used: usage.used,
+            resetsAt: usage.resetsAt,
+          });
+        }
+        coHostSlotClaimed = true;
+      }
+
       const updated = await setSpaceLive(space.id, true);
 
       // A second #541 window (caught by a follow-up audit): `created` was
@@ -458,6 +486,16 @@ export async function POST(
         // believe it is live when the banner is missing.
         await setSpaceLive(space.id, false).catch(() => undefined);
         await endShowSession({ spaceId: space.id });
+        // The show never aired, so a co-host who pressed On air must not be
+        // charged for it: release the slot claimed before setSpaceLive
+        // (issue #682 audit).
+        if (coHostSlotClaimed) {
+          await releaseCoHostWeeklySlot(
+            user.did,
+            space.id,
+            openSession?.startedAt ?? new Date()
+          );
+        }
         logger.warn('live.start.atproto_failed', { spaceId: space.id, error: result.error });
         return jsonError(502, 'atproto_failed', 'Failed to publish live status.', { ok: false });
       }
@@ -582,25 +620,35 @@ export async function POST(
         );
       }
 
-      // Charge every accepted co-host for this airing (issue #682 audit).
-      // Charging all of them — not just those on stage — closes the
-      // self-triggered go-live bypass: a co-host who presses On air without
-      // taking a stage seat is still charged, and a co-host out of their
-      // weekly allowance is demoted (their claim fails, so mayHostAiring
-      // refuses them host rights for this airing). The show itself airs on
-      // the owner's claim above, so a co-host's failed claim never blocks
-      // the go-live. Same idempotent, per-airing claim the join route uses,
-      // so a co-host is charged at most once per airing.
+      // Charge the co-hosts actually in the room for this airing (issue
+      // #682 audit). The acting co-host was already claimed before
+      // setSpaceLive above; the rest of the co-hosts on stage are charged
+      // here. A co-host whose claim fails (out of their weekly allowance) is
+      // not charged — their mic is revoked instead, so an out-of-allowance
+      // co-host can neither air nor keep publishing. Co-hosts who are not in
+      // the room are charged on join by mayHostAiring, never here: nobody
+      // asleep at home is charged for a show they did not host.
       //
       // Best-effort: a failure to enumerate or charge the co-hosts must never
       // fail the go-live itself (a show must not be kept off the air by a
-      // secondary accounting write); an affected co-host is simply charged on
-      // their next host action instead.
+      // secondary accounting write).
       try {
-        const coHosts = await listAcceptedCoHosts(space.id);
-        await Promise.all(
-          coHosts.map((coHost) => claimCoHostWeeklySlot(coHost.did, space.id, startedAt))
-        );
+        if (preShowSpeakers) {
+          const coHostDids = new Set(
+            (await listAcceptedCoHosts(space.id)).map((coHost) => coHost.did)
+          );
+          await Promise.all(
+            preShowSpeakers
+              .filter((identity) => coHostDids.has(identity))
+              .map(async (identity) => {
+                const claim = await claimCoHostWeeklySlot(identity, space.id, startedAt);
+                if (!claim.charged) {
+                  // Out of allowance: revoke the mic rather than charge them.
+                  await muteParticipant(roomName, identity, true);
+                }
+              })
+          );
+        }
       } catch (err) {
         logger.warn('live.cohost_claim_failed', { err, spaceId: space.id });
       }

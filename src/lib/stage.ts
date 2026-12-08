@@ -29,7 +29,7 @@ import {
 } from '@/lib/spaces';
 import { recordLeave, recordStageChange } from '@/lib/metrics';
 import { isRestrictedAudience } from '@/lib/audience';
-import { isAcceptedCoHost, listAcceptedCoHosts, mayHostAiring } from '@/lib/cohosts';
+import { isAcceptedCoHost, listAcceptedCoHosts, mayHostAiring, removeCoHost } from '@/lib/cohosts';
 import { pushHostFollowersOnAir } from '@/lib/push';
 import { prisma } from '@/lib/db';
 import { limitsFor, planBadgeFor } from '@/lib/plans';
@@ -849,11 +849,28 @@ export async function blockFromSpace(
   if (input.targetIdentity === space.hostId && input.hostDid !== space.hostId) {
     throw new StageError('forbidden', 403, 'You cannot block the show host.');
   }
+  // A co-host may not block another co-host (issue #682 audit): a block
+  // written by a co-host would permanently lock the target out (no unblock
+  // route exists) while they keep their own host rights, and the design
+  // reserves removing a co-host to the owner.
+  if (input.hostDid !== space.hostId && (await isAcceptedCoHost(space.id, input.targetIdentity))) {
+    throw new StageError('forbidden', 403, 'You cannot block a co-host of this show.');
+  }
   await prisma.stageBlock.upsert({
     where: { spaceId_identity: { spaceId: space.id, identity: input.targetIdentity } },
     create: { spaceId: space.id, identity: input.targetIdentity },
     update: {},
   });
+  // When the owner blocks an accepted co-host, strip their co-host status
+  // (issue #682 audit): a blocked co-host must not keep host rights, and the
+  // design reserves removing a host to the owner. (A co-host caller could not
+  // have reached this point for a co-host target — that is refused above.)
+  if (
+    input.hostDid === space.hostId &&
+    (await isAcceptedCoHost(space.id, input.targetIdentity))
+  ) {
+    await removeCoHost(space.id, input.targetIdentity);
+  }
   await unmarkSpeaker(space.id, input.targetIdentity);
   await deleteInvite(space.id, input.targetIdentity);
   await removeParticipant(space.roomName, input.targetIdentity);

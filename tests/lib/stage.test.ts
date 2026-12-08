@@ -1672,6 +1672,45 @@ describe('co-host security audit (issue #682 audit)', () => {
     });
   });
 
+  describe('a co-host may not lock out another co-host (issue #682 audit)', () => {
+    it('refuses a co-host blocking another co-host (no unblock route exists)', async () => {
+      const stage = await import('@/lib/stage');
+      fakeDb.reset();
+      await seedCoHost('did:plc:cohost1');
+      await seedCoHost('did:plc:cohost2');
+
+      await expect(
+        stage.blockFromSpace({
+          spaceId: 'sp1',
+          hostDid: 'did:plc:cohost1',
+          targetIdentity: 'did:plc:cohost2',
+        })
+      ).rejects.toMatchObject({ code: 'forbidden', status: 403 });
+      // The target must not be left blocked in the show as a side effect.
+      expect(await stage.isBlocked('sp1', 'did:plc:cohost2')).toBe(false);
+    });
+
+    it('strips the ShowHost row when the owner blocks an accepted co-host', async () => {
+      const stage = await import('@/lib/stage');
+      fakeDb.reset();
+      await seedCoHost('did:plc:cohost1');
+
+      const result = await stage.blockFromSpace({
+        spaceId: 'sp1',
+        hostDid: 'did:plc:host123',
+        targetIdentity: 'did:plc:cohost1',
+      });
+      expect(result).toEqual({ ok: true });
+      // The owner's block strips the co-host's host rights (their ShowHost row)…
+      const rows = await fakeDb.prisma.showHost.findMany({
+        where: { did: 'did:plc:cohost1' },
+      });
+      expect(rows).toHaveLength(0);
+      // …while the in-show block itself stands.
+      expect(await stage.isBlocked('sp1', 'did:plc:cohost1')).toBe(true);
+    });
+  });
+
   describe('co-hosts count toward the stage-size cap', () => {
     it('counts accepted co-hosts against the cap when inviting a speaker', async () => {
       const stage = await import('@/lib/stage');

@@ -76,7 +76,9 @@ export function FollowToggleButton({
   }
 
   return (
-    <div className="flex flex-col gap-2">
+    // items-start keeps the button sized to its own content instead of
+    // stretching to the hint line's width (issue #701).
+    <div className="flex flex-col items-start gap-2">
       <Button
         type="button"
         size={size}

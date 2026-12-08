@@ -170,6 +170,11 @@ describe('POST /api/spaces/[id]/join token grants (issue #764)', () => {
     // The co-host's mic comes from the live grant (the stage API's unmute
     // path), never from the token itself.
     expect(lastTokenGrant().canPublish ?? false).toBe(false);
+    // The data-publish grant follows the same rule (issue #764 security
+    // follow-up): a kept token must not let a co-host who has lost standing
+    // keep publishing data messages, so it comes from the webhook's live
+    // grant too, never from the token.
+    expect(lastTokenGrant().canPublishData ?? false).toBe(false);
   });
 
   it('still carries canPublish in the owner-host token', async () => {

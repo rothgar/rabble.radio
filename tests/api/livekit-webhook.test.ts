@@ -28,6 +28,7 @@ const {
   mockIsSpeakerMuted,
   mockMayHostAiring,
   mockIsAcceptedCoHost,
+  mockCoHostStageOverCap,
   mockListenLimitStatus,
 } = vi.hoisted(() => ({
   mockReceive: vi.fn(),
@@ -53,6 +54,7 @@ const {
   mockIsSpeakerMuted: vi.fn(async () => false),
   mockMayHostAiring: vi.fn(async () => ({ allowed: false })),
   mockIsAcceptedCoHost: vi.fn(async () => false),
+  mockCoHostStageOverCap: vi.fn(async () => false),
   mockListenLimitStatus: vi.fn(
     async (): Promise<ListenLimitStatus> => ({
       limitSeconds: null,
@@ -87,6 +89,7 @@ vi.mock('@/lib/stage', () => ({
   isBlocked: mockIsBlocked,
   isSpeaker: mockIsSpeaker,
   isSpeakerMuted: mockIsSpeakerMuted,
+  coHostStageOverCap: mockCoHostStageOverCap,
 }));
 
 vi.mock('@/lib/cohosts', () => ({
@@ -223,7 +226,10 @@ describe('POST /api/livekit/webhook', () => {
 
   it('grants no mic to a co-host out of their weekly allowance (issue #764)', async () => {
     // A co-host out of their weekly allowance must not be handed a mic, even
-    // on reconnect: mayHostAiring refuses them, so no grant is issued.
+    // on reconnect: mayHostAiring refuses them, so no grant is issued. The
+    // co-host gate passes (they are an accepted co-host) so the refusal is
+    // genuinely mayHostAiring's, not the co-host gate's.
+    mockIsAcceptedCoHost.mockResolvedValueOnce(true);
     mockMayHostAiring.mockResolvedValueOnce({ allowed: false });
     mockReceive.mockResolvedValueOnce({
       event: 'participant_joined',
@@ -234,6 +240,29 @@ describe('POST /api/livekit/webhook', () => {
     const res = await POST(post({}));
     expect(res.status).toBe(200);
     // No grant is issued, and they are recorded as a plain listener.
+    expect(mockMuteParticipant).not.toHaveBeenCalled();
+    expect(mockRecordJoin).toHaveBeenCalledWith({
+      spaceId: 'sp1',
+      identity: 'did:plc:cohost',
+      role: 'listener',
+    });
+  });
+
+  it('grants no mic to a co-host once the stage is over its plan cap (issue #764)', async () => {
+    // An accepted co-host whose stage is already over the host's plan cap
+    // gets no mic: the cap check (shared with muteSpeaker) short-circuits the
+    // grant before mayHostAiring is even consulted.
+    mockIsAcceptedCoHost.mockResolvedValueOnce(true);
+    mockCoHostStageOverCap.mockResolvedValueOnce(true);
+    mockReceive.mockResolvedValueOnce({
+      event: 'participant_joined',
+      room: { name: 'space-sp1' },
+      participant: { identity: 'did:plc:cohost', permission: { canPublish: false, canSubscribe: true } },
+    });
+    const { POST } = await import('@/app/api/livekit/webhook/route');
+    const res = await POST(post({}));
+    expect(res.status).toBe(200);
+    // No grant is issued, and the co-host is recorded as a plain listener.
     expect(mockMuteParticipant).not.toHaveBeenCalled();
     expect(mockRecordJoin).toHaveBeenCalledWith({
       spaceId: 'sp1',

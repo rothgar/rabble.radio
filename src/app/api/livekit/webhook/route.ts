@@ -60,7 +60,7 @@ import { getOpenSession, recordJoin, recordLeave, type ParticipantRole } from '@
 import { expireSpace, getSpaceById, SPACE_STATUS } from '@/lib/spaces';
 import { endLiveShow } from '@/lib/live';
 import { listenLimitStatusFor } from '@/lib/listen-limit';
-import { isBlocked, isSpeaker, isSpeakerMuted } from '@/lib/stage';
+import { coHostStageOverCap, isBlocked, isSpeaker, isSpeakerMuted } from '@/lib/stage';
 import { isAcceptedCoHost, mayHostAiring } from '@/lib/cohosts';
 import { createLogger, correlationIdFromRequest } from '@/lib/logger';
 import { runInBackground } from '@/lib/background';
@@ -220,8 +220,17 @@ export async function POST(request: NextRequest): Promise<NextResponse> {
     // path): grant it when they may host this airing, mirroring how the
     // owner is exempt. mayHostAiring is the same single predicate the join
     // route and the live route use, so an out-of-allowance co-host gets no
-    // mic here either.
-    const coHost = !isHost && !seated && (await mayHostAiring(space, identity)).allowed;
+    // mic here either. The stage-cap check (issue #764) mirrors muteSpeaker's
+    // cap check (src/lib/stage.ts): a co-host over the host's plan cap gets
+    // no mic here either. The isAcceptedCoHost gate keeps that cap check (and
+    // mayHostAiring's weekly-allowance charge) off the path for plain
+    // audience members, who are the vast majority of participants.
+    const coHost =
+      !isHost &&
+      !seated &&
+      (await isAcceptedCoHost(space.id, identity)) &&
+      !(await coHostStageOverCap(space)) &&
+      (await mayHostAiring(space, identity)).allowed;
     const canPublishNow = (seated && !(await isSpeakerMuted(space.id, identity))) || coHost;
     if (
       !isHost &&

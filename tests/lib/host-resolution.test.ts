@@ -22,7 +22,12 @@ vi.mock('@/lib/db', () => ({
   },
 }));
 
-import { resolveHostByIdentifier, __resetHostResolutionCacheForTests } from '@/lib/hosts';
+import {
+  resolveHostByIdentifier,
+  RESOLUTION_TIMEOUT,
+  __resetHostResolutionCacheForTests,
+  type ResolvedHost,
+} from '@/lib/hosts';
 
 const DID = 'did:plc:abc123';
 const HANDLE = 'host.bsky.social';
@@ -128,14 +133,44 @@ describe('resolveHostByIdentifier does not let a dead resolution poison the cach
     );
 
     const first = await resolveHostByIdentifier(DID);
-    expect(first).toBeNull();
+    // A timed-out resolution is a temporary failure, reported as such rather
+    // than as a "no such host" null (issue #732).
+    expect(first).toBe(RESOLUTION_TIMEOUT);
 
     // findUnique behaves normally again. Without eviction, this would still
     // be awaiting the first (hung) promise for the rest of the TTL.
     const spy = installNetworkSpy();
-    const second = await resolveHostByIdentifier(DID);
+    const second = (await resolveHostByIdentifier(DID)) as ResolvedHost;
     expect(second?.user.did).toBe(DID);
     expect(spy.mock.calls.length).toBeGreaterThan(0);
+  }, 20000);
+
+  it('starts a fresh resolution rather than joining an in-flight entry older than a healthy chain (issue #732)', async () => {
+    vi.useFakeTimers();
+    try {
+      // The first caller's D1 query hangs, leaving an in-flight entry that
+      // never settles.
+      findUnique.mockImplementationOnce(() => new Promise(() => {}));
+      resolveHostByIdentifier(DID); // not awaited: starts the hung resolution
+
+      // Move past the healthy-chain ceiling (2 x 5s = 10s) but stay under the
+      // 12s awaiter timeout: the entry is now older than a healthy chain can
+      // take, so a new caller must not join it.
+      vi.advanceTimersByTime(11_000);
+
+      // The network is available again, so a fresh resolution can complete.
+      installNetworkSpy();
+
+      // A caller arriving now must start its own resolution and settle on its
+      // own, rather than waiting out the full 12s awaiter timeout on the hung
+      // entry.
+      const second = await resolveHostByIdentifier(DID);
+      expect(second).not.toBe(RESOLUTION_TIMEOUT);
+      expect(second).not.toBeNull();
+      expect((second as ResolvedHost).user.did).toBe(DID);
+    } finally {
+      vi.useRealTimers();
+    }
   }, 20000);
 
   it('retries after a step throws, rather than caching the failure for the rest of the window', async () => {

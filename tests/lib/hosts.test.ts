@@ -50,7 +50,12 @@ vi.mock('@/lib/atproto-runtime', () => ({
   HandleNotFoundError: MockHandleNotFoundError,
 }));
 
-import { getTopHosts, resolveHostByIdentifier, __resetHostResolutionCacheForTests } from '@/lib/hosts';
+import {
+  getTopHosts,
+  resolveHostByIdentifier,
+  __resetHostResolutionCacheForTests,
+  type ResolvedHost,
+} from '@/lib/hosts';
 
 const NOW = new Date('2025-01-02T00:00:00Z');
 
@@ -242,7 +247,7 @@ describe('resolveHostByIdentifier', () => {
     mockHandleFromDidDocument.mockReturnValueOnce('alice.new');
     mockResolveHandleToDid.mockResolvedValueOnce('did:plc:alice'); // forward check confirms the claim
 
-    const resolved = await resolveHostByIdentifier('did:plc:alice');
+    const resolved = (await resolveHostByIdentifier('did:plc:alice')) as ResolvedHost;
 
     expect(resolved?.user.handle).toBe('alice.new');
     expect(resolved?.redirectHandle).toBeNull();
@@ -274,7 +279,7 @@ describe('resolveHostByIdentifier', () => {
     mockResolveDidDocument.mockResolvedValueOnce({ id: 'did:plc:alice' });
     mockHandleFromDidDocument.mockReturnValueOnce('alice.bsky.social');
 
-    const resolved = await resolveHostByIdentifier('alice.bsky.social');
+    const resolved = (await resolveHostByIdentifier('alice.bsky.social')) as ResolvedHost;
 
     expect(resolved?.user.did).toBe('did:plc:alice');
     expect(resolved?.redirectHandle).toBeNull();
@@ -290,7 +295,7 @@ describe('resolveHostByIdentifier', () => {
     mockResolveDidDocument.mockResolvedValueOnce({ id: 'did:plc:alice' });
     mockHandleFromDidDocument.mockReturnValueOnce('alice.new');
 
-    const resolved = await resolveHostByIdentifier('alice.old');
+    const resolved = (await resolveHostByIdentifier('alice.old')) as ResolvedHost;
 
     expect(resolved?.redirectHandle).toBe('alice.new');
     expect(resolved?.user.handle).toBe('alice.new');
@@ -310,7 +315,7 @@ describe('resolveHostByIdentifier', () => {
     mockResolveDidDocument.mockResolvedValueOnce({ id: 'did:plc:alice' });
     mockHandleFromDidDocument.mockReturnValueOnce('alice.new');
 
-    const resolved = await resolveHostByIdentifier('alice.old');
+    const resolved = (await resolveHostByIdentifier('alice.old')) as ResolvedHost;
 
     expect(resolved?.redirectHandle).toBe('alice.new');
     expect(mockUserFindFirst).toHaveBeenCalledWith({ where: { handle: 'alice.old' } });
@@ -330,7 +335,7 @@ describe('resolveHostByIdentifier', () => {
       // The forward check: the victim's handle really belongs to the victim's own DID.
       mockResolveHandleToDid.mockResolvedValueOnce('did:plc:victim');
 
-      const resolved = await resolveHostByIdentifier('did:plc:attacker');
+      const resolved = (await resolveHostByIdentifier('did:plc:attacker')) as ResolvedHost;
 
       expect(resolved?.user.handle).toBe('attacker.bsky.social');
       expect(resolved?.user.handle).not.toBe('victim.bsky.social');
@@ -347,7 +352,7 @@ describe('resolveHostByIdentifier', () => {
       mockResolveDidDocument.mockResolvedValueOnce({ id: 'did:plc:attacker' });
       mockHandleFromDidDocument.mockReturnValueOnce('victim.bsky.social'); // forged alsoKnownAs
 
-      const resolved = await resolveHostByIdentifier('attacker.bsky.social');
+      const resolved = (await resolveHostByIdentifier('attacker.bsky.social')) as ResolvedHost;
 
       expect(resolved?.user.handle).toBe('attacker.bsky.social');
       expect(resolved?.redirectHandle).toBeNull();
@@ -391,7 +396,7 @@ describe('resolveHostByIdentifier', () => {
       mockResolveDidDocument.mockResolvedValueOnce({ id: 'did:plc:victim' });
       mockHandleFromDidDocument.mockReturnValueOnce('handle.invalid'); // e.g. lapsed DNS on a domain handle
 
-      const resolved = await resolveHostByIdentifier('evil.example');
+      const resolved = (await resolveHostByIdentifier('evil.example')) as ResolvedHost;
 
       expect(resolved?.user.handle).toBe('victim.bsky.social');
       expect(resolved?.user.handle).not.toBe('evil.example');
@@ -405,7 +410,7 @@ describe('resolveHostByIdentifier', () => {
       mockUserFindUnique.mockResolvedValueOnce(user({ did: 'did:plc:victim', handle: 'victim.bsky.social' }));
       mockResolveDidDocument.mockRejectedValueOnce(new Error('503'));
 
-      const resolved = await resolveHostByIdentifier('evil.example');
+      const resolved = (await resolveHostByIdentifier('evil.example')) as ResolvedHost;
 
       expect(resolved?.user.handle).toBe('victim.bsky.social');
       expect(resolved?.user.handle).not.toBe('evil.example');
@@ -421,7 +426,7 @@ describe('resolveHostByIdentifier', () => {
       mockResolveDidDocument.mockResolvedValueOnce({ id: 'did:plc:victim' });
       mockHandleFromDidDocument.mockReturnValueOnce('victim.bsky.social');
 
-      const resolved = await resolveHostByIdentifier('evil.example');
+      const resolved = (await resolveHostByIdentifier('evil.example')) as ResolvedHost;
 
       expect(resolved?.user.handle).toBe('victim.bsky.social');
       expect(resolved?.redirectHandle).toBe('victim.bsky.social');

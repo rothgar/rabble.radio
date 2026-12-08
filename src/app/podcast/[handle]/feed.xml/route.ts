@@ -9,7 +9,7 @@
 import { NextResponse, type NextRequest } from 'next/server';
 import { getPublishedEpisodesForHost, type PublishedEpisode } from '@/lib/recording';
 import { defaultPublicOrigin } from '@/lib/spaces';
-import { resolveHostByIdentifier } from '@/lib/hosts';
+import { isResolutionTimeout, resolveHostByIdentifier } from '@/lib/hosts';
 import { feedAuthorName, renderFeed, type FeedHost } from '@/lib/podcast-feed';
 
 export const dynamic = 'force-dynamic';
@@ -61,6 +61,12 @@ export async function GET(
     return NextResponse.json({ error: 'not_found' }, { status: 404 });
   }
   const resolved = await resolveHostByIdentifier(key);
+  // A timed-out resolution is a temporary failure, not "no such host": answer
+  // 503 with a Retry-After so podcast clients retry instead of dropping a feed
+  // that exists (issue #732).
+  if (isResolutionTimeout(resolved)) {
+    return NextResponse.json({ error: 'unavailable' }, { status: 503, headers: { 'Retry-After': '5' } });
+  }
   if (!resolved) {
     return NextResponse.json({ error: 'not_found' }, { status: 404 });
   }

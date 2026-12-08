@@ -757,7 +757,9 @@
     "pastShows": "Past shows",
     "episodes": "Episodes",
     "podcastFeedLink": "Podcast feed",
-    "stations": "Stations"
+    "stations": "Stations",
+    "unavailableTitle": "We couldn't load this host right now.",
+    "unavailableHint": "This is a temporary problem. Please try again in a moment."
   },
   "ShowListCard": {
     "onAir": "On air",

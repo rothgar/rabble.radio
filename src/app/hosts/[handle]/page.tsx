@@ -18,7 +18,7 @@ import type { Metadata } from 'next';
 import type { ReactElement } from 'react';
 import { notFound, permanentRedirect } from 'next/navigation';
 import { getTranslations } from 'next-intl/server';
-import { resolveHostByIdentifier } from '@/lib/hosts';
+import { isResolutionTimeout, resolveHostByIdentifier } from '@/lib/hosts';
 import {
   canonicalizeOrigin,
   defaultPublicOrigin,
@@ -72,7 +72,9 @@ export async function generateMetadata({
   const decoded = handle ? decodeHandleParam(handle) : null;
   if (!decoded) return {};
   const resolved = await resolveHostByIdentifier(decoded);
-  if (!resolved) return {};
+  // A timed-out resolution is a temporary failure, not a confirmed host: emit
+  // no metadata for it rather than risk metadata for the wrong host (#732).
+  if (!resolved || isResolutionTimeout(resolved)) return {};
 
   const name = resolved.user.displayName?.trim() || resolved.user.handle;
   const canonicalHandle = resolved.redirectHandle ?? resolved.user.handle;
@@ -101,6 +103,27 @@ export default async function HostPage({
   if (decoded === null) notFound();
 
   const resolved = await resolveHostByIdentifier(decoded);
+  // A timed-out resolution is a temporary failure, not "no such host": show a
+  // retry-able error state instead of a 404 (issue #732).
+  if (isResolutionTimeout(resolved)) {
+    return (
+      <div className="flex min-h-screen flex-col">
+        <SiteHeader />
+        <PageLayout>
+          <div
+            className="flex flex-col items-center justify-center gap-3 rounded-lg border border-dashed border-[var(--color-border-strong)] p-12 text-center"
+            data-testid="host-page-unavailable"
+          >
+            <p className="text-lg text-[var(--color-text)]">{t('unavailableTitle')}</p>
+            <p className="max-w-md text-sm text-[var(--color-text-tertiary)]">
+              {t('unavailableHint')}
+            </p>
+          </div>
+        </PageLayout>
+        <Footer />
+      </div>
+    );
+  }
   if (!resolved) notFound();
 
   if (resolved.redirectHandle) {

@@ -23,6 +23,9 @@ const m = vi.hoisted(() => ({
   listCoHosts: vi.fn(),
   canUsePaidFeatures: vi.fn(async () => true),
   isValidDidString: (v: unknown) => typeof v === 'string' && v.startsWith('did:'),
+  canJoinRestrictedSpace: vi.fn(async () => false),
+  isBlocked: vi.fn(async () => false),
+  isShowHost: vi.fn(async () => false),
 }));
 
 vi.mock('@/lib/cohosts', () => ({
@@ -37,6 +40,7 @@ vi.mock('@/lib/cohosts', () => ({
     }
   },
   inviteCoHost: m.inviteCoHost,
+  isShowHost: m.isShowHost,
   respondToCoHostInvite: m.respondToCoHostInvite,
   removeCoHost: m.removeCoHost,
   leaveCoHost: m.leaveCoHost,
@@ -49,7 +53,12 @@ vi.mock('@/lib/paid-features', () => ({
   PAID_FEATURE_MESSAGES: { cohost: 'Co-hosts are part of a paid plan.' },
   PLAN_REQUIRED: 'plan_required',
 }));
-vi.mock('@/lib/audience', () => ({ isValidDidString: m.isValidDidString }));
+vi.mock('@/lib/audience', () => ({
+  isValidDidString: m.isValidDidString,
+  isRestrictedAudience: (audience: string) => audience !== 'public',
+  canJoinRestrictedSpace: m.canJoinRestrictedSpace,
+}));
+vi.mock('@/lib/stage', () => ({ isBlocked: m.isBlocked }));
 vi.mock('@/lib/logger', () => ({
   logger: { info: vi.fn(), warn: vi.fn(), error: vi.fn(), debug: vi.fn() },
 }));
@@ -60,7 +69,13 @@ const OWNER = { did: 'did:plc:host', handle: 'host.bsky.social' };
 const COHOST = { did: 'did:plc:co', handle: 'co.bsky.social' };
 
 function makeSpace(overrides: Record<string, unknown> = {}) {
-  return { id: 'sp1', hostId: OWNER.did, title: 'My Show', ...overrides };
+  return {
+    id: 'sp1',
+    hostId: OWNER.did,
+    title: 'My Show',
+    audience: 'public',
+    ...overrides,
+  };
 }
 
 function coHostRow(overrides: Record<string, unknown> = {}) {
@@ -98,6 +113,11 @@ beforeEach(() => {
   m.resolveSpace.mockResolvedValue(makeSpace());
   m.listCoHosts.mockResolvedValue([coHostRow()]);
   m.canUsePaidFeatures.mockResolvedValue(true);
+  // Gate defaults: not blocked, not an accepted co-host, and the audience gate
+  // not cleared (so a restricted show is refused unless a test opts in).
+  m.isBlocked.mockResolvedValue(false);
+  m.isShowHost.mockResolvedValue(false);
+  m.canJoinRestrictedSpace.mockResolvedValue(false);
 });
 
 describe('GET /api/spaces/[id]/cohosts', () => {
@@ -161,6 +181,89 @@ describe('GET /api/spaces/[id]/cohosts', () => {
     const body = await res.json();
     expect(body.coHosts).toHaveLength(1);
     expect(body.coHosts[0].status).toBe('accepted');
+  });
+
+  it('returns 404 to an anonymous viewer for a restricted show', async () => {
+    m.getCurrentUser.mockResolvedValue(null);
+    m.resolveSpace.mockResolvedValue(makeSpace({ audience: 'invited' }));
+    const { GET } = await import('@/app/api/spaces/[id]/cohosts/route');
+    const res = await GET(new NextRequest('http://localhost/x'), params('sp1'));
+    expect(res.status).toBe(404);
+  });
+
+  it('returns 404 to a signed-in viewer who is not invited to a restricted show', async () => {
+    m.getCurrentUser.mockResolvedValue({
+      did: 'did:plc:stranger',
+      handle: 'stranger.bsky.social',
+      displayName: null,
+      locale: 'en',
+    });
+    m.resolveSpace.mockResolvedValue(makeSpace({ audience: 'invited' }));
+    const { GET } = await import('@/app/api/spaces/[id]/cohosts/route');
+    const res = await GET(new NextRequest('http://localhost/x'), params('sp1'));
+    expect(res.status).toBe(404);
+  });
+
+  it('returns the detailed roster to the owner of a restricted show', async () => {
+    // Guards canAccessSpace's host bypass: the owner always sees the full
+    // roster, even on a restricted show they cannot "join" as a listener.
+    m.getCurrentUser.mockResolvedValue({
+      did: OWNER.did,
+      handle: OWNER.handle,
+      displayName: null,
+      locale: 'en',
+    });
+    m.resolveSpace.mockResolvedValue(makeSpace({ audience: 'invited' }));
+    m.listCoHosts.mockResolvedValue([coHostRow(), coHostRow({ status: 'pending' })]);
+    const { GET } = await import('@/app/api/spaces/[id]/cohosts/route');
+    const res = await GET(new NextRequest('http://localhost/x'), params('sp1'));
+    expect(res.status).toBe(200);
+    const body = await res.json();
+    expect(body.coHosts).toHaveLength(2);
+    expect(body.coHosts[0]).toMatchObject({ invitedBy: OWNER.did });
+  });
+
+  it('returns 200 to a viewer who clears the audience gate on a restricted show', async () => {
+    m.getCurrentUser.mockResolvedValue({
+      did: 'did:plc:invited',
+      handle: 'invited.bsky.social',
+      displayName: null,
+      locale: 'en',
+    });
+    m.resolveSpace.mockResolvedValue(makeSpace({ audience: 'invited' }));
+    m.canJoinRestrictedSpace.mockResolvedValue(true);
+    const { GET } = await import('@/app/api/spaces/[id]/cohosts/route');
+    const res = await GET(new NextRequest('http://localhost/x'), params('sp1'));
+    expect(res.status).toBe(200);
+  });
+
+  it('returns 404 to a blocked viewer even on a public show', async () => {
+    m.getCurrentUser.mockResolvedValue({
+      did: 'did:plc:blocked',
+      handle: 'blocked.bsky.social',
+      displayName: null,
+      locale: 'en',
+    });
+    m.isBlocked.mockResolvedValue(true);
+    const { GET } = await import('@/app/api/spaces/[id]/cohosts/route');
+    const res = await GET(new NextRequest('http://localhost/x'), params('sp1'));
+    expect(res.status).toBe(404);
+  });
+
+  it('returns 200 to an accepted co-host of a restricted show who does not clear the audience gate', async () => {
+    m.getCurrentUser.mockResolvedValue({
+      did: COHOST.did,
+      handle: COHOST.handle,
+      displayName: null,
+      locale: 'en',
+    });
+    m.resolveSpace.mockResolvedValue(makeSpace({ audience: 'invited' }));
+    // The co-host is not on the audience list (canJoinRestrictedSpace stays
+    // false) but is an accepted co-host, so the show-host exemption applies.
+    m.isShowHost.mockResolvedValue(true);
+    const { GET } = await import('@/app/api/spaces/[id]/cohosts/route');
+    const res = await GET(new NextRequest('http://localhost/x'), params('sp1'));
+    expect(res.status).toBe(200);
   });
 });
 

@@ -3,9 +3,11 @@
 // Co-host management for a show (issue #682).
 //
 // GET  /api/spaces/[id]/cohosts
-//   The show's co-hosts. Anonymous and non-owner viewers see the accepted
-//   co-hosts (public); the owner sees every invite with its status so they
-//   can manage pending and declined ones.
+//   The show's co-hosts. The owner, an accepted co-host, and any viewer who
+//   clears the show's audience/block gate (the same gate as GET
+//   /api/spaces/[id]) see the accepted co-hosts; the owner sees every invite
+//   with its status so they can manage pending and declined ones. Viewers who
+//   fail the gate get 404, as if the show did not exist (issue #761).
 //
 // POST /api/spaces/[id]/cohosts
 //   { action: 'invite',  did, handle? }  owner only, paid plan; invite a co-host
@@ -21,6 +23,7 @@ import { NextResponse, type NextRequest } from 'next/server';
 import {
   CoHostError,
   inviteCoHost,
+  isShowHost,
   leaveCoHost,
   listCoHosts,
   removeCoHost,
@@ -28,6 +31,8 @@ import {
   type CoHostRow,
 } from '@/lib/cohosts';
 import { resolveSpace } from '@/lib/spaces';
+import { canAccessSpace } from '@/lib/space-access';
+import { isBlocked } from '@/lib/stage';
 import { getCurrentUser } from '@/lib/session';
 import { jsonError, readJson, requireUser } from '@/lib/api';
 import { canUsePaidFeatures, PAID_FEATURE_MESSAGES, PLAN_REQUIRED } from '@/lib/paid-features';
@@ -81,6 +86,20 @@ export async function GET(
   } catch {
     viewerDid = null;
   }
+  // The same audience/block gate as GET /api/spaces/[id] (issue #761): a
+  // restricted show's co-host list must not confirm the show exists, or name
+  // its co-hosts, to anyone who cannot see the show itself. A show host
+  // (owner or accepted co-host) always sees the roster, mirroring the join
+  // route (issue #682); a blocked viewer is refused even if a co-host,
+  // matching the join route's block-first ordering.
+  const allowed =
+    (await canAccessSpace(space, viewerDid)) ||
+    (viewerDid !== null &&
+      !(await isBlocked(space.id, viewerDid)) &&
+      (await isShowHost(space, viewerDid)));
+  if (!allowed) {
+    return jsonError(404, 'not_found');
+  }
   const isOwner = viewerDid !== null && viewerDid === space.hostId;
 
   const rows = await listCoHosts(space.id);
@@ -115,6 +134,11 @@ export async function POST(
   try {
     switch (action) {
       case 'invite': {
+        // Same audience/block gate as GET (issue #761): a gate-failing viewer
+        // gets 404, not a 403 that would confirm the show exists.
+        if (!(await canAccessSpace(space, user.did))) {
+          return jsonError(404, 'not_found');
+        }
         if (!isOwner) {
           return jsonError(403, 'forbidden', 'Only the show host can invite co-hosts.');
         }
@@ -143,6 +167,10 @@ export async function POST(
         await respondToCoHostInvite(space.id, user.did, 'declined');
         break;
       case 'remove': {
+        // Same audience/block gate as GET (issue #761): see the invite case.
+        if (!(await canAccessSpace(space, user.did))) {
+          return jsonError(404, 'not_found');
+        }
         if (!isOwner) {
           return jsonError(403, 'forbidden', 'Only the show host can remove a co-host.');
         }

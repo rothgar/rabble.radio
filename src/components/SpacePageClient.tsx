@@ -392,9 +392,12 @@ export function SpacePageClient({
   }, []);
 
   const postStage = useCallback(
-    async (action: string, targetIdentity: string, failedLabel: string) => {
+    async (action: string, targetIdentity: string, failedLabel: string, scope?: 'show' | 'network') => {
       try {
-        await postJson(`/api/spaces/${spaceId}/stage`, { action, targetIdentity }, failedLabel);
+        // `scope` is only set for the `block` action (issue #748); JSON
+        // drops the key entirely when it is undefined, so other actions
+        // send exactly the same body as before.
+        await postJson(`/api/spaces/${spaceId}/stage`, { action, targetIdentity, scope }, failedLabel);
       } catch (err) {
         setError(err instanceof Error ? err.message : `${failedLabel}.`);
         setErrorCode(null);
@@ -412,7 +415,8 @@ export function SpacePageClient({
       onMuteToggle: (targetIdentity: string, nextMuted: boolean) =>
         postStage(nextMuted ? 'mute' : 'unmute', targetIdentity, t('muteFailed')),
       onRemoveFromSpace: (targetIdentity: string) => postStage('kick', targetIdentity, t('kickFailed')),
-      onBlock: (targetIdentity: string) => postStage('block', targetIdentity, t('blockFailed')),
+      onBlock: (targetIdentity: string, scope: 'show' | 'network') =>
+        postStage('block', targetIdentity, t('blockFailed'), scope),
       onReport: async (targetIdentity: string, reason: string, targetHandle?: string) => {
         try {
           await postJson(

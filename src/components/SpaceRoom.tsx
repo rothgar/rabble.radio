@@ -87,7 +87,12 @@ export interface SpaceRoomProps {
     ) => Promise<void> | void;
     onRemoveFromStage?: (identity: string) => Promise<void> | void;
     onRemoveFromSpace?: (identity: string) => Promise<void> | void;
-    onBlock?: (identity: string) => Promise<void> | void;
+    /**
+     * Block the speaker. `scope` is the host's choice from the block dialog
+     * (issue #748): 'show' blocks them from this show only, 'network' also
+     * blocks them on Bluesky / all AT apps.
+     */
+    onBlock?: (identity: string, scope: 'show' | 'network') => Promise<void> | void;
     onReport?: (
       identity: string,
       reason: string,
@@ -1178,7 +1183,7 @@ function Inner({
                 }
                 onBlock={
                   hostActions?.onBlock
-                    ? () => hostActions.onBlock!(id)
+                    ? (scope) => hostActions.onBlock!(id, scope)
                     : undefined
                 }
                 onReport={

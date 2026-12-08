@@ -2714,3 +2714,19 @@ to edge.
   modes / no check at all and treated an unrecognised restricted audience as
   public, leaking the show's title and link to followers (issue #743); both
   now gate on `isRestrictedAudience` first.
+
+## src/lib/atproto.ts (blockRkeyFor: rkey charset and the 50-char cap)
+
+- AT Protocol rkeys may only contain `[A-Za-z0-9_-]` and are capped at 50
+  characters. The first cut of the block rkey (issue #748) swapped only the
+  colons of the target DID, which is legal for `did:plc:` but produced an
+  illegal rkey for `did:web:` DIDs (the dots) — a spec-compliant PDS rejects
+  the putRecord, so the in-show block landed while the network block 502'd.
+  `blockRkeyFor` now maps every character outside the rkey charset to `_`
+  and falls back to a truncated sha256 of the DID when the sanitized form
+  would exceed 50 characters (deep `did:web:` domains). When adding another
+  record writer that derives rkeys from DIDs or other user-influenced
+  strings, sanitize against the full rkey charset and length cap, not just
+  the characters the current test fixtures happen to contain — the fixtures
+  here are all `did:plc:`, which is exactly why the dot case slipped
+  through review.

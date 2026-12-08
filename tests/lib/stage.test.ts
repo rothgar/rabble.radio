@@ -68,6 +68,19 @@ vi.mock('@/lib/plan-limit-events', () => ({
   recordPlanLimitEvent: mockRecordPlanLimitEvent,
 }));
 
+const { mockPublishBlockRecord } = vi.hoisted(() => ({
+  mockPublishBlockRecord: vi.fn(
+    async (): Promise<{ ok: boolean; uri?: string; error?: string }> => ({
+      ok: true,
+      uri: 'at://did:plc:host123/app.bsky.graph.block/did_plc_listener',
+    })
+  ),
+}));
+
+vi.mock('@/lib/atproto', () => ({
+  publishBlockRecord: mockPublishBlockRecord,
+}));
+
 // In-memory stand-in for the D1 tables that hold stage state.
 const fakeDb = vi.hoisted(() => {
   type Row = Record<string, unknown>;
@@ -1367,5 +1380,77 @@ describe('claimHost (issue #265)', () => {
       code: 'not_claimable',
       status: 409,
     });
+  });
+});
+
+describe('blockFromSpace scope (issue #748)', () => {
+  it('scope "show" (the default) writes no Bluesky record', async () => {
+    const stage = await import('@/lib/stage');
+    fakeDb.reset();
+
+    await stage.blockFromSpace({
+      spaceId: 'sp1',
+      hostDid: 'did:plc:host123',
+      targetIdentity: 'did:plc:listener',
+    });
+
+    expect(await stage.isBlocked('sp1', 'did:plc:listener')).toBe(true);
+    expect(mockPublishBlockRecord).not.toHaveBeenCalled();
+  });
+
+  it('explicit scope "show" also writes no Bluesky record', async () => {
+    const stage = await import('@/lib/stage');
+    fakeDb.reset();
+
+    await stage.blockFromSpace({
+      spaceId: 'sp1',
+      hostDid: 'did:plc:host123',
+      targetIdentity: 'did:plc:listener',
+      scope: 'show',
+    });
+
+    expect(await stage.isBlocked('sp1', 'did:plc:listener')).toBe(true);
+    expect(mockPublishBlockRecord).not.toHaveBeenCalled();
+  });
+
+  it('scope "network" writes exactly one app.bsky.graph.block record for the target DID', async () => {
+    const stage = await import('@/lib/stage');
+    fakeDb.reset();
+
+    await stage.blockFromSpace({
+      spaceId: 'sp1',
+      hostDid: 'did:plc:host123',
+      targetIdentity: 'did:plc:listener',
+      scope: 'network',
+    });
+
+    expect(await stage.isBlocked('sp1', 'did:plc:listener')).toBe(true);
+    expect(mockPublishBlockRecord).toHaveBeenCalledTimes(1);
+    expect(mockPublishBlockRecord).toHaveBeenCalledWith({
+      did: 'did:plc:host123',
+      targetDid: 'did:plc:listener',
+    });
+  });
+
+  it('scope "network" keeps the in-show block when the Bluesky write fails', async () => {
+    const stage = await import('@/lib/stage');
+    fakeDb.reset();
+    mockPublishBlockRecord.mockResolvedValueOnce({
+      ok: false,
+      error: 'PDS unreachable',
+    });
+
+    await expect(
+      stage.blockFromSpace({
+        spaceId: 'sp1',
+        hostDid: 'did:plc:host123',
+        targetIdentity: 'did:plc:listener',
+        scope: 'network',
+      })
+    ).rejects.toMatchObject({ code: 'network_block_failed', status: 502 });
+
+    // The in-show block still stands: the StageBlock row was written before
+    // the network write was attempted.
+    expect(await stage.isBlocked('sp1', 'did:plc:listener')).toBe(true);
   });
 });

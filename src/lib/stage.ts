@@ -773,17 +773,29 @@ export async function kickFromSpace(
   return { ok: true };
 }
 
+/**
+ * How far a block reaches (issue #748):
+ * - `'show'` (default): only this show — a `StageBlock` row, no Bluesky write.
+ * - `'network'`: also writes an `app.bsky.graph.block` record to the host's
+ *   own repo, so the listener is blocked on Bluesky / all AT apps too.
+ */
+export type BlockScope = 'show' | 'network';
+
 export interface BlockFromSpaceInput {
   spaceId: string;
   hostDid: string;
   targetIdentity: string;
+  /** Defaults to `'show'` when omitted (today's behaviour). */
+  scope?: BlockScope;
 }
 
 /**
  * Host blocks a participant from the space. Records the DID in the
- * in-memory block list and kicks them from the room. LIMITATION: the
- * block list is single-replica (stored on globalThis) — production should
- * persist this in Postgres.
+ * `StageBlock` row and kicks them from the room. With `scope: 'network'`
+ * (issue #748) it additionally writes an `app.bsky.graph.block` record to
+ * the host's own Bluesky repo, so the block holds across Bluesky and all
+ * AT apps — the in-show `StageBlock` row is always written either way, so
+ * the in-app block stays consistent no matter what the network write does.
  */
 export async function blockFromSpace(
   input: BlockFromSpaceInput
@@ -805,6 +817,25 @@ export async function blockFromSpace(
   await deleteInvite(space.id, input.targetIdentity);
   await removeParticipant(space.roomName, input.targetIdentity);
   await recordLeave({ spaceId: space.id, identity: input.targetIdentity });
+
+  if (input.scope === 'network') {
+    // Imported lazily so the (heavy) @atproto/api dependency only loads
+    // when a host actually asks for a network-wide block.
+    const { publishBlockRecord } = await import('@/lib/atproto');
+    const result = await publishBlockRecord({
+      did: space.hostId,
+      targetDid: input.targetIdentity,
+    });
+    if (!result.ok) {
+      // The in-show block above already stands; say so rather than
+      // pretending the network-wide half happened.
+      throw new StageError(
+        'network_block_failed',
+        502,
+        `Blocked from this show, but the network-wide block failed: ${result.error ?? 'unknown error'}.`
+      );
+    }
+  }
   return { ok: true };
 }
 

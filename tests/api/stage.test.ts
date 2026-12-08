@@ -14,6 +14,7 @@ const {
   mockLeaveStage,
   mockRemoveFromStage,
   mockClaimHost,
+  mockBlockFromSpace,
 } = vi.hoisted(() => ({
   mockGetCurrentUser: vi.fn(),
   mockInviteToStage: vi.fn(),
@@ -22,6 +23,7 @@ const {
   mockLeaveStage: vi.fn(),
   mockRemoveFromStage: vi.fn(),
   mockClaimHost: vi.fn(),
+  mockBlockFromSpace: vi.fn(),
 }));
 
 vi.mock('@/lib/metrics', () => ({
@@ -58,6 +60,7 @@ vi.mock('@/lib/stage', () => ({
   leaveStage: mockLeaveStage,
   removeFromStage: mockRemoveFromStage,
   claimHost: mockClaimHost,
+  blockFromSpace: mockBlockFromSpace,
   StageError: class StageError extends Error {
     code: string;
     status: number;
@@ -100,6 +103,7 @@ beforeEach(() => {
   });
   mockRemoveFromStage.mockResolvedValue({ ok: true });
   mockClaimHost.mockResolvedValue({ ok: true });
+  mockBlockFromSpace.mockResolvedValue({ ok: true });
 });
 
 function buildRequest(body: unknown): NextRequest {
@@ -275,6 +279,60 @@ describe('POST /api/spaces/[id]/stage', () => {
     });
     expect(res.status).toBe(400);
     expect(mockRemoveFromStage).not.toHaveBeenCalled();
+  });
+
+  it('block action forwards the network scope to blockFromSpace (issue #748)', async () => {
+    mockGetCurrentUser.mockResolvedValueOnce(HOST);
+    const { POST } = await import('@/app/api/spaces/[id]/stage/route');
+    const res = await POST(
+      buildRequest({
+        action: 'block',
+        targetIdentity: 'did:plc:listener',
+        scope: 'network',
+      }),
+      { params: Promise.resolve({ id: 'sp1' }) }
+    );
+    expect(res.status).toBe(200);
+    expect(await res.json()).toEqual({ ok: true });
+    expect(mockBlockFromSpace).toHaveBeenCalledWith({
+      spaceId: 'sp1',
+      hostDid: HOST.did,
+      targetIdentity: 'did:plc:listener',
+      scope: 'network',
+    });
+  });
+
+  it('block action without a scope omits it (defaults to show-only)', async () => {
+    mockGetCurrentUser.mockResolvedValueOnce(HOST);
+    const { POST } = await import('@/app/api/spaces/[id]/stage/route');
+    const res = await POST(
+      buildRequest({ action: 'block', targetIdentity: 'did:plc:listener' }),
+      { params: Promise.resolve({ id: 'sp1' }) }
+    );
+    expect(res.status).toBe(200);
+    expect(mockBlockFromSpace).toHaveBeenCalledWith({
+      spaceId: 'sp1',
+      hostDid: HOST.did,
+      targetIdentity: 'did:plc:listener',
+      scope: undefined,
+    });
+  });
+
+  it('block action rejects an unknown scope with 400', async () => {
+    mockGetCurrentUser.mockResolvedValueOnce(HOST);
+    const { POST } = await import('@/app/api/spaces/[id]/stage/route');
+    const res = await POST(
+      buildRequest({
+        action: 'block',
+        targetIdentity: 'did:plc:listener',
+        scope: 'galactic',
+      }),
+      { params: Promise.resolve({ id: 'sp1' }) }
+    );
+    expect(res.status).toBe(400);
+    const body = await res.json();
+    expect(body.error).toBe('validation_error');
+    expect(mockBlockFromSpace).not.toHaveBeenCalled();
   });
 
   it('rejects unknown actions with 400', async () => {

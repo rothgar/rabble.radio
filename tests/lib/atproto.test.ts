@@ -31,6 +31,7 @@ import {
   listLinkPosts,
   listMentionNotifications,
   publishAppProfile,
+  publishBlockRecord,
   publishCalendarEvent,
   publishLiveStatus,
   publishPopularShowAnnouncement,
@@ -254,6 +255,122 @@ describe('deleteLiveStatus', () => {
     expect(result.ok).toBe(false);
     expect(result.error).toMatch(/DID/);
     expect(fetchHandlerMock).not.toHaveBeenCalled();
+  });
+});
+
+describe('publishBlockRecord', () => {
+  it('writes one app.bsky.graph.block record for the target DID', async () => {
+    fetchHandlerMock.mockResolvedValueOnce(
+      jsonResponse({
+        uri: 'at://did:plc:host123/app.bsky.graph.block/did_plc_listener',
+        cid: VALID_CID,
+      })
+    );
+
+    const result = await publishBlockRecord({
+      did: 'did:plc:host123',
+      targetDid: 'did:plc:listener',
+    });
+
+    expect(result.ok).toBe(true);
+    expect(result.uri).toBe(
+      'at://did:plc:host123/app.bsky.graph.block/did_plc_listener'
+    );
+
+    // Exactly one putRecord call, against the host's own repo.
+    expect(fetchHandlerMock).toHaveBeenCalledTimes(1);
+    const [calledPathname, calledInit] = fetchHandlerMock.mock.calls[0];
+    expect(String(calledPathname)).toBe('/xrpc/com.atproto.repo.putRecord');
+    const body = await decodeBody(calledInit.body);
+    expect(body.repo).toBe('did:plc:host123');
+    expect(body.collection).toBe('app.bsky.graph.block');
+    // A stable rkey derived from the target DID, so re-blocking the same
+    // account updates the same record instead of adding a second one.
+    expect(body.rkey).toBe('did_plc_listener');
+    const record = body.record as Record<string, unknown>;
+    expect(record.$type).toBe('app.bsky.graph.block');
+    expect(record.subject).toEqual({ $link: 'at://did:plc:listener#atp' });
+    expect(typeof record.createdAt).toBe('string');
+  });
+
+  it('returns ok=false when the PDS errors', async () => {
+    fetchHandlerMock.mockResolvedValueOnce(
+      jsonErrorResponse(500, 'InternalServerError', 'boom')
+    );
+    const result = await publishBlockRecord({
+      did: 'did:plc:host123',
+      targetDid: 'did:plc:listener',
+    });
+    expect(result.ok).toBe(false);
+    expect(result.error).toMatch(/boom/);
+  });
+
+  it('rejects when the host DID is missing', async () => {
+    const result = await publishBlockRecord({
+      did: '',
+      targetDid: 'did:plc:listener',
+    });
+    expect(result.ok).toBe(false);
+    expect(result.error).toMatch(/DID/);
+    expect(fetchHandlerMock).not.toHaveBeenCalled();
+  });
+
+  it('rejects when the target DID is missing', async () => {
+    const result = await publishBlockRecord({
+      did: 'did:plc:host123',
+      targetDid: '',
+    });
+    expect(result.ok).toBe(false);
+    expect(result.error).toMatch(/targetDid/);
+    expect(fetchHandlerMock).not.toHaveBeenCalled();
+  });
+
+  it('sanitizes did:web DIDs, whose dots are not legal rkey characters', async () => {
+    fetchHandlerMock.mockResolvedValueOnce(
+      jsonResponse({
+        uri: 'at://did:plc:host123/app.bsky.graph.block/did_web_bad_actor_io',
+        cid: VALID_CID,
+      })
+    );
+
+    const result = await publishBlockRecord({
+      did: 'did:plc:host123',
+      targetDid: 'did:web:bad-actor.io',
+    });
+
+    expect(result.ok).toBe(true);
+    const [, init] = fetchHandlerMock.mock.calls[0];
+    const body = await decodeBody(init.body);
+    // Dots are not in the rkey charset, so the rkey must be legal as sent.
+    expect(body.rkey).toBe('did_web_bad-actor_io');
+    expect(body.rkey).toMatch(/^[A-Za-z0-9_-]{1,50}$/);
+  });
+
+  it('falls back to a stable hash rkey when the sanitized DID exceeds the 50-char rkey cap', async () => {
+    const longDid = `did:web:${'a'.repeat(10)}.${'b'.repeat(40)}`;
+    const first = jsonResponse({
+      uri: 'at://did:plc:host123/app.bsky.graph.block/hashed',
+      cid: VALID_CID,
+    });
+    fetchHandlerMock
+      .mockResolvedValueOnce(first)
+      .mockResolvedValueOnce(
+        jsonResponse({
+          uri: 'at://did:plc:host123/app.bsky.graph.block/hashed',
+          cid: VALID_CID,
+        })
+      );
+
+    await publishBlockRecord({ did: 'did:plc:host123', targetDid: longDid });
+    await publishBlockRecord({ did: 'did:plc:host123', targetDid: longDid });
+
+    const [firstCall, secondCall] = fetchHandlerMock.mock.calls;
+    const firstBody = await decodeBody(firstCall[1].body);
+    const secondBody = await decodeBody(secondCall[1].body);
+    // Within the 50-char cap, deterministic across re-blocks, so the second
+    // block updates the same record instead of creating a duplicate.
+    expect(firstBody.rkey).toMatch(/^[A-Za-z0-9_-]{1,50}$/);
+    expect(secondBody.rkey).toBe(firstBody.rkey);
   });
 });
 

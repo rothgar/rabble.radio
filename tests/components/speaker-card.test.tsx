@@ -89,6 +89,59 @@ describe('<SpeakerCard /> report action', () => {
   });
 });
 
+describe('<SpeakerCard /> block dialog (issue #748)', () => {
+  it('opens a scope dialog from the menu instead of blocking immediately', () => {
+    const onBlock = vi.fn();
+    render(<SpeakerCard {...baseProps()} isHostCard onBlock={onBlock} />);
+    fireEvent.click(screen.getByTestId('speaker-menu-trigger-did:plc:guest'));
+    fireEvent.click(screen.getByTestId('speaker-block-did:plc:guest'));
+
+    expect(screen.getByTestId('block-dialog-did:plc:guest')).toBeInTheDocument();
+    // Picking a scope is a deliberate second step, not the menu tap itself.
+    expect(onBlock).not.toHaveBeenCalled();
+  });
+
+  it('sends the scope the host picked, and no block at all when they cancel', () => {
+    const onBlock = vi.fn();
+    render(<SpeakerCard {...baseProps()} isHostCard onBlock={onBlock} />);
+    fireEvent.click(screen.getByTestId('speaker-menu-trigger-did:plc:guest'));
+    fireEvent.click(screen.getByTestId('speaker-block-did:plc:guest'));
+    fireEvent.click(screen.getByTestId('block-dialog-show-did:plc:guest'));
+    expect(onBlock).toHaveBeenCalledWith('show');
+    expect(screen.queryByTestId('block-dialog-did:plc:guest')).not.toBeInTheDocument();
+
+    // Reopen and pick the network-wide scope: the two buttons must not be
+    // interchangeable, a network block writes a Bluesky record.
+    fireEvent.click(screen.getByTestId('speaker-menu-trigger-did:plc:guest'));
+    fireEvent.click(screen.getByTestId('speaker-block-did:plc:guest'));
+    fireEvent.click(screen.getByTestId('block-dialog-network-did:plc:guest'));
+    expect(onBlock).toHaveBeenLastCalledWith('network');
+    expect(onBlock).toHaveBeenCalledTimes(2);
+
+    // Cancel leaves the dialog closed without calling onBlock a third time.
+    fireEvent.click(screen.getByTestId('speaker-menu-trigger-did:plc:guest'));
+    fireEvent.click(screen.getByTestId('speaker-block-did:plc:guest'));
+    fireEvent.click(screen.getByTestId('block-dialog-cancel-did:plc:guest'));
+    expect(onBlock).toHaveBeenCalledTimes(2);
+    expect(screen.queryByTestId('block-dialog-did:plc:guest')).not.toBeInTheDocument();
+  });
+
+  it('closes on Escape fired outside the dialog, since it never moves focus into itself', () => {
+    render(<SpeakerCard {...baseProps()} isHostCard onBlock={vi.fn()} />);
+    fireEvent.click(screen.getByTestId('speaker-menu-trigger-did:plc:guest'));
+    fireEvent.click(screen.getByTestId('speaker-block-did:plc:guest'));
+    expect(screen.getByTestId('block-dialog-did:plc:guest')).toBeInTheDocument();
+    fireEvent.keyDown(document.body, { key: 'Escape' });
+    expect(screen.queryByTestId('block-dialog-did:plc:guest')).not.toBeInTheDocument();
+  });
+
+  it('does not render a block menu item without an onBlock handler', () => {
+    render(<SpeakerCard {...baseProps()} isHostCard />);
+    fireEvent.click(screen.getByTestId('speaker-menu-trigger-did:plc:guest'));
+    expect(screen.queryByTestId('speaker-block-did:plc:guest')).not.toBeInTheDocument();
+  });
+});
+
 describe('<SpeakerCard /> host avatar follow toggle (issue #615)', () => {
   function stubFollowFetch(): ReturnType<typeof vi.fn> {
     const fetchMock = vi.fn(async () => ({

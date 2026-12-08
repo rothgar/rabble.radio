@@ -54,6 +54,8 @@ export const runtime = 'nodejs';
 interface StageBody {
   action?: unknown;
   targetIdentity?: unknown;
+  /** Block scope for the `block` action (issue #748): 'show' or 'network'. */
+  scope?: unknown;
 }
 
 interface SuccessTokenBody {
@@ -106,6 +108,8 @@ interface ActionContext {
   user: CurrentUser;
   id: string;
   targetIdentity?: string;
+  /** Block scope for the `block` action (issue #748). */
+  scope?: 'show' | 'network';
 }
 
 interface ActionDef {
@@ -163,8 +167,13 @@ const ACTIONS: Record<string, ActionDef> = {
   },
   block: {
     needsTarget: true,
-    run: async ({ user, id, targetIdentity }) => {
-      await blockFromSpace({ spaceId: id, hostDid: user.did, targetIdentity: targetIdentity as string });
+    run: async ({ user, id, targetIdentity, scope }) => {
+      await blockFromSpace({
+        spaceId: id,
+        hostDid: user.did,
+        targetIdentity: targetIdentity as string,
+        scope,
+      });
       return { ok: true };
     },
   },
@@ -208,6 +217,13 @@ export async function POST(
     typeof body.targetIdentity === 'string' && body.targetIdentity.length > 0
       ? body.targetIdentity
       : undefined;
+  // Block scope (issue #748): only the `block` action sends one, but a
+  // malformed value is a client bug wherever it appears, so reject it
+  // outright rather than silently ignoring it.
+  if (body.scope !== undefined && body.scope !== 'show' && body.scope !== 'network') {
+    return jsonError(400, 'validation_error', "scope must be 'show' or 'network'.");
+  }
+  const scope = body.scope === 'show' || body.scope === 'network' ? body.scope : undefined;
 
   const def = Object.prototype.hasOwnProperty.call(ACTIONS, action) ? ACTIONS[action] : undefined;
   if (!def) {
@@ -223,7 +239,7 @@ export async function POST(
   }
 
   try {
-    const result = await def.run({ user, id, targetIdentity });
+    const result = await def.run({ user, id, targetIdentity, scope });
     return NextResponse.json(result, { status: 200 });
   } catch (err) {
     if (err instanceof StageError) {

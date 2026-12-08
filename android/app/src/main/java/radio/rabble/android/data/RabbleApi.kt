@@ -89,7 +89,7 @@ class RabbleApi(
             body.put("startNow", true)
             if (audience != null) {
                 body.put("audience", audience)
-                if (audience == "invited" && inviteDids != null) body.put("inviteDids", inviteDidsJson(inviteDids))
+                if (audienceHasMode(audience, "invited") && inviteDids != null) body.put("inviteDids", inviteDidsJson(inviteDids))
             }
         } else {
             body.put("scheduledAt", scheduledAt)

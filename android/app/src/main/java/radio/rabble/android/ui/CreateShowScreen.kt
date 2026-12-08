@@ -58,6 +58,7 @@ import radio.rabble.android.Tags
 import radio.rabble.android.data.Invitee
 import radio.rabble.android.data.Me
 import radio.rabble.android.data.RabbleApi
+import radio.rabble.android.data.audienceHasMode
 import java.time.Instant
 import java.time.LocalDate
 import java.time.LocalDateTime
@@ -137,7 +138,7 @@ fun CreateShowScreen(
                         tags = tags,
                         startNow = true,
                         audience = audience,
-                        inviteDids = if (audience == "invited") invitees else null,
+                        inviteDids = if (audienceHasMode(audience, "invited")) invitees else null,
                     )
                 }
                 if (scheduleMode) onScheduled() else onStarted(show.id)

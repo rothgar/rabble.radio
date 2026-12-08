@@ -232,7 +232,7 @@ struct CreateShowView: View {
                         title: trimmedTitle.isEmpty ? nil : trimmedTitle,
                         tags: tags,
                         audience: audience,
-                        inviteDids: audience == "invited" ? invitees : []
+                        inviteDids: Audience.hasMode("invited", in: audience) ? invitees : []
                     )
                 } else {
                     show = try await env.api.createShow(

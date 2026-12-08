@@ -42,6 +42,9 @@ import kotlinx.coroutines.delay
 import radio.rabble.android.R
 import radio.rabble.android.data.ActorSuggestion
 import radio.rabble.android.data.Invitee
+import radio.rabble.android.data.audienceHasMode
+import radio.rabble.android.data.audienceModes
+import radio.rabble.android.data.audienceToggled
 
 /**
  * The little "Paid" badge shown on an option a host can see but cannot use
@@ -83,8 +86,10 @@ private val AUDIENCE_OPTIONS = listOf(
 )
 
 /**
- * "Who can join" picker (issue #331): a four-way choice mirroring Bluesky's
- * reply gating, plus a named allowlist for the "People you invite" option.
+ * "Who can join" picker (issue #331, multi-select issue #675): "Everyone"
+ * (the exclusive default) or any OR'd combination of "Your followers",
+ * "People you follow" and "People you invite", plus a named allowlist for
+ * the "People you invite" option. Mirrors src/components/AudiencePicker.tsx.
  *
  * When [locked] is true the restricted options still render (tagged "Paid")
  * but picking one only explains that it needs a paid plan; only "Everyone"
@@ -125,14 +130,25 @@ fun AudiencePicker(
         }
     }
 
+    // The modes currently OR'd into the stored audience (issue #675); empty
+    // means "public", which the "Everyone" option represents.
+    val selectedModes = audienceModes(audience)
+
     Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
         Text(
             stringResource(R.string.audience_who_can_join),
             style = MaterialTheme.typography.titleSmall,
             fontWeight = FontWeight.SemiBold,
         )
+        Text(
+            stringResource(R.string.audience_select_any),
+            color = RabbleColors.TextTertiary,
+            style = MaterialTheme.typography.bodySmall,
+        )
         AUDIENCE_OPTIONS.forEach { opt ->
-            val selected = audience == opt.value
+            // "Everyone" is selected when no restricted mode is; the three
+            // restricted options are each selected when in the OR'd set.
+            val selected = if (opt.value == "public") selectedModes.isEmpty() else opt.value in selectedModes
             val optionLocked = locked && opt.value != "public"
             Row(
                 modifier = Modifier
@@ -151,7 +167,7 @@ fun AudiencePicker(
                                 lockedNote = true
                             } else {
                                 lockedNote = false
-                                onAudienceChange(opt.value)
+                                onAudienceChange(audienceToggled(audience, opt.value))
                             }
                         },
                     )
@@ -186,7 +202,7 @@ fun AudiencePicker(
                 style = MaterialTheme.typography.bodySmall,
             )
         }
-        if (audience == "invited") {
+        if (audienceHasMode(audience, "invited")) {
             Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 Text(
                     stringResource(R.string.audience_invite_label),

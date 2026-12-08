@@ -393,24 +393,33 @@ export async function POST(
             // `markSessionClaimed` alone cannot tell the two apart, so re-read
             // the session to decide.
             const stillOpen = await getOpenSession(space.id);
-            if (stillOpen) {
-              // The session is still open, so a racing "start" converged on it
-              // and claimed it first (issue #772): a lost mark means the row is
-              // either claimed by that winner or gone, never left open and
-              // unclaimed, so a non-null read means the winner is airing it.
-              // Do NOT discard it — that would delete a live, paid, in-use
-              // session. Release our own (now redundant) slot and ride along
-              // on the winner's charge, exactly as a converging "start" does
-              // (see the !created branch below).
+            // Only ride along when the re-read returns OUR session, still open
+            // AND now claimed: that is the "a racing start claimed ours first"
+            // case. A different id (a racing start opened an unrelated session
+            // after ours was deleted) or an unclaimed read must NOT be ridden
+            // along on — that would go live for free on a session we don't own.
+            if (stillOpen && stillOpen.id === openSession.id && stillOpen.claimed) {
+              // The SAME session is still open and now claimed: a racing
+              // "start" converged on it and claimed it first (issue #772). A
+              // lost mark means the row is either claimed by that winner or
+              // gone, never left open and unclaimed, so a claimed re-read of
+              // this exact session means the winner is airing it. Do NOT
+              // discard it — that would delete a live, paid, in-use session.
+              // Release our own (now redundant) slot and ride along on the
+              // winner's charge, exactly as a converging "start" does (see the
+              // !created branch below).
               await releaseWeeklyShowSlot(ownerSlotId);
               ownerSlotId = undefined;
               claimedUpfront = false;
             } else {
-              // The session is gone: a racing "end" closed it after we created
-              // it. Fail the start rather than set `isLive` true over a session
-              // that no longer exists — that would be a free, repeatable show
-              // with no ShowAiring row behind it. Keep the slot (do not release
-              // it): releasing here could race a re-claim and leave a live show
+              // Either the session is gone (a racing "end" closed it after we
+              // created it) or the only open session is a *different* one (a
+              // racing "start" opened an unrelated session after ours was
+              // deleted). In both cases we must NOT ride along: riding on a
+              // foreign session would go live for free with no ShowAiring row
+              // of our own. Fail the start rather than set `isLive` true over
+              // a session we don't own. Keep the slot (do not release it):
+              // releasing here could race a re-claim and leave a live show
               // uncharged.
               return jsonError(
                 409,
@@ -601,21 +610,28 @@ export async function POST(
                 // it. `markSessionClaimed` cannot tell the two apart, so
                 // re-read the session.
                 const stillOpen = await getOpenSession(space.id);
-                if (stillOpen) {
-                  // The session is still open, so a racing "start" claimed it
-                  // first (issue #772): a lost mark means the row is either
-                  // claimed by that winner or gone, never left open and
-                  // unclaimed, so a non-null read means the winner is airing
-                  // it. Release our redundant slot and ride along on their
-                  // charge.
+                // Only ride along when the re-read returns OUR session, still
+                // open AND now claimed (a racing start claimed it first). A
+                // different id or an unclaimed read must not be ridden along
+                // on — that would go live for free on a session we don't own.
+                if (
+                  stillOpen &&
+                  stillOpen.id === openSession.id &&
+                  stillOpen.claimed
+                ) {
+                  // The SAME session is still open and now claimed: a racing
+                  // "start" claimed this orphan first (issue #772). Release our
+                  // redundant slot and ride along on their charge.
                   await releaseWeeklyShowSlot(ownerSlotId);
                   ownerSlotId = undefined;
                   claimedUpfront = false;
                 } else {
-                  // The session is gone: a racing "end" closed it after we set
-                  // `isLive` true above. Undo that write so we never leave
-                  // `isLive` true with no open session and no ShowAiring row
-                  // (a free, repeatable show), and fail the start. Keep the
+                  // The session is gone, or the only open session is a
+                  // *different* one (a racing "start" opened an unrelated
+                  // session after ours was deleted). Undo the `isLive` write so
+                  // we never leave `isLive` true with no open session and no
+                  // ShowAiring row (a free, repeatable show), and fail the
+                  // start. Do NOT ride along on a foreign session. Keep the
                   // slot: releasing it here could race a re-claim and leave a
                   // live show uncharged.
                   await setSpaceLive(space.id, false);

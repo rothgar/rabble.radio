@@ -933,21 +933,27 @@ to edge.
   state must report its own failure the same way — nothing downstream of it
   has another way to notice.
 
-## src/app/api/spaces/[id]/live/route.ts (a lost single-winner mark means the session is claimed, never discard on it)
+## src/app/api/spaces/[id]/live/route.ts (a lost single-winner mark: re-read, and only ride along on the SAME claimed session)
 
 - `markSessionClaimed` is a single-winner conditional update
   (`UPDATE "ShowSession" SET "claimed"=1 WHERE "id"=? AND "claimed"=0`): it
-  returns `false` only when it flipped no row, which happens exactly when a
-  racing "start" already flipped `claimed` to true (or the row is gone). A
-  `false` therefore means the session is now CLAIMED and in use by that
-  winner, not unclaimed. On a lost mark the loser must release its own slot
-  and ride along on the winner's charge (both the `!created` converger
-  branch and the creator branch do this) — never `discardShowSession` the
-  session, which would delete a live, paid, in-use session (its metrics row,
-  duration-cap enforcement and end-of-show roll-up all key off it). A lost
-  mark is a benign race, not an error: do not turn it into a 500 either.
-  (Issue #772's first draft discarded on a lost mark in the creator branch;
-  the converger branch is the model to copy.)
+  returns `false` only when it flipped no row — either a racing "start"
+  already flipped `claimed` to true, or a racing "end" deleted the row. A
+  `false` is therefore ambiguous on its own; re-read the session to decide.
+- Ride along (release your own slot, let the winner's charge stand) ONLY
+  when the re-read returns the SAME session still open AND now claimed:
+  `stillOpen.id === openSession.id && stillOpen.claimed`. That is the "a
+  racing start claimed ours first" case. Never `discardShowSession` it —
+  that would delete a live, paid, in-use session (its metrics row,
+  duration-cap enforcement and end-of-show roll-up all key off it).
+- Any other re-read result must fail the start with 409 `session_conflict`
+  and KEEP the slot: the session is gone, or the only open session is a
+  *different* id (a racing start opened an unrelated one after ours was
+  deleted), or it is still unclaimed. Riding along on a different session
+  would go live for free with no ShowAiring row of your own. (Issue #772's
+  first draft rode along on ANY non-null `getOpenSession(space.id)`, which
+  let a foreign session be ridden along on for free; the id + claimed check
+  closes it.) A lost mark is a benign race, not an error: never a 500.
 
 ## src/components/SiteHeader.tsx and src/components/NocturneShell.tsx (brand link touch target)
 

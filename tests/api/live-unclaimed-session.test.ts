@@ -34,6 +34,9 @@ const ORPHAN = {
   tags: [] as string[],
 };
 
+// The same session after a racing "start" has claimed it: same id, now claimed.
+const CLAIMED_ORPHAN = { ...ORPHAN, claimed: true };
+
 const {
   mockGetCurrentUser,
   mockResolveSpaceForUser,
@@ -269,10 +272,18 @@ describe('POST /api/spaces/[id]/live landing on an unclaimed open session (#772)
     // claimed. Without this, no correct implementation could leave exactly one
     // row, because every caller would read the mark as a loss and release.
     let markCalls = 0;
+    let claimedNow = false;
     mockMarkSessionClaimed.mockImplementation(async () => {
       markCalls += 1;
-      return markCalls === 1;
+      const won = markCalls === 1;
+      if (won) claimedNow = true;
+      return won;
     });
+    // A loser's re-read after a lost mark must see the SAME session now
+    // claimed by the winner (issue #772 re-audit) -- never the still-unclaimed
+    // object, which would make the id/claimed check added below wrongly
+    // refuse a real race winner.
+    mockGetOpenSession.mockImplementation(async () => (claimedNow ? CLAIMED_ORPHAN : ORPHAN));
 
     const { POST } = await import('@/app/api/spaces/[id]/live/route');
     const [r1, r2, r3, r4] = await Promise.all([
@@ -304,6 +315,11 @@ describe('POST /api/spaces/[id]/live landing on an unclaimed open session (#772)
     mockClaimWeeklyShowSlot.mockResolvedValue({ claimed: true, id: 'air-creator' });
     // We LOST the single-winner mark to the racer: the flip touched no row.
     mockMarkSessionClaimed.mockResolvedValue(false);
+    // The re-read after the lost mark must see the SAME session, now claimed
+    // by the racer that won -- that is what makes this "ride along", not
+    // "fail" (issue #772 re-audit: the re-read must be checked for the same
+    // id and claimed, not any open session).
+    mockGetOpenSession.mockResolvedValueOnce(ORPHAN).mockResolvedValue(CLAIMED_ORPHAN);
 
     const { POST } = await import('@/app/api/spaces/[id]/live/route');
     const res = await POST(makeRequest(), { params: Promise.resolve({ id: 'sp1' }) });
@@ -340,6 +356,64 @@ describe('POST /api/spaces/[id]/live landing on an unclaimed open session (#772)
     // ...and isLive was never written true, and the slot is kept (not
     // released) so a racing re-claim cannot go uncharged.
     expect(mockSetSpaceLive).not.toHaveBeenCalled();
+    expect(mockReleaseWeeklyShowSlot).not.toHaveBeenCalled();
+  });
+
+  it('fails the start and keeps the slot when a lost mark re-read returns a DIFFERENT session (creator branch)', async () => {
+    // We CREATED this session (created: true) and claimed a slot, but lose
+    // the single-winner mark. The re-read finds an open, claimed session --
+    // but NOT ours: a racing "end" deleted ours and a racing "start" opened
+    // an unrelated one on the same space in between. Riding along on it
+    // would go live for free with no ShowAiring row of our own (issue #772
+    // re-audit: `getOpenSession(space.id)` alone isn't enough -- its result
+    // must be the SAME session id, not just any open one).
+    mockStartShowSession.mockResolvedValue({ session: ORPHAN, created: true });
+    mockClaimWeeklyShowSlot.mockResolvedValue({ claimed: true, id: 'air-creator-foreign' });
+    // We LOST the single-winner mark, and a DIFFERENT session is now open.
+    mockMarkSessionClaimed.mockResolvedValue(false);
+    const FOREIGN_SESSION = { ...ORPHAN, id: 'unrelated-session', claimed: true };
+    mockGetOpenSession.mockResolvedValueOnce(ORPHAN).mockResolvedValue(FOREIGN_SESSION);
+
+    const { POST } = await import('@/app/api/spaces/[id]/live/route');
+    const res = await POST(makeRequest(), { params: Promise.resolve({ id: 'sp1' }) });
+
+    // The start is refused with a conflict...
+    expect(res.status).toBe(409);
+    expect(await res.json()).toMatchObject({ error: 'session_conflict' });
+    // ...isLive was never written true, and the slot is KEPT (not released):
+    // riding along on the foreign session would go live for free.
+    expect(mockSetSpaceLive).not.toHaveBeenCalled();
+    expect(mockReleaseWeeklyShowSlot).not.toHaveBeenCalled();
+    // The foreign session isn't ours to touch either.
+    expect(mockDiscardShowSession).not.toHaveBeenCalled();
+  });
+
+  it('fails the start and keeps the slot when a lost mark re-read returns a DIFFERENT session (converger branch)', async () => {
+    // Converging on an unclaimed orphan (created: false): we claim the slot,
+    // flip isLive true, then lose the claim mark. The confirming re-read
+    // (the "second #541 window" check) finds nothing yet, so we open a fresh
+    // session of our own and lose ITS mark too -- but by then a racing
+    // "start" has opened an unrelated session on the same space. Riding
+    // along on it would go live for free with no ShowAiring row of our own.
+    mockClaimWeeklyShowSlot.mockResolvedValue({ claimed: true, id: 'air-converger-foreign' });
+    mockMarkSessionClaimed.mockResolvedValue(false);
+    const FOREIGN_SESSION = { ...ORPHAN, id: 'unrelated-session-2', claimed: true };
+    // 1st read (early hint) sees the orphan; 2nd read (the confirming re-read)
+    // finds nothing yet; 3rd read (after the lost mark) finds the foreign
+    // session.
+    mockGetOpenSession
+      .mockResolvedValueOnce(ORPHAN)
+      .mockResolvedValueOnce(null)
+      .mockResolvedValue(FOREIGN_SESSION);
+
+    const { POST } = await import('@/app/api/spaces/[id]/live/route');
+    const res = await POST(makeRequest(), { params: Promise.resolve({ id: 'sp1' }) });
+
+    expect(res.status).toBe(409);
+    expect(await res.json()).toMatchObject({ error: 'session_conflict' });
+    // isLive was set true then must be cleared, same as the gone-session case.
+    expect(mockSetSpaceLive).toHaveBeenLastCalledWith('sp1', false);
+    // The slot is kept, not released, so a racing re-claim cannot go uncharged.
     expect(mockReleaseWeeklyShowSlot).not.toHaveBeenCalled();
   });
 

@@ -844,6 +844,19 @@ export async function POST(
       const stillOnAir = freshSession?.id === openSession?.id;
       if (!stillOnAir) {
         logger.warn('live.start.ended_during_publish', { spaceId: space.id });
+        // A start that converged on a session it does not pay for (a "rider",
+        // issue #776) must not leave the Space live once that session is gone:
+        // with no live session at all there is nothing backing `isLive`, so
+        // clear it rather than leave the Space "live" with no open session and
+        // no ShowAiring row behind it. Only a rider (ownerSlotId undefined —
+        // it converged on a session it does not pay for) performs this clear;
+        // the session owner's slot is still charged, so its isLive write is
+        // left to the normal end/rollback path. A *different* live session (a
+        // racing start) leaves `freshSession` non-null, so only a fully empty
+        // read clears the flag.
+        if (freshSession === null && ownerSlotId === undefined) {
+          await setSpaceLive(space.id, false).catch(() => undefined);
+        }
         const current = (await getSpaceById(space.id)) ?? updated;
         return NextResponse.json(
           {

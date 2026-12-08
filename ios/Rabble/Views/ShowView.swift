@@ -18,6 +18,9 @@ struct ShowView: View {
     @Environment(\.isWideScreen) private var isWideScreen
     let autoJoin: Bool
     @State private var showLogin = false
+    /// The listener the host is choosing a block scope for (issue #750), or
+    /// nil. Non-nil presents the block-scope dialog.
+    @State private var blockTarget: RoomMember?
 
     init(env: AppEnvironment, showId: String, autoJoin: Bool) {
         _model = StateObject(wrappedValue: ShowModel(env: env, showId: showId))
@@ -124,6 +127,29 @@ struct ShowView: View {
         } message: {
             Text("Join as a speaker, muted until you choose to unmute.")
         }
+        // Host's block-scope choice (issue #750), mirroring the web block
+        // dialog (issue #748): "this show only" vs. "all AT apps".
+        .alert(
+            "Block \((blockTarget?.name) ?? "")?",
+            isPresented: Binding(
+                get: { blockTarget != nil },
+                set: { if !$0 { blockTarget = nil } }
+            )
+        ) {
+            Button("Block from this show only") {
+                if let target = blockTarget { model.block(target.identity, scope: "show") }
+                blockTarget = nil
+            }
+            Button("Block on all AT apps", role: .destructive) {
+                if let target = blockTarget { model.block(target.identity, scope: "network") }
+                blockTarget = nil
+            }
+            Button("Cancel", role: .cancel) {
+                blockTarget = nil
+            }
+        } message: {
+            Text("Choose where to block them.")
+        }
         .sheet(isPresented: $showLogin) {
             LoginView { showLogin = false; env.sessionVersion += 1 }
         }
@@ -207,7 +233,10 @@ struct ShowView: View {
             onStepDown: { model.stage("leave") },
             shareURL: shareURL(show),
             onInvite: model.isHostOfShow ? { model.invite($0) } : nil,
-            onOpenHost: { nav.push(.host(did: $0)) }
+            onOpenHost: { nav.push(.host(did: $0)) },
+            onTapMember: model.isHostOfShow ? { member in
+                if !member.isLocal { blockTarget = member }
+            } : nil
         )
         if showReplay, let replay = show.replay {
             // Off air with a recording: play it instead of opening an empty stage.
@@ -243,7 +272,10 @@ struct ShowView: View {
                 room: connected,
                 onInvite: connected.isHost ? { model.invite($0) } : nil,
                 musicGuest: show.musicMood != nil && connected.onAir && !show.musicOnStage,
-                onInviteMusic: connected.isHost ? { model.setMusicOnStage(true) } : nil
+                onInviteMusic: connected.isHost ? { model.setMusicOnStage(true) } : nil,
+                onTapMember: connected.isHost ? { member in
+                    if !member.isLocal { blockTarget = member }
+                } : nil
             )
         } else if isWideScreen, !showReplay {
             VStack(alignment: .leading, spacing: 6) {
@@ -282,6 +314,9 @@ private struct StudioBox: View {
     let shareURL: URL
     var onInvite: ((String) -> Void)?
     var onOpenHost: (String) -> Void = { _ in }
+    /// Host only: tapping an on-stage member opens the block-scope dialog
+    /// (issue #750). Nil for non-hosts, so their tiles stay inert.
+    var onTapMember: ((RoomMember) -> Void)? = nil
 
     // Only the outline's colour crossfades; the width snaps (mirrors
     // Android, where only the colour goes through `animateColorAsState`).
@@ -378,7 +413,9 @@ private struct StudioBox: View {
                             isLive: room.onAir
                         )
                     }
-                    ForEach(stage) { MemberTile(member: $0, large: true) }
+                    ForEach(stage) { member in
+                        MemberTile(member: member, large: true, onTap: tapAction(for: member))
+                    }
                     ShareStageTile(url: shareURL, title: show.title)
                     if isHost, let onInvite, let room, room.stageCap == nil {
                         InviteStageTile(
@@ -428,6 +465,13 @@ private struct StudioBox: View {
         .animation(.easeInOut(duration: 0.15), value: onAir)
         .onAppear { outlineWidth = onAir ? 2 : 1.5 }
         .onChange(of: onAir) { _, isOn in outlineWidth = isOn ? 2 : 1.5 }
+    }
+
+    /// The tap a host gives a stage member (issue #750): open the block-scope
+    /// dialog. Nil for non-hosts and for the host's own tile, which stay inert.
+    private func tapAction(for member: RoomMember) -> (() -> Void)? {
+        guard let onTapMember, !member.isLocal else { return nil }
+        return { onTapMember(member) }
     }
 }
 
@@ -885,6 +929,8 @@ private struct AudiencePanel: View {
     var musicGuest: Bool = false
     /// Present for the host: invites the music back onto the stage with the same mood.
     var onInviteMusic: (() -> Void)?
+    /// Host only: tapping a listener opens the block-scope dialog (issue #750).
+    var onTapMember: ((RoomMember) -> Void)? = nil
 
     var body: some View {
         let audience = room.members.filter { !$0.onStage }
@@ -928,7 +974,9 @@ private struct AudiencePanel: View {
                     .foregroundStyle(RabbleColors.textSecondary)
             } else {
                 FlowLayout(spacing: 10) {
-                    ForEach(audience) { MemberTile(member: $0, large: false) }
+                    ForEach(audience) { member in
+                        MemberTile(member: member, large: false, onTap: tapAction(for: member))
+                    }
                     if musicGuest { MusicListenerTile(onInvite: onInviteMusic) }
                 }
                 if room.anonymousListeners > 0 {
@@ -938,6 +986,13 @@ private struct AudiencePanel: View {
             }
         }
         .card()
+    }
+
+    /// The tap a host gives a listener (issue #750): open the block-scope
+    /// dialog. Nil for non-hosts and for the host's own tile, which stay inert.
+    private func tapAction(for member: RoomMember) -> (() -> Void)? {
+        guard let onTapMember, !member.isLocal else { return nil }
+        return { onTapMember(member) }
     }
 }
 
@@ -974,10 +1029,13 @@ private struct MusicListenerTile: View {
 private struct MemberTile: View {
     let member: RoomMember
     let large: Bool
+    /// Host only (issue #750): tapping the tile opens the block-scope dialog.
+    /// Nil for non-hosts and for the host's own tile, which stay inert.
+    var onTap: (() -> Void)? = nil
 
     var body: some View {
         let size: CGFloat = large ? 64 : 44
-        VStack(spacing: 4) {
+        let tile = VStack(spacing: 4) {
             ZStack(alignment: .bottomTrailing) {
                 Avatar(name: member.name, avatarUrl: member.avatarUrl, size: size, ring: member.speaking ? RabbleColors.success : nil, planBadge: member.planBadge)
                 if member.onStage, !member.micOn {
@@ -1012,6 +1070,17 @@ private struct MemberTile: View {
             }
         }
         .frame(width: size + 16)
+
+        if let onTap {
+            tile
+                .contentShape(Rectangle())
+                .onTapGesture(perform: onTap)
+                .accessibilityElement(children: .combine)
+                .accessibilityLabel("Block \(member.name)")
+                .accessibilityAddTraits(.isButton)
+        } else {
+            tile
+        }
     }
 }
 

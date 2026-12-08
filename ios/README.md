@@ -71,6 +71,14 @@ overrides the app's `RabbleBaseURL` build setting for the run, defaulting to
 `http://localhost:3000` (a dev server on the Mac mini itself). Pass it to
 `scripts/ios-test.sh` or `ios/scripts/run-ui-tests.sh` to point elsewhere.
 
+The host's block-scope dialog (`ShowView.swift`, issue #750 — tapping a
+member tile as host offers "Block from this show only" vs. "Block on all AT
+apps") is not covered either, same reason as `FOR YOU`: it only renders for
+a signed-in host. Manual verify: sign in as `demo_space_1`'s host, tap a
+listener's tile, and for each button confirm the server receives
+`POST /api/spaces/demo_space_1/stage` with `action: "block"` and
+`scope: "show"` or `"network"` to match.
+
 ## TestFlight
 
 `scripts/ios-testflight.sh` (run from the repo root on Linux) rsyncs `ios/`

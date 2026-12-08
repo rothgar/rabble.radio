@@ -408,6 +408,21 @@ final class ShowModel: ObservableObject {
         }
     }
 
+    /// Host only: block a listener (issue #750). `scope` is `"show"` (this
+    /// show only) or `"network"` (also block them on Bluesky / all AT apps).
+    /// The server kicks the listener from the room, so they fall out of the
+    /// member list on their own once the block lands — no local bookkeeping.
+    func block(_ identity: String, scope: String) {
+        guard let current = room.connected, current.isHost else { return }
+        Task {
+            do {
+                try await env.api.block(showId: showId, identity: identity, scope: scope)
+            } catch {
+                update { $0.notice = error.localizedDescription }
+            }
+        }
+    }
+
     /// `leave`: step down from the stage, reconnecting with an audience
     /// token. `accept`/`decline`: answer a pending stage invite; accept
     /// reconnects on stage, muted, the same as `leave` reconnects off it.

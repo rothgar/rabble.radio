@@ -40,7 +40,9 @@ vi.mock('@/lib/logger', () => ({ logger: { warn: mockWarn } }));
 
 import {
   atWeeklyShowLimit,
+  claimCoHostWeeklySlot,
   claimWeeklyShowSlot,
+  releaseCoHostWeeklySlot,
   releaseWeeklyShowSlot,
   weeklyShowLimitMessage,
   weeklyShowUsage,
@@ -222,6 +224,56 @@ describe('releaseWeeklyShowSlot', () => {
     expect(rows, 'releasing one claim deleted the sibling row with the same triple').toEqual([
       { id: 'air-2', hostDid: 'did:plc:a', spaceId: 'sp1', startedAt: NOW },
     ]);
+  });
+});
+
+describe('claimCoHostWeeklySlot', () => {
+  it('returns the inserted row id on a fresh charge so the caller can release exactly it (issue #682 re-audit)', async () => {
+    mockShowLimitsFor.mockResolvedValueOnce({ maxShowsPerWeek: 3 });
+    mockExecuteRaw.mockResolvedValueOnce(1); // a fresh row was inserted
+    const claim = await claimCoHostWeeklySlot('did:plc:a', 'sp1', NOW);
+    expect(claim.charged).toBe(true);
+    expect(claim.overLimit).toBe(false);
+    expect(claim.slotId).toEqual(expect.any(String));
+  });
+
+  it('returns no slot id on an idempotent re-join (already charged, nothing inserted)', async () => {
+    mockShowLimitsFor.mockResolvedValueOnce({ maxShowsPerWeek: 3 });
+    mockExecuteRaw.mockResolvedValueOnce(0); // no fresh row: already charged
+    mockFindFirst.mockResolvedValueOnce({ id: 'air-existing' });
+    const claim = await claimCoHostWeeklySlot('did:plc:a', 'sp1', NOW);
+    expect(claim.charged).toBe(true);
+    expect(claim.overLimit).toBe(false);
+    // This call inserted nothing, so it must not hand back a row to release.
+    expect(claim.slotId).toBeUndefined();
+  });
+
+  it('returns no slot id and overLimit when the co-host is out of allowance', async () => {
+    mockShowLimitsFor.mockResolvedValueOnce({ maxShowsPerWeek: 3, plan: 'free' });
+    mockExecuteRaw.mockResolvedValueOnce(0);
+    mockFindFirst.mockResolvedValueOnce(null); // not already charged either
+    const claim = await claimCoHostWeeklySlot('did:plc:a', 'sp1', NOW);
+    expect(claim).toEqual({ charged: false, overLimit: true });
+    expect(claim.slotId).toBeUndefined();
+  });
+});
+
+describe('releaseCoHostWeeklySlot', () => {
+  it('deletes only the exact row the matching claim inserted (issue #682 re-audit)', async () => {
+    mockDeleteMany.mockResolvedValueOnce({ count: 1 });
+    await releaseCoHostWeeklySlot('air-123');
+    // By the row id alone — never a (host, space, time) range that could reach
+    // back over an earlier, already-aired show's charge.
+    expect(mockDeleteMany).toHaveBeenCalledWith({ where: { id: 'air-123' } });
+  });
+
+  it('never throws when the database is down', async () => {
+    mockDeleteMany.mockRejectedValueOnce(new Error('D1 transient failure'));
+    await expect(releaseCoHostWeeklySlot('air-123')).resolves.toBeUndefined();
+    expect(mockWarn).toHaveBeenCalledWith(
+      'cohost_weekly_slot.release_failed',
+      expect.anything()
+    );
   });
 });
 

@@ -126,9 +126,37 @@ const { db, prisma, mocks } = vi.hoisted(() => {
     // it does not perturb this race's pinned interleaving.
     $queryRaw: async () => [],
     stageInvite: { deleteMany: async () => ({ count: 0 }) },
-    // The atomic claim from src/lib/weekly-show-limit.ts:
-    // INSERT INTO "ShowAiring" (...) SELECT ... WHERE (COUNT in window) < limit
-    $executeRaw: (_strings: TemplateStringsArray, ...values: unknown[]) => {
+    // Two shapes share $executeRaw (issue #682 re-audit):
+    //  (1) the session-open conditional insert (startShowSession):
+    //      INSERT INTO "ShowSession" ... WHERE NOT EXISTS (open session);
+    //  (2) the weekly-claim INSERT INTO "ShowAiring" ... (claimWeeklyShowSlot).
+    $executeRaw: (strings: TemplateStringsArray, ...values: unknown[]) => {
+      if (strings.join('').includes('INSERT INTO "ShowSession"')) {
+        const [id, spaceId, hostDid, startedAtIso] = values as [
+          string,
+          string,
+          string,
+          string,
+          number,
+          string,
+        ];
+        return (async () => {
+          await tick();
+          // WHERE NOT EXISTS (an open session for this space)
+          const hasOpen = db.sessions.some(
+            (s) => s.spaceId === spaceId && s.endedAt === null
+          );
+          if (hasOpen) return 0;
+          db.sessions.push({
+            id,
+            spaceId,
+            hostDid,
+            startedAt: new Date(startedAtIso),
+            endedAt: null,
+          });
+          return 1;
+        })();
+      }
       const [id, hostDid, spaceId, startedAtIso, , windowStartIso, limit] = values as [
         string,
         string,

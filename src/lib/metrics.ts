@@ -186,19 +186,68 @@ export async function startShowSession(
 ): Promise<StartShowSessionResult> {
   const now = input.now ?? new Date();
   return (async (): Promise<StartShowSessionResult> => {
+    // Fast path: an already-open, claimed session is reused untouched, so a
+    // double "start" never splits one show in two.
     const existing = await getOpenSession(input.spaceId);
     if (existing?.claimed) return { session: existing, created: false };
-    const created = await prisma.showSession.create({
-      data: {
-        spaceId: input.spaceId,
-        hostDid: input.hostDid,
-        tags: { create: input.tags.filter((t) => t.length > 0).map((tag) => ({ tag })) },
-        startedAt: now,
-        claimed: input.claimed ?? false,
-      },
-      include: sessionInclude,
-    });
-    return { session: flattenSession(created), created: true };
+
+    // No open claimed session (or only an unclaimed orphan). Open a new one as
+    // ONE atomic conditional insert (issue #682 re-audit): the row is written
+    // only if no open, claimed session exists *at insert time*. D1 has no
+    // multi-statement transactions, so the check and the insert must be one
+    // statement (the same shape as claimCoHostWeeklySlot's count check) — a
+    // read-then-create would let two racing "start"s each open a session and
+    // each keep a weekly slot.
+    const id = globalThis.crypto?.randomUUID?.() ?? Math.random().toString(36).slice(2);
+    const inserted = await prisma.$executeRaw`
+      INSERT INTO "ShowSession"
+        ("id", "spaceId", "hostDid", "startedAt", "claimed", "updatedAt")
+      SELECT ${id}, ${input.spaceId}, ${input.hostDid}, ${toSqliteIso(now)}, ${input.claimed ? 1 : 0}, ${toSqliteIso(now)}
+      WHERE NOT EXISTS (
+        SELECT 1 FROM "ShowSession"
+        WHERE "spaceId" = ${input.spaceId} AND "endedAt" IS NULL AND "claimed" = 1
+      )
+    `;
+    if (inserted === 0) {
+      // A claimed session appeared between the read above and this insert (a
+      // racing "start" won the race). Report it as not-created so the caller
+      // converges on the winner's session instead of opening a second one.
+      return { session: undefined, created: false };
+    }
+
+    // We created it. Snapshot the tags (best-effort: a tag failure must not
+    // lose the session itself).
+    const tags = input.tags.filter((t) => t.length > 0);
+    if (tags.length > 0) {
+      await prisma.showSessionTag
+        .createMany({ data: tags.map((tag) => ({ sessionId: id, tag })) })
+        .catch((err: unknown) =>
+          logger.warn('metrics.session.tags_failed', { sessionId: id, err })
+        );
+    }
+    // Rebuild the row from the values we just inserted rather than reading it
+    // back: the caller only needs the id and start time (both known here), and
+    // skipping the read-back keeps this start's query count in step with the
+    // prior read-then-create path (the race tests pin that interleaving).
+    const session: OpenSession = {
+      id,
+      spaceId: input.spaceId,
+      hostDid: input.hostDid,
+      startedAt: now,
+      endedAt: null,
+      durationSeconds: 0,
+      peakListeners: 0,
+      uniqueListeners: 0,
+      guestCount: 0,
+      reactionCount: 0,
+      likeCount: 0,
+      claimed: input.claimed ?? false,
+      liveStatusDid: null,
+      createdAt: now,
+      updatedAt: now,
+      tags,
+    };
+    return { session, created: true };
   })().catch((err: unknown) => {
     swallow('metrics.session.start_failed', { spaceId: input.spaceId })(err);
     return { session: undefined, created: false };

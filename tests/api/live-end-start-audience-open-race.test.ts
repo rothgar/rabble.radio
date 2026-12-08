@@ -162,14 +162,39 @@ const { db, prisma, mocks, listeners } = vi.hoisted(() => {
     // endLiveShow's stage cleanup (issue #549): finds nothing, no tick.
     $queryRaw: async () => [],
     stageInvite: { deleteMany: async () => ({ count: 0 }) },
-    // Two shapes share $executeRaw:
-    //  (1) the weekly-claim INSERT (claimWeeklyShowSlot) -- values[1] is the
+    // Three shapes share $executeRaw:
+    //  (1) the session-open conditional insert (startShowSession, issue #682
+    //      re-audit): INSERT INTO "ShowSession" ... WHERE NOT EXISTS(...);
+    //  (2) the weekly-claim INSERT (claimWeeklyShowSlot) -- values[1] is the
     //      host DID (a string);
-    //  (2) the end's conditional session-close UPDATE (endShowSession) --
+    //  (3) the end's conditional session-close UPDATE (endShowSession) --
     //      values[1] is durationSeconds (a number).
-    $executeRaw: (_strings: TemplateStringsArray, ...values: unknown[]) => {
+    $executeRaw: (strings: TemplateStringsArray, ...values: unknown[]) => {
       return (async () => {
         await tick();
+        if (strings.join('').includes('INSERT INTO "ShowSession"')) {
+          const [id, spaceId, hostDid, startedAtIso] = values as [
+            string,
+            string,
+            string,
+            string,
+            number,
+            string,
+          ];
+          // WHERE NOT EXISTS (an open session for this space)
+          const hasOpen = db.sessions.some(
+            (s) => s.spaceId === spaceId && s.endedAt === null
+          );
+          if (hasOpen) return 0;
+          db.sessions.push({
+            id,
+            spaceId,
+            hostDid,
+            startedAt: new Date(startedAtIso),
+            endedAt: null,
+          });
+          return 1;
+        }
         if (typeof values[1] === 'number') {
           // UPDATE "ShowSession" SET "endedAt"=... WHERE "id"=...
           const sessionId = values[4] as string;

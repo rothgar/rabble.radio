@@ -104,7 +104,14 @@ const {
   mockClaimWeeklyShowSlot: vi.fn(),
   mockGetRoomListenerIdentities: vi.fn(async () => [] as string[]),
   mockGetRoomSpeakerIdentities: vi.fn(async () => [] as string[]),
-  mockClaimCoHostWeeklySlot: vi.fn(async (_did: string) => ({ charged: true, overLimit: false })),
+  mockClaimCoHostWeeklySlot: vi.fn(
+    async (
+      _did: string
+    ): Promise<{ charged: boolean; overLimit: boolean; slotId?: string }> => ({
+      charged: true,
+      overLimit: false,
+    })
+  ),
   mockReleaseCoHostWeeklySlot: vi.fn(async () => undefined),
   mockReleaseWeeklyShowSlot: vi.fn(async () => undefined),
   mockMuteParticipant: vi.fn(async () => true),
@@ -688,7 +695,13 @@ describe('POST /api/spaces/[id]/live', () => {
       isHost: true,
     });
     mockMayHostAiring.mockResolvedValueOnce(true);
-    mockClaimCoHostWeeklySlot.mockResolvedValueOnce({ charged: true, overLimit: false });
+    // The claim inserted a fresh ShowAiring row; the release must target that
+    // exact row by id, not a (host, space, time) range (issue #682 re-audit).
+    mockClaimCoHostWeeklySlot.mockResolvedValueOnce({
+      charged: true,
+      overLimit: false,
+      slotId: 'co-air-1',
+    });
     mockSetSpaceLive
       .mockResolvedValueOnce(makeSpace({ isLive: true }))
       .mockResolvedValueOnce(makeSpace({ isLive: false }));
@@ -700,12 +713,9 @@ describe('POST /api/spaces/[id]/live', () => {
     });
     expect(res.status).toBe(502);
     expect((await res.json()).error).toBe('atproto_failed');
-    // The slot claimed before setSpaceLive is released again on the failed start.
-    expect(mockReleaseCoHostWeeklySlot).toHaveBeenCalledWith(
-      'did:plc:cohost',
-      'sp1',
-      expect.any(Date)
-    );
+    // The slot claimed before setSpaceLive is released again on the failed
+    // start — by the exact row id this claim inserted, not a time range.
+    expect(mockReleaseCoHostWeeklySlot).toHaveBeenCalledWith('co-air-1');
   });
 
   it('start: releases the owner slot when the atproto publish fails (issue #682 audit)', async () => {
@@ -777,6 +787,41 @@ describe('POST /api/spaces/[id]/live', () => {
     // The slot claimed in the re-confirm branch must be refunded when the
     // publish fails, not orphaned (issue #682 audit, third claim site).
     expect(mockReleaseWeeklyShowSlot).toHaveBeenCalledWith('air-reconfirm');
+  });
+
+  it('start: releases the upfront owner slot when it reuses a session it did not create (issue #682 re-audit)', async () => {
+    mockGetCurrentUser.mockResolvedValueOnce({
+      did: 'did:plc:host123',
+      handle: 'alice.bsky.social',
+    });
+    mockResolveSpaceForUser.mockResolvedValueOnce({
+      space: makeSpace({ isLive: false }),
+      isHost: true,
+    });
+    // No open session at the upfront hint, so the owner slot is claimed up
+    // front…
+    mockGetOpenSession
+      .mockResolvedValueOnce(null)
+      // …but a concurrent "start" opened a session before this request's
+      // startShowSession ran, so it reuses that one (created: false) rather
+      // than opening its own.
+      .mockResolvedValueOnce({ id: 'sess-race', startedAt: new Date(), claimed: true });
+    mockClaimWeeklyShowSlot.mockResolvedValueOnce({ claimed: true, id: 'air-upfront' });
+    vi.mocked(startShowSession).mockResolvedValueOnce({
+      session: { id: 'sess-race', startedAt: new Date() } as never,
+      created: false,
+    });
+    mockSetSpaceLive.mockResolvedValueOnce(makeSpace({ isLive: true }));
+    mockPublishLiveStatus.mockResolvedValueOnce({ ok: true, uri: 'at://x', record: {} });
+
+    const { POST } = await import('@/app/api/spaces/[id]/live/route');
+    const res = await POST(makeRequest({ action: 'start' }), {
+      params: Promise.resolve({ id: 'sp1' }),
+    });
+    expect(res.status).toBe(200);
+    // Reusing a session we did not create makes our upfront claim redundant,
+    // so it is released and the owner is charged only once.
+    expect(mockReleaseWeeklyShowSlot).toHaveBeenCalledWith('air-upfront');
   });
 
   it('start: charges in-room co-hosts and mutes the ones out of allowance (issue #682 audit)', async () => {

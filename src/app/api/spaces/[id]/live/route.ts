@@ -285,6 +285,19 @@ export async function POST(
         claimed: claimedUpfront,
       });
 
+      // If we claimed a slot up front but ended up reusing a session we did
+      // not create (a concurrent "start" won the race and opened it first),
+      // our upfront claim is redundant: that session's own claim is what
+      // counts. Release ours and clear the flags so the owner is not charged
+      // twice for one airing (issue #682 re-audit). A failed startShowSession
+      // leaves openSession undefined, so its (still valid) upfront claim is
+      // kept for the recovery path below rather than released here.
+      if (!created && openSession && claimedUpfront && ownerSlotId) {
+        await releaseWeeklyShowSlot(ownerSlotId);
+        claimedUpfront = false;
+        ownerSlotId = undefined;
+      }
+
       // Duration cap (issue #476), read once and reused for `endsAt` below.
       // Resolved from the owner, not the acting co-host (issue #682): a
       // Producer co-host airing a Pirate owner's show must not inherit a
@@ -376,7 +389,10 @@ export async function POST(
       // and only discovering it afterwards. The owner's own claim is the
       // claimWeeklyShowSlot above; this is the co-host's equivalent. The slot
       // is released again if the start fails below (atproto publish failure).
-      let coHostSlotClaimed = false;
+      // Only a fresh insert has an id to release later; an idempotent re-join
+      // (already charged) inserted nothing this call, so there is nothing to
+      // release for it.
+      let coHostSlotId: string | undefined;
       if (user.did !== space.hostId) {
         const coHostClaim = await claimCoHostWeeklySlot(
           user.did,
@@ -402,7 +418,7 @@ export async function POST(
             resetsAt: usage.resetsAt,
           });
         }
-        coHostSlotClaimed = true;
+        coHostSlotId = coHostClaim.slotId;
       }
 
       const updated = await setSpaceLive(space.id, true);
@@ -515,12 +531,8 @@ export async function POST(
         // grant) can fail this publish at will, and must not be able to drain
         // the owner's weekly allowance by repeatedly triggering it.
         if (ownerSlotId) await releaseWeeklyShowSlot(ownerSlotId);
-        if (coHostSlotClaimed) {
-          await releaseCoHostWeeklySlot(
-            user.did,
-            space.id,
-            openSession?.startedAt ?? new Date()
-          );
+        if (coHostSlotId) {
+          await releaseCoHostWeeklySlot(coHostSlotId);
         }
         logger.warn('live.start.atproto_failed', { spaceId: space.id, error: result.error });
         return jsonError(502, 'atproto_failed', 'Failed to publish live status.', { ok: false });

@@ -12,7 +12,7 @@ import { buildPushPayload, type PushSubscription as WirePushSubscription } from 
 import { getTranslations } from 'next-intl/server';
 import { prisma } from '@/lib/db';
 import { logger } from '@/lib/logger';
-import { canJoinRestrictedSpace, isRestrictedAudience } from '@/lib/audience';
+import { canJoinRestrictedSpaceBatched, isRestrictedAudience } from '@/lib/audience';
 import { resetHostFollowNotifications } from '@/lib/host-follows';
 import { resetShowFollowNotifications } from '@/lib/show-follows';
 import { getPresentIdentities } from '@/lib/follows';
@@ -325,6 +325,11 @@ async function onAirTextByLocale(build: (t: Awaited<ReturnType<typeof getTransla
  * shared gate in src/lib/space-access.ts, inlined here (and reading
  * `stageBlock` directly) to avoid a circular import with stage.ts, which
  * imports push.ts.
+ *
+ * The audience gate itself runs batched (issue #756): one invite-list query
+ * and one host-follow-list fetch for the whole fan-out, with the
+ * per-recipient "followers" lookups concurrency-capped, instead of one
+ * awaited round-trip per recipient inside the awaited go-live request.
  */
 async function filterAccessibleRecipients(
   space: { id: string; hostId: string; audience: string },
@@ -335,19 +340,12 @@ async function filterAccessibleRecipients(
     select: { identity: true },
   });
   const blocked = new Set(blockedRows.map((b) => b.identity));
-  const eligible: { did: string }[] = [];
-  for (const r of recipients) {
-    if (r.did === space.hostId) {
-      eligible.push(r);
-      continue;
-    }
-    if (blocked.has(r.did)) continue;
-    if (isRestrictedAudience(space.audience) && !(await canJoinRestrictedSpace(space, r.did))) {
-      continue;
-    }
-    eligible.push(r);
-  }
-  return eligible;
+  const candidates = recipients.filter((r) => r.did !== space.hostId && !blocked.has(r.did));
+  const accessible =
+    candidates.length > 0 && isRestrictedAudience(space.audience)
+      ? await canJoinRestrictedSpaceBatched(space, candidates.map((r) => r.did))
+      : new Set(candidates.map((r) => r.did));
+  return recipients.filter((r) => r.did === space.hostId || accessible.has(r.did));
 }
 
 /**

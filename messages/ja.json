@@ -809,6 +809,7 @@
   },
   "AudiencePicker": {
     "whoCanJoin": "参加できる人",
+    "selectAny": "当てはまるものをすべて選択",
     "everyone": "すべての人",
     "everyoneHint": "誰でも参加できます",
     "followers": "フォロワー",

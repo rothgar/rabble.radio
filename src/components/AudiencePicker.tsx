@@ -2,11 +2,14 @@
 
 // src/components/AudiencePicker.tsx
 //
-// Who can join a show (issue #331): a 4-way choice mirroring Bluesky's own
-// reply-gating options, plus the named allowlist for "People you invite".
-// Used by CreateSpaceForm at creation time and ShowAudienceForm in the
-// studio. Anonymous listeners are never admitted to a restricted show, and
-// a restricted show cannot be scheduled (enforced server-side; this
+// Who can join a show (issue #331, multi-select issue #675): "Everyone"
+// (the default, exclusive of the rest) or any OR'd combination of "Your
+// followers", "People you follow" and "People you invite" — picking any of
+// those three clears "Everyone", and picking "Everyone" clears the rest.
+// Also carries the named allowlist for "People you invite". Used by
+// CreateSpaceForm at creation time and ShowAudienceForm in the studio.
+// Anonymous listeners are never admitted to a restricted show, and a
+// restricted show cannot be scheduled (enforced server-side; this
 // component just reflects the choice).
 //
 // Restricting a show needs a paid plan (src/lib/paid-features.ts). With
@@ -18,6 +21,7 @@ import { useTranslations } from 'next-intl';
 import Link from 'next/link';
 import { HandleInput } from '@/components/HandleInput';
 import { PaidTag } from '@/components/PaidTag';
+import { audienceModes, encodeAudienceModes, SPACE_AUDIENCE, type SpaceAudience } from '@/lib/audience';
 import type { ActorSuggestion } from '@/lib/bluesky-typeahead';
 
 export interface AudienceInvitee {
@@ -47,12 +51,15 @@ export function AudiencePicker({
   const [inviteInput, setInviteInput] = useState('');
   const [lockedNote, setLockedNote] = useState(false);
 
-  const OPTIONS: Array<{ value: string; label: string; hint: string }> = [
-    { value: 'public', label: t('everyone'), hint: t('everyoneHint') },
-    { value: 'followers', label: t('followers'), hint: t('followersHint') },
-    { value: 'following', label: t('following'), hint: t('followingHint') },
-    { value: 'invited', label: t('invited'), hint: t('invitedHint') },
+  const OPTIONS: Array<{ value: SpaceAudience; label: string; hint: string }> = [
+    { value: SPACE_AUDIENCE.PUBLIC, label: t('everyone'), hint: t('everyoneHint') },
+    { value: SPACE_AUDIENCE.FOLLOWERS, label: t('followers'), hint: t('followersHint') },
+    { value: SPACE_AUDIENCE.FOLLOWING, label: t('following'), hint: t('followingHint') },
+    { value: SPACE_AUDIENCE.INVITED, label: t('invited'), hint: t('invitedHint') },
   ];
+
+  const selectedModes = audienceModes(audience);
+  const invited = selectedModes.includes(SPACE_AUDIENCE.INVITED);
 
   const addInvitee = useCallback(
     (suggestion: ActorSuggestion) => {
@@ -73,20 +80,22 @@ export function AudiencePicker({
   return (
     <div className="flex flex-col gap-2">
       <span className="text-sm font-medium text-[var(--color-text)]">{t('whoCanJoin')}</span>
+      <span className="text-xs text-[var(--color-text-tertiary)]">{t('selectAny')}</span>
       <div
         className="flex flex-col gap-2"
-        role="radiogroup"
+        role="group"
         aria-label={t('whoCanJoin')}
         data-testid="audience-picker"
       >
         {OPTIONS.map((opt) => {
-          const selected = audience === opt.value;
-          const optionLocked = locked && opt.value !== 'public';
+          const isPublic = opt.value === SPACE_AUDIENCE.PUBLIC;
+          const selected = isPublic ? selectedModes.length === 0 : selectedModes.includes(opt.value);
+          const optionLocked = locked && !isPublic;
           return (
             <button
               key={opt.value}
               type="button"
-              role="radio"
+              role="checkbox"
               aria-checked={selected}
               aria-disabled={optionLocked || undefined}
               disabled={disabled}
@@ -96,7 +105,17 @@ export function AudiencePicker({
                   return;
                 }
                 setLockedNote(false);
-                onAudienceChange(opt.value);
+                // "Everyone" is exclusive of the other three: picking it
+                // clears them, and picking any of them clears "Everyone".
+                // The three themselves OR together (issue #675).
+                if (isPublic) {
+                  onAudienceChange(SPACE_AUDIENCE.PUBLIC);
+                  return;
+                }
+                const next = selectedModes.includes(opt.value)
+                  ? selectedModes.filter((mode) => mode !== opt.value)
+                  : [...selectedModes, opt.value];
+                onAudienceChange(encodeAudienceModes(next));
               }}
               className={
                 'flex min-h-touch min-w-touch flex-col items-start rounded-md border px-3 py-2 text-left transition-colors focus:outline-none focus-visible:ring-2 focus-visible:ring-[var(--color-accent)] disabled:opacity-40 ' +
@@ -123,7 +142,7 @@ export function AudiencePicker({
           </Link>
         </p>
       ) : null}
-      {audience === 'invited' ? (
+      {invited ? (
         <div className="flex flex-col gap-2 pt-1" data-testid="audience-invite-editor">
           <label htmlFor="audience-invite-input" className="text-xs text-[var(--color-text-secondary)]">
             {t('inviteSomeone')}

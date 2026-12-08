@@ -40,10 +40,12 @@ import {
   updateCalendarEventStatus,
 } from '@/lib/atproto';
 import {
+  audienceHasMode,
   isValidAudience,
   isValidDidString,
   isRestrictedAudience,
   MAX_SHOW_INVITES,
+  normalizeAudience,
   setShowInvites,
   SPACE_AUDIENCE,
 } from '@/lib/audience';
@@ -105,10 +107,12 @@ interface CreateSpaceBody {
   /** Admin only (issue #265): create a hostless placeholder show instead of
    *  one hosted by the caller. Cannot be combined with startNow. */
   hostless?: unknown;
-  /** Who may join (issue #331): "public" (default), "followers", "following"
-   *  or "invited". A restricted show cannot be scheduled. */
+  /** Who may join (issue #331, multi-select issue #675): "public" (default)
+   *  or a comma-joined, OR'd set of "followers", "following" and "invited".
+   *  A restricted show cannot be scheduled. */
   audience?: unknown;
-  /** "invited" audience only: the DIDs the host named. */
+  /** Only while "invited" is among the audience modes: the DIDs the host
+   *  named. */
   inviteDids?: unknown;
 }
 
@@ -222,13 +226,13 @@ export async function POST(request: NextRequest): Promise<NextResponse> {
       }
     }
 
-    // ---- audience validation (issue #331) ----------------------------------
+    // ---- audience validation (issue #331, multi-select issue #675) --------
     if (body.audience !== undefined) {
       check(
         isValidAudience(body.audience),
-        'audience must be "public", "followers", "following", or "invited".'
+        'audience must be "public" or a comma-joined set of "followers", "following", "invited".'
       );
-      audience = body.audience;
+      audience = normalizeAudience(body.audience);
     }
     check(!(hostless && isRestrictedAudience(audience)), 'A hostless show cannot be restricted.');
     check(
@@ -354,7 +358,7 @@ export async function POST(request: NextRequest): Promise<NextResponse> {
         if (Object.keys(reopenPatch).length > 0) {
           space = await updateSpace(space.id, reopenPatch);
         }
-        if (body.audience !== undefined && audience === SPACE_AUDIENCE.INVITED) {
+        if (body.audience !== undefined && audienceHasMode(audience, SPACE_AUDIENCE.INVITED)) {
           await setShowInvites(space.id, inviteDids);
         }
       } catch (err) {
@@ -421,7 +425,7 @@ export async function POST(request: NextRequest): Promise<NextResponse> {
         isDefaultTitled: startNow && !rawTitle,
         audience,
       });
-      if (audience === SPACE_AUDIENCE.INVITED && inviteDids.length > 0) {
+      if (audienceHasMode(audience, SPACE_AUDIENCE.INVITED) && inviteDids.length > 0) {
         await setShowInvites(space.id, inviteDids);
       }
     } catch (err) {

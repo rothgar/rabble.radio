@@ -424,6 +424,47 @@ describe('<CreateSpaceForm />', () => {
       fireEvent.click(screen.getByLabelText('Remove friend.bsky.social'));
       expect(screen.queryByTestId('audience-invitee')).not.toBeInTheDocument();
     });
+
+    it('OR\'s multiple audiences together and sends them as a combo (issue #675)', async () => {
+      const calls = mockFetchSequence([
+        {
+          ok: true,
+          status: 200,
+          body: { space: NOW_SPACE, startNow: true, token: 'jwt', wsUrl: 'wss://x', role: 'host', roomName: 'r', identity: 'did:plc:abc', handle: 'host.bsky.social' },
+        },
+      ]);
+      render(<CreateSpaceForm defaultTitle="The Alice Example show" paidFeatures />);
+      setTitle('Followers or invited');
+      fireEvent.click(screen.getByTestId('audience-option-followers'));
+      fireEvent.click(screen.getByTestId('audience-option-invited'));
+      expect(screen.getByTestId('audience-option-followers')).toHaveAttribute('aria-checked', 'true');
+      expect(screen.getByTestId('audience-option-invited')).toHaveAttribute('aria-checked', 'true');
+      expect(screen.getByTestId('audience-option-public')).toHaveAttribute('aria-checked', 'false');
+
+      submit();
+      await waitFor(() => expect(pushMock).toHaveBeenCalled());
+      const body = JSON.parse(String(calls[0].init?.body));
+      expect(body.audience).toBe('followers,invited');
+    });
+
+    it('picking Everyone clears a multi-select combo', () => {
+      render(<CreateSpaceForm defaultTitle="The Alice Example show" paidFeatures />);
+      fireEvent.click(screen.getByTestId('audience-option-followers'));
+      fireEvent.click(screen.getByTestId('audience-option-following'));
+      fireEvent.click(screen.getByTestId('audience-option-public'));
+      expect(screen.getByTestId('audience-option-public')).toHaveAttribute('aria-checked', 'true');
+      expect(screen.getByTestId('audience-option-followers')).toHaveAttribute('aria-checked', 'false');
+      expect(screen.getByTestId('audience-option-following')).toHaveAttribute('aria-checked', 'false');
+    });
+
+    it('unchecking the last selected mode falls back to Everyone', () => {
+      render(<CreateSpaceForm defaultTitle="The Alice Example show" paidFeatures />);
+      fireEvent.click(screen.getByTestId('audience-option-followers'));
+      expect(screen.getByTestId('audience-option-public')).toHaveAttribute('aria-checked', 'false');
+      fireEvent.click(screen.getByTestId('audience-option-followers'));
+      expect(screen.getByTestId('audience-option-public')).toHaveAttribute('aria-checked', 'true');
+      expect(screen.getByTestId('audience-option-followers')).toHaveAttribute('aria-checked', 'false');
+    });
   });
 });
 

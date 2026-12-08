@@ -88,7 +88,7 @@ import {
 } from '@/lib/metrics';
 import { pushHostFollowersOnAir, pushRemindersOnAir, pushShowFollowersOnAir } from '@/lib/push';
 import { endLiveShow } from '@/lib/live';
-import { isRestrictedAudience, SPACE_AUDIENCE } from '@/lib/audience';
+import { audienceModes, isRestrictedAudience, SPACE_AUDIENCE } from '@/lib/audience';
 import {
   checkHostEligibility,
   hostIneligibleMessage,
@@ -570,11 +570,17 @@ export async function POST(
         { id: space.id, title: space.title, host: { handle: user.handle, displayName: null } },
         defaultPublicOrigin()
       );
-      // An "invited" show (issue #331) skips the followers/show-followers
-      // push: that audience was never promised entry, unlike the
-      // "followers"/"following" modes, which plausibly still want to know
-      // (owner's call, issue #331 — left open, non-blocking).
-      if (space.audience !== SPACE_AUDIENCE.INVITED) {
+      // A show restricted to "invited" alone (issue #331, multi-select
+      // issue #675) skips the followers/show-followers push: that audience
+      // was never promised entry. The "followers"/"following" modes still
+      // get it — plausibly still want to know (owner's call, issue #331 —
+      // left open, non-blocking) — including when OR'd with "invited".
+      const modes = audienceModes(space.audience);
+      if (
+        modes.length === 0 ||
+        modes.includes(SPACE_AUDIENCE.FOLLOWERS) ||
+        modes.includes(SPACE_AUDIENCE.FOLLOWING)
+      ) {
         await pushHostFollowersOnAir(
           { id: space.id, title: space.title, host: { did: user.did, handle: user.handle, displayName: null } },
           defaultPublicOrigin()

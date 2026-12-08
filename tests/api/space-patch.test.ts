@@ -73,17 +73,17 @@ vi.mock('@/lib/stage', () => ({
 vi.mock('@/lib/anonymous', () => ({
   isAnonymousIdentity: (identity: string) => identity.startsWith('anon:'),
 }));
-vi.mock('@/lib/audience', () => ({
-  isValidAudience: (v: unknown) =>
-    typeof v === 'string' && ['public', 'followers', 'following', 'invited'].includes(v),
-  isValidDidString: (v: unknown) => typeof v === 'string' && v.startsWith('did:'),
-  isRestrictedAudience: (a: string) => a !== 'public',
-  MAX_SHOW_INVITES: 500,
-  setShowInvites: m.setShowInvites,
-  listShowInvites: vi.fn(async () => []),
-  canJoinRestrictedSpace: m.canJoinRestrictedSpace,
-  SPACE_AUDIENCE: { PUBLIC: 'public', FOLLOWERS: 'followers', FOLLOWING: 'following', INVITED: 'invited' },
-}));
+vi.mock('@/lib/audience', async () => {
+  const actual = await vi.importActual<typeof import('@/lib/audience')>('@/lib/audience');
+  return {
+    ...actual,
+    isValidDidString: (v: unknown) => typeof v === 'string' && v.startsWith('did:'),
+    MAX_SHOW_INVITES: 500,
+    setShowInvites: m.setShowInvites,
+    listShowInvites: vi.fn(async () => []),
+    canJoinRestrictedSpace: m.canJoinRestrictedSpace,
+  };
+});
 vi.mock('@/lib/db', () => ({ prisma: {} }));
 vi.mock('@/lib/logger', () => ({
   logger: { info: vi.fn(), warn: vi.fn(), error: vi.fn(), debug: vi.fn() },
@@ -341,6 +341,31 @@ describe('PATCH /api/spaces/[id]', () => {
       );
       expect(res.status).toBe(200);
       expect(m.updateSpace).toHaveBeenCalledWith('sp1', expect.objectContaining({ audience: 'invited' }));
+      expect(m.setShowInvites).toHaveBeenCalledWith('sp1', [
+        { did: 'did:plc:friend', handle: 'friend.bsky.social' },
+      ]);
+    });
+
+    it('normalizes a multi-select combo into canonical order, and keeps editing its invite list (issue #675)', async () => {
+      m.resolveSpaceForUser.mockResolvedValueOnce({
+        space: space({ audience: 'followers,invited' }),
+        isHost: true,
+      });
+      m.updateSpace.mockResolvedValueOnce(space({ audience: 'followers,invited' }));
+      const { PATCH } = await import('@/app/api/spaces/[id]/route');
+      const res = await PATCH(
+        patch({
+          // Sent out of canonical order; the server re-sorts it.
+          audience: 'invited,followers',
+          inviteDids: [{ did: 'did:plc:friend', handle: 'friend.bsky.social' }],
+        }),
+        ctx
+      );
+      expect(res.status).toBe(200);
+      expect(m.updateSpace).toHaveBeenCalledWith(
+        'sp1',
+        expect.objectContaining({ audience: 'followers,invited' })
+      );
       expect(m.setShowInvites).toHaveBeenCalledWith('sp1', [
         { did: 'did:plc:friend', handle: 'friend.bsky.social' },
       ]);

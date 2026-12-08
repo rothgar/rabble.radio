@@ -54,12 +54,14 @@ import { prisma } from '@/lib/db';
 import { logger } from '@/lib/logger';
 import { check, ValidationError, validationErrorResponse } from '@/lib/validation';
 import {
+  audienceHasMode,
   canJoinRestrictedSpace,
   isRestrictedAudience,
   isValidAudience,
   isValidDidString,
   listShowInvites,
   MAX_SHOW_INVITES,
+  normalizeAudience,
   setShowInvites,
   SPACE_AUDIENCE,
 } from '@/lib/audience';
@@ -107,7 +109,7 @@ export async function GET(
     }
   }
   const inviteDids =
-    isHost && space.audience === SPACE_AUDIENCE.INVITED
+    isHost && audienceHasMode(space.audience, SPACE_AUDIENCE.INVITED)
       ? await listShowInvites(space.id)
       : undefined;
   const [decorated] = await decoratePublicSpaces(
@@ -184,9 +186,11 @@ interface PatchBody {
   musicOnStage?: unknown;
   /** Turn this show's own podcast feed on or off. */
   podcastFeedEnabled?: unknown;
-  /** Who may join (issue #331): "public", "followers", "following" or "invited". */
+  /** Who may join (issue #331, multi-select issue #675): "public" or a
+   *  comma-joined, OR'd set of "followers", "following" and "invited". */
   audience?: unknown;
-  /** "invited" audience only: the DIDs the host named. Replaces the set. */
+  /** Only while "invited" is among the audience modes: the DIDs the host
+   *  named. Replaces the set. */
   inviteDids?: unknown;
 }
 
@@ -249,9 +253,9 @@ export async function PATCH(
     if (body.audience !== undefined) {
       check(
         isValidAudience(body.audience),
-        'audience must be "public", "followers", "following", or "invited".'
+        'audience must be "public" or a comma-joined set of "followers", "following", "invited".'
       );
-      patch.audience = body.audience;
+      patch.audience = normalizeAudience(body.audience);
     }
     if (body.inviteDids !== undefined) {
       check(Array.isArray(body.inviteDids), 'inviteDids must be an array.');
@@ -297,7 +301,7 @@ export async function PATCH(
   // restricted while still paid (issue #515).
   const wantsInviteEdit =
     inviteDids !== undefined &&
-    (patch.audience ?? resolved.space.audience) === SPACE_AUDIENCE.INVITED;
+    audienceHasMode(patch.audience ?? resolved.space.audience, SPACE_AUDIENCE.INVITED);
   if (
     ((patch.audience !== undefined && isRestrictedAudience(patch.audience)) || wantsInviteEdit) &&
     !(await canUsePaidFeatures(user))

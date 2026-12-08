@@ -88,6 +88,24 @@ describe('<ShowAudienceForm />', () => {
     expect(screen.getByTestId('audience-option-public')).toHaveAttribute('aria-checked', 'true');
   });
 
+  it('sends the invite list when "invited" is OR\'d with another mode (issue #675)', async () => {
+    const fetchMock = mockFetch({ ok: true, status: 200, body: { space: { audience: 'followers,invited' } } });
+    render(
+      <ShowAudienceForm
+        spaceId="sp1"
+        audience="followers"
+        inviteDids={[{ did: 'did:plc:alice', handle: 'alice.test' }]}
+      />
+    );
+    fireEvent.click(screen.getByTestId('audience-option-invited'));
+
+    await waitFor(() => expect(fetchMock).toHaveBeenCalledTimes(1));
+    expect(lastPatchBody(fetchMock)).toEqual({
+      audience: 'followers,invited',
+      inviteDids: [{ did: 'did:plc:alice', handle: 'alice.test' }],
+    });
+  });
+
   it('explains, instead of offering the picker, on a scheduled show', () => {
     mockFetch({ ok: true, status: 200, body: {} });
     render(<ShowAudienceForm spaceId="sp1" scheduled />);

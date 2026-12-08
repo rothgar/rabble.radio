@@ -111,17 +111,17 @@ vi.mock('@/lib/plans', () => ({
   PLAN_LIMITS: { free: { maxListeners: 50, maxShowMinutes: 60 } },
 }));
 
-vi.mock('@/lib/audience', () => ({
-  isValidAudience: (v: unknown) =>
-    typeof v === 'string' && ['public', 'followers', 'following', 'invited'].includes(v),
-  isValidDidString: (v: unknown) => typeof v === 'string' && v.startsWith('did:'),
-  isRestrictedAudience: (a: string) => a !== 'public',
-  MAX_SHOW_INVITES: 500,
-  setShowInvites: mockSetShowInvites,
-  listShowInvites: mockListShowInvites,
-  canJoinRestrictedSpace: mockCanJoinRestrictedSpace,
-  SPACE_AUDIENCE: { PUBLIC: 'public', FOLLOWERS: 'followers', FOLLOWING: 'following', INVITED: 'invited' },
-}));
+vi.mock('@/lib/audience', async () => {
+  const actual = await vi.importActual<typeof import('@/lib/audience')>('@/lib/audience');
+  return {
+    ...actual,
+    isValidDidString: (v: unknown) => typeof v === 'string' && v.startsWith('did:'),
+    MAX_SHOW_INVITES: 500,
+    setShowInvites: mockSetShowInvites,
+    listShowInvites: mockListShowInvites,
+    canJoinRestrictedSpace: mockCanJoinRestrictedSpace,
+  };
+});
 
 vi.mock('@/lib/spaces', () => ({
   createSpace: mockCreateSpace,
@@ -222,6 +222,7 @@ function makeSpaceRow(overrides: Record<string, unknown> = {}) {
     description: null,
     hostId: 'did:plc:host123',
     isLive: false,
+    audience: 'public',
     scheduledAt: null,
     expiresAt: null,
     createdAt: new Date('2025-01-02T00:00:00Z'),
@@ -420,6 +421,30 @@ describe('POST /api/spaces', () => {
       expect(res.status).toBe(201);
       expect(mockCreateSpace).toHaveBeenCalledWith(
         expect.objectContaining({ audience: 'invited' })
+      );
+      expect(mockSetShowInvites).toHaveBeenCalledWith('sp1', [
+        { did: 'did:plc:friend', handle: 'friend.bsky.social' },
+      ]);
+    });
+
+    it('normalizes a multi-select combo into canonical order and saves the invite allowlist (issue #675)', async () => {
+      mockGetCurrentUser.mockResolvedValueOnce({ did: 'did:plc:host123', handle: 'alice.bsky.social' });
+      mockCreateSpace.mockResolvedValueOnce(makeSpaceRow({ audience: 'followers,invited' }));
+      const { POST } = await import('@/app/api/spaces/route');
+      const req = new NextRequest('http://localhost/api/spaces', {
+        method: 'POST',
+        headers: { 'content-type': 'application/json' },
+        body: JSON.stringify({
+          title: 'Hi',
+          // Sent out of canonical order; the server re-sorts it.
+          audience: 'invited,followers',
+          inviteDids: [{ did: 'did:plc:friend', handle: 'friend.bsky.social' }],
+        }),
+      });
+      const res = await POST(req);
+      expect(res.status).toBe(201);
+      expect(mockCreateSpace).toHaveBeenCalledWith(
+        expect.objectContaining({ audience: 'followers,invited' })
       );
       expect(mockSetShowInvites).toHaveBeenCalledWith('sp1', [
         { did: 'did:plc:friend', handle: 'friend.bsky.social' },

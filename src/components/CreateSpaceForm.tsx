@@ -27,6 +27,7 @@ import type { PublicSpace } from '@/types';
 import { isValidTag, MAX_TAGS_PER_SHOW, YOUTUBE_CATEGORIES } from '@/lib/tags';
 import { formatLocalDateTime } from '@/lib/format';
 import { AudiencePicker, type AudienceInvitee } from '@/components/AudiencePicker';
+import { audienceHasMode, SPACE_AUDIENCE } from '@/lib/audience';
 import { PaidTag } from '@/components/PaidTag';
 import { useActiveRoomOptional } from '@/components/ActiveRoomProvider';
 import { usePrefersReducedMotion } from '@/components/usePrefersReducedMotion';
@@ -221,7 +222,7 @@ export function CreateSpaceForm({
           // "public": an untitled start reuses the host's default show,
           // which keeps whatever audience it had unless told otherwise.
           payload.audience = audience;
-          if (audience === 'invited') {
+          if (audienceHasMode(audience, SPACE_AUDIENCE.INVITED)) {
             payload.inviteDids = invitees.map((i) => ({ did: i.did, handle: i.handle }));
           }
         } else {

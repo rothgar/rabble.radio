@@ -1,14 +1,17 @@
 // src/lib/audience.ts
 //
-// Who may join a restricted show (issue #331). A show's `audience` is
-// "public" (anyone, the default), "followers" (only people who follow the
-// host on Bluesky), "following" (only people the host follows) or
-// "invited" (only the DIDs the host named, in ShowInvite). Anonymous
-// listeners are never admitted to a non-"public" show (enforced by the
-// join route, not here). Follow checks reuse getFollowedDids
-// (src/lib/follows.ts), the same cached, budgeted lookup the home page
-// uses: "followers" asks whether the viewer follows the host, "following"
-// asks the reverse.
+// Who may join a restricted show (issue #331, multi-select issue #675). A
+// show's `audience` is "public" (anyone, the default) or a comma-joined,
+// OR'd set of "followers" (people who follow the host on Bluesky),
+// "following" (people the host follows) and "invited" (the DIDs the host
+// named, in ShowInvite) — e.g. "followers,invited" admits a viewer who
+// clears either gate. Stored canonically in that order
+// (FOLLOWERS,FOLLOWING,INVITED); `normalizeAudience` re-sorts and
+// de-duplicates whatever a caller sends. Anonymous listeners are never
+// admitted to a non-"public" show (enforced by the join route, not here).
+// Follow checks reuse getFollowedDids (src/lib/follows.ts), the same
+// cached, budgeted lookup the home page uses: "followers" asks whether the
+// viewer follows the host, "following" asks the reverse.
 
 import { prisma } from '@/lib/db';
 import { getFollowedDids } from '@/lib/follows';
@@ -28,11 +31,48 @@ export const SPACE_AUDIENCE = {
 } as const;
 export type SpaceAudience = (typeof SPACE_AUDIENCE)[keyof typeof SPACE_AUDIENCE];
 
-const AUDIENCE_VALUES: readonly string[] = Object.values(SPACE_AUDIENCE);
+/** The modes that can be OR'd together; canonical storage order. */
+const RESTRICTED_MODES = [
+  SPACE_AUDIENCE.FOLLOWERS,
+  SPACE_AUDIENCE.FOLLOWING,
+  SPACE_AUDIENCE.INVITED,
+] as const;
 
-/** True for any of the four known audience values. */
-export function isValidAudience(value: unknown): value is SpaceAudience {
-  return typeof value === 'string' && AUDIENCE_VALUES.includes(value);
+/** A stored `audience` string's selected modes, in canonical order; empty
+ *  for "public". */
+export function audienceModes(audience: string): SpaceAudience[] {
+  if (audience === SPACE_AUDIENCE.PUBLIC) return [];
+  const parts = new Set(audience.split(','));
+  return RESTRICTED_MODES.filter((mode) => parts.has(mode));
+}
+
+/** The canonical stored string for a set of modes: sorted, de-duplicated,
+ *  "public" for an empty set. */
+export function encodeAudienceModes(modes: readonly string[]): string {
+  const set = new Set(modes);
+  const ordered = RESTRICTED_MODES.filter((mode) => set.has(mode));
+  return ordered.length > 0 ? ordered.join(',') : SPACE_AUDIENCE.PUBLIC;
+}
+
+/** Re-sort and de-duplicate whatever a caller sent into the canonical
+ *  stored form. Assumes `isValidAudience` already passed. */
+export function normalizeAudience(audience: string): string {
+  return encodeAudienceModes(audienceModes(audience));
+}
+
+/** Whether `audience` has `mode` among its OR'd set (false for "public"). */
+export function audienceHasMode(audience: string, mode: SpaceAudience): boolean {
+  return audienceModes(audience).includes(mode);
+}
+
+/** True for "public", or a non-empty, de-duplicated, comma-joined set of
+ *  "followers"/"following"/"invited" in any order. */
+export function isValidAudience(value: unknown): value is string {
+  if (typeof value !== 'string') return false;
+  if (value === SPACE_AUDIENCE.PUBLIC) return true;
+  const parts = value.split(',');
+  if (new Set(parts).size !== parts.length) return false;
+  return parts.every((part) => (RESTRICTED_MODES as readonly string[]).includes(part));
 }
 
 /** True for anything other than the default, unrestricted audience. */
@@ -92,27 +132,27 @@ async function isInvited(spaceId: string, did: string): Promise<boolean> {
 }
 
 /**
- * Whether `viewerDid` may join a restricted ("followers"/"following"/
- * "invited") show. Only decides the non-host case — the join route checks
- * `space.hostId === viewerDid` itself, the same as the blocked-listener
- * gate. Never call this for a "public" show; there is nothing to check.
+ * Whether `viewerDid` may join a restricted show: true if they clear *any*
+ * of its OR'd modes ("followers"/"following"/"invited", issue #675). Only
+ * decides the non-host case — the join route checks `space.hostId ===
+ * viewerDid` itself, the same as the blocked-listener gate. Never call this
+ * for a "public" show; there is nothing to check.
  */
 export async function canJoinRestrictedSpace(
   space: { id: string; hostId: string; audience: string },
   viewerDid: string
 ): Promise<boolean> {
-  switch (space.audience) {
-    case SPACE_AUDIENCE.FOLLOWERS: {
-      const followed = await getFollowedDids(viewerDid);
-      return followed.has(space.hostId);
-    }
-    case SPACE_AUDIENCE.FOLLOWING: {
-      const hostFollows = await getFollowedDids(space.hostId);
-      return hostFollows.has(viewerDid);
-    }
-    case SPACE_AUDIENCE.INVITED:
-      return isInvited(space.id, viewerDid);
-    default:
-      return true;
+  const modes = audienceModes(space.audience);
+  if (modes.includes(SPACE_AUDIENCE.FOLLOWERS)) {
+    const followed = await getFollowedDids(viewerDid);
+    if (followed.has(space.hostId)) return true;
   }
+  if (modes.includes(SPACE_AUDIENCE.FOLLOWING)) {
+    const hostFollows = await getFollowedDids(space.hostId);
+    if (hostFollows.has(viewerDid)) return true;
+  }
+  if (modes.includes(SPACE_AUDIENCE.INVITED) && (await isInvited(space.id, viewerDid))) {
+    return true;
+  }
+  return modes.length === 0;
 }

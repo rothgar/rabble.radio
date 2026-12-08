@@ -22,7 +22,7 @@ export const PAID_FEATURE_MESSAGES = {
 export const PLAN_REQUIRED = 'plan_required';
 
 export async function canUsePaidFeatures(
-  user: { did: string; handle: string },
+  user: { did: string },
   now: Date = new Date()
 ): Promise<boolean> {
   const { plan } = await planFor(user.did, now);

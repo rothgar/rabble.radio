@@ -47,6 +47,13 @@
 //                                            with a Sandbox transaction on
 //                                            rabble.radio (Apple's own App
 //                                            Review); empty by default.
+//   APPLE_ALLOW_SANDBOX                      Set to "true" on a deployment to
+//                                            accept Sandbox (free) App Store
+//                                            transactions. Set on rabble.rodeo
+//                                            only; deliberately absent from
+//                                            rabble.radio's production env, so
+//                                            a Sandbox purchase can never grant
+//                                            a plan there (issue #768).
 
 import 'reflect-metadata';
 import * as x509 from '@peculiar/x509';
@@ -292,6 +299,21 @@ function sandboxReviewDids(env: Record<string, string | undefined>): Set<string>
 }
 
 /**
+ * Whether this deployment has opted in to accepting Sandbox (free) App Store
+ * transactions, by setting APPLE_ALLOW_SANDBOX to "true" (case-insensitive).
+ * This is the fail-closed gate for the Sandbox case in
+ * assertAppStoreAttribution: a deployment that has not opted in — the variable
+ * unset, empty, or any value other than "true" — rejects Sandbox transactions,
+ * so a mistyped or unknown deployment can never grant a free plan
+ * (issue #768). Set on the rabble.rodeo development deployment only
+ * (wrangler.jsonc top-level vars); deliberately absent from rabble.radio's
+ * production environment.
+ */
+function sandboxOptedIn(env: Record<string, string | undefined>): boolean {
+  return readEnv('APPLE_ALLOW_SANDBOX', env)?.toLowerCase() === 'true';
+}
+
+/**
  * Reject a transaction/notification that doesn't belong here — the one
  * check a bare Apple signature can't make on its own (security audit,
  * issue #483): Apple signs a transaction for *an* app, not necessarily
@@ -299,12 +321,16 @@ function sandboxReviewDids(env: Record<string, string | undefined>): Set<string>
  * equal to ours (radio.rabble.plus.monthly/radio.rabble.pro.monthly) would
  * otherwise verify clean here too, and a Sandbox purchase (free) would
  * grant a real plan. Fails closed: APPLE_BUNDLE_ID must be configured, or
- * every transaction is rejected. `did`, when given, lets one allowlisted
- * account (APPLE_SANDBOX_REVIEW_DIDS) through with a Sandbox transaction
- * even on rabble.radio — Apple's own App Review tests the live production
- * build signed into a Sandbox tester account, and a Sandbox transaction is
- * otherwise only expected on rabble.rodeo (PUBLIC_URL), where nothing real
- * is at stake.
+ * every transaction is rejected.
+ *
+ * A *Sandbox* transaction (a free purchase) is only accepted where the
+ * deployment has explicitly opted in: either by setting APPLE_ALLOW_SANDBOX
+ * to "true" (the rabble.rodeo development deployment), or by the
+ * transaction's did being on the APPLE_SANDBOX_REVIEW_DIDS allowlist —
+ * Apple's own App Review tests the live rabble.radio build signed into a
+ * Sandbox tester account. Any deployment that has not opted in rejects
+ * Sandbox transactions, so a mistyped or unknown deployment can never grant
+ * a free plan (issue #768).
  */
 export function assertAppStoreAttribution(
   input: { bundleId: string; environment: 'Sandbox' | 'Production' },
@@ -315,8 +341,13 @@ export function assertAppStoreAttribution(
   if (!expectedBundleId || input.bundleId !== expectedBundleId) {
     throw new AppStoreVerificationError('Transaction does not belong to this app.');
   }
-  const isProductionDeployment = readEnv('PUBLIC_URL', env) === 'https://rabble.radio';
-  if (input.environment === 'Production' || !isProductionDeployment) return;
+  // A real (Production) purchase is always fine.
+  if (input.environment === 'Production') return;
+  // A Sandbox (free) transaction is only accepted where the deployment has
+  // explicitly opted in, or for an App Review tester on the allowlist.
+  // Anything else is rejected, so an unconfigured or unknown deployment can
+  // never grant a free plan (issue #768).
+  if (sandboxOptedIn(env)) return;
   if (did && sandboxReviewDids(env).has(did)) return;
   throw new AppStoreVerificationError('Sandbox transactions are not accepted on this deployment.');
 }

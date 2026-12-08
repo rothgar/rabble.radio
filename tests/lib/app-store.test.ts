@@ -14,6 +14,8 @@
 import 'reflect-metadata';
 import * as x509 from '@peculiar/x509';
 import * as jose from 'jose';
+import { readFileSync } from 'node:fs';
+import { join } from 'node:path';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import {
   verifyAppleSignedPayload,
@@ -208,8 +210,13 @@ describe('verifyAppleSignedPayload', () => {
 });
 
 describe('assertAppStoreAttribution', () => {
+  // rabble.radio: the production deployment. It has not opted into Sandbox,
+  // so a Sandbox transaction only gets through for an App Review did.
   const PROD = { APPLE_BUNDLE_ID: 'radio.rabble.ios', PUBLIC_URL: 'https://rabble.radio' };
-  const DEV = { APPLE_BUNDLE_ID: 'radio.rabble.ios' };
+  // rabble.rodeo: the development deployment, which opts into Sandbox.
+  const RODEO = { APPLE_BUNDLE_ID: 'radio.rabble.ios', APPLE_ALLOW_SANDBOX: 'true' };
+  // An unconfigured deployment: the right bundle id, but no Sandbox opt-in.
+  const BARE = { APPLE_BUNDLE_ID: 'radio.rabble.ios' };
 
   it('rejects when APPLE_BUNDLE_ID is not configured, whatever the transaction says', () => {
     expect(() => assertAppStoreAttribution({ bundleId: 'radio.rabble.ios', environment: 'Production' }, null, {})).toThrow(
@@ -229,10 +236,60 @@ describe('assertAppStoreAttribution', () => {
     ).not.toThrow();
   });
 
-  it('accepts a Sandbox transaction outside production (PUBLIC_URL unset)', () => {
+  it('rejects a Sandbox transaction when APPLE_ALLOW_SANDBOX is unset (fails closed)', () => {
     expect(() =>
-      assertAppStoreAttribution({ bundleId: 'radio.rabble.ios', environment: 'Sandbox' }, null, DEV)
+      assertAppStoreAttribution({ bundleId: 'radio.rabble.ios', environment: 'Sandbox' }, null, BARE)
+    ).toThrow(AppStoreVerificationError);
+  });
+
+  it('accepts a Sandbox transaction on a deployment that opted in (rabble.rodeo)', () => {
+    expect(() =>
+      assertAppStoreAttribution({ bundleId: 'radio.rabble.ios', environment: 'Sandbox' }, null, RODEO)
     ).not.toThrow();
+  });
+
+  it('accepts a Sandbox transaction when APPLE_ALLOW_SANDBOX is "true" case-insensitively', () => {
+    expect(() =>
+      assertAppStoreAttribution(
+        { bundleId: 'radio.rabble.ios', environment: 'Sandbox' },
+        null,
+        { APPLE_BUNDLE_ID: 'radio.rabble.ios', APPLE_ALLOW_SANDBOX: 'TRUE' }
+      )
+    ).not.toThrow();
+  });
+
+  it('rejects a Sandbox transaction when APPLE_ALLOW_SANDBOX is set to anything but "true"', () => {
+    for (const value of ['false', '1', 'yes', '']) {
+      expect(
+        () =>
+          assertAppStoreAttribution(
+            { bundleId: 'radio.rabble.ios', environment: 'Sandbox' },
+            null,
+            { APPLE_BUNDLE_ID: 'radio.rabble.ios', APPLE_ALLOW_SANDBOX: value }
+          ),
+        `APPLE_ALLOW_SANDBOX=${JSON.stringify(value)}`
+      ).toThrow(AppStoreVerificationError);
+    }
+  });
+
+  it('rejects a Sandbox transaction on a non-opted-in deployment (trailing-slash PUBLIC_URL)', () => {
+    expect(() =>
+      assertAppStoreAttribution(
+        { bundleId: 'radio.rabble.ios', environment: 'Sandbox' },
+        null,
+        { APPLE_BUNDLE_ID: 'radio.rabble.ios', PUBLIC_URL: 'https://rabble.radio/' }
+      )
+    ).toThrow(AppStoreVerificationError);
+  });
+
+  it('rejects a Sandbox transaction on a non-opted-in deployment (www. host variant)', () => {
+    expect(() =>
+      assertAppStoreAttribution(
+        { bundleId: 'radio.rabble.ios', environment: 'Sandbox' },
+        null,
+        { APPLE_BUNDLE_ID: 'radio.rabble.ios', PUBLIC_URL: 'https://www.rabble.radio' }
+      )
+    ).toThrow(AppStoreVerificationError);
   });
 
   it('rejects a Sandbox transaction on rabble.radio with no allowlisted did', () => {
@@ -255,6 +312,78 @@ describe('assertAppStoreAttribution', () => {
         { ...PROD, APPLE_SANDBOX_REVIEW_DIDS: 'did:plc:other, did:plc:reviewer' }
       )
     ).not.toThrow();
+  });
+});
+
+// Strip // and /* */ comments from a JSONC document (wrangler.jsonc) without
+// touching string contents, so the result can be handed to JSON.parse.
+function stripJsonComments(src: string): string {
+  let out = '';
+  let inString = false;
+  let inLineComment = false;
+  let inBlockComment = false;
+  for (let i = 0; i < src.length; i++) {
+    const ch = src[i];
+    const next = src[i + 1];
+    if (inLineComment) {
+      if (ch === '\n') {
+        inLineComment = false;
+        out += ch;
+      }
+      continue;
+    }
+    if (inBlockComment) {
+      if (ch === '*' && next === '/') {
+        inBlockComment = false;
+        i++;
+      }
+      continue;
+    }
+    if (inString) {
+      out += ch;
+      if (ch === '\\') {
+        out += next ?? '';
+        i++;
+      } else if (ch === '"') {
+        inString = false;
+      }
+      continue;
+    }
+    if (ch === '"') {
+      inString = true;
+      out += ch;
+      continue;
+    }
+    if (ch === '/' && next === '/') {
+      inLineComment = true;
+      continue;
+    }
+    if (ch === '/' && next === '*') {
+      inBlockComment = true;
+      i++;
+      continue;
+    }
+    out += ch;
+  }
+  return out;
+}
+
+describe('wrangler.jsonc sandbox opt-in (issue #768)', () => {
+  const config = JSON.parse(
+    stripJsonComments(readFileSync(join(__dirname, '..', '..', 'wrangler.jsonc'), 'utf8'))
+  ) as {
+    vars: Record<string, string>;
+    env?: { production?: { vars?: Record<string, string> } };
+  };
+
+  it('opts the rabble.rodeo (top-level) deployment in to Sandbox', () => {
+    expect(config.vars.APPLE_ALLOW_SANDBOX).toBe('true');
+  });
+
+  it('does not enable Sandbox on the production (rabble.radio) environment', () => {
+    const prodVars = config.env?.production?.vars ?? {};
+    // Absent, or set to anything other than "true", keeps production closed.
+    expect(prodVars.APPLE_ALLOW_SANDBOX?.trim().toLowerCase()).not.toBe('true');
   });
 });
 

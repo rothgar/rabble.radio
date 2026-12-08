@@ -503,9 +503,12 @@ export async function POST(
         // believe it is live when the banner is missing.
         await setSpaceLive(space.id, false).catch(() => undefined);
         await endShowSession({ spaceId: space.id });
-        // The show never aired, so a co-host who pressed On air must not be
-        // charged for it: release the slot claimed before setSpaceLive
-        // (issue #682 audit).
+        // The show never aired, so neither slot may be charged for it
+        // (issue #682 audit). Release the owner's slot too, not just the
+        // co-host's: a co-host on their own PDS (or one who revoked the
+        // grant) can fail this publish at will, and must not be able to drain
+        // the owner's weekly allowance by repeatedly triggering it.
+        if (ownerSlotId) await releaseWeeklyShowSlot(ownerSlotId);
         if (coHostSlotClaimed) {
           await releaseCoHostWeeklySlot(
             user.did,

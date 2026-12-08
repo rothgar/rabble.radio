@@ -13,6 +13,7 @@ const m = vi.hoisted(() => ({
   create: vi.fn(),
   update: vi.fn(),
   deleteMany: vi.fn(),
+  stageBlockDeleteMany: vi.fn(),
   spaceFindUnique: vi.fn(),
   sendPushToUser: vi.fn(async () => undefined),
   getUserLocales: vi.fn(async () => new Map()),
@@ -29,6 +30,7 @@ vi.mock('@/lib/db', () => ({
       update: m.update,
       deleteMany: m.deleteMany,
     },
+    stageBlock: { deleteMany: m.stageBlockDeleteMany },
     space: { findUnique: m.spaceFindUnique },
   },
 }));
@@ -190,6 +192,24 @@ describe('inviteCoHost', () => {
     });
     expect(res.status).toBe('pending');
     expect(m.update).toHaveBeenCalledTimes(1);
+  });
+
+  it('clears any prior in-show block for the invitee (issue #682 audit)', async () => {
+    m.findUnique.mockResolvedValueOnce(null).mockResolvedValue(row({ status: 'pending' }));
+    m.count.mockResolvedValue(0);
+    m.create.mockResolvedValue(row({ status: 'pending' }));
+
+    await inviteCoHost({
+      spaceId: 'sp1',
+      did: 'did:plc:co',
+      invitedBy: 'did:plc:host',
+    });
+
+    // A block written before the invite is cleared so the invitee is not left
+    // locked out of the very show they now co-host.
+    expect(m.stageBlockDeleteMany).toHaveBeenCalledWith({
+      where: { spaceId: 'sp1', identity: 'did:plc:co' },
+    });
   });
 });
 

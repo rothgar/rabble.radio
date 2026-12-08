@@ -1730,6 +1730,29 @@ describe('co-host security audit (issue #682 audit)', () => {
       // …while the in-show block itself stands.
       expect(await stage.isBlocked('sp1', 'did:plc:cohost1')).toBe(true);
     });
+
+    it('strips the ShowHost row when the owner blocks a pending co-host invitee', async () => {
+      const stage = await import('@/lib/stage');
+      fakeDb.reset();
+      // A pending (not-yet-accepted) co-host invitee.
+      await fakeDb.prisma.showHost.create({
+        data: { spaceId: 'sp1', did: 'did:plc:cohost1', status: 'pending' },
+      });
+
+      const result = await stage.blockFromSpace({
+        spaceId: 'sp1',
+        hostDid: 'did:plc:host123',
+        targetIdentity: 'did:plc:cohost1',
+      });
+      expect(result).toEqual({ ok: true });
+      // Blocking a pending invitee strips their row too, so they can no longer
+      // accept their way back to host rights.
+      const rows = await fakeDb.prisma.showHost.findMany({
+        where: { did: 'did:plc:cohost1' },
+      });
+      expect(rows).toHaveLength(0);
+      expect(await stage.isBlocked('sp1', 'did:plc:cohost1')).toBe(true);
+    });
   });
 
   describe('co-hosts count toward the stage-size cap', () => {

@@ -708,6 +708,35 @@ describe('POST /api/spaces/[id]/live', () => {
     );
   });
 
+  it('start: releases the owner slot when the atproto publish fails (issue #682 audit)', async () => {
+    mockGetCurrentUser.mockResolvedValueOnce({
+      did: 'did:plc:cohost',
+      handle: 'co.bsky.social',
+    });
+    mockResolveSpaceForUser.mockResolvedValueOnce({
+      space: makeSpace({ isLive: false }),
+      isHost: true,
+    });
+    mockMayHostAiring.mockResolvedValueOnce(true);
+    mockClaimCoHostWeeklySlot.mockResolvedValueOnce({ charged: true, overLimit: false });
+    // The owner's slot is claimed upfront (no open session hint).
+    mockClaimWeeklyShowSlot.mockResolvedValueOnce({ claimed: true, id: 'air-owner' });
+    mockSetSpaceLive
+      .mockResolvedValueOnce(makeSpace({ isLive: true }))
+      .mockResolvedValueOnce(makeSpace({ isLive: false }));
+    mockPublishLiveStatus.mockResolvedValueOnce({ ok: false, error: 'PDS unavailable' });
+
+    const { POST } = await import('@/app/api/spaces/[id]/live/route');
+    const res = await POST(makeRequest({ action: 'start' }), {
+      params: Promise.resolve({ id: 'sp1' }),
+    });
+    expect(res.status).toBe(502);
+    expect((await res.json()).error).toBe('atproto_failed');
+    // The show never aired, so the owner's slot is refunded too — a co-host
+    // must not be able to drain the owner's allowance by failing the publish.
+    expect(mockReleaseWeeklyShowSlot).toHaveBeenCalledWith('air-owner');
+  });
+
   it('start: charges in-room co-hosts and mutes the ones out of allowance (issue #682 audit)', async () => {
     mockGetCurrentUser.mockResolvedValueOnce({
       did: 'did:plc:host123',

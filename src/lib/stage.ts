@@ -869,14 +869,14 @@ export async function blockFromSpace(
     create: { spaceId: space.id, identity: input.targetIdentity },
     update: {},
   });
-  // When the owner blocks an accepted co-host, strip their co-host status
-  // (issue #682 audit): a blocked co-host must not keep host rights, and the
-  // design reserves removing a host to the owner. (A co-host caller could not
-  // have reached this point for a co-host target — that is refused above.)
-  if (
-    input.hostDid === space.hostId &&
-    (await isAcceptedCoHost(space.id, input.targetIdentity))
-  ) {
+  // When the owner blocks a co-host, strip their co-host status (issue #682
+  // audit): a blocked co-host must not keep host rights, and the design
+  // reserves removing a host to the owner. This covers any ShowHost row —
+  // an accepted co-host, a pending invitee, or a declined one — so blocking a
+  // pending invitee also strips the row and they can no longer accept their
+  // way back to host rights. (A co-host caller could not have reached this
+  // point for a co-host target — that is refused above.)
+  if (input.hostDid === space.hostId && (await getCoHostRow(space.id, input.targetIdentity))) {
     await removeCoHost(space.id, input.targetIdentity);
   }
   await unmarkSpeaker(space.id, input.targetIdentity);

@@ -220,6 +220,12 @@ export async function inviteCoHost(opts: {
     });
   }
 
+  // Clear any in-show block written before this invite (issue #682 audit): a
+  // blocked-then-invited co-host must not be locked out of the very show they
+  // now co-host while holding host rights. Inviting is an act of trust that
+  // supersedes a prior block, so the owner re-inviting someone un-blocks them.
+  await prisma.stageBlock.deleteMany({ where: { spaceId, identity: did } });
+
   await tidyExpiredCoHostInvites(spaceId, now);
   await notifyCoHostInvited(spaceId, did);
   return (await prisma.showHost.findUnique({

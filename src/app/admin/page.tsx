@@ -325,10 +325,13 @@ export default async function AdminPage({
   // free-text written to the owner, not to a moderator. Reports widen to
   // any admin or moderator, since a moderator needs the queue to judge a ban.
   // Mentions is gated the same as Feedback (issue #672: it reuses
-  // isFeedbackAdmin rather than its own allowlist).
+  // isFeedbackAdmin rather than its own allowlist). Usage (issue #727) is
+  // admin-only, not a moderator: it's the same gift/plan data this page
+  // withholds from a moderator's own row rendering above.
   const canSeeFeedback = admin && isFeedbackAdmin(user);
   const canSeeReports = isReportAdmin(user) || canModerate(user);
   const canSeeMentions = admin && isFeedbackAdmin(user);
+  const canSeeUsage = admin;
 
   return (
     <>
@@ -341,8 +344,8 @@ export default async function AdminPage({
               {t('runningBuild', { buildId: overview.buildId ?? 'unknown' })}
             </p>
           ) : null}
-          {canSeeFeedback || canSeeReports || canSeeMentions ? (
-            <nav className="mt-3 flex gap-3" data-testid="admin-nav">
+          {canSeeFeedback || canSeeReports || canSeeMentions || canSeeUsage ? (
+            <nav className="mt-3 flex flex-wrap gap-3" data-testid="admin-nav">
               {canSeeFeedback ? (
                 <Button href="/admin/feedback" variant="secondary" size="sm" data-testid="admin-nav-feedback">
                   {t('feedback')}
@@ -356,6 +359,11 @@ export default async function AdminPage({
               {canSeeMentions ? (
                 <Button href="/admin/mentions" variant="secondary" size="sm" data-testid="admin-nav-mentions">
                   {t('mentions')}
+                </Button>
+              ) : null}
+              {canSeeUsage ? (
+                <Button href="/admin/usage" variant="secondary" size="sm" data-testid="admin-nav-usage">
+                  {t('usage')}
                 </Button>
               ) : null}
             </nav>

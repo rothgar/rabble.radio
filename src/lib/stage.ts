@@ -169,6 +169,27 @@ function stageFullError(limit: number): StageError {
   );
 }
 
+/**
+ * Whether the stage is already over its plan cap for the purpose of granting a
+ * co-host their mic (issue #764). A co-host is an accepted co-host, so they are
+ * already counted in {@link stageOccupancy}; the stage is over its cap when that
+ * total exceeds the host's plan cap. Returns `false` (not over the cap) when the
+ * host's plan has no stage-size cap.
+ *
+ * Shared by {@link muteSpeaker} (unmuting a co-host) and the webhook's
+ * `participant_joined` co-host mic grant so the cap is enforced identically
+ * wherever a co-host's mic is granted.
+ */
+export async function coHostStageOverCap(space: {
+  id: string;
+  hostId: string;
+}): Promise<boolean> {
+  const limits = await limitsFor(space.hostId);
+  if (limits.maxStageSize === null) return false;
+  const occupancy = await stageOccupancy(space.id, false);
+  return occupancy > limits.maxStageSize;
+}
+
 export interface InviteToStageInput {
   spaceId: string;
   hostDid: string;
@@ -978,14 +999,12 @@ export async function muteSpeaker(
   // Unmuting a co-host brings them onto the stage (issue #682). Refuse it if
   // the stage is already over its plan cap — a defence-in-depth backstop on
   // top of the invite/accept cap checks, which is where the cap is normally
-  // enforced.
+  // enforced. The webhook's co-host mic grant (issue #764) shares the same
+  // check via coHostStageOverCap.
   if (!input.muted && isCoHost && !seated) {
     const limits = await limitsFor(space.hostId);
-    if (limits.maxStageSize !== null) {
-      const occupancy = await stageOccupancy(space.id, false);
-      if (occupancy > limits.maxStageSize) {
-        throw stageFullError(limits.maxStageSize);
-      }
+    if (limits.maxStageSize !== null && (await coHostStageOverCap(space))) {
+      throw stageFullError(limits.maxStageSize);
     }
   }
 

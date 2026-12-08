@@ -26,7 +26,7 @@ import {
 import { logger, serializeError } from '@/lib/logger';
 import { isAnonymousIdentity } from '@/lib/anonymous';
 
-export type SpaceRole = 'host' | 'speaker' | 'audience';
+export type SpaceRole = 'host' | 'cohost' | 'speaker' | 'audience';
 
 export interface LiveKitConfig {
   url: string;
@@ -222,6 +222,17 @@ export function getEgressClient(): EgressClient {
  * speaker come only from the server's live `updateParticipant` call — on
  * accept, and from the webhook's `participant_joined` handler when a
  * seated speaker's new connection appears.
+ *
+ * A `cohost` token (issue #764) is the same story as a speaker for publish:
+ * a co-host's mic must not come from the token, or the stage cap and the
+ * weekly allowance would rest on the webhook's `participant_joined` revoke
+ * arriving in time. Their mic comes from the same live grant a speaker's
+ * does — the webhook's reconnect restore or the stage API's unmute path.
+ * The data-publish grant follows the same rule: it comes from the webhook's
+ * live grant, not the token, so a co-host who loses standing (removed, or out
+ * of their weekly allowance) cannot keep publishing data messages on a kept
+ * token. They keep only the host's subscribe grant, so a co-host still hears
+ * the pre-show hold.
  */
 function videoGrantForRole(role: SpaceRole): {
   canPublish: boolean;
@@ -233,6 +244,13 @@ function videoGrantForRole(role: SpaceRole): {
       canPublish: true,
       canSubscribe: true,
       canPublishData: true,
+    };
+  }
+  if (role === 'cohost') {
+    return {
+      canPublish: false,
+      canSubscribe: true,
+      canPublishData: false,
     };
   }
   return {

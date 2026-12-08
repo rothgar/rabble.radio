@@ -5,6 +5,7 @@
 // `@atproto/api`'s `Agent`, built from the OAuth session's (or app password
 // session's) `fetchHandler`.
 
+import { createHash } from 'node:crypto';
 import { Agent } from '@atproto/api';
 import { getTranslations } from 'next-intl/server';
 import { DEFAULT_LOCALE, type Locale } from '@/lib/locale';
@@ -199,6 +200,81 @@ export async function deleteLiveStatus(
         err instanceof Error
           ? err.message
           : 'Failed to delete live status record.',
+    };
+  }
+}
+
+const BLOCK_COLLECTION = 'app.bsky.graph.block';
+
+/**
+ * Stable record key for a block of `targetDid`: every character outside the
+ * rkey charset (alphanumerics, `-`, `_`) is mapped to `_`, so both
+ * `did:plc:` and `did:web:` DIDs (whose dots would be an illegal rkey
+ * character) yield a legal rkey, and re-blocking the same account updates
+ * the same record instead of piling up duplicates. DIDs whose sanitized
+ * form would exceed the 50-character rkey cap (deep `did:web:` domains)
+ * fall back to a hash of the DID, which is stable across re-blocks.
+ */
+function blockRkeyFor(targetDid: string): string {
+  const sanitized = targetDid.replace(/[^A-Za-z0-9_-]/g, '_');
+  if (sanitized.length <= 50) return sanitized;
+  return createHash('sha256').update(targetDid).digest('hex').slice(0, 48);
+}
+
+export interface PublishBlockInput {
+  /** The host's DID — the block record is written to *their* repo. */
+  did: string;
+  /** The DID of the account to block. */
+  targetDid: string;
+  /** Optional correlation ID for tracing. */
+  correlationId?: string;
+}
+
+/**
+ * Write an `app.bsky.graph.block` record for `targetDid` to the host's own
+ * repo (issue #748), through the same `com.atproto.repo.putRecord` path as
+ * the other record writers here — the host's `atproto transition:generic`
+ * OAuth scope already covers record writes to their own repo, so no new
+ * OAuth scope is needed. The rkey is derived from the target DID, so
+ * blocking the same account again updates the same record instead of
+ * creating a second one.
+ */
+export async function publishBlockRecord(
+  input: PublishBlockInput
+): Promise<LiveStatusResult> {
+  const { logger } = await import('@/lib/logger');
+  const log = logger.child({ correlationId: input.correlationId, did: input.did });
+  if (!input.did) {
+    log.warn('atproto.block.missing_did');
+    return { ok: false, error: 'Session is missing user DID.' };
+  }
+  if (!input.targetDid) {
+    log.warn('atproto.block.missing_target');
+    return { ok: false, error: 'targetDid is required.' };
+  }
+  try {
+    const session = await resolveOAuthSession(input.did);
+    const agent = agentFor(session);
+    const { data } = await agent.com.atproto.repo.putRecord({
+      repo: input.did,
+      collection: BLOCK_COLLECTION,
+      rkey: blockRkeyFor(input.targetDid),
+      record: {
+        $type: BLOCK_COLLECTION,
+        subject: { $link: `at://${input.targetDid}#atp` },
+        createdAt: new Date().toISOString(),
+      },
+    });
+    log.info('atproto.block.success', { uri: data.uri, target: input.targetDid });
+    return { ok: true, record: data, uri: data.uri };
+  } catch (err) {
+    log.error('atproto.block.failed', { err });
+    return {
+      ok: false,
+      error:
+        err instanceof Error
+          ? err.message
+          : 'Failed to write block record.',
     };
   }
 }

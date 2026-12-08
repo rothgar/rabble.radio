@@ -24,7 +24,12 @@ export interface SpeakerCardProps {
   isSpeaking: boolean;
   onMuteToggle?: () => void;
   onRemoveFromStage?: () => void;
-  onBlock?: () => void;
+  /**
+   * Block the speaker. `scope` is the host's choice from the block dialog
+   * (issue #748): `'show'` blocks them from this show only, `'network'`
+   * also blocks them on Bluesky / all AT apps.
+   */
+  onBlock?: (scope: 'show' | 'network') => void;
   onReport?: (reason: string) => void;
   avatarRef?: RefObject<HTMLDivElement | null>;
   /**
@@ -78,6 +83,7 @@ export function SpeakerCard({
   const [avatarBroken, setAvatarBroken] = useState(false);
   const [reportOpen, setReportOpen] = useState(false);
   const [reportReason, setReportReason] = useState('');
+  const [blockOpen, setBlockOpen] = useState(false);
   const menuRef = useRef<HTMLDivElement | null>(null);
 
   const {
@@ -103,19 +109,21 @@ export function SpeakerCard({
     return () => document.removeEventListener('mousedown', onDocClick);
   }, [menuOpen]);
 
-  // The report dialog never moves focus into itself (it opens from a tap),
-  // so a keydown handler on the dialog's own subtree would never see an
-  // Escape pressed while focus is still on the trigger button. Listen on
-  // the document instead, as the menu's own outside-click handler above
-  // does.
+  // The report and block dialogs never move focus into themselves (they
+  // open from a tap), so a keydown handler on a dialog's own subtree would
+  // never see an Escape pressed while focus is still on the trigger button.
+  // Listen on the document instead, as the menu's own outside-click handler
+  // above does.
   useEffect(() => {
-    if (!reportOpen) return;
+    if (!reportOpen && !blockOpen) return;
     const onKey = (e: KeyboardEvent): void => {
-      if (e.key === 'Escape') setReportOpen(false);
+      if (e.key !== 'Escape') return;
+      if (reportOpen) setReportOpen(false);
+      if (blockOpen) setBlockOpen(false);
     };
     document.addEventListener('keydown', onKey);
     return () => document.removeEventListener('keydown', onKey);
-  }, [reportOpen]);
+  }, [reportOpen, blockOpen]);
 
   // Hosts can act on remote speakers. The local user and plain audience
   // cards do not get the action menu.
@@ -356,7 +364,7 @@ export function SpeakerCard({
               type="button"
               onClick={() => {
                 setMenuOpen(false);
-                onBlock();
+                setBlockOpen(true);
               }}
               className="w-full rounded-md px-2 py-1.5 text-left text-[var(--color-error-text)] hover:bg-[var(--color-ink-muted)]"
               data-testid={`speaker-block-${identity}`}
@@ -444,6 +452,81 @@ export function SpeakerCard({
                     data-testid={`report-dialog-submit-${identity}`}
                   >
                     {t('submitReport')}
+                  </Button>
+                </div>
+              </div>
+            </div>,
+            document.body
+          )
+        : null}
+      {blockOpen && onBlock
+        ? createPortal(
+            // The backdrop's click-to-dismiss is a pointer convenience; the
+            // document-level Escape listener above and the Cancel button
+            // below give keyboard users the same control, so the backdrop
+            // needs no focusable interactive role or keyboard handler of its
+            // own (same reasoning as the report dialog above).
+            // eslint-disable-next-line jsx-a11y/no-noninteractive-element-interactions, jsx-a11y/click-events-have-key-events
+            <div
+              role="dialog"
+              aria-modal="true"
+              aria-labelledby={`block-dialog-title-${identity}`}
+              className="fixed inset-0 z-50 flex items-end justify-center bg-[var(--color-scrim)] p-4 sm:items-center"
+              data-testid={`block-dialog-${identity}`}
+              onClick={() => setBlockOpen(false)}
+            >
+              {/* Stops a click on the dialog content from bubbling to the
+                  backdrop's dismiss handler above; not a user interaction
+                  of its own. */}
+              {/* eslint-disable-next-line jsx-a11y/click-events-have-key-events, jsx-a11y/no-static-element-interactions */}
+              <div
+                className="flex w-full max-w-sm flex-col gap-4 rounded-lg border border-[var(--color-border)] bg-[var(--color-surface)] p-5 shadow-xl"
+                onClick={(e) => e.stopPropagation()}
+              >
+                <h2
+                  id={`block-dialog-title-${identity}`}
+                  className="text-title font-semibold text-[var(--color-text)]"
+                >
+                  {t('blockTitle', { name })}
+                </h2>
+                <p className="text-body text-[var(--color-text-secondary)]">
+                  {t('blockBody')}
+                </p>
+                <div className="flex flex-col gap-2">
+                  <Button
+                    type="button"
+                    variant="secondary"
+                    fullWidth
+                    onClick={() => {
+                      setBlockOpen(false);
+                      onBlock('show');
+                    }}
+                    data-testid={`block-dialog-show-${identity}`}
+                  >
+                    {t('blockShowOnly')}
+                  </Button>
+                  <Button
+                    type="button"
+                    variant="danger"
+                    fullWidth
+                    onClick={() => {
+                      setBlockOpen(false);
+                      onBlock('network');
+                    }}
+                    data-testid={`block-dialog-network-${identity}`}
+                  >
+                    {t('blockNetwork')}
+                  </Button>
+                </div>
+                <div className="flex justify-end">
+                  <Button
+                    type="button"
+                    variant="secondary"
+                    size="sm"
+                    onClick={() => setBlockOpen(false)}
+                    data-testid={`block-dialog-cancel-${identity}`}
+                  >
+                    {t('cancel')}
                   </Button>
                 </div>
               </div>

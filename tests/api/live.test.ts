@@ -771,6 +771,41 @@ describe('POST /api/spaces/[id]/live', () => {
     expect(mockReleaseWeeklyShowSlot).toHaveBeenCalledWith('air-owner');
   });
 
+  it('start: releases the co-host slot when a 500 fails the start before the show airs (issue #777)', async () => {
+    mockGetCurrentUser.mockResolvedValueOnce({
+      did: 'did:plc:cohost',
+      handle: 'co.bsky.social',
+    });
+    mockResolveSpaceForUser.mockResolvedValueOnce({
+      space: makeSpace({ isLive: false }),
+      isHost: true,
+    });
+    mockMayHostAiring.mockResolvedValueOnce({ allowed: true });
+    // The co-host's slot is claimed (freshly, by this request) before the show
+    // goes live…
+    mockClaimCoHostWeeklySlot.mockResolvedValueOnce({
+      charged: true,
+      overLimit: false,
+      slotId: 'co-air-777',
+      fresh: true,
+    });
+    // …and a DB error on the isLive write fails the start with a 500 before
+    // the show can air (the publish is never reached).
+    mockSetSpaceLive.mockRejectedValueOnce(new Error('D1 transient failure'));
+
+    const { POST } = await import('@/app/api/spaces/[id]/live/route');
+    const res = await POST(makeRequest({ action: 'start' }), {
+      params: Promise.resolve({ id: 'sp1' }),
+    });
+    expect(res.status).toBe(500);
+    const body = await res.json();
+    expect(body.ok).toBe(false);
+    expect(body.error).toBe('live_failed');
+    // The show demonstrably never aired, so the co-host must not be left
+    // charged for it.
+    expect(mockReleaseCoHostWeeklySlot).toHaveBeenCalledWith('co-air-777');
+  });
+
   it('start: releases the owner slot claimed in the re-confirm branch when the publish fails (issue #682 audit)', async () => {
     // The upfront hint says a session is open, so no slot is claimed up front;
     // but by the time the re-confirm runs that session is gone, so a fresh

@@ -169,6 +169,28 @@ export async function POST(
   // stand — letting a co-host defeat their weekly cap (issue #775 follow-up).
   let coHostSlotId: string | undefined = canHost.fresh ? canHost.slotId : undefined;
 
+  // Whether the show demonstrably aired, i.e. the atproto "going live" banner
+  // was published successfully (issue #777). Set only once `publishLiveStatus`
+  // has returned ok. A 500 thrown before that point means the show demonstrably
+  // never aired, so any slot this request claimed must be released in the catch
+  // below; a 500 thrown after it (push, recording, audience open) must NOT
+  // release, because the show did air and the charge must stand.
+  let aired = false;
+  // True once the route has made a FINAL decision about the slots for this
+  // request, so the 500 catch below must not second-guess it (issue #777).
+  // The only place that happens is the markSessionClaimed-failure handling
+  // (issue #603/#607): there the slot is released only if the session is
+  // confirmed gone, and deliberately KEPT when the discard failed (the session
+  // may still be airing). In both sub-cases the decision is final, so the
+  // 500 catch must not release (or re-release) anything.
+  let slotSettled = false;
+  // The id of the owner's ShowAiring row claimed by THIS request, so a later
+  // refusal — or a 500 before the show aired (issue #777) — can release it
+  // rather than leaving the owner charged for a show that never aired
+  // (issue #682 audit). Declared here (not inside the start branch) so the
+  // 500 catch below can release it too.
+  let ownerSlotId: string | undefined;
+
   // The response's `space` reflects the request's own origin (fine: it's
   // only shown back to this browser), but anything written to Bluesky or a
   // push payload must use the canonical public origin, never the request
@@ -274,11 +296,10 @@ export async function POST(
       // down, and that has to cost a slot regardless of what this read saw.
       const alreadyOpenHint = await getOpenSession(space.id);
       let claimedUpfront = false;
-      // The id of the owner's ShowAiring row claimed by THIS request, so a
-      // later refusal (e.g. an out-of-allowance co-host) can release it
-      // rather than leaving the owner charged for a show that never aired
-      // (issue #682 audit).
-      let ownerSlotId: string | undefined;
+      // `ownerSlotId` (declared at function scope so the 500 catch can release
+      // it too, issue #777) holds the id of the owner's ShowAiring row claimed
+      // by THIS request, so a later refusal can release it rather than leaving
+      // the owner charged for a show that never aired (issue #682 audit).
       if (!alreadyOpenHint) {
         // The claim itself (issue #531) is one atomic conditional write,
         // not a count read followed by an insert: concurrent "start"
@@ -416,6 +437,11 @@ export async function POST(
               // be airing, which must stay charged.
               if (coHostSlotId) await releaseCoHostWeeklySlot(coHostSlotId);
             }
+            // A final decision about the slots has been made here (released if
+            // the session is confirmed gone, deliberately kept if the discard
+            // failed and the session may still be airing). The 500 catch must
+            // not release or re-release anything on top of it (issue #777).
+            slotSettled = true;
             throw err;
           }
           if (!won) {
@@ -662,6 +688,10 @@ export async function POST(
                   // owner's slot is (see the created-branch catch above).
                   if (coHostSlotId) await releaseCoHostWeeklySlot(coHostSlotId);
                 }
+                // A final decision about the slots has been made here (see the
+                // created-branch catch above): the 500 catch must not release
+                // or re-release on top of it (issue #777).
+                slotSettled = true;
                 throw err;
               }
               if (!won) {
@@ -749,6 +779,11 @@ export async function POST(
         logger.warn('live.start.atproto_failed', { spaceId: space.id, error: result.error });
         return jsonError(502, 'atproto_failed', 'Failed to publish live status.', { ok: false });
       }
+
+      // The banner is published: the show has demonstrably aired. Any 500
+      // thrown from here on (push, recording, audience open) must NOT release
+      // the slots — the show is on air and the charge must stand (issue #777).
+      aired = true;
 
       // Record who actually published the banner (issue #682): with
       // co-hosts, the person ending the show later may not be the one who
@@ -1040,6 +1075,25 @@ export async function POST(
     );
   } catch (err) {
     logger.error('live.action_failed', { err, spaceId: space.id, action });
+    // A 500 thrown before the show demonstrably aired (i.e. before
+    // `publishLiveStatus` succeeded, so `aired` is still false) must not leave
+    // the host charged for a show that never aired (issue #777). Release both
+    // the co-host's slot and the owner's slot: the same 500 paths (a DB error
+    // in setSpaceLive, getOpenSession, …) leak both. A 500 thrown *after* the
+    // banner published (`aired` true — push, recording, audience open) must
+    // NOT release: the show is on air and the charge stands. Gated on `start`
+    // because an "end" 500 is for a show that is already airing, whose charge
+    // must stand.
+    //
+    // `slotSettled` guards the one case where an inner handler has already
+    // made a FINAL decision about the slots: the markSessionClaimed-failure
+    // path (issue #603/#607) releases the slot only if the session is
+    // confirmed gone, and deliberately keeps it when the discard failed (the
+    // session may still be airing). That decision must not be overridden here.
+    if (action === 'start' && !aired && !slotSettled) {
+      if (coHostSlotId) await releaseCoHostWeeklySlot(coHostSlotId);
+      if (ownerSlotId) await releaseWeeklyShowSlot(ownerSlotId);
+    }
     return jsonError(500, 'live_failed', 'Live action failed.', { ok: false });
   }
 }

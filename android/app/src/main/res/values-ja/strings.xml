@@ -193,6 +193,7 @@
     <string name="show_notice_on_air">配信を開始しました。リスナーにステージの音声が聞こえています。</string>
     <string name="show_notice_off_air_stopped">配信を終了しました。録音が停止しました。</string>
     <string name="show_error_on_air_state">配信中の切り替えに失敗しました。</string>
+    <string name="show_no_access">この番組へのアクセスができなくなりました。</string>
     <string name="room_notification_channel">ライブ番組の再生</string>
     <string name="room_notification_channel_description">他のアプリを使用中も番組の再生を継続します。</string>
     <string name="room_notification_pause">一時停止</string>

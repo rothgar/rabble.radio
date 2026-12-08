@@ -193,6 +193,7 @@
     <string name="show_notice_on_air">You\'re on air. Listeners can hear the stage now.</string>
     <string name="show_notice_off_air_stopped">Off air. The recording has stopped.</string>
     <string name="show_error_on_air_state">Could not change on-air state.</string>
+    <string name="show_no_access">You no longer have access to this show.</string>
     <string name="room_notification_channel">Live show playback</string>
     <string name="room_notification_channel_description">Keeps a show playing while you use other apps.</string>
     <string name="room_notification_pause">Pause</string>

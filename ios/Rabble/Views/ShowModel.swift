@@ -147,6 +147,11 @@ enum RoomState {
     case joining
     case connected(ConnectedRoom)
     case failed(String)
+    /// Access to this show was revoked mid-session (issue #755): a 404 from an
+    /// access-gated endpoint (reactions, stage, remind, follow). Unlike
+    /// `.failed` there is nothing to retry — the user is blocked or no longer
+    /// invited, so the screen surfaces a terminal no-access state.
+    case noAccess(String)
 
     var connected: ConnectedRoom? {
         if case .connected(let c) = self { return c }
@@ -323,6 +328,43 @@ final class ShowModel: ObservableObject {
         NowPlayingController.shared.end()
     }
 
+    /// Our access to this show was revoked (a 404 from an access-gated
+    /// endpoint, issue #755). Tear the session down and surface the no-access
+    /// state instead of treating it as a transient, retryable error. Idempotent.
+    ///
+    /// Only a *connected* session can be revoked mid-session, so a 404 while
+    /// idle (e.g. a blocked viewer tapping Notify/Follow before ever joining)
+    /// is ignored rather than flipping the idle panel to a terminal no-access
+    /// state with no way back — mirroring Android's `currentShowId ?: return`.
+    func accessRevoked() {
+        guard room.connected != nil else { return }
+        if case .noAccess = room { return }
+        pollTask?.cancel()
+        pollTask = nil
+        let r = lkRoom!
+        Task { await r.disconnect() }
+        room = .noAccess(String(localized: "You no longer have access to this show."))
+        clearHostingShowIfMine()
+        Diagnostics.clearRoom()
+        LiveActivityController.shared.end()
+        NowPlayingController.shared.end()
+        Diagnostics.event("access_revoked", "404 from an access-gated endpoint")
+    }
+
+    /// Whether the server now refuses us access to this show (a 404 from an
+    /// access-gated endpoint, issue #755). A network failure or any other
+    /// error is not treated as a revocation — that is a normal disconnect.
+    private func accessRevokedOnServer(_ showId: String) async -> Bool {
+        do {
+            _ = try await env.api.stageStatus(showId: showId)
+            return false
+        } catch let error as APIError {
+            return error.status == 404
+        } catch {
+            return false
+        }
+    }
+
     func toggleMic() {
         guard let current = room.connected else { return }
         Task {
@@ -454,6 +496,9 @@ final class ShowModel: ObservableObject {
                     // decline: no token comes back; the invite is resolved either way.
                     update { $0.stageBusy = false; $0.invitePending = false }
                 }
+            } catch let error as APIError where error.status == 404 {
+                // Our access was revoked (issue #755); other errors are transient.
+                accessRevoked()
             } catch {
                 reconnecting = false
                 update { $0.stageBusy = false; $0.invitePending = false; $0.notice = error.localizedDescription }
@@ -560,6 +605,9 @@ final class ShowModel: ObservableObject {
                     if !(await Reminders.canPost()) { _ = await Reminders.requestPermission() }
                     Reminders.schedule()
                 }
+            } catch let error as APIError where error.status == 404 {
+                // Our access was revoked (issue #755); other errors are transient.
+                accessRevoked()
             } catch {
                 Diagnostics.event("remind_failed", error.localizedDescription)
             }
@@ -599,6 +647,9 @@ final class ShowModel: ObservableObject {
                     if !(await Reminders.canPost()) { _ = await Reminders.requestPermission() }
                     Reminders.schedule()
                 }
+            } catch let error as APIError where error.status == 404 {
+                // Our access was revoked (issue #755); other errors are transient.
+                accessRevoked()
             } catch {
                 Diagnostics.event("show_follow_failed", error.localizedDescription)
             }
@@ -631,7 +682,16 @@ final class ShowModel: ObservableObject {
     func react(_ emoji: String) {
         guard let current = room.connected else { return }
         spawnReaction(emoji, from: current.join.identity)
-        Task { try? await env.api.react(showId: showId, emoji: emoji) }
+        Task {
+            do {
+                try await env.api.react(showId: showId, emoji: emoji)
+            } catch let error as APIError where error.status == 404 {
+                // Our access was revoked (issue #755); other errors are transient.
+                accessRevoked()
+            } catch {
+                // A transient error: ignore, as before.
+            }
+        }
     }
 
     // MARK: Internals
@@ -793,8 +853,18 @@ final class ShowModel: ObservableObject {
         pollTask = Task { [weak self] in
             while !Task.isCancelled {
                 guard let self, let current = self.room.connected else { return }
-                if !current.join.anonymous, let status = try? await self.env.api.stageStatus(showId: self.showId) {
-                    self.update { $0.onAir = status.onAir; $0.scheduled = $0.scheduled && !status.onAir; $0.invitePending = status.pendingInviteFrom != nil }
+                if !current.join.anonymous {
+                    do {
+                        let status = try await self.env.api.stageStatus(showId: self.showId)
+                        self.update { $0.onAir = status.onAir; $0.scheduled = $0.scheduled && !status.onAir; $0.invitePending = status.pendingInviteFrom != nil }
+                    } catch let error as APIError where error.status == 404 {
+                        // Our access was revoked (issue #755): stop polling and
+                        // surface the no-access state.
+                        self.accessRevoked()
+                        return
+                    } catch {
+                        // A transient error: ignore, as before.
+                    }
                 }
                 try? await Task.sleep(for: .seconds(stagePollSeconds))
             }
@@ -871,13 +941,25 @@ final class ShowModel: ObservableObject {
 
     fileprivate func handleDisconnect() {
         if reconnecting { return }
-        if room.connected != nil {
-            room = .idle
-            clearHostingShowIfMine()
-            Diagnostics.clearRoom()
-            LiveActivityController.shared.end()
-            NowPlayingController.shared.end()
-            try? AVAudioSession.sharedInstance().setActive(false, options: .notifyOthersOnDeactivation)
+        guard room.connected != nil else { return }
+        // Tear the session down, then work out whether our access was revoked
+        // (a block or an audience change evicted us, issue #755) or this was a
+        // plain disconnect. A 404 on an access-gated endpoint tells us which.
+        clearHostingShowIfMine()
+        Diagnostics.clearRoom()
+        LiveActivityController.shared.end()
+        NowPlayingController.shared.end()
+        try? AVAudioSession.sharedInstance().setActive(false, options: .notifyOthersOnDeactivation)
+        room = .idle
+        let sid = showId
+        Task { [weak self] in
+            guard let self else { return }
+            guard await self.accessRevokedOnServer(sid) else { return }
+            // Only surface the no-access state if we're still idle: if the
+            // user has since re-joined (a fresh .connected), don't stomp it.
+            guard case .idle = self.room else { return }
+            self.room = .noAccess(String(localized: "You no longer have access to this show."))
+            Diagnostics.event("access_revoked", "detected on disconnect")
         }
     }
 

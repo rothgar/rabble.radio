@@ -593,7 +593,12 @@ export async function POST(
         modes.includes(SPACE_AUDIENCE.FOLLOWING)
       ) {
         await pushHostFollowersOnAir(
-          { id: space.id, title: space.title, host: { did: user.did, handle: user.handle, displayName: null } },
+          {
+            id: space.id,
+            title: space.title,
+            audience: space.audience,
+            host: { did: user.did, handle: user.handle, displayName: null },
+          },
           defaultPublicOrigin()
         );
         await pushShowFollowersOnAir(

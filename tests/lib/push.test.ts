@@ -442,7 +442,7 @@ describe('pushHostFollowersOnAir', () => {
     );
     const fetchImpl = vi.fn(async () => new Response(null, { status: 201 })) as unknown as typeof fetch;
     const out = await pushHostFollowersOnAir(
-      { id: 'sp1', title: 'Morning', host: { did: 'did:host', handle: 'h.test', displayName: 'Host' } },
+      { id: 'sp1', title: 'Morning', audience: 'public', host: { did: 'did:host', handle: 'h.test', displayName: 'Host' } },
       'https://rabble.rodeo',
       ENV,
       fetchImpl
@@ -468,7 +468,7 @@ describe('pushHostFollowersOnAir', () => {
     m.findMany.mockResolvedValue([SUB]);
     const fetchImpl = vi.fn(async () => new Response(null, { status: 201 })) as unknown as typeof fetch;
     const out = await pushHostFollowersOnAir(
-      { id: 'sp1', title: 'Morning', host: { did: 'did:host', handle: 'h.test', displayName: 'Host' } },
+      { id: 'sp1', title: 'Morning', audience: 'public', host: { did: 'did:host', handle: 'h.test', displayName: 'Host' } },
       'https://rabble.rodeo',
       ENV,
       fetchImpl
@@ -484,7 +484,7 @@ describe('pushHostFollowersOnAir', () => {
     m.hostFollowFindMany.mockResolvedValue([{ did: 'did:a' }]);
     m.getPresentIdentities.mockResolvedValueOnce(new Map([['sp1', ['did:a']]]));
     const out = await pushHostFollowersOnAir(
-      { id: 'sp1', title: 'Morning', host: { did: 'did:host', handle: 'h.test', displayName: 'Host' } },
+      { id: 'sp1', title: 'Morning', audience: 'public', host: { did: 'did:host', handle: 'h.test', displayName: 'Host' } },
       'https://rabble.rodeo',
       ENV
     );
@@ -495,7 +495,7 @@ describe('pushHostFollowersOnAir', () => {
   it('never throws', async () => {
     m.resetHostFollowNotifications.mockRejectedValueOnce(new Error('d1 down'));
     expect(
-      await pushHostFollowersOnAir({ id: 'sp1', title: 'T', host: { did: 'did:host', handle: 'h' } }, 'o', ENV)
+      await pushHostFollowersOnAir({ id: 'sp1', title: 'T', audience: 'public', host: { did: 'did:host', handle: 'h' } }, 'o', ENV)
     ).toEqual({ users: 0, delivered: 0 });
   });
 
@@ -505,7 +505,7 @@ describe('pushHostFollowersOnAir', () => {
     m.findMany.mockResolvedValue([SUB]);
     const fetchImpl = vi.fn(async () => new Response(null, { status: 201 })) as unknown as typeof fetch;
     const out = await pushHostFollowersOnAir(
-      { id: 'sp1', title: 'T', host: { did: 'did:host', handle: 'h' } },
+      { id: 'sp1', title: 'T', audience: 'public', host: { did: 'did:host', handle: 'h' } },
       'o',
       ENV,
       fetchImpl
@@ -531,6 +531,7 @@ describe('pushHostFollowersOnScheduled', () => {
       {
         id: 'sp1',
         title: 'Weekend jam',
+        audience: 'public',
         scheduledAt: new Date('2026-12-05T17:00:00Z'),
         host: { did: 'did:host', handle: 'h.test', displayName: 'Host' },
       },
@@ -561,7 +562,7 @@ describe('pushHostFollowersOnScheduled', () => {
   it('does nothing when the host has no followers', async () => {
     m.hostFollowFindMany.mockResolvedValue([]);
     const out = await pushHostFollowersOnScheduled(
-      { id: 'sp1', title: 'T', scheduledAt: new Date(), host: { did: 'did:host', handle: 'h' } },
+      { id: 'sp1', title: 'T', audience: 'public', scheduledAt: new Date(), host: { did: 'did:host', handle: 'h' } },
       'o',
       ENV
     );
@@ -573,7 +574,7 @@ describe('pushHostFollowersOnScheduled', () => {
     m.hostFollowFindMany.mockRejectedValueOnce(new Error('d1 down'));
     expect(
       await pushHostFollowersOnScheduled(
-        { id: 'sp1', title: 'T', scheduledAt: new Date(), host: { did: 'did:host', handle: 'h' } },
+        { id: 'sp1', title: 'T', audience: 'public', scheduledAt: new Date(), host: { did: 'did:host', handle: 'h' } },
         'o',
         ENV
       )

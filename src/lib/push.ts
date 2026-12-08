@@ -439,7 +439,7 @@ export async function pushRemindersOnAir(
  * throws.
  */
 export async function pushHostFollowersOnAir(
-  space: { id: string; title: string; host: { did: string; handle: string; displayName?: string | null } },
+  space: { id: string; title: string; audience: string; host: { did: string; handle: string; displayName?: string | null } },
   origin: string,
   env: Record<string, string | undefined> = process.env,
   fetchImpl: typeof fetch = fetch
@@ -454,7 +454,15 @@ export async function pushHostFollowersOnAir(
     const present = new Set(
       (await getPresentIdentities([space.id])).get(space.id) ?? []
     );
-    const follows = allFollows.filter((f) => !present.has(f.did));
+    const presentFollows = allFollows.filter((f) => !present.has(f.did));
+    if (presentFollows.length === 0) return { users: 0, delivered: 0 };
+    // A host-follow can predate a block or an audience restriction (issue
+    // #722): drop recipients who can no longer access the show before
+    // notifying them, the same as the reminder/show-follower fan-outs.
+    const follows = await filterAccessibleRecipients(
+      { id: space.id, hostId: space.host.did, audience: space.audience },
+      presentFollows
+    );
     if (follows.length === 0) return { users: 0, delivered: 0 };
     const hostName = space.host.displayName?.trim() || `@${space.host.handle}`;
     const url = `${origin}/show/${encodeURIComponent(space.id)}`;
@@ -516,6 +524,7 @@ export async function pushHostFollowersOnScheduled(
   space: {
     id: string;
     title: string;
+    audience: string;
     scheduledAt: Date;
     host: { did: string; handle: string; displayName?: string | null };
   },
@@ -524,10 +533,17 @@ export async function pushHostFollowersOnScheduled(
   fetchImpl: typeof fetch = fetch
 ): Promise<{ users: number; delivered: number }> {
   try {
-    const follows = await prisma.hostFollow.findMany({
+    const allFollows = await prisma.hostFollow.findMany({
       where: { hostDid: space.host.did },
       select: { did: true },
     });
+    if (allFollows.length === 0) return { users: 0, delivered: 0 };
+    // A scheduled show's audience may already be restricted (issue #722):
+    // don't leak its title/link to followers who were never promised entry.
+    const follows = await filterAccessibleRecipients(
+      { id: space.id, hostId: space.host.did, audience: space.audience },
+      allFollows
+    );
     if (follows.length === 0) return { users: 0, delivered: 0 };
     const hostName = space.host.displayName?.trim() || `@${space.host.handle}`;
     // This formats once, server-side, into a payload shared by every

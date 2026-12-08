@@ -10,6 +10,8 @@ import { requireUser } from '@/lib/api';
 import { listReminders, takeDueReminders, type DueReminder } from '@/lib/reminders';
 import { takeDueHostFollows } from '@/lib/host-follows';
 import { takeDueShowFollows } from '@/lib/show-follows';
+import { canAccessSpace } from '@/lib/space-access';
+import { prisma } from '@/lib/db';
 import { logger } from '@/lib/logger';
 
 export const dynamic = 'force-dynamic';
@@ -69,6 +71,26 @@ export async function GET(request: NextRequest): Promise<NextResponse> {
       seen.add(item.spaceId);
       return true;
     });
+    // A viewer must not learn that a show they can no longer access is on air
+    // (issue #722): the host may have blocked them, or the show's audience may
+    // have been tightened, since the reminder/follow was set. The rows were
+    // already marked notified by the take* calls above, so an item we drop here
+    // is consumed silently rather than re-surfacing on a later poll.
+    if (due.length > 0) {
+      const spaceIds = [...new Set(due.map((d) => d.spaceId))];
+      const spaces = await prisma.space.findMany({
+        where: { id: { in: spaceIds } },
+        select: { id: true, hostId: true, audience: true },
+      });
+      const spaceById = new Map(spaces.map((s) => [s.id, s]));
+      const accessible: DueReminder[] = [];
+      for (const item of due) {
+        const space = spaceById.get(item.spaceId);
+        // Fail closed: if the space is gone or access can't be confirmed, drop it.
+        if (space && (await canAccessSpace(space, user.did))) accessible.push(item);
+      }
+      return NextResponse.json({ due: accessible }, { status: 200 });
+    }
     return NextResponse.json({ due }, { status: 200 });
   }
   return NextResponse.json({ reminders: await listReminders(user.did) }, { status: 200 });

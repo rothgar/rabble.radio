@@ -323,7 +323,12 @@ describe('POST /api/spaces/[id]/live', () => {
       'https://rabble.invalid'
     );
     expect(mockPushHostFollowersOnAir).toHaveBeenCalledWith(
-      { id: 'sp1', title: 'My room', host: { did: 'did:plc:host123', handle: 'alice.bsky.social', displayName: null } },
+      {
+        id: 'sp1',
+        title: 'My room',
+        audience: 'public',
+        host: { did: 'did:plc:host123', handle: 'alice.bsky.social', displayName: null },
+      },
       'https://rabble.invalid'
     );
     expect(mockPushShowFollowersOnAir).toHaveBeenCalledWith(

@@ -36,11 +36,16 @@ export async function POST(
   const { id } = await context.params;
   const space = id ? await resolveSpace(id) : null;
   if (!space) return jsonError(404, 'not_found');
-  if (!(await canAccessSpace(space, user.did))) return jsonError(404, 'not_found');
   const body = await readJson<{ on?: unknown }>(request, 'Body must be JSON.');
   if (body instanceof NextResponse) return body;
   if (typeof body.on !== 'boolean') {
     return jsonError(400, 'validation_error', "'on' must be a boolean.");
+  }
+  // Turning a reminder OFF only deletes the caller's own row, so it stays
+  // allowed even for a viewer the host has since blocked (issue #722); turning
+  // one ON still requires the access gate.
+  if (body.on && !(await canAccessSpace(space, user.did))) {
+    return jsonError(404, 'not_found');
   }
   const reminded = await setReminder(space.id, user.did, body.on);
   return NextResponse.json({ reminded }, { status: 200 });

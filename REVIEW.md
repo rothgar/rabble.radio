@@ -2823,3 +2823,39 @@ to edge.
   group must get a `groupNumber` ranking its actual price/feature tier,
   not just a sequential id -- the group's ranking is itself the upgrade/
   downgrade decision, not a cosmetic ordering.
+- With `groupNumber` fixed, the next CI run still failed (exit 65), but
+  the job log's `filtered()` output -- all the CI job log shows -- hid
+  why: it only shows lines matching `Test Suite|error|==>`, not an
+  individual `Test Case ... exceeded execution time allowance` line. Had
+  to download the run's `ui-tests.xcresult`/`ui-tests.log` artifact
+  directly (`gh api .../actions/artifacts/<id>/zip`) to read the raw,
+  unfiltered xcodebuild output. That showed
+  `testPurchaseYieldsAVerifiedTransactionWithTheAccountToken` -- the exact
+  same test that caused this file's original 75-minute hang -- still
+  hanging, now killed at the 2-minute `executionTimeAllowance` watchdog
+  instead. `guarded`'s own 20s backstop never fired, same as before: this
+  call wedges deeply enough to stop Swift concurrency's executor from
+  running the timeout race, confirming the lesson two notes up still
+  holds. xcodebuild's own crash-recovery resumed the suite in a fresh
+  process afterward (running only the one test that hadn't executed yet,
+  not a retry of the one that hung) and that test passed -- but the whole
+  `xcodebuild` invocation still reports `TEST EXECUTE FAILED`/exit 65
+  whenever any crash/restart happened, regardless of what the resumed
+  tests do. A genuinely fixed suite must never hit that watchdog at all,
+  not just survive it.
+  The one thing distinguishing this test from the other two, which have
+  never hung: it's the only one passing `options: [.appAccountToken(_:)]`
+  to `purchase()`. That path apparently needs a confirmation-UI scene
+  that a headless CI simulator never provides and the test session's
+  `disableDialogs` doesn't suppress, and can wedge indefinitely waiting
+  for it. Fixed by driving this one purchase through
+  `SKTestSession.buyProduct(identifier:options:)` instead of
+  `Product.purchase(options:)` -- it drives the same local `.storekit`
+  purchase directly against the test session and returns a `Transaction`
+  directly (no `VerificationResult` unwrap needed), skipping StoreKit's
+  confirmation-UI path entirely. Any future test in this file that needs
+  `Product.purchase(options:)` specifically (to exercise the production
+  purchase path some caller actually uses) rather than just a transaction
+  with those options present should expect this same risk and prefer
+  `buyProduct` unless the production code path itself is what's under
+  test.

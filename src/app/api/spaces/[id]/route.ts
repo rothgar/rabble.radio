@@ -68,7 +68,7 @@ import {
 } from '@/lib/audience';
 import { canUsePaidFeatures, PAID_FEATURE_MESSAGES, PLAN_REQUIRED } from '@/lib/paid-features';
 import { limitsFor, PLAN_DISPLAY_NAMES } from '@/lib/plans';
-import { isShowHost, listAcceptedCoHosts } from '@/lib/cohosts';
+import { isShowHost, withCoHosts } from '@/lib/cohosts';
 import { getLiveSession } from '@/lib/metrics';
 
 export const dynamic = 'force-dynamic';
@@ -111,23 +111,12 @@ export async function GET(
     [toPublicSpace(space, origin, { inviteDids })],
     viewer?.did ?? null
   );
-  // Attach the accepted co-hosts (issue #682/#754). This is the field the
-  // mobile apps read to recognise a co-host as a host off air (their
-  // "is this my show" check is the same predicate as the web's isShowHost:
-  // owner OR an accepted ShowHost row). Public info, safe for any viewer who
-  // can see the show; a lookup failure just leaves the list empty.
-  const coHosts = await listAcceptedCoHosts(space.id)
-    .then((rows) =>
-      rows.map((row) => ({
-        did: row.did,
-        handle: row.handle ?? '',
-        displayName: null,
-        avatarUrl: null,
-        planBadge: null,
-      }))
-    )
-    .catch(() => []);
-  const spaceView = { ...decorated, coHosts };
+  // Attach the accepted co-hosts (issue #682/#754): the field the mobile apps
+  // read to recognise a co-host as a host off air (their "is this my show"
+  // check mirrors isShowHost: owner OR an accepted ShowHost row). Public info,
+  // safe for any viewer who can see the show; a lookup failure just leaves the
+  // list empty.
+  const spaceView = await withCoHosts(decorated, space.id);
   // The studio's "Who can join" card locks its restricted options without
   // a paid plan; only the host ever sees that card, so only they get this.
   // hostCanRecord (issue #481) drives the "this show wasn't recorded,
@@ -444,7 +433,10 @@ export async function PATCH(
     });
 
     return NextResponse.json(
-      { space: await withPlanBadges(toPublicSpace(updated, origin)) },
+      // Attach the co-hosts too (issue #754): the mobile apps replace their
+      // whole show model with this response, so a co-host editing the show
+      // must not lose their host controls the moment they PATCH.
+      { space: await withCoHosts(await withPlanBadges(toPublicSpace(updated, origin)), updated.id) },
       { status: 200 }
     );
   } catch (err) {

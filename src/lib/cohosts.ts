@@ -153,6 +153,45 @@ export async function listAcceptedCoHosts(spaceId: string): Promise<CoHostRow[]>
   });
 }
 
+/** A co-host as exposed to clients (issue #754). */
+export interface CoHostView {
+  did: string;
+  handle: string;
+  displayName: null;
+  avatarUrl: null;
+  planBadge: null;
+}
+
+/**
+ * Attach the accepted co-hosts to a public space view (issue #754). This is
+ * the field the mobile apps read to recognise a co-host as a host off air —
+ * their "is this my show" check mirrors isShowHost (owner OR an accepted
+ * ShowHost row). Every route that hands a space back to the apps must attach
+ * it, so a co-host's host controls survive a PATCH or a live start/end
+ * instead of being wiped when the app replaces its whole show model. A lookup
+ * failure leaves the list empty rather than failing the request.
+ */
+export async function withCoHosts<T extends object>(
+  space: T,
+  spaceId: string
+): Promise<T & { coHosts: CoHostView[] }> {
+  const coHosts = await listAcceptedCoHosts(spaceId)
+    .then(
+      (rows) =>
+        rows.map(
+          (row): CoHostView => ({
+            did: row.did,
+            handle: row.handle ?? '',
+            displayName: null,
+            avatarUrl: null,
+            planBadge: null,
+          })
+        )
+    )
+    .catch(() => [] as CoHostView[]);
+  return { ...space, coHosts };
+}
+
 /** Co-host rows for many spaces at once, keyed by space id. */
 export async function listCoHostsForSpaces(
   spaceIds: string[]

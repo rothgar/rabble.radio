@@ -79,6 +79,7 @@ const {
   mockMayHostAiring,
   mockIsShowHost,
   mockListAcceptedCoHosts,
+  mockWithCoHosts,
 } = vi.hoisted(() => ({
   mockGetCurrentUser: vi.fn(),
   mockResolveSpaceForUser: vi.fn(),
@@ -123,6 +124,14 @@ const {
     did === 'did:plc:host123'
   ),
   mockListAcceptedCoHosts: vi.fn(async () => [] as Array<{ did: string }>),
+  // Mirrors the real helper: return the space unchanged plus a coHosts array
+  // (empty in this fixture — no co-hosts in the test DB).
+  mockWithCoHosts: vi.fn(
+    async (space: Record<string, unknown>): Promise<Record<string, unknown>> => ({
+      ...space,
+      coHosts: [],
+    })
+  ),
 }));
 
 vi.mock('@/lib/paid-features', () => ({
@@ -182,6 +191,7 @@ vi.mock('@/lib/cohosts', () => ({
   mayHostAiring: mockMayHostAiring,
   isShowHost: mockIsShowHost,
   listAcceptedCoHosts: mockListAcceptedCoHosts,
+  withCoHosts: mockWithCoHosts,
 }));
 
 vi.mock('@/lib/host-eligibility', () => ({

@@ -88,7 +88,7 @@ import {
   setSessionLiveStatusDid,
   startShowSession,
 } from '@/lib/metrics';
-import { isShowHost, listAcceptedCoHosts, mayHostAiring } from '@/lib/cohosts';
+import { isShowHost, listAcceptedCoHosts, mayHostAiring, withCoHosts } from '@/lib/cohosts';
 import { pushHostFollowersOnAir, pushRemindersOnAir, pushShowFollowersOnAir } from '@/lib/push';
 import { endLiveShow } from '@/lib/live';
 import { audienceModes, isRestrictedAudience, SPACE_AUDIENCE } from '@/lib/audience';
@@ -203,7 +203,7 @@ export async function POST(
           return NextResponse.json(
             {
               ok: true,
-              space: toPublicSpace(space, origin),
+              space: await withCoHosts(toPublicSpace(space, origin), space.id),
               endsAt,
               maxShowMinutes: limits.maxShowMinutes,
             },
@@ -602,7 +602,7 @@ export async function POST(
         return NextResponse.json(
           {
             ok: true,
-            space: await withPlanBadges(toPublicSpace(current, origin)),
+            space: await withCoHosts(await withPlanBadges(toPublicSpace(current, origin)), space.id),
             record: result.record,
             uri: result.uri,
             endsAt: null,
@@ -650,7 +650,7 @@ export async function POST(
         return NextResponse.json(
           {
             ok: true,
-            space: toPublicSpace(current, origin),
+            space: await withCoHosts(toPublicSpace(current, origin), space.id),
             record: result.record,
             uri: result.uri,
             endsAt: null,
@@ -823,7 +823,7 @@ export async function POST(
       return NextResponse.json(
         {
           ok: true,
-          space: await withPlanBadges(toPublicSpace(updated, origin)),
+          space: await withCoHosts(await withPlanBadges(toPublicSpace(updated, origin)), space.id),
           record: result.record,
           uri: result.uri,
           endsAt,
@@ -854,7 +854,7 @@ export async function POST(
     return NextResponse.json(
       {
         ok: true,
-        space: await withPlanBadges(toPublicSpace(updated, origin)),
+        space: await withCoHosts(await withPlanBadges(toPublicSpace(updated, origin)), space.id),
         atproto: atproto.ok,
         atprotoError: atproto.ok ? undefined : atproto.error,
       },

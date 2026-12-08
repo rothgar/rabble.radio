@@ -87,6 +87,7 @@ struct AudiencePicker: View {
         .buttonStyle(.plain)
         .disabled(disabled)
         .frame(minHeight: 44)
+        .accessibilityAddTraits(selected ? .isSelected : [])
     }
 
     /// The named-allowlist editor, shown only for an "invited" show.

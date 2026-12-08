@@ -1668,7 +1668,7 @@
         "ja": {
           "stringUnit": {
             "state": "needs_review",
-            "value": "該当するものをすべて選択してください"
+            "value": "当てはまるものをすべて選択"
           }
         }
       }

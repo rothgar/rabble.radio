@@ -33,6 +33,10 @@ interface HandleInputProps {
    *  false so an empty field never blocks the surrounding form's submit. */
   required?: boolean;
   placeholder?: string;
+  /** Override the `data-testid` (default "handle-input") so a form with
+   *  several of these (e.g. audience invitees + co-hosts) can tell them
+   *  apart in tests. */
+  testId?: string;
 }
 
 export function HandleInput({
@@ -44,6 +48,7 @@ export function HandleInput({
   disabled = false,
   required = true,
   placeholder = 'alice.bsky.social',
+  testId = 'handle-input',
 }: HandleInputProps): ReactElement {
   const listId = useId();
   const [suggestions, setSuggestions] = useState<ActorSuggestion[]>([]);
@@ -144,7 +149,7 @@ export function HandleInput({
         aria-expanded={open}
         aria-controls={listId}
         aria-activedescendant={open && active >= 0 ? `${listId}-${active}` : undefined}
-        data-testid="handle-input"
+        data-testid={testId}
         className="min-h-[44px] w-full rounded-lg border border-[var(--color-border)] bg-[var(--color-surface-raised)] px-3 py-2 text-sm text-[var(--color-text)] placeholder-[var(--color-text-tertiary)] focus:border-[var(--color-accent-2)] focus:outline-none focus:ring-1 focus:ring-[var(--color-accent-2)]"
       />
       {open ? (

@@ -204,7 +204,12 @@
     "minShows": "{minutes}分の番組",
     "recording": "録音",
     "podcastFeed": "ポッドキャストフィード",
-    "seePlans": "プランを見る"
+    "seePlans": "プランを見る",
+    "coHostInvitesTitle": "共同ホストの招待",
+    "coHostInviteFrom": "{host} が {show} の共同ホストに招待しました。",
+    "acceptInvite": "受け入れる",
+    "declineInvite": "辞退する",
+    "coHostInviteError": "問題が発生しました。もう一度お試しください。"
   },
   "PlansPage": {
     "title": "プラン",
@@ -518,7 +523,13 @@
     "unexpectedError": "スペースの作成中に予期しないエラーが発生しました。",
     "weeklyShowsLeft": "{count, plural, one {今週はあと # 回配信できます。} other {今週はあと # 回配信できます。}}",
     "weeklyShowLimitMessage": "今週は{limit}回配信し、プランの上限に達しました。",
-    "weeklyShowLimitNextSlot": "次に配信できるのは{when}です。"
+    "weeklyShowLimitNextSlot": "次に配信できるのは{when}です。",
+    "coHostsLabel": "共同ホスト",
+    "coHostsHint": "最大{max}人まで、このショーを一緒にホストする人を招待できます。",
+    "coHostSearchPlaceholder": "招待する共同ホストを検索",
+    "coHostNoneYet": "まだ共同ホストを招待していません。",
+    "removeCoHost": "{name} を削除",
+    "coHostLockedMessage": "共同ホストへの招待は有料プランの機能です。"
   },
   "ShowDetailsForm": {
     "title": "番組の詳細",
@@ -587,7 +598,23 @@
     "listeners": "リスナー",
     "like": "いいね",
     "likes": "いいね",
-    "onAirTime": "配信時間 {duration}"
+    "onAirTime": "配信時間 {duration}",
+    "coHostsTitle": "共同ホスト",
+    "coHostsHint": "このショーを一緒にホストできる人。",
+    "inviteCoHost": "共同ホストを招待",
+    "coHostSearchPlaceholder": "招待する共同ホストを検索",
+    "noCoHosts": "まだ共同ホストはいません。",
+    "coHostPending": "招待中",
+    "coHostAccepted": "共同ホスト",
+    "coHostDeclined": "辞退済み",
+    "removeCoHost": "削除",
+    "removeCoHostConfirm": "{name} を共同ホストから削除しますか？",
+    "coHostInviteFailed": "その共同ホストを招待できませんでした。",
+    "coHostRemoveFailed": "その共同ホストを削除できませんでした。",
+    "coHostLockedMessage": "共同ホストへの招待は有料プランの機能です。",
+    "leaveShow": "退出",
+    "leaveConfirm": "このショーから退出しますか？もう共同ホストではなくなります。",
+    "leaveFailed": "ショーから退出できませんでした。"
   },
   "SpeakerCard": {
     "speakerActions": "スピーカーの操作",
@@ -933,7 +960,9 @@
     "showOnAirTitle": "{title}が配信中です",
     "hostLiveBody": "{hostName}がRabble Radioで配信を始めました。",
     "hostOnAirTitle": "{hostName}が配信中です",
-    "showLiveBody": "{title}がRabble Radioで配信を始めました。"
+    "showLiveBody": "{title}がRabble Radioで配信を始めました。",
+    "coHostInviteTitle": "共同ホストへの招待",
+    "coHostInviteBody": "{title} — このショーの共同ホストに招待されました。"
   },
   "LiveStatus": {
     "description": "Rabble Radioで配信中"

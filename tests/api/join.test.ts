@@ -14,7 +14,13 @@ import type { ListenLimitStatus } from '@/lib/listen-limit';
 // vi.mock factories run lazily at test time and can call the
 // tests/helpers/mocks builders directly.
 const mockGetCurrentUser = mockSession();
-const prisma = prismaStub({ user: ['findUnique'], subscription: ['findMany'] });
+const prisma = prismaStub({
+  user: ['findUnique'],
+  subscription: ['findMany'],
+  // isShowHost (issue #682) consults the ShowHost table for non-owners; no
+  // co-hosts exist in these fixtures, so the row is always absent.
+  showHost: ['findUnique'],
+});
 
 const {
   mockGetSpaceById,

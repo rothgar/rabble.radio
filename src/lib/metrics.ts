@@ -250,6 +250,22 @@ export async function markSessionClaimed(sessionId: string): Promise<void> {
   await prisma.showSession.update({ where: { id: sessionId }, data: { claimed: true } });
 }
 
+/**
+ * Record who published this session's Bluesky live status (issue #682): the
+ * DID that pressed "go live", which with co-hosts may differ from the one who
+ * later ends the show. `endLiveShow` (src/lib/live.ts) deletes THAT person's
+ * `app.bsky.actor.status/self` record, not the ending caller's. Best-effort,
+ * like the rest of this file: a failure here just means the ender's own DID
+ * is used as the fallback when the show is torn down.
+ */
+export async function setSessionLiveStatusDid(sessionId: string, did: string): Promise<void> {
+  try {
+    await prisma.showSession.update({ where: { id: sessionId }, data: { liveStatusDid: did } });
+  } catch (err) {
+    swallow('metrics.session.live_status_did_failed', { sessionId })(err);
+  }
+}
+
 export interface EndShowSessionInput {
   spaceId: string;
   now?: Date;

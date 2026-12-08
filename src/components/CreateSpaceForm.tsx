@@ -27,11 +27,20 @@ import type { PublicSpace } from '@/types';
 import { isValidTag, MAX_TAGS_PER_SHOW, YOUTUBE_CATEGORIES } from '@/lib/tags';
 import { formatLocalDateTime } from '@/lib/format';
 import { AudiencePicker, type AudienceInvitee } from '@/components/AudiencePicker';
+import { HandleInput } from '@/components/HandleInput';
+import type { ActorSuggestion } from '@/lib/bluesky-typeahead';
 import { audienceHasMode, SPACE_AUDIENCE } from '@/lib/audience';
 import { PaidTag } from '@/components/PaidTag';
 import { useActiveRoomOptional } from '@/components/ActiveRoomProvider';
 import { usePrefersReducedMotion } from '@/components/usePrefersReducedMotion';
 import { SIGNAL_OUT_MS, SignalMark, type SignalMotion } from '@/components/ui/SignalMark';
+
+/**
+ * Co-host cap for the create form (issue #682). Mirrors MAX_SHOW_COHOSTS in
+ * src/lib/cohosts.ts; kept local (rather than imported) so the server-only
+ * cohosts module — which pulls in Prisma — is never bundled into the client.
+ */
+const MAX_COHOSTS = 3;
 
 function wait(ms: number): Promise<void> {
   return new Promise((resolve) => setTimeout(resolve, ms));
@@ -139,6 +148,9 @@ export function CreateSpaceForm({
   const [error, setError] = useState<string | null>(null);
   const [audience, setAudience] = useState('public');
   const [invitees, setInvitees] = useState<AudienceInvitee[]>([]);
+  // Co-hosts to invite with the new show (issue #682), picked by handle.
+  const [coHosts, setCoHosts] = useState<AudienceInvitee[]>([]);
+  const [coHostInput, setCoHostInput] = useState('');
   // Pre-select a tag passed via ?tag= (e.g. from a station suggestion card).
   const [tags, setTags] = useState<string[]>(() => {
     const tag = searchParams.get('tag');
@@ -184,6 +196,21 @@ export function CreateSpaceForm({
     });
   }, []);
 
+  // Add a co-host picked from the typeahead (issue #682). Capped at
+  // MAX_COHOSTS; a repeat pick is a no-op.
+  const addCoHost = useCallback((suggestion: ActorSuggestion) => {
+    setCoHostInput('');
+    setCoHosts((prev) => {
+      if (prev.some((c) => c.did === suggestion.did)) return prev;
+      if (prev.length >= MAX_COHOSTS) return prev;
+      return [...prev, { did: suggestion.did, handle: suggestion.handle }];
+    });
+  }, []);
+
+  const removeCoHost = useCallback((did: string) => {
+    setCoHosts((prev) => prev.filter((c) => c.did !== did));
+  }, []);
+
   const onSubmit = useCallback(
     async (event: FormEvent<HTMLFormElement>) => {
       event.preventDefault();
@@ -210,6 +237,7 @@ export function CreateSpaceForm({
           tags: string[];
           audience?: string;
           inviteDids?: Array<{ did: string; handle?: string | null }>;
+          coHostDids?: Array<{ did: string; handle?: string | null }>;
         } = { tags };
         if (trimmedTitle) {
           payload.title = trimmedTitle;
@@ -243,6 +271,10 @@ export function CreateSpaceForm({
             return;
           }
           payload.scheduledAt = parsed.toISOString();
+        }
+        // Co-hosts are independent of the start/schedule mode (issue #682).
+        if (coHosts.length > 0) {
+          payload.coHostDids = coHosts.map((c) => ({ did: c.did, handle: c.handle }));
         }
         const res = await fetch('/api/spaces', {
           method: 'POST',
@@ -320,7 +352,7 @@ export function CreateSpaceForm({
         setSubmitting(false);
       }
     },
-    [audience, invitees, mode, reducedMotion, router, scheduleInput, signalEcho, submitting, t, tags, title]
+    [audience, coHosts, invitees, mode, reducedMotion, router, scheduleInput, signalEcho, submitting, t, tags, title]
   );
 
   const submitLabel = submitting
@@ -484,6 +516,62 @@ export function CreateSpaceForm({
           {t('scheduledAudienceNote')}
         </p>
       )}
+
+      <div className="flex flex-col gap-2">
+        <div className="flex items-center gap-2">
+          <span className="text-sm font-medium text-[var(--color-text)]">
+            {t('coHostsLabel')}
+          </span>
+          {!paidFeatures ? <PaidTag /> : null}
+        </div>
+        <span className="text-xs text-[var(--color-text-tertiary)]">
+          {t('coHostsHint', { max: MAX_COHOSTS })}
+        </span>
+        <HandleInput
+          id="cohost-invite-input"
+          testId="cohost-handle-input"
+          value={coHostInput}
+          onChange={setCoHostInput}
+          onPick={addCoHost}
+          disabled={submitting || !paidFeatures}
+          required={false}
+          placeholder={t('coHostSearchPlaceholder')}
+        />
+        {coHosts.length > 0 ? (
+          <ul className="flex flex-wrap gap-2" data-testid="cohost-list">
+            {coHosts.map((c) => (
+              <li
+                key={c.did}
+                className="flex items-center gap-1 rounded-full border border-[var(--color-border)] bg-[var(--color-surface)] py-1 pl-3 pr-1 text-xs text-[var(--color-text)]"
+                data-testid="cohost-chip"
+              >
+                <span>{c.handle ? `@${c.handle}` : c.did}</span>
+                <button
+                  type="button"
+                  onClick={() => removeCoHost(c.did)}
+                  aria-label={t('removeCoHost', { name: c.handle ?? c.did })}
+                  className="flex min-h-touch min-w-touch items-center justify-center rounded-full text-[var(--color-text-tertiary)] hover:text-[var(--color-text)]"
+                  data-testid="cohost-remove"
+                >
+                  ×
+                </button>
+              </li>
+            ))}
+          </ul>
+        ) : (
+          <p className="text-xs text-[var(--color-text-tertiary)]" data-testid="cohost-empty">
+            {t('coHostNoneYet')}
+          </p>
+        )}
+        {!paidFeatures ? (
+          <p role="status" className="text-xs text-[var(--color-text-secondary)]" data-testid="cohost-locked-note">
+            {t('coHostLockedMessage')}{' '}
+            <Link href="/plans" className="underline" data-testid="cohost-locked-note-plans">
+              {t('seePlans')}
+            </Link>
+          </p>
+        ) : null}
+      </div>
 
       {error ? (
         <p

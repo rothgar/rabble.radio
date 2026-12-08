@@ -29,6 +29,7 @@ import {
 } from '@/lib/spaces';
 import { recordLeave, recordStageChange } from '@/lib/metrics';
 import { isRestrictedAudience } from '@/lib/audience';
+import { isShowHost } from '@/lib/cohosts';
 import { pushHostFollowersOnAir } from '@/lib/push';
 import { prisma } from '@/lib/db';
 import { limitsFor, planBadgeFor } from '@/lib/plans';
@@ -235,9 +236,11 @@ async function resolveSpace(spaceId: string): Promise<{
 }
 
 /**
- * Resolve a space and require that `hostDid` owns it, throwing
+ * Resolve a space and require that `hostDid` may host it, throwing
  * StageError('forbidden', 403, …) with `verb` worked into the message
- * (e.g. "invite speakers") if not. Used by every host-only action below.
+ * (e.g. "invite speakers") if not. "May host" is the co-host-aware
+ * predicate (issue #682): the owner or an accepted co-host, so a co-host
+ * can run the stage exactly as the owner can.
  */
 async function requireHost(
   spaceId: string,
@@ -245,7 +248,7 @@ async function requireHost(
   verb: string
 ): Promise<Awaited<ReturnType<typeof resolveSpace>>> {
   const space = await resolveSpace(spaceId);
-  if (space.hostId !== hostDid) {
+  if (!(await isShowHost(space, hostDid))) {
     throw new StageError('forbidden', 403, `Only the show host can ${verb}.`);
   }
   return space;

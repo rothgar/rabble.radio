@@ -170,6 +170,12 @@ export interface PublicSpace {
   followedInRoom?: PublicHost[];
   /** Who may join (issue #331): "public" (default), "followers", "following" or "invited". */
   audience?: string;
+  /** Accepted co-hosts (issue #682), public. The owner is not listed here
+   *  (they are `host`); only accepted co-hosts appear. */
+  coHosts?: PublicHost[];
+  /** Host-only (issue #682): every co-host invite with its status, so the
+   *  owner can manage pending/declined invites. Omitted for non-hosts. */
+  coHostInvites?: CoHostInviteEntry[];
   /** Host-only: the named allowlist for an "invited" show. */
   inviteDids?: ShowInviteEntry[];
   /** Host-only: the host has a paid plan, so restricting who can join is unlocked (src/lib/paid-features.ts). */
@@ -239,4 +245,12 @@ export interface SubscriptionStatusResponse {
    *  hides Subscribe until true, like Stripe's subscriptionsEnabled on the
    *  web. */
   appStoreEnabled: boolean;
+}
+
+/** One co-host invite as seen by the show's owner (issue #682). */
+export interface CoHostInviteEntry {
+  did: string;
+  handle: string | null;
+  /** "pending" | "accepted" | "declined". */
+  status: string;
 }

@@ -59,6 +59,8 @@ const prisma = prismaStub({
   user: ['upsert'],
   profileCountCache: ['findUnique', 'upsert'],
   showInvite: ['findUnique'],
+  // isAcceptedCoHost (issue #682) consults this; no co-hosts in these fixtures.
+  showHost: ['findUnique'],
 });
 
 vi.mock('@/lib/follows', () => ({ getFollowedDids: mockGetFollowedDids }));

@@ -10,10 +10,12 @@ import { useCallback, useState, type ReactElement } from 'react';
 import { useLocale, useTranslations } from 'next-intl';
 import { Button, Card } from '@/components/ui';
 import { PaidTag } from '@/components/PaidTag';
+import { HandleInput } from '@/components/HandleInput';
 import { StartShowButton } from '@/components/StartShowButton';
 import { formatLocalDateTime, formatSize } from '@/lib/format';
 import { PLAN_DISPLAY_NAMES } from '@/lib/plans';
 import { isRestrictedAudience, SPACE_AUDIENCE } from '@/lib/audience';
+import type { ActorSuggestion } from '@/lib/bluesky-typeahead';
 import type { PublicSpace } from '@/types';
 
 export interface HostedRecording {
@@ -33,6 +35,11 @@ export interface HostedShowCardProps {
   canRecord?: boolean;
   /** Whether this host's plan can publish recordings to a podcast feed. */
   hasPodcastFeed?: boolean;
+  /** True when the viewer is this show's owner (vs. a co-host), which decides
+   *  whether the co-host manager offers invite/remove or just leave (#682). */
+  isOwner?: boolean;
+  /** The show's co-host roster, fetched server-side by the caller (#682). */
+  coHosts?: CoHostView[];
 }
 
 export function formatHosted(seconds: number): string {
@@ -66,6 +73,7 @@ function RecordingRow({
   hasPodcastFeed,
   restricted,
   onDeleted,
+  canManage,
 }: {
   recording: HostedRecording;
   hasPodcastFeed: boolean;
@@ -74,6 +82,10 @@ function RecordingRow({
    *  no longer in any feed (issue #679). */
   restricted: boolean;
   onDeleted: () => void;
+  /** Whether the viewer may publish/unpublish and delete recordings (the
+   *  show's owner). Co-hosts (issue #682) see the recording but not these
+   *  owner-only actions. */
+  canManage: boolean;
 }): ReactElement {
   const t = useTranslations('HostedShowCard');
   const locale = useLocale();
@@ -189,31 +201,35 @@ function RecordingRow({
           </Button>
         ) : null}
         {publishLocked && !restricted ? <PaidTag /> : null}
-        <Button
-          type="button"
-          variant={recording.published ? 'secondary' : 'primary'}
-          size="sm"
-          disabled={!playable || busy || publishLocked}
-          onClick={() => {
-            void toggle();
-          }}
-          aria-pressed={recording.published}
-          data-testid="recording-publish-toggle"
-        >
-          {busy ? t('working') : recording.published ? t('unpublish') : t('publishEpisode')}
-        </Button>
-        <Button
-          type="button"
-          variant="danger"
-          size="sm"
-          disabled={busy}
-          onClick={() => {
-            void remove();
-          }}
-          data-testid="recording-delete"
-        >
-          {t('deleteRecording')}
-        </Button>
+        {canManage ? (
+          <Button
+            type="button"
+            variant={recording.published ? 'secondary' : 'primary'}
+            size="sm"
+            disabled={!playable || busy || publishLocked}
+            onClick={() => {
+              void toggle();
+            }}
+            aria-pressed={recording.published}
+            data-testid="recording-publish-toggle"
+          >
+            {busy ? t('working') : recording.published ? t('unpublish') : t('publishEpisode')}
+          </Button>
+        ) : null}
+        {canManage ? (
+          <Button
+            type="button"
+            variant="danger"
+            size="sm"
+            disabled={busy}
+            onClick={() => {
+              void remove();
+            }}
+            data-testid="recording-delete"
+          >
+            {t('deleteRecording')}
+          </Button>
+        ) : null}
       </div>
     </li>
   );
@@ -401,11 +417,224 @@ function DeleteShowButton({ spaceId }: { spaceId: string }): ReactElement {
   );
 }
 
+/** One co-host row as returned by GET /api/spaces/[id]/cohosts (issue #682). */
+interface CoHostView {
+  did: string;
+  handle: string | null;
+  status: string;
+  invitedBy?: string;
+  createdAt?: string;
+}
+
+/**
+ * Manage a show's co-hosts (issue #682). The owner invites and removes
+ * co-hosts; a co-host who isn't the owner can only see the (accepted) roster
+ * and leave. The roster is passed in by the /me page (fetched server-side for
+ * all hosted shows in one query) rather than fetched per card, so this card
+ * stays presentational and makes no request of its own on mount.
+ */
+function CoHostManager({
+  spaceId,
+  isOwner,
+  coHosts,
+}: {
+  spaceId: string;
+  isOwner: boolean;
+  coHosts: CoHostView[];
+}): ReactElement {
+  const t = useTranslations('HostedShowCard');
+  const [roster, setRoster] = useState<CoHostView[]>(coHosts);
+  const [input, setInput] = useState('');
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+
+  const invite = useCallback(
+    async (suggestion: ActorSuggestion) => {
+      setInput('');
+      setBusy(true);
+      setError(null);
+      try {
+        const res = await fetch(`/api/spaces/${encodeURIComponent(spaceId)}/cohosts`, {
+          method: 'POST',
+          headers: { 'content-type': 'application/json' },
+          body: JSON.stringify({ action: 'invite', did: suggestion.did, handle: suggestion.handle }),
+        });
+        const body = (await res.json().catch(() => ({}))) as {
+          ok?: boolean;
+          coHosts?: CoHostView[];
+          error?: string;
+          message?: string;
+        };
+        if (!res.ok || !body.ok) {
+          setError(body.message || body.error || t('coHostInviteFailed'));
+          return;
+        }
+        setRoster(body.coHosts ?? []);
+      } catch (err) {
+        setError(err instanceof Error ? err.message : t('coHostInviteFailed'));
+      } finally {
+        setBusy(false);
+      }
+    },
+    [spaceId, t]
+  );
+
+  const remove = useCallback(
+    async (did: string, name: string) => {
+      if (!window.confirm(t('removeCoHostConfirm', { name }))) return;
+      setBusy(true);
+      setError(null);
+      try {
+        const res = await fetch(`/api/spaces/${encodeURIComponent(spaceId)}/cohosts`, {
+          method: 'POST',
+          headers: { 'content-type': 'application/json' },
+          body: JSON.stringify({ action: 'remove', did }),
+        });
+        const body = (await res.json().catch(() => ({}))) as {
+          ok?: boolean;
+          coHosts?: CoHostView[];
+          error?: string;
+          message?: string;
+        };
+        if (!res.ok || !body.ok) {
+          setError(body.message || body.error || t('coHostRemoveFailed'));
+          return;
+        }
+        setRoster(body.coHosts ?? []);
+      } catch (err) {
+        setError(err instanceof Error ? err.message : t('coHostRemoveFailed'));
+      } finally {
+        setBusy(false);
+      }
+    },
+    [spaceId, t]
+  );
+
+  const leave = useCallback(async () => {
+    if (!window.confirm(t('leaveConfirm'))) return;
+    setBusy(true);
+    setError(null);
+    try {
+      const res = await fetch(`/api/spaces/${encodeURIComponent(spaceId)}/cohosts`, {
+        method: 'POST',
+        headers: { 'content-type': 'application/json' },
+        body: JSON.stringify({ action: 'leave' }),
+      });
+      const body = (await res.json().catch(() => ({}))) as {
+        ok?: boolean;
+        error?: string;
+        message?: string;
+      };
+      if (!res.ok || !body.ok) {
+        setError(body.message || body.error || t('leaveFailed'));
+        setBusy(false);
+        return;
+      }
+      // Leaving drops this show from the viewer's hosted list; reload to
+      // reflect that without a bespoke client-side removal.
+      window.location.reload();
+    } catch (err) {
+      setError(err instanceof Error ? err.message : t('leaveFailed'));
+      setBusy(false);
+    }
+  }, [spaceId, t]);
+
+  const statusLabel = (status: string): string => {
+    if (status === 'pending') return t('coHostPending');
+    if (status === 'declined') return t('coHostDeclined');
+    return t('coHostAccepted');
+  };
+
+  return (
+    <div
+      className="flex flex-col gap-2 rounded-sm border border-[var(--color-border)] bg-[var(--color-bg)] p-3"
+      data-testid="hosted-show-cohosts"
+    >
+      <div className="flex flex-col gap-0.5">
+        <span className="text-label font-semibold text-[var(--color-text)]">{t('coHostsTitle')}</span>
+        <span className="text-caption text-[var(--color-text-tertiary)]">{t('coHostsHint')}</span>
+      </div>
+
+      {roster.length === 0 ? (
+        <p className="text-caption text-[var(--color-text-tertiary)]" data-testid="cohost-empty">
+          {t('noCoHosts')}
+        </p>
+      ) : (
+        <ul className="flex flex-col gap-1" data-testid="cohost-list">
+          {roster.map((c) => (
+            <li
+              key={c.did}
+              className="flex items-center justify-between gap-2"
+              data-testid={`cohost-${c.status}`}
+            >
+              <span className="min-w-0 flex-1 truncate text-caption text-[var(--color-text)]">
+                {c.handle ? `@${c.handle}` : c.did}
+                <span className="ml-2 text-caption text-[var(--color-text-tertiary)]">
+                  {statusLabel(c.status)}
+                </span>
+              </span>
+              {isOwner ? (
+                <Button
+                  type="button"
+                  variant="ghost"
+                  size="sm"
+                  disabled={busy}
+                  onClick={() => {
+                    void remove(c.did, c.handle ?? c.did);
+                  }}
+                  data-testid="cohost-remove"
+                >
+                  {t('removeCoHost')}
+                </Button>
+              ) : null}
+            </li>
+          ))}
+        </ul>
+      )}
+
+      {isOwner ? (
+        <HandleInput
+          id="cohost-invite-input"
+          value={input}
+          onChange={setInput}
+          onPick={(s) => {
+            void invite(s);
+          }}
+          disabled={busy}
+          required={false}
+          placeholder={t('coHostSearchPlaceholder')}
+        />
+      ) : (
+        <Button
+          type="button"
+          variant="secondary"
+          size="sm"
+          disabled={busy}
+          onClick={() => {
+            void leave();
+          }}
+          data-testid="cohost-leave"
+        >
+          {t('leaveShow')}
+        </Button>
+      )}
+
+      {error ? (
+        <span role="alert" className="text-caption text-[var(--color-live-text)]" data-testid="cohost-error">
+          {error}
+        </span>
+      ) : null}
+    </div>
+  );
+}
+
 export function HostedShowCard({
   space,
   recordings: initialRecordings,
   canRecord = true,
   hasPodcastFeed = true,
+  isOwner = false,
+  coHosts = [],
 }: HostedShowCardProps): ReactElement {
   const t = useTranslations('HostedShowCard');
   const restricted = isRestrictedAudience(space.audience ?? SPACE_AUDIENCE.PUBLIC);
@@ -447,6 +676,7 @@ export function HostedShowCard({
               hasPodcastFeed={hasPodcastFeed}
               restricted={restricted}
               onDeleted={() => setRecordings((prev) => prev.filter((x) => x.id !== r.id))}
+              canManage={isOwner}
             />
           ))}
         </ul>
@@ -465,12 +695,16 @@ export function HostedShowCard({
 
       <ShareLine url={space.shareableUrl} />
 
-      <PodcastFeedToggle
-        spaceId={space.id}
-        enabled={space.podcastFeedEnabled}
-        feedUrl={space.podcastFeedUrl}
-        restricted={restricted}
-      />
+      {isOwner ? (
+        <PodcastFeedToggle
+          spaceId={space.id}
+          enabled={space.podcastFeedEnabled}
+          feedUrl={space.podcastFeedUrl}
+          restricted={restricted}
+        />
+      ) : null}
+
+      <CoHostManager spaceId={space.id} isOwner={isOwner} coHosts={coHosts} />
 
       <div className="flex flex-wrap items-start justify-between gap-2">
         <div className="flex flex-wrap gap-2">
@@ -481,7 +715,7 @@ export function HostedShowCard({
             {space.isLive ? t('backToRoom') : t('showPage')}
           </Button>
         </div>
-        <DeleteShowButton spaceId={space.id} />
+        {isOwner ? <DeleteShowButton spaceId={space.id} /> : null}
       </div>
     </Card>
   );

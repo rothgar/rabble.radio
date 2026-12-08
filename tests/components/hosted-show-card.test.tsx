@@ -65,7 +65,7 @@ describe('formatHosted', () => {
 
 describe('<HostedShowCard />', () => {
   it('shows the off-air status, stats and the open link', () => {
-    render(<HostedShowCard space={space()} recordings={[]} />);
+    render(<HostedShowCard space={space()} recordings={[]} isOwner />);
     expect(screen.getByTestId('hosted-show-status')).toHaveTextContent('Off air');
     expect(screen.getByTestId('hosted-show-stats')).toHaveTextContent('1 show · 1 listener · 1 like · 2m on air');
     expect(screen.getByTestId('hosted-show-open')).toHaveAttribute('href', '/show/sp1');
@@ -75,7 +75,7 @@ describe('<HostedShowCard />', () => {
   it('shows the shareable landing-page URL and copies it', async () => {
     const writeText = vi.fn().mockResolvedValue(undefined);
     Object.defineProperty(navigator, 'clipboard', { configurable: true, value: { writeText } });
-    render(<HostedShowCard space={space()} recordings={[]} />);
+    render(<HostedShowCard space={space()} recordings={[]} isOwner />);
     expect(screen.getByTestId('hosted-show-share-url')).toHaveAttribute('href', 'https://rabble.rodeo/show/sp1');
     expect(screen.getByTestId('hosted-show-share-url')).toHaveTextContent('https://rabble.rodeo/show/sp1');
     fireEvent.click(screen.getByTestId('hosted-show-copy'));
@@ -100,7 +100,7 @@ describe('<HostedShowCard />', () => {
       json: async () => ({ recording: { ...available, published: true, publishedAt: '2026-11-02T00:00:00.000Z' } }),
     }) as unknown as typeof fetch;
 
-    render(<HostedShowCard space={space({ status: 'expired' })} recordings={[available]} />);
+    render(<HostedShowCard space={space({ status: 'expired' })} recordings={[available]} isOwner />);
     const toggle = screen.getByTestId('recording-publish-toggle');
     expect(toggle).toHaveTextContent('Publish episode');
     fireEvent.click(toggle);
@@ -120,6 +120,7 @@ describe('<HostedShowCard />', () => {
       <HostedShowCard
         space={space()}
         recordings={[{ ...available, status: 'starting', sizeBytes: null }]}
+        isOwner
       />
     );
     expect(screen.getByTestId('recording-publish-toggle')).toBeDisabled();
@@ -138,7 +139,7 @@ describe('<HostedShowCard />', () => {
       }),
     }) as unknown as typeof fetch;
 
-    render(<HostedShowCard space={space()} recordings={[]} />);
+    render(<HostedShowCard space={space()} recordings={[]} isOwner />);
     expect(screen.queryByTestId('hosted-show-podcast-feed-url')).toBeNull();
     const toggle = screen.getByTestId('hosted-show-podcast-feed-toggle');
     expect(toggle).toHaveTextContent('Turn on');
@@ -164,6 +165,7 @@ describe('<HostedShowCard />', () => {
           podcastFeedUrl: 'https://rabble.rodeo/podcast/me.bsky.social/show/sp1/feed.xml',
         })}
         recordings={[]}
+        isOwner
       />
     );
     expect(screen.getByTestId('hosted-show-podcast-feed-toggle')).toHaveTextContent('Turn off');
@@ -181,7 +183,7 @@ describe('<HostedShowCard />', () => {
   });
 
   it('disables publishing for a host below Pro, with an upgrade hint (issue #481)', () => {
-    render(<HostedShowCard space={space()} recordings={[available]} hasPodcastFeed={false} />);
+    render(<HostedShowCard space={space()} recordings={[available]} hasPodcastFeed={false} isOwner />);
     const toggle = screen.getByTestId('recording-publish-toggle');
     expect(toggle).toBeDisabled();
     expect(screen.getByTestId('recording-publish-locked-note')).toHaveTextContent(
@@ -196,6 +198,7 @@ describe('<HostedShowCard />', () => {
         space={space()}
         recordings={[{ ...available, published: true }]}
         hasPodcastFeed={false}
+        isOwner
       />
     );
     const toggle = screen.getByTestId('recording-publish-toggle');
@@ -205,7 +208,7 @@ describe('<HostedShowCard />', () => {
   });
 
   it('locks the publish toggle for a restricted show, with no upgrade tag (issue #685)', () => {
-    render(<HostedShowCard space={space({ audience: 'invited' })} recordings={[available]} />);
+    render(<HostedShowCard space={space({ audience: 'invited' })} recordings={[available]} isOwner />);
     const toggle = screen.getByTestId('recording-publish-toggle');
     expect(toggle).toBeDisabled();
     expect(screen.getByTestId('recording-publish-locked-note')).toHaveTextContent(
@@ -216,7 +219,11 @@ describe('<HostedShowCard />', () => {
 
   it('still lets a host unpublish a restricted show\'s already-published episode (issue #685)', () => {
     render(
-      <HostedShowCard space={space({ audience: 'invited' })} recordings={[{ ...available, published: true }]} />
+      <HostedShowCard
+        space={space({ audience: 'invited' })}
+        recordings={[{ ...available, published: true }]}
+        isOwner
+      />
     );
     const toggle = screen.getByTestId('recording-publish-toggle');
     expect(toggle).not.toBeDisabled();
@@ -246,6 +253,7 @@ describe('<HostedShowCard />', () => {
           podcastFeedUrl: 'https://rabble.rodeo/podcast/me.bsky.social/show/sp1/feed.xml',
         })}
         recordings={[]}
+        isOwner
       />
     );
     expect(screen.getByTestId('hosted-show-podcast-feed')).toHaveTextContent(
@@ -259,6 +267,7 @@ describe('<HostedShowCard />', () => {
       <HostedShowCard
         space={space({ audience: 'invited', podcastFeedEnabled: true, podcastFeedUrl: 'https://x/feed.xml' })}
         recordings={[]}
+        isOwner
       />
     );
     expect(screen.getByTestId('hosted-show-podcast-feed-toggle')).not.toBeDisabled();
@@ -266,7 +275,7 @@ describe('<HostedShowCard />', () => {
   });
 
   it('blocks turning on the podcast feed for a restricted show with no feed yet (issue #685)', () => {
-    render(<HostedShowCard space={space({ audience: 'invited' })} recordings={[]} />);
+    render(<HostedShowCard space={space({ audience: 'invited' })} recordings={[]} isOwner />);
     expect(screen.getByTestId('hosted-show-podcast-feed-toggle')).toBeDisabled();
   });
 
@@ -275,7 +284,7 @@ describe('<HostedShowCard />', () => {
     vi.stubGlobal('confirm', confirm);
     global.fetch = vi.fn().mockResolvedValue({ ok: true, status: 200, json: async () => ({ ok: true }) }) as unknown as typeof fetch;
 
-    render(<HostedShowCard space={space()} recordings={[available]} />);
+    render(<HostedShowCard space={space()} recordings={[available]} isOwner />);
     fireEvent.click(screen.getByTestId('recording-delete'));
 
     expect(confirm).toHaveBeenCalled();
@@ -290,7 +299,7 @@ describe('<HostedShowCard />', () => {
     vi.stubGlobal('confirm', vi.fn().mockReturnValue(false));
     global.fetch = vi.fn();
 
-    render(<HostedShowCard space={space()} recordings={[available]} />);
+    render(<HostedShowCard space={space()} recordings={[available]} isOwner />);
     fireEvent.click(screen.getByTestId('recording-delete'));
 
     expect(screen.getByTestId('recording-rec1')).toBeInTheDocument();
@@ -306,7 +315,7 @@ describe('<HostedShowCard />', () => {
       json: async () => ({ error: 'delete_failed', message: 'Failed to delete recording.' }),
     }) as unknown as typeof fetch;
 
-    render(<HostedShowCard space={space()} recordings={[available]} />);
+    render(<HostedShowCard space={space()} recordings={[available]} isOwner />);
     fireEvent.click(screen.getByTestId('recording-delete'));
 
     await waitFor(() =>
@@ -321,7 +330,7 @@ describe('<HostedShowCard />', () => {
     const reload = vi.spyOn(window.location, 'reload').mockImplementation(() => undefined);
     global.fetch = vi.fn().mockResolvedValue({ ok: true, status: 200, json: async () => ({ ok: true }) }) as unknown as typeof fetch;
 
-    render(<HostedShowCard space={space()} recordings={[]} />);
+    render(<HostedShowCard space={space()} recordings={[]} isOwner />);
     fireEvent.click(screen.getByTestId('hosted-show-delete'));
 
     await waitFor(() => expect(reload).toHaveBeenCalled());
@@ -336,7 +345,7 @@ describe('<HostedShowCard />', () => {
     vi.stubGlobal('confirm', vi.fn().mockReturnValue(false));
     global.fetch = vi.fn();
 
-    render(<HostedShowCard space={space()} recordings={[]} />);
+    render(<HostedShowCard space={space()} recordings={[]} isOwner />);
     fireEvent.click(screen.getByTestId('hosted-show-delete'));
 
     expect(global.fetch).not.toHaveBeenCalled();
@@ -351,7 +360,7 @@ describe('<HostedShowCard />', () => {
       json: async () => ({ error: 'internal_error', message: 'Failed to delete space.' }),
     }) as unknown as typeof fetch;
 
-    render(<HostedShowCard space={space()} recordings={[]} />);
+    render(<HostedShowCard space={space()} recordings={[]} isOwner />);
     fireEvent.click(screen.getByTestId('hosted-show-delete'));
 
     await waitFor(() =>
@@ -367,12 +376,30 @@ describe('<HostedShowCard />', () => {
       json: async () => ({ error: 'update_failed', message: 'Failed to update show.' }),
     }) as unknown as typeof fetch;
 
-    render(<HostedShowCard space={space()} recordings={[]} />);
+    render(<HostedShowCard space={space()} recordings={[]} isOwner />);
     fireEvent.click(screen.getByTestId('hosted-show-podcast-feed-toggle'));
 
     await waitFor(() =>
       expect(screen.getByTestId('hosted-show-podcast-feed-error')).toHaveTextContent('Failed to update show.')
     );
     expect(screen.getByTestId('hosted-show-podcast-feed')).toHaveAttribute('data-enabled', 'false');
+  });
+
+  it('hides owner-only controls from a co-host (issue #682)', () => {
+    render(
+      <HostedShowCard
+        space={space({ podcastFeedEnabled: true, podcastFeedUrl: 'https://rabble.rodeo/feed.xml' })}
+        recordings={[available]}
+        coHosts={[{ did: 'did:plc:co', handle: 'co.bsky.social', status: 'accepted' }]}
+      />
+    );
+    // A co-host (isOwner defaults to false) sees the leave button but none of
+    // the owner-only controls: delete show, podcast feed toggle, and the
+    // per-recording publish/delete actions.
+    expect(screen.getByTestId('cohost-leave')).toBeInTheDocument();
+    expect(screen.queryByTestId('hosted-show-delete')).toBeNull();
+    expect(screen.queryByTestId('hosted-show-podcast-feed-toggle')).toBeNull();
+    expect(screen.queryByTestId('recording-publish-toggle')).toBeNull();
+    expect(screen.queryByTestId('recording-delete')).toBeNull();
   });
 });

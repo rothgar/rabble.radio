@@ -204,7 +204,12 @@
     "minShows": "{minutes} min shows",
     "recording": "recording",
     "podcastFeed": "podcast feed",
-    "seePlans": "See plans"
+    "seePlans": "See plans",
+    "coHostInvitesTitle": "Co-host invitations",
+    "coHostInviteFrom": "{host} invited you to co-host {show}.",
+    "acceptInvite": "Accept",
+    "declineInvite": "Decline",
+    "coHostInviteError": "Something went wrong. Please try again."
   },
   "PlansPage": {
     "title": "Plans",
@@ -518,7 +523,13 @@
     "unexpectedError": "Unexpected error creating space.",
     "weeklyShowsLeft": "{count, plural, one {# show left this week.} other {# shows left this week.}}",
     "weeklyShowLimitMessage": "You've aired {limit} shows this week, the most your plan allows.",
-    "weeklyShowLimitNextSlot": "Your next slot opens {when}."
+    "weeklyShowLimitNextSlot": "Your next slot opens {when}.",
+    "coHostsLabel": "Co-hosts",
+    "coHostsHint": "Invite up to {max} people to host this show with you.",
+    "coHostSearchPlaceholder": "Search to invite a co-host",
+    "coHostNoneYet": "No co-hosts invited yet.",
+    "removeCoHost": "Remove {name}",
+    "coHostLockedMessage": "Inviting co-hosts is part of a paid plan."
   },
   "ShowDetailsForm": {
     "title": "Show details",
@@ -587,7 +598,23 @@
     "listeners": "listeners",
     "like": "like",
     "likes": "likes",
-    "onAirTime": "{duration} on air"
+    "onAirTime": "{duration} on air",
+    "coHostsTitle": "Co-hosts",
+    "coHostsHint": "People who can host this show with you.",
+    "inviteCoHost": "Invite a co-host",
+    "coHostSearchPlaceholder": "Search to invite a co-host",
+    "noCoHosts": "No co-hosts yet.",
+    "coHostPending": "Invited",
+    "coHostAccepted": "Co-host",
+    "coHostDeclined": "Declined",
+    "removeCoHost": "Remove",
+    "removeCoHostConfirm": "Remove {name} as a co-host?",
+    "coHostInviteFailed": "Could not invite that co-host.",
+    "coHostRemoveFailed": "Could not remove that co-host.",
+    "coHostLockedMessage": "Inviting co-hosts is part of a paid plan.",
+    "leaveShow": "Leave",
+    "leaveConfirm": "Leave this show? You will no longer be a co-host.",
+    "leaveFailed": "Could not leave the show."
   },
   "SpeakerCard": {
     "speakerActions": "Speaker actions",
@@ -933,7 +960,9 @@
     "showOnAirTitle": "{title} is on air",
     "hostLiveBody": "{hostName} just went live on Rabble Radio.",
     "hostOnAirTitle": "{hostName} is on air",
-    "showLiveBody": "{title} just went live on Rabble Radio."
+    "showLiveBody": "{title} just went live on Rabble Radio.",
+    "coHostInviteTitle": "You're invited to co-host",
+    "coHostInviteBody": "{title} — you've been invited to co-host this show."
   },
   "LiveStatus": {
     "description": "Live now on Rabble Radio"

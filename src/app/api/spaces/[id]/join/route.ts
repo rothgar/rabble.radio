@@ -49,7 +49,9 @@ import { createLogger, correlationIdFromRequest } from '@/lib/logger';
 import { anonymousListenerLimit, newAnonymousIdentity } from '@/lib/anonymous';
 import { getIceServers, type IceServer } from '@/lib/turn';
 import { getOpenSession, recordJoin } from '@/lib/metrics';
+import { isShowHost } from '@/lib/cohosts';
 import { showLimitsFor } from '@/lib/show-limits';
+import { claimCoHostWeeklySlot } from '@/lib/weekly-show-limit';
 import { BACKSTOP_GRACE_SECONDS, listenLimitStatusFor } from '@/lib/listen-limit';
 import { recordPlanLimitEvent } from '@/lib/plan-limit-events';
 import { badgeForPlan, resolvePlan, subscriptionPlanFor } from '@/lib/plans';
@@ -129,6 +131,12 @@ interface JoinResponseBody {
    */
   hostPlan?: EffectivePlan;
   /**
+   * True when this caller is a co-host whose weekly show allowance is
+   * exhausted, so they joined without host rights for this airing
+   * (issue #682). Lets the client explain why they can't host.
+   */
+  coHostOutOfShows?: boolean;
+  /**
    * STUN/TURN servers minted for this participant (Cloudflare TURN). Absent
    * when no relay is configured or the credential request failed; clients
    * then use the SFU's own ICE server list, which only works on the LAN.
@@ -163,21 +171,43 @@ export async function POST(
     return jsonError(403, 'blocked', 'You have been removed from this show.');
   }
 
-  // A restricted show (issue #331): the host always gets in; everyone else
-  // must clear the audience gate. Anonymous listeners never do — there is
-  // no identity to check against followers/following/invited.
-  if (user.did !== space.hostId && isRestrictedAudience(space.audience)) {
+  // A co-host (issue #682) is a host for admission purposes: like the
+  // owner, they clear the restricted-audience gate and take the host role.
+  const isShowHostUser = !anonymous && (await isShowHost(space, user.did));
+
+  // A restricted show (issue #331): the host and co-hosts always get in;
+  // everyone else must clear the audience gate. Anonymous listeners never
+  // do — there is no identity to check against followers/following/invited.
+  if (!isShowHostUser && isRestrictedAudience(space.audience)) {
     if (anonymous || !(await canJoinRestrictedSpace(space, user.did))) {
       return jsonError(403, 'invite_only', 'You are not invited to this show.');
+    }
+  }
+
+  // A co-host arriving while the show is already on air claims a slot from
+  // their own weekly allowance for this airing (issue #682). The claim is
+  // atomic and idempotent per airing (claimCoHostWeeklySlot): a reconnect or
+  // a second tab re-joining the same airing is a no-op, not a second charge,
+  // and a co-host out of allowance joins without host rights (flagged below).
+  let coHostOutOfShows = false;
+  if (isShowHostUser && user.did !== space.hostId && space.isLive) {
+    const openSession = await getOpenSession(space.id);
+    if (openSession) {
+      const claim = await claimCoHostWeeklySlot(user.did, space.id, openSession.startedAt).catch(
+        () => ({ charged: false, overLimit: true })
+      );
+      if (!claim.charged) coHostOutOfShows = true;
     }
   }
 
   // A speaker who reloads (or opens the room link again) must rejoin with
   // publish rights: the room derives stage membership from the token's
   // role, so an audience token here would leave them sitting in the
-  // audience while the roster still counts them on stage (issue #238).
+  // audience while the roster still counts them on stage (issue #238). A
+  // co-host out of weekly allowance joins without host rights this airing
+  // (issue #682): a speaker, not a host.
   const role: SpaceRole =
-    !anonymous && user.did === space.hostId
+    isShowHostUser && !coHostOutOfShows
       ? 'host'
       : !anonymous && (await isSpeaker(space.id, user.did))
         ? 'speaker'
@@ -372,6 +402,7 @@ export async function POST(
         listenSecondsLeft: listenLimit?.secondsLeft ?? null,
         listenLimitResetsAt: listenLimit?.resetsAt?.toISOString() ?? null,
         ...(role === 'host' ? { maxStageSize: limits.maxStageSize, hostPlan: limits.plan } : {}),
+        ...(coHostOutOfShows ? { coHostOutOfShows: true } : {}),
         ...(iceServers ? { iceServers } : {}),
       } satisfies JoinResponseBody,
       { status: 200 }

@@ -16,6 +16,7 @@ const m = vi.hoisted(() => ({
   setCalendarEvent: vi.fn(),
   broadcastRoomData: vi.fn(async () => true),
   setShowInvites: vi.fn(),
+  getLiveSession: vi.fn(async (): Promise<{ liveStatusDid: string } | null> => null),
   getLiveKitClient: vi.fn(),
   listParticipants: vi.fn(async () => [] as Array<{ identity: string }>),
   canJoinRestrictedSpace: vi.fn(async (_space: unknown, _identity: string) => false),
@@ -70,6 +71,9 @@ vi.mock('@/lib/livekit', () => ({
 vi.mock('@/lib/stage', () => ({
   kickFromSpace: m.kickFromSpace,
 }));
+vi.mock('@/lib/metrics', () => ({
+  getLiveSession: m.getLiveSession,
+}));
 vi.mock('@/lib/anonymous', () => ({
   isAnonymousIdentity: (identity: string) => identity.startsWith('anon:'),
 }));
@@ -84,7 +88,13 @@ vi.mock('@/lib/audience', async () => {
     canJoinRestrictedSpace: m.canJoinRestrictedSpace,
   };
 });
-vi.mock('@/lib/db', () => ({ prisma: {} }));
+vi.mock('@/lib/db', () => ({
+  prisma: {
+    // isShowHost (issue #682): no co-hosts in this fixture, so a non-owner
+    // caller is never treated as a co-host.
+    showHost: { findUnique: vi.fn(async () => null) },
+  },
+}));
 vi.mock('@/lib/logger', () => ({
   logger: { info: vi.fn(), warn: vi.fn(), error: vi.fn(), debug: vi.fn() },
 }));
@@ -133,6 +143,12 @@ describe('PATCH /api/spaces/[id]', () => {
   });
 
   it('only the host may edit', async () => {
+    // A caller whose DID is neither the host's nor an accepted co-host's.
+    m.getCurrentUser.mockResolvedValueOnce({
+      did: 'did:plc:stranger',
+      handle: 'stranger.bsky.social',
+      locale: 'ja',
+    });
     m.resolveSpaceForUser.mockResolvedValueOnce({ space: space(), isHost: false });
     const { PATCH } = await import('@/app/api/spaces/[id]/route');
     const res = await PATCH(patch({ title: 'x' }), ctx);
@@ -219,14 +235,28 @@ describe('PATCH /api/spaces/[id]', () => {
     expect(m.updateSpace).toHaveBeenCalledTimes(1);
   });
 
-  it('republishes the Bluesky live status when renaming an on-air show', async () => {
+  it('republishes the Bluesky live status when the banner owner renames an on-air show', async () => {
     m.updateSpace.mockResolvedValueOnce(space({ title: 'Renamed', isLive: true }));
+    // The current user (did:plc:host) is the one who put the show on air, so
+    // they own the live-status banner and republishing is allowed.
+    m.getLiveSession.mockResolvedValueOnce({ liveStatusDid: 'did:plc:host' });
     const { PATCH } = await import('@/app/api/spaces/[id]/route');
     const res = await PATCH(patch({ title: 'Renamed' }), ctx);
     expect(res.status).toBe(200);
     expect(m.publishLiveStatus).toHaveBeenCalledWith(
       expect.objectContaining({ title: 'Renamed', spaceUrl: 'https://rabble.invalid/show/sp1', locale: 'ja' })
     );
+  });
+
+  it('does not republish the live status when a co-host (not the banner owner) renames the show', async () => {
+    m.updateSpace.mockResolvedValueOnce(space({ title: 'Renamed', isLive: true }));
+    // The banner lives on a different account than the one renaming now, so
+    // republishing from this account would drop a second, orphaned banner.
+    m.getLiveSession.mockResolvedValueOnce({ liveStatusDid: 'did:plc:someone-else' });
+    const { PATCH } = await import('@/app/api/spaces/[id]/route');
+    const res = await PATCH(patch({ title: 'Renamed' }), ctx);
+    expect(res.status).toBe(200);
+    expect(m.publishLiveStatus).not.toHaveBeenCalled();
   });
 
   it('republishes the calendar event when renaming or re-describing a scheduled show', async () => {

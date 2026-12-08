@@ -65,6 +65,7 @@ import { decoratePublicSpaces, withPlanBadges } from '@/lib/space-extras';
 import { normalizeTags } from '@/lib/tags';
 import { prisma } from '@/lib/db';
 import { canUsePaidFeatures, PAID_FEATURE_MESSAGES, PLAN_REQUIRED } from '@/lib/paid-features';
+import { inviteCoHost, MAX_SHOW_COHOSTS } from '@/lib/cohosts';
 import { logger } from '@/lib/logger';
 import { check, ValidationError, validationErrorResponse } from '@/lib/validation';
 
@@ -114,6 +115,9 @@ interface CreateSpaceBody {
   /** Only while "invited" is among the audience modes: the DIDs the host
    *  named. */
   inviteDids?: unknown;
+  /** Co-hosts to invite when creating a new show (issue #682): an array of
+   *  `{ did, handle? }`, capped at MAX_SHOW_COHOSTS and paid-gated. */
+  coHostDids?: unknown;
 }
 
 interface InviteDidInput {
@@ -131,6 +135,28 @@ function parseInviteDids(value: unknown): InviteDidInput[] {
     check(raw !== null && typeof raw === 'object', 'Each invite needs a DID.');
     const entry = raw as { did?: unknown; handle?: unknown };
     check(isValidDidString(entry.did), 'Each invite needs a valid DID.');
+    const handle =
+      typeof entry.handle === 'string' && entry.handle.trim().length > 0
+        ? entry.handle.trim().slice(0, 256)
+        : null;
+    return { did: entry.did as string, handle };
+  });
+}
+
+/** Validate and normalize the `coHostDids` body field (issue #682): an array
+ *  of `{ did, handle? }`, each a valid DID string, capped at
+ *  MAX_SHOW_COHOSTS. */
+function parseCoHostDids(value: unknown): InviteDidInput[] {
+  check(Array.isArray(value), 'coHostDids must be an array.');
+  const arr = value as unknown[];
+  check(
+    arr.length <= MAX_SHOW_COHOSTS,
+    `coHostDids must be ${MAX_SHOW_COHOSTS} or fewer.`
+  );
+  return arr.map((raw) => {
+    check(raw !== null && typeof raw === 'object', 'Each co-host needs a DID.');
+    const entry = raw as { did?: unknown; handle?: unknown };
+    check(isValidDidString(entry.did), 'Each co-host needs a valid DID.');
     const handle =
       typeof entry.handle === 'string' && entry.handle.trim().length > 0
         ? entry.handle.trim().slice(0, 256)
@@ -167,6 +193,7 @@ export async function POST(request: NextRequest): Promise<NextResponse> {
   let scheduledAt: Date | null = null;
   let audience: string = SPACE_AUDIENCE.PUBLIC;
   let inviteDids: InviteDidInput[] = [];
+  let coHostDids: InviteDidInput[] = [];
 
   try {
     // ---- startNow validation (first, because it relaxes the title rule) ---
@@ -242,6 +269,9 @@ export async function POST(request: NextRequest): Promise<NextResponse> {
     if (body.inviteDids !== undefined) {
       inviteDids = parseInviteDids(body.inviteDids);
     }
+    if (body.coHostDids !== undefined) {
+      coHostDids = parseCoHostDids(body.coHostDids);
+    }
   } catch (err) {
     if (err instanceof ValidationError) return validationErrorResponse(err);
     throw err;
@@ -284,6 +314,10 @@ export async function POST(request: NextRequest): Promise<NextResponse> {
       PLAN_REQUIRED,
       wantsSchedule ? PAID_FEATURE_MESSAGES.schedule : PAID_FEATURE_MESSAGES.audience
     );
+  }
+  // Inviting co-hosts is a paid feature too (issue #682): DJ or higher.
+  if (coHostDids.length > 0 && !(await canUsePaidFeatures(user))) {
+    return jsonError(403, PLAN_REQUIRED, PAID_FEATURE_MESSAGES.cohost);
   }
 
   // ---- Host eligibility (issue #475): at least MIN_FOLLOWERS followers and
@@ -427,6 +461,25 @@ export async function POST(request: NextRequest): Promise<NextResponse> {
       });
       if (audienceHasMode(audience, SPACE_AUDIENCE.INVITED) && inviteDids.length > 0) {
         await setShowInvites(space.id, inviteDids);
+      }
+      // Invite the named co-hosts (issue #682). Best-effort: a single bad
+      // invite (e.g. a self-invite) must not sink the whole show, so each is
+      // attempted independently and a failure is logged, not fatal.
+      for (const coHost of coHostDids) {
+        try {
+          await inviteCoHost({
+            spaceId: space.id,
+            did: coHost.did,
+            handle: coHost.handle,
+            invitedBy: user.did,
+          });
+        } catch (err) {
+          logger.warn('spaces.create.cohost_invite_failed', {
+            err,
+            spaceId: space.id,
+            did: coHost.did,
+          });
+        }
       }
     } catch (err) {
       logger.error('spaces.create_failed', { err, did: user.did });

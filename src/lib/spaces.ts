@@ -387,11 +387,17 @@ export async function setCalendarEvent(
 /**
  * Every station a user hosts, regardless of status, most recently live
  * first (never-live stations fall back to creation time). Used by the
- * account page.
+ * account page. Includes shows the user co-hosts (an accepted ShowHost
+ * row), not just owns (issue #682).
  */
 export async function getHostedSpaces(hostDid: string): Promise<SpaceWithHost[]> {
   const rows = await prisma.space.findMany({
-    where: { hostId: hostDid },
+    where: {
+      OR: [
+        { hostId: hostDid },
+        { coHosts: { some: { did: hostDid, status: 'accepted' } } },
+      ],
+    },
     orderBy: [{ lastLiveAt: 'desc' }, { createdAt: 'desc' }],
     include: spaceInclude,
   });

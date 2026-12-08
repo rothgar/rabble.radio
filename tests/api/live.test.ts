@@ -17,6 +17,7 @@ vi.mock('@/lib/metrics', () => ({
   recordJoin: vi.fn(async () => undefined),
   recordLeave: vi.fn(async () => undefined),
   recordStageChange: vi.fn(async () => undefined),
+  setSessionLiveStatusDid: vi.fn(async () => undefined),
 }));
 
 vi.mock('@/lib/db', () => ({
@@ -25,6 +26,8 @@ vi.mock('@/lib/db', () => ({
     // `DELETE ... RETURNING` finds nothing to revoke in this fixture.
     $queryRaw: vi.fn(async () => []),
     stageInvite: { deleteMany: vi.fn(async () => ({ count: 0 })) },
+    // isAcceptedCoHost / isShowHost (issue #682): no co-hosts in this fixture.
+    showHost: { findUnique: vi.fn(async () => null) },
   },
 }));
 vi.mock('@/lib/show-limits', () => ({

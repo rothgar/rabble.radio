@@ -177,6 +177,10 @@ const fakeDb = vi.hoisted(() => {
       stageInvite: model('stageInvite'),
       stageSpeaker: model('stageSpeaker'),
       stageBlock: model('stageBlock'),
+      // No co-host rows in this fixture: isShowHost's co-host branch
+      // (issue #682) always resolves to "not a co-host", so only the
+      // owner passes requireHost.
+      showHost: { findUnique: async () => null },
       $executeRaw: executeRaw,
       $queryRaw: queryRaw,
     },

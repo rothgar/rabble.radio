@@ -84,8 +84,10 @@ import {
   getOpenSession,
   markSessionClaimed,
   recordJoin,
+  setSessionLiveStatusDid,
   startShowSession,
 } from '@/lib/metrics';
+import { isAcceptedCoHost, isShowHost } from '@/lib/cohosts';
 import { pushHostFollowersOnAir, pushRemindersOnAir, pushShowFollowersOnAir } from '@/lib/push';
 import { endLiveShow } from '@/lib/live';
 import { audienceModes, isRestrictedAudience, SPACE_AUDIENCE } from '@/lib/audience';
@@ -99,6 +101,7 @@ import { showLimitsFor } from '@/lib/show-limits';
 import { withPlanBadges } from '@/lib/space-extras';
 import { canUsePaidFeatures, PAID_FEATURE_MESSAGES, PLAN_REQUIRED } from '@/lib/paid-features';
 import {
+  claimCoHostWeeklySlot,
   claimWeeklyShowSlot,
   releaseWeeklyShowSlot,
   weeklyShowLimitMessage,
@@ -143,7 +146,10 @@ export async function POST(
     return jsonError(404, 'not_found', undefined, { ok: false });
   }
   const { space, isHost } = resolved;
-  if (!isHost) {
+  // A co-host may take a show on and off air too (issue #682): the owner or
+  // an accepted co-host may toggle live state.
+  const canHost = isHost || (await isAcceptedCoHost(space.id, user.did));
+  if (!canHost) {
     return jsonError(403, 'forbidden', 'Only the host can toggle live state.', { ok: false });
   }
 
@@ -183,7 +189,8 @@ export async function POST(
       if (space.isLive) {
         const liveSession = await getLiveSession(space.id);
         if (liveSession) {
-          const limits = await showLimitsFor(user.did);
+          // Limits resolve from the owner, not the acting co-host (issue #682).
+          const limits = await showLimitsFor(space.hostId);
           const endsAt =
             limits.maxShowMinutes !== null
               ? new Date(liveSession.startedAt.getTime() + limits.maxShowMinutes * 60_000).toISOString()
@@ -244,9 +251,9 @@ export async function POST(
         // not a count read followed by an insert: concurrent "start"
         // requests for different shows of this host must never both pass a
         // count taken before either wrote its row.
-        const claim = await claimWeeklyShowSlot(user.did, space.id);
+        const claim = await claimWeeklyShowSlot(space.hostId, space.id);
         if (!claim.claimed) {
-          const usage = await weeklyShowUsage(user.did);
+          const usage = await weeklyShowUsage(space.hostId);
           return jsonError(403, 'weekly_show_limit', weeklyShowLimitMessage(usage), {
             ok: false,
             limit: usage.limit,
@@ -257,15 +264,21 @@ export async function POST(
         claimedUpfront = true;
       }
 
+      // The session is attributed to the owner (host of record), not whoever
+      // pressed On air, so stats and the duration cap resolve from the owner's
+      // plan (issue #682).
       let { session: openSession, created } = await startShowSession({
         spaceId: space.id,
-        hostDid: user.did,
+        hostDid: space.hostId,
         tags: space.tags,
         claimed: claimedUpfront,
       });
 
       // Duration cap (issue #476), read once and reused for `endsAt` below.
-      const limits = await showLimitsFor(user.did);
+      // Resolved from the owner, not the acting co-host (issue #682): a
+      // Producer co-host airing a Pirate owner's show must not inherit a
+      // longer cap than the owner's own plan allows.
+      const limits = await showLimitsFor(space.hostId);
 
       // A reused session already past its duration cap must never be handed
       // back as the current show (issue #557 security follow-up): a host
@@ -280,10 +293,10 @@ export async function POST(
       if (!created && openSession && limits.maxShowMinutes !== null) {
         const capEndsAt = openSession.startedAt.getTime() + limits.maxShowMinutes * 60_000;
         if (Date.now() >= capEndsAt) {
-          await endLiveShow(space.id, { did: user.did }, 'duration_limit');
+          await endLiveShow(space.id, { did: space.hostId }, 'duration_limit');
           ({ session: openSession, created } = await startShowSession({
             spaceId: space.id,
-            hostDid: user.did,
+            hostDid: space.hostId,
             tags: space.tags,
           }));
         }
@@ -305,7 +318,7 @@ export async function POST(
         const claimedAt = new Date();
         let claim: ClaimResult;
         try {
-          claim = await claimWeeklyShowSlot(user.did, space.id, claimedAt);
+          claim = await claimWeeklyShowSlot(space.hostId, space.id, claimedAt);
         } catch (err) {
           // A failed write is not a claim. Undo the session rather than leave
           // it open and uncounted for the next "start" to reuse as free air
@@ -315,7 +328,7 @@ export async function POST(
         }
         if (!claim.claimed) {
           if (openSession) await discardShowSession(openSession.id);
-          const usage = await weeklyShowUsage(user.did);
+          const usage = await weeklyShowUsage(space.hostId);
           return jsonError(403, 'weekly_show_limit', weeklyShowLimitMessage(usage), {
             ok: false,
             limit: usage.limit,
@@ -381,7 +394,7 @@ export async function POST(
           // continuing is gone, and nothing has replaced it. This is a
           // fresh show from here, whatever the earlier hint skipped.
           if (!claimedUpfront) {
-            const claim = await claimWeeklyShowSlot(user.did, space.id);
+            const claim = await claimWeeklyShowSlot(space.hostId, space.id);
             if (!claim.claimed) {
               // A refused start writes `isLive` in no direction at all
               // (028ed31's rule, which a fresh audit found this branch had
@@ -393,7 +406,7 @@ export async function POST(
               // sweeps. `endOverlongShows` (src/lib/live.ts) is what cleans
               // up a Space left `isLive=true` with nothing open; this
               // request's job is only to refuse.
-              const usage = await weeklyShowUsage(user.did);
+              const usage = await weeklyShowUsage(space.hostId);
               return jsonError(403, 'weekly_show_limit', weeklyShowLimitMessage(usage), {
                 ok: false,
                 limit: usage.limit,
@@ -404,7 +417,7 @@ export async function POST(
           }
           const fresh = await startShowSession({
             spaceId: space.id,
-            hostDid: user.did,
+            hostDid: space.hostId,
             tags: space.tags,
             // Already claimed by this point: either claimedUpfront, or the
             // claim just above this branch, which returns on failure.
@@ -427,7 +440,8 @@ export async function POST(
       // live" banner: that record sits in the host's own Bluesky repo,
       // visible to anyone who reads their profile, which would defeat the
       // point of restricting who can join.
-      const result = isRestrictedAudience(space.audience)
+      const isRestricted = isRestrictedAudience(space.audience);
+      const result = isRestricted
         ? { ok: true as const }
         : await publishLiveStatus({
             session,
@@ -443,6 +457,15 @@ export async function POST(
         await endShowSession({ spaceId: space.id });
         logger.warn('live.start.atproto_failed', { spaceId: space.id, error: result.error });
         return jsonError(502, 'atproto_failed', 'Failed to publish live status.', { ok: false });
+      }
+
+      // Record who actually published the banner (issue #682): with
+      // co-hosts, the person ending the show later may not be the one who
+      // put it on air, and it is this person's record that `endLiveShow`
+      // must delete. A restricted show never published one, so it stays
+      // null.
+      if (!isRestricted && openSession) {
+        await setSessionLiveStatusDid(openSession.id, user.did);
       }
 
       // Re-check the session is still open before letting the audience hear
@@ -540,17 +563,41 @@ export async function POST(
       // Same backfill for the stage (issue #539): a co-host, invited
       // speaker, or the host themself already in the room from the
       // pre-show hold has the same no-op gap, so their stage time never
-      // reaches hostedSeconds/listener aggregation in endShowSession.
+      // reaches hostedSeconds/listener aggregation in endShowSession. The
+      // role is the co-host-aware predicate (issue #682): the owner and any
+      // accepted co-host on stage are "host", everyone else a speaker.
       const preShowSpeakers = await getRoomSpeakerIdentities(roomName);
       if (preShowSpeakers) {
         await Promise.all(
-          preShowSpeakers.map((identity) =>
+          preShowSpeakers.map(async (identity) =>
             recordJoin({
               spaceId: space.id,
               identity,
-              role: identity === user.did ? 'host' : 'speaker',
+              role: (await isShowHost(space, identity)) ? 'host' : 'speaker',
             })
           )
+        );
+
+        // A co-hosted airing costs each co-host who is actually on stage a
+        // slot from their own weekly allowance (issue #682). Best-effort: a
+        // co-host whose claim fails (out of allowance) still hears the show
+        // but hosts without rights this airing; the show itself airs on the
+        // owner's claim above, so this never blocks the go-live.
+        //
+        // Same idempotent, per-airing claim the join route uses
+        // (claimCoHostWeeklySlot), so a co-host who is also joining/rejoining
+        // is charged at most once for this airing rather than once per path.
+        await Promise.all(
+          preShowSpeakers
+            .filter((identity) => identity !== space.hostId)
+            .map(async (identity) => {
+              if (!(await isAcceptedCoHost(space.id, identity))) return;
+              try {
+                await claimCoHostWeeklySlot(identity, space.id, startedAt);
+              } catch {
+                logger.warn('live.cohost_claim_failed', { spaceId: space.id, identity });
+              }
+            })
         );
       }
 
@@ -669,10 +716,16 @@ export async function POST(
       : undefined;
     // The host's own direct end: the only caller of endLiveShow allowed to
     // back off to a concurrent "start" that reused the session (issue #557
-    // security follow-up; see EndLiveShowOptions in src/lib/live.ts).
-    const { space: updated, atproto } = await endLiveShow(space.id, session, endReason, {
-      hostInitiated: true,
-    });
+    // security follow-up; see EndLiveShowOptions in src/lib/live.ts). The
+    // session is attributed to the owner (host of record) so the duration-cap
+    // event and the status-delete fallback both resolve against the owner's
+    // plan, not whoever happened to press "end" (issue #682).
+    const { space: updated, atproto } = await endLiveShow(
+      space.id,
+      { did: space.hostId, handle: user.handle },
+      endReason,
+      { hostInitiated: true }
+    );
 
     return NextResponse.json(
       {

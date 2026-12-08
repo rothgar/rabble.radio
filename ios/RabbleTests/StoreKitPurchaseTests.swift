@@ -100,7 +100,19 @@ final class StoreKitPurchaseTests: XCTestCase {
 
         XCTAssertEqual(transaction.productID, "radio.rabble.plus.monthly")
         XCTAssertEqual(transaction.appAccountToken, accountToken)
-        XCTAssertFalse(transaction.jwsRepresentation.isEmpty)
+
+        // `buyProduct` hands back an already-unwrapped `Transaction`, which
+        // has no `jwsRepresentation` of its own (only `VerificationResult`
+        // does) -- read it back through `currentEntitlement(for:)`, a local
+        // state lookup rather than a purchase, to keep this test's original
+        // coverage that the transaction StoreKit holds is genuinely signed,
+        // not just a transaction struct this file constructed its own
+        // expectations around.
+        guard let verification = await Transaction.currentEntitlement(for: "radio.rabble.plus.monthly"),
+              case .verified = verification else {
+            return XCTFail("expected a verified current entitlement for radio.rabble.plus.monthly")
+        }
+        XCTAssertFalse(verification.jwsRepresentation.isEmpty)
         await transaction.finish()
     }
 

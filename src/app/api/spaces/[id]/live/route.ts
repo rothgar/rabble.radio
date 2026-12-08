@@ -251,6 +251,11 @@ export async function POST(
       // down, and that has to cost a slot regardless of what this read saw.
       const alreadyOpenHint = await getOpenSession(space.id);
       let claimedUpfront = false;
+      // The id of the owner's ShowAiring row claimed by THIS request, so a
+      // later refusal (e.g. an out-of-allowance co-host) can release it
+      // rather than leaving the owner charged for a show that never aired
+      // (issue #682 audit).
+      let ownerSlotId: string | undefined;
       if (!alreadyOpenHint) {
         // The claim itself (issue #531) is one atomic conditional write,
         // not a count read followed by an insert: concurrent "start"
@@ -267,6 +272,7 @@ export async function POST(
           });
         }
         claimedUpfront = true;
+        ownerSlotId = claim.id;
       }
 
       // The session is attributed to the owner (host of record), not whoever
@@ -341,6 +347,7 @@ export async function POST(
             resetsAt: usage.resetsAt,
           });
         }
+        ownerSlotId = claim.id;
         if (openSession) {
           try {
             await markSessionClaimed(openSession.id);
@@ -377,6 +384,16 @@ export async function POST(
           openSession?.startedAt ?? new Date()
         );
         if (!coHostClaim.charged) {
+          // The co-host is out of allowance, so the show must not air: undo
+          // the owner's slot claim and any session this request opened, so a
+          // refused co-host neither charges the owner nor orphans a session
+          // (issue #682 audit) — mirroring the other refusal branches above.
+          if (created && openSession) {
+            const discarded = await discardShowSession(openSession.id);
+            if (discarded && ownerSlotId) await releaseWeeklyShowSlot(ownerSlotId);
+          } else if (ownerSlotId) {
+            await releaseWeeklyShowSlot(ownerSlotId);
+          }
           const usage = await weeklyShowUsage(user.did);
           return jsonError(403, 'weekly_show_limit', weeklyShowLimitMessage(usage), {
             ok: false,

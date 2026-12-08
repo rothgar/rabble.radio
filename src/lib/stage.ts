@@ -29,7 +29,13 @@ import {
 } from '@/lib/spaces';
 import { recordLeave, recordStageChange } from '@/lib/metrics';
 import { isRestrictedAudience } from '@/lib/audience';
-import { isAcceptedCoHost, listAcceptedCoHosts, mayHostAiring, removeCoHost } from '@/lib/cohosts';
+import {
+  getCoHostRow,
+  isAcceptedCoHost,
+  listAcceptedCoHosts,
+  mayHostAiring,
+  removeCoHost,
+} from '@/lib/cohosts';
 import { pushHostFollowersOnAir } from '@/lib/push';
 import { prisma } from '@/lib/db';
 import { limitsFor, planBadgeFor } from '@/lib/plans';
@@ -852,8 +858,10 @@ export async function blockFromSpace(
   // A co-host may not block another co-host (issue #682 audit): a block
   // written by a co-host would permanently lock the target out (no unblock
   // route exists) while they keep their own host rights, and the design
-  // reserves removing a co-host to the owner.
-  if (input.hostDid !== space.hostId && (await isAcceptedCoHost(space.id, input.targetIdentity))) {
+  // reserves removing a co-host to the owner. This covers any ShowHost row —
+  // an accepted co-host, a pending invitee, or a declined one — so a co-host
+  // cannot lock someone out before (or after) they accept.
+  if (input.hostDid !== space.hostId && (await getCoHostRow(space.id, input.targetIdentity))) {
     throw new StageError('forbidden', 403, 'You cannot block a co-host of this show.');
   }
   await prisma.stageBlock.upsert({

@@ -1690,6 +1690,27 @@ describe('co-host security audit (issue #682 audit)', () => {
       expect(await stage.isBlocked('sp1', 'did:plc:cohost2')).toBe(false);
     });
 
+    it('refuses a co-host blocking a pending (not-yet-accepted) co-host invitee', async () => {
+      const stage = await import('@/lib/stage');
+      fakeDb.reset();
+      await seedCoHost('did:plc:cohost1');
+      // A pending invitee: a ShowHost row that is not yet accepted. The guard
+      // must protect them too, so a co-host cannot lock them out pre-accept.
+      await fakeDb.prisma.showHost.create({
+        data: { spaceId: 'sp1', did: 'did:plc:cohost2', status: 'pending' },
+      });
+
+      await expect(
+        stage.blockFromSpace({
+          spaceId: 'sp1',
+          hostDid: 'did:plc:cohost1',
+          targetIdentity: 'did:plc:cohost2',
+        })
+      ).rejects.toMatchObject({ code: 'forbidden', status: 403 });
+      // The pending invitee must not be left blocked as a side effect.
+      expect(await stage.isBlocked('sp1', 'did:plc:cohost2')).toBe(false);
+    });
+
     it('strips the ShowHost row when the owner blocks an accepted co-host', async () => {
       const stage = await import('@/lib/stage');
       fakeDb.reset();

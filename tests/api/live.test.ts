@@ -38,6 +38,7 @@ vi.mock('@/lib/weekly-show-limit', () => ({
   weeklyShowUsage: mockWeeklyShowUsage,
   claimWeeklyShowSlot: mockClaimWeeklyShowSlot,
   claimCoHostWeeklySlot: mockClaimCoHostWeeklySlot,
+  releaseWeeklyShowSlot: mockReleaseWeeklyShowSlot,
   releaseCoHostWeeklySlot: mockReleaseCoHostWeeklySlot,
   weeklyShowLimitMessage: (usage: { limit: number | null; resetsAt: string | null }) =>
     `You've aired ${usage.limit} shows this week, the most your plan allows.`,
@@ -73,6 +74,7 @@ const {
   mockGetRoomSpeakerIdentities,
   mockClaimCoHostWeeklySlot,
   mockReleaseCoHostWeeklySlot,
+  mockReleaseWeeklyShowSlot,
   mockMuteParticipant,
   mockMayHostAiring,
   mockIsShowHost,
@@ -97,13 +99,14 @@ const {
   mockGetOpenSession: vi.fn(),
   mockGetLiveSession: vi.fn(),
   mockGetSpaceById: vi.fn(),
-  mockDiscardShowSession: vi.fn(async () => undefined),
+  mockDiscardShowSession: vi.fn(async (): Promise<boolean | undefined> => undefined),
   mockWeeklyShowUsage: vi.fn(),
   mockClaimWeeklyShowSlot: vi.fn(),
   mockGetRoomListenerIdentities: vi.fn(async () => [] as string[]),
   mockGetRoomSpeakerIdentities: vi.fn(async () => [] as string[]),
   mockClaimCoHostWeeklySlot: vi.fn(async (_did: string) => ({ charged: true, overLimit: false })),
   mockReleaseCoHostWeeklySlot: vi.fn(async () => undefined),
+  mockReleaseWeeklyShowSlot: vi.fn(async () => undefined),
   mockMuteParticipant: vi.fn(async () => true),
   // Default: only the owner may host. Co-host tests override per-test.
   mockMayHostAiring: vi.fn(async (_space: { hostId: string }, did: string) =>
@@ -230,6 +233,7 @@ beforeEach(() => {
   mockListAcceptedCoHosts.mockResolvedValue([]);
   mockClaimCoHostWeeklySlot.mockResolvedValue({ charged: true, overLimit: false });
   mockReleaseCoHostWeeklySlot.mockResolvedValue(undefined);
+  mockReleaseWeeklyShowSlot.mockResolvedValue(undefined);
   mockMuteParticipant.mockResolvedValue(true);
   // weekly-claim refusal, and the pre-existing atproto-failure refusal)
   // resolves instead of throwing when a test hasn't queued its own
@@ -597,6 +601,53 @@ describe('POST /api/spaces/[id]/live', () => {
     expect(mockPublishLiveStatus).not.toHaveBeenCalled();
     expect(mockClaimCoHostWeeklySlot).toHaveBeenCalled();
     expect(mockReleaseCoHostWeeklySlot).not.toHaveBeenCalled();
+  });
+
+  it('start: a refused co-host releases the owner slot and discards the session it opened (issue #682 audit)', async () => {
+    mockGetCurrentUser.mockResolvedValueOnce({
+      did: 'did:plc:cohost',
+      handle: 'co.bsky.social',
+    });
+    mockResolveSpaceForUser.mockResolvedValueOnce({
+      space: makeSpace({ isLive: false }),
+      isHost: true,
+    });
+    // The co-host is accepted (passes the gate) but is out of allowance.
+    mockMayHostAiring.mockResolvedValueOnce(true);
+    mockClaimCoHostWeeklySlot.mockResolvedValueOnce({ charged: false, overLimit: true });
+    mockWeeklyShowUsage.mockResolvedValueOnce({
+      limit: 3,
+      used: 3,
+      resetsAt: '2026-12-05T00:00:00.000Z',
+    });
+    // The owner's slot was claimed upfront (no open session hint), and this
+    // request opened a fresh session that must be torn down on refusal.
+    (
+      startShowSession as unknown as {
+        mockResolvedValueOnce: (v: unknown) => void;
+      }
+    ).mockResolvedValueOnce({
+      session: { id: 'sess-refused', startedAt: new Date() },
+      created: true,
+    });
+    // The discard succeeds, so the owner's slot is released too.
+    mockDiscardShowSession.mockResolvedValueOnce(true);
+
+    const { POST } = await import('@/app/api/spaces/[id]/live/route');
+    const res = await POST(makeRequest({ action: 'start' }), {
+      params: Promise.resolve({ id: 'sp1' }),
+    });
+    expect(res.status).toBe(403);
+    const body = await res.json();
+    expect(body.ok).toBe(false);
+    expect(body.error).toBe('weekly_show_limit');
+    // The show must not go live.
+    expect(mockSetSpaceLive).not.toHaveBeenCalled();
+    expect(mockPublishLiveStatus).not.toHaveBeenCalled();
+    // The opened session is discarded and the owner's slot released, so a
+    // refused co-host neither orphans a session nor charges the owner.
+    expect(mockDiscardShowSession).toHaveBeenCalledWith('sess-refused');
+    expect(mockReleaseWeeklyShowSlot).toHaveBeenCalledWith('air-1');
   });
 
   it('start: an in-allowance co-host goes live and their slot is claimed (issue #682 audit)', async () => {

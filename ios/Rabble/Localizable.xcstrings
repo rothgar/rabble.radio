@@ -3465,6 +3465,17 @@
           }
         }
       }
+    },
+    "Block %@": {
+      "extractionState": "manual",
+      "localizations": {
+        "ja": {
+          "stringUnit": {
+            "state": "needs_review",
+            "value": "%@をブロック"
+          }
+        }
+      }
     }
   },
   "version": "1.0"

@@ -1075,6 +1075,8 @@ private struct MemberTile: View {
             tile
                 .contentShape(Rectangle())
                 .onTapGesture(perform: onTap)
+                .accessibilityElement(children: .combine)
+                .accessibilityLabel("Block \(member.name)")
                 .accessibilityAddTraits(.isButton)
         } else {
             tile

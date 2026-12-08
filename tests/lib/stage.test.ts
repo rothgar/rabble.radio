@@ -1294,6 +1294,129 @@ describe('muteSpeaker (security audit, issue #485)', () => {
       })
     ).rejects.toMatchObject({ code: 'forbidden', status: 403 });
   });
+
+  // Make the given DIDs read as accepted co-hosts in the fake D1, returning a
+  // restore function so each test leaves the fake as it found it.
+  function mockAcceptedCoHosts(...dids: string[]): () => void {
+    const restore = fakeDb.prisma.showHost.findUnique;
+    (
+      fakeDb.prisma.showHost as {
+        findUnique: (a: { where: { spaceId_did: { did: string } } }) => Promise<{ status: string } | null>;
+      }
+    ).findUnique = async ({ where }) =>
+      dids.includes(where.spaceId_did.did) ? { status: 'accepted' } : null;
+    return () => {
+      fakeDb.prisma.showHost.findUnique = restore;
+    };
+  }
+
+  it('lets the owner mute an accepted co-host in place (issue #682)', async () => {
+    const stage = await import('@/lib/stage');
+    fakeDb.reset();
+    const restore = mockAcceptedCoHosts('did:plc:cohost1');
+    try {
+      const result = await stage.muteSpeaker({
+        spaceId: 'sp1',
+        hostDid: 'did:plc:host123',
+        targetIdentity: 'did:plc:cohost1',
+        muted: true,
+      });
+      expect(result).toEqual({ ok: true, muted: true });
+      expect(mockMuteParticipant).toHaveBeenCalledWith('space-sp1', 'did:plc:cohost1', true);
+    } finally {
+      restore();
+    }
+  });
+
+  it('refuses a co-host muting the owner (issue #682)', async () => {
+    const stage = await import('@/lib/stage');
+    fakeDb.reset();
+    const restore = mockAcceptedCoHosts('did:plc:cohost1');
+    try {
+      await expect(
+        stage.muteSpeaker({
+          spaceId: 'sp1',
+          hostDid: 'did:plc:cohost1',
+          targetIdentity: 'did:plc:host123',
+          muted: true,
+        })
+      ).rejects.toMatchObject({ code: 'not_on_stage', status: 409 });
+      expect(mockMuteParticipant).not.toHaveBeenCalled();
+    } finally {
+      restore();
+    }
+  });
+
+  it('lets a co-host mute another co-host, who can already mute speakers (issue #682)', async () => {
+    const stage = await import('@/lib/stage');
+    fakeDb.reset();
+    const restore = mockAcceptedCoHosts('did:plc:cohost1', 'did:plc:cohost2');
+    try {
+      const result = await stage.muteSpeaker({
+        spaceId: 'sp1',
+        hostDid: 'did:plc:cohost1',
+        targetIdentity: 'did:plc:cohost2',
+        muted: true,
+      });
+      expect(result).toEqual({ ok: true, muted: true });
+      expect(mockMuteParticipant).toHaveBeenCalledWith('space-sp1', 'did:plc:cohost2', true);
+    } finally {
+      restore();
+    }
+  });
+
+  it('revokes a co-host unmute if the co-host is removed before the grant lands (issue #682)', async () => {
+    const stage = await import('@/lib/stage');
+    fakeDb.reset();
+    // Accepted when the gate checks, gone by the time the post-grant re-check
+    // runs (a concurrent removeCoHost landed in between).
+    const realFindUnique = fakeDb.prisma.showHost.findUnique;
+    let checks = 0;
+    (
+      fakeDb.prisma.showHost as {
+        findUnique: (a: { where: { spaceId_did: { did: string } } }) => Promise<{ status: string } | null>;
+      }
+    ).findUnique = async ({ where }) => {
+      if (where.spaceId_did.did !== 'did:plc:cohost1') return null;
+      checks += 1;
+      return checks <= 1 ? { status: 'accepted' } : null;
+    };
+    try {
+      const result = await stage.muteSpeaker({
+        spaceId: 'sp1',
+        hostDid: 'did:plc:host123',
+        targetIdentity: 'did:plc:cohost1',
+        muted: false,
+      });
+      expect(result).toEqual({ ok: true, muted: false });
+      // The unmute grant, then the revoke once the re-check sees the removal.
+      expect(mockMuteParticipant).toHaveBeenNthCalledWith(1, 'space-sp1', 'did:plc:cohost1', false);
+      expect(mockMuteParticipant).toHaveBeenNthCalledWith(2, 'space-sp1', 'did:plc:cohost1', true, false);
+    } finally {
+      fakeDb.prisma.showHost.findUnique = realFindUnique;
+    }
+  });
+
+  it('persists a mute for a co-host who also holds a stage seat (issue #682)', async () => {
+    const stage = await import('@/lib/stage');
+    fakeDb.reset();
+    const restore = mockAcceptedCoHosts('did:plc:cohost1');
+    // A co-host who also holds a stage seat (nothing stops inviting one to the
+    // stage): the mute must persist to the seat, not just the live grant.
+    await seedSpeaker('did:plc:cohost1');
+    try {
+      const result = await stage.muteSpeaker({
+        spaceId: 'sp1',
+        hostDid: 'did:plc:host123',
+        targetIdentity: 'did:plc:cohost1',
+        muted: true,
+      });
+      expect(result).toEqual({ ok: true, muted: true });
+      expect(await stage.isSpeakerMuted('sp1', 'did:plc:cohost1')).toBe(true);
+    } finally {
+      restore();
+    }
+  });
 });
 
 describe('listPendingInvites', () => {

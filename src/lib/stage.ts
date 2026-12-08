@@ -29,7 +29,7 @@ import {
 } from '@/lib/spaces';
 import { recordLeave, recordStageChange } from '@/lib/metrics';
 import { isRestrictedAudience } from '@/lib/audience';
-import { isShowHost } from '@/lib/cohosts';
+import { isAcceptedCoHost, isShowHost } from '@/lib/cohosts';
 import { pushHostFollowersOnAir } from '@/lib/push';
 import { prisma } from '@/lib/db';
 import { limitsFor, planBadgeFor } from '@/lib/plans';
@@ -855,12 +855,18 @@ export interface MuteSpeakerInput {
  * mic toggle goes through this same action). Delegates to the LiveKit
  * RoomServiceClient.updateParticipant permission update, which grants
  * publish rights on an unmute — so both directions are restricted to
- * identities that hold (or, muting, held) them: the host, or a current
- * stage seat (`StageSpeaker`, the same roster the stage cap counts).
- * Without this check a host could grant any listener publish rights
- * through `unmute` with no invite, no accept and no cap, or make a
- * LiveKit call against an identity with no seat to mute in the first
- * place.
+ * identities that hold (or, muting, held) them: the host, a current
+ * stage seat (`StageSpeaker`, the same roster the stage cap counts), or
+ * an accepted co-host (issue #682). Without this check a host could grant
+ * any listener publish rights through `unmute` with no invite, no accept
+ * and no cap, or make a LiveKit call against an identity with no seat to
+ * mute in the first place.
+ *
+ * Co-hosts (issue #682) are a new on-stage participant type: not the
+ * owner and holding no `StageSpeaker` seat. The owner may mute a co-host
+ * in place, and a co-host may mute another co-host (a co-host can already
+ * mute speakers, so this grants nothing new). A co-host may NOT mute the
+ * owner, and the owner's own mic is only ever muted by the owner.
  */
 export async function muteSpeaker(
   input: MuteSpeakerInput
@@ -874,8 +880,28 @@ export async function muteSpeaker(
   }
   const space = await requireHost(input.spaceId, input.hostDid, 'mute speakers');
   const isHost = input.targetIdentity === space.hostId;
+  // A co-host (issue #682) is neither the owner nor a seated speaker, so it
+  // needs its own branch: an accepted co-host may be muted by the owner or
+  // by another co-host (who can already mute speakers), but never by a
+  // co-host muting the owner.
+  const isCoHost =
+    !isHost && (await isAcceptedCoHost(space.id, input.targetIdentity));
+  // A co-host can also hold a stage seat (nothing stops inviting one to the
+  // stage), so the seat check is independent of co-host status: a dual-role
+  // speaker's mute must still persist to their StageSpeaker row, and their
+  // unmute must still clear it.
   const seated = !isHost && (await isSpeaker(space.id, input.targetIdentity));
-  if (!isHost && !seated) {
+  if (isHost) {
+    // Only the owner may mute the owner's own mic; a co-host may not mute
+    // the owner (issue #682).
+    if (input.hostDid !== space.hostId) {
+      throw new StageError(
+        'not_on_stage',
+        409,
+        'Only the host or a current stage speaker can be muted or unmuted.'
+      );
+    }
+  } else if (!seated && !isCoHost) {
     throw new StageError(
       'not_on_stage',
       409,
@@ -926,13 +952,21 @@ export async function muteSpeaker(
   // acceptStageInvite's own re-check, re-read the roster rather than trust
   // the pre-grant read for either the persisted mute or the grant itself —
   // persisting a mute onto a seat that's gone would have nothing to write.
-  if (!input.muted && !isHost) {
-    if (await isSpeaker(space.id, input.targetIdentity)) {
-      await prisma.stageSpeaker.update({
-        where: { spaceId_identity: { spaceId: space.id, identity: input.targetIdentity } },
-        data: { muted: false },
-      });
-    } else {
+  //
+  // A co-host (issue #682) holds no StageSpeaker seat, but can be removed
+  // (removeCoHost) just the same, so re-check their standing too and revoke
+  // the unmute if they're gone by the time the grant lands.
+  if (!input.muted) {
+    if (seated) {
+      if (await isSpeaker(space.id, input.targetIdentity)) {
+        await prisma.stageSpeaker.update({
+          where: { spaceId_identity: { spaceId: space.id, identity: input.targetIdentity } },
+          data: { muted: false },
+        });
+      } else {
+        await muteParticipant(space.roomName, input.targetIdentity, true, space.isLive);
+      }
+    } else if (isCoHost && !(await isAcceptedCoHost(space.id, input.targetIdentity))) {
       await muteParticipant(space.roomName, input.targetIdentity, true, space.isLive);
     }
   }

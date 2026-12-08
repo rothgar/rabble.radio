@@ -100,6 +100,12 @@ gh variable set IOS_TESTFLIGHT --body true
 
 - Migrations run before the new code is deployed, so keep every D1 migration
   additive (new tables and columns; never a drop the old code still reads).
+- A new value format written into a column the previous version still reads
+  (a new enum-like value, a new comma-joined mode) needs that previous
+  version's reader failing closed on a value it doesn't recognise, deployed
+  first: a rollback (below) or a stuck mixed-version rollout then runs the
+  old reader against the new value, and "unrecognised" must mean refused,
+  not admitted (issue #740).
 - The web job is also the repo's CI: a failing typecheck, lint or test stops
   the deploy and the run shows up red on the merge commit. Pull requests do
   not run it; workers verify in their box before opening one.

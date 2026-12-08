@@ -213,11 +213,30 @@ final class ShowModel: ObservableObject {
     }
 
     var isHost: Bool { room.connected?.isHost ?? false }
-    /// Hosting now, or the owner of this show looking at it from outside the room.
     var isHostOfShow: Bool {
-        if isHost { return true }
-        guard let did = show?.host.did, let mine = me?.did else { return false }
-        return did == mine
+        ShowModel.isHostOfShow(
+            hosting: isHost,
+            showHostDid: show?.host.did,
+            myDid: me?.did,
+            coHostDids: show?.coHosts.map { $0.did } ?? []
+        )
+    }
+
+    /// Whether a person hosts this show (issue #754): hosting in the room right
+    /// now, the show's owner, or an accepted co-host. Mirrors the web's
+    /// isShowHost (owner OR an accepted ShowHost row) plus the live-room check.
+    /// Pure, so it is `nonisolated` and can be unit-tested without a room, a
+    /// network, or hopping to the main actor.
+    nonisolated static func isHostOfShow(
+        hosting: Bool,
+        showHostDid: String?,
+        myDid: String?,
+        coHostDids: [String]
+    ) -> Bool {
+        if hosting { return true }
+        guard let myDid else { return false }
+        if let showHostDid, showHostDid == myDid { return true }
+        return coHostDids.contains(myDid)
     }
 
     func load(autoJoin: Bool) async {

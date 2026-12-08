@@ -203,6 +203,8 @@ data class Show(
     val showFollowed: Boolean = false,
     /** Signed-in viewers: people they follow who are in the room right now. */
     val followedInRoom: List<PublicHost> = emptyList(),
+    /** Accepted co-hosts (issue #682/#754); the owner is `host`, not listed here. */
+    val coHosts: List<PublicHost> = emptyList(),
     /** Pre-show music mood id (see Music), null for silence. */
     val musicMood: String? = null,
     /** Host only: whether music sits on stage or has been moved to "Listening" while live. Ignored off air. */
@@ -253,6 +255,9 @@ data class Show(
             isNamedShow = o.optBoolean("isNamedShow", false),
             showFollowed = o.optBoolean("showFollowed", false),
             followedInRoom = o.optJSONArray("followedInRoom")?.let { arr ->
+                (0 until arr.length()).mapNotNull { i -> arr.optJSONObject(i)?.let { PublicHost.fromJson(it) } }
+            } ?: emptyList(),
+            coHosts = o.optJSONArray("coHosts")?.let { arr ->
                 (0 until arr.length()).mapNotNull { i -> arr.optJSONObject(i)?.let { PublicHost.fromJson(it) } }
             } ?: emptyList(),
             musicMood = o.optNullableString("musicMood"),

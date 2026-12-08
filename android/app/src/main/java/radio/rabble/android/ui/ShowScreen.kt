@@ -623,8 +623,15 @@ fun ShowScreen(app: RabbleApp, showId: String, sessionVersion: Int, onLogin: () 
         }
     }
 
+    // "Is this my show?" mirrors the web's isShowHost predicate (issue #754):
+    // the owner, an accepted co-host, or a connection already holding the host
+    // role. The co-host branch is what lets an accepted co-host see the off-air
+    // host controls, not just a listener's view.
+    val currentShow = (state as? ShowState.Ready)?.show
+    val selfDid = me?.did
     val isHostOfShow = (room as? RoomState.Connected)?.join?.role == "host" ||
-        ((state as? ShowState.Ready)?.show?.host?.did != null && me?.did == (state as? ShowState.Ready)?.show?.host?.did)
+        (selfDid != null && currentShow != null &&
+            (selfDid == currentShow.host.did || currentShow.coHosts.any { it.did == selfDid }))
     // Audience leaves quietly; the stage is warned when they are the last one and leaving ends the show.
     val connectedRoom = room as? RoomState.Connected
     val selfOnStage = connectedRoom != null && connectedRoom.join.role != "audience"

@@ -1,5 +1,6 @@
 package radio.rabble.android.data
 
+import org.json.JSONArray
 import org.json.JSONObject
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -397,6 +398,27 @@ class ModelsTest {
     @Test
     fun `Show defaults a missing musicOnStage to true`() {
         assertTrue(Show.fromJson(showJsonWithout("musicOnStage")).musicOnStage)
+    }
+
+    @Test
+    fun `Show parses coHosts so a co-host is recognised off air (issue #754)`() {
+        val o = JSONObject(fullShowJson).put(
+            "coHosts",
+            JSONArray(
+                """[{"did":"did:plc:cohost","handle":"cohost.bsky.social"},
+                    {"did":"did:plc:second","handle":"second.bsky.social"}]"""
+            )
+        )
+        val show = Show.fromJson(o)
+        assertEquals(2, show.coHosts.size)
+        assertEquals("did:plc:cohost", show.coHosts[0].did)
+        assertEquals("cohost.bsky.social", show.coHosts[0].handle)
+        assertEquals("did:plc:second", show.coHosts[1].did)
+    }
+
+    @Test
+    fun `Show defaults a missing coHosts to an empty list`() {
+        assertEquals(emptyList<PublicHost>(), Show.fromJson(showJsonWithout("coHosts")).coHosts)
     }
 
     // JoinedShow

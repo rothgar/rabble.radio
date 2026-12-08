@@ -1691,6 +1691,33 @@ to edge.
   every place a feed or recording URL is handed out, not just the feed
   queries and the host-facing card.
 
+## src/app/api/spaces/[id]/cohosts/route.ts (audience/block gate on the co-host roster)
+
+- When you add the audience/block gate to a route's `GET`, check its `POST`
+  verbs too, not just the verb the issue named (issue #761's review, finding
+  `t1`). The GET was gated but the POST still resolved the space and
+  dispatched ungated, so a signed-in viewer posting `{action:'invite'}` to a
+  restricted show got `403 forbidden` (show exists) where a nonexistent id
+  gives `404 not_found` — the same existence oracle #761 closed on the GET.
+  The fix gates only the owner-only actions (`invite`, `remove`) with
+  `canAccessSpace`; the self-service actions (`accept`/`decline`/`leave`) must
+  stay ungated because the invitee of a restricted show may not clear the
+  audience gate. Any future route that gains an audience/block gate on its
+  read path needs the same sweep of its write verbs.
+- The GET's gate must let a *show host* through, not just the owner: an
+  accepted co-host of a restricted show who does not clear the audience gate
+  must still see the roster this route exists for (issue #761's review,
+  finding `t2`). The gate is therefore `canAccessSpace(space, viewer) OR
+  (not blocked AND isShowHost(space, viewer))`, where `isShowHost` (owner OR
+  accepted co-host) mirrors the join route (`src/app/api/spaces/[id]/join/
+  route.ts`). Do not "simplify" this back to a bare `canAccessSpace`: that
+  would 404 an accepted co-host who is not on the audience list, locking the
+  co-host out of the very roster the route serves, while the join route still
+  lets them in — an asymmetry the join route's own `isShowHost` exemption
+  exists to avoid. A blocked co-host is still refused (the `isBlocked` check
+  runs before the `isShowHost` exemption), matching the join route's
+  block-first ordering.
+
 ## src/components/SiteHeaderServer.tsx (importing a dynamic-API component silently converts a static page)
 
 - `cookies()` (and anything that transitively calls it, like

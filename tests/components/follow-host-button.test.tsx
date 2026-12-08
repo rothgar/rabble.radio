@@ -81,4 +81,11 @@ describe('FollowHostButton', () => {
     expect(screen.getByTestId('follow-host-button').className).toContain('rounded-full');
     expect(screen.queryByTestId('follow-host-avatar')).toBeNull();
   });
+
+  it('sizes the button to its content instead of stretching to the hint width (issue #701)', () => {
+    render(<FollowHostButton hostDid="did:h" hostName="@host" isAuthenticated following />);
+    // The button's flex-col wrapper must align items to the start so the
+    // button keeps its content width instead of stretching to the hint line.
+    expect(screen.getByTestId('follow-host-button').parentElement?.className).toContain('items-start');
+  });
 });

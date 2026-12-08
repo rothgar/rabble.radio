@@ -185,6 +185,7 @@ model Space {
   reminders  ShowReminder[]
   followers  ShowFollow[]
   showInvites ShowInvite[]
+  coHosts    ShowHost[]
 
   @@index([hostId])
   @@index([isLive])
@@ -316,6 +317,13 @@ model ShowSession {
   /// issue #555). A session a refused claim's rollback failed to delete
   /// stays `false` forever, so a later start never reuses it for free.
   claimed         Boolean   @default(false)
+  /// Who published this session's Bluesky live status (issue #682): the DID
+  /// that pressed On air, which with co-hosts may differ from the person
+  /// who ends the show. `endLiveShow` deletes that person's
+  /// app.bsky.actor.status/self record, not the ending caller's. Null when
+  /// the live status was never published (a restricted show) or the write
+  /// has not happened yet.
+  liveStatusDid   String?
   createdAt       DateTime  @default(now())
   updatedAt       DateTime  @updatedAt
 
@@ -637,6 +645,35 @@ model ShowInvite {
 
   @@id([spaceId, did])
   @@index([did])
+}
+
+/// A co-host of record on a show (issue #682), from invite through accept.
+/// The owner is Space.hostId and never has a row here: one copy of
+/// ownership, so nothing can drift, and existing shows need no backfill.
+/// `status` is "pending" (invited, not yet answered), "accepted" (a full
+/// co-host of record) or "declined" (kept so the owner can see the decline
+/// and re-invite, which flips it back to "pending"). A pending invite older
+/// than 14 days is treated as expired wherever it is read (no cron: the
+/// check is on the read path, and expired rows are tidied opportunistically
+/// when the show's co-host list is next written).
+model ShowHost {
+  spaceId     String
+  did         String
+  /// Display-label snapshot only, like ShowInvite.handle: admission and
+  /// rights key off `did`, never the handle.
+  handle      String?
+  /// "pending", "accepted" or "declined".
+  status      String    @default("pending")
+  /// DID of the owner who invited (only the owner may invite).
+  invitedBy   String
+  createdAt   DateTime  @default(now())
+  /// When the invitee accepted or declined; null while pending.
+  respondedAt DateTime?
+
+  space Space @relation(fields: [spaceId], references: [id], onDelete: Cascade)
+
+  @@id([spaceId, did])
+  @@index([did, status])
 }
 
 /// A listener following a host, notified whenever any of the host's shows

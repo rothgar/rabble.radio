@@ -15,6 +15,7 @@ export const PAID_FEATURE_MESSAGES = {
   schedule: 'Scheduling a show is part of a paid plan.',
   audience: 'Choosing who can join is part of a paid plan.',
   podcastPublish: `Publishing episodes to your podcast feed is part of the ${PLAN_DISPLAY_NAMES.pro} plan.`,
+  cohost: 'Inviting co-hosts is part of a paid plan.',
 } as const;
 
 /** The error code the create and edit routes return for a locked feature. */

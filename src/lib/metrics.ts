@@ -173,32 +173,86 @@ export interface StartShowSessionResult {
  * Tying the claim to this function's own outcome instead closes that window
  * — whatever `created` is, it reflects the write that actually happened.
  *
- * An existing open session is only reused when it's `claimed`
- * (`markSessionClaimed` ran for it, or it was created with `claimed: true`):
- * one that isn't is an orphan a refused claim's rollback failed to delete
- * (issue #555), and reusing it would let the next start go on air without
- * ever being charged for it. A fresh session is created instead, behind its
- * own claim — the orphan is left exactly as it was, for whatever cleanup
- * reads `endedAt: null` rows later.
+ * An existing open session is always converged on, whether it's claimed or an
+ * unclaimed orphan a failed claim rollback left behind (issue #555): the
+ * conditional insert above blocks on ANY open row, so a racing "start" can
+ * never open a second session alongside it. Converging on an unclaimed orphan
+ * is not a free show — the caller must claim a weekly slot and mark the
+ * session claimed before the show airs (route.ts does both), so the orphan is
+ * charged for exactly like a freshly opened session.
  */
 export async function startShowSession(
   input: StartShowSessionInput
 ): Promise<StartShowSessionResult> {
   const now = input.now ?? new Date();
   return (async (): Promise<StartShowSessionResult> => {
+    // Fast path: an already-open, claimed session is reused untouched, so a
+    // double "start" never splits one show in two.
     const existing = await getOpenSession(input.spaceId);
     if (existing?.claimed) return { session: existing, created: false };
-    const created = await prisma.showSession.create({
-      data: {
-        spaceId: input.spaceId,
-        hostDid: input.hostDid,
-        tags: { create: input.tags.filter((t) => t.length > 0).map((tag) => ({ tag })) },
-        startedAt: now,
-        claimed: input.claimed ?? false,
-      },
-      include: sessionInclude,
-    });
-    return { session: flattenSession(created), created: true };
+
+    // No open claimed session (or only an unclaimed orphan). Open a new one as
+    // ONE atomic conditional insert (issue #682 re-audit): the row is written
+    // only if NO open session exists *at insert time*. D1 has no multi-statement
+    // transactions, so the check and the insert must be one statement (the same
+    // shape as claimCoHostWeeklySlot's count check) — a read-then-create would
+    // let two racing "start"s each open a session and each keep a weekly slot.
+    // The guard blocks on ANY open session, not just claimed ones: two starts
+    // that both pass `claimed: false` (e.g. both saw the same unclaimed orphan)
+    // would otherwise each open a session, since neither's row is `claimed = 1`.
+    const id = globalThis.crypto?.randomUUID?.() ?? Math.random().toString(36).slice(2);
+    const inserted = await prisma.$executeRaw`
+      INSERT INTO "ShowSession"
+        ("id", "spaceId", "hostDid", "startedAt", "claimed", "updatedAt")
+      SELECT ${id}, ${input.spaceId}, ${input.hostDid}, ${toSqliteIso(now)}, ${input.claimed ? 1 : 0}, ${toSqliteIso(now)}
+      WHERE NOT EXISTS (
+        SELECT 1 FROM "ShowSession"
+        WHERE "spaceId" = ${input.spaceId} AND "endedAt" IS NULL
+      )
+    `;
+    if (inserted === 0) {
+      // An open session already exists: either a racing "start" won the race and
+      // opened a claimed one, or an unclaimed orphan is open. Converge on it
+      // instead of opening a second one — hand the winner's session back so the
+      // caller can release any redundant upfront claim and key the co-host
+      // charge off the real startedAt (issue #682 re-audit).
+      const winner = await getOpenSession(input.spaceId);
+      return { session: winner ?? undefined, created: false };
+    }
+
+    // We created it. Snapshot the tags (best-effort: a tag failure must not
+    // lose the session itself).
+    const tags = input.tags.filter((t) => t.length > 0);
+    if (tags.length > 0) {
+      await prisma.showSessionTag
+        .createMany({ data: tags.map((tag) => ({ sessionId: id, tag })) })
+        .catch((err: unknown) =>
+          logger.warn('metrics.session.tags_failed', { sessionId: id, err })
+        );
+    }
+    // Rebuild the row from the values we just inserted rather than reading it
+    // back: the caller only needs the id and start time (both known here), and
+    // skipping the read-back keeps this start's query count in step with the
+    // prior read-then-create path (the race tests pin that interleaving).
+    const session: OpenSession = {
+      id,
+      spaceId: input.spaceId,
+      hostDid: input.hostDid,
+      startedAt: now,
+      endedAt: null,
+      durationSeconds: 0,
+      peakListeners: 0,
+      uniqueListeners: 0,
+      guestCount: 0,
+      reactionCount: 0,
+      likeCount: 0,
+      claimed: input.claimed ?? false,
+      liveStatusDid: null,
+      createdAt: now,
+      updatedAt: now,
+      tags,
+    };
+    return { session, created: true };
   })().catch((err: unknown) => {
     swallow('metrics.session.start_failed', { spaceId: input.spaceId })(err);
     return { session: undefined, created: false };
@@ -248,6 +302,22 @@ export async function discardShowSession(sessionId: string): Promise<boolean> {
  */
 export async function markSessionClaimed(sessionId: string): Promise<void> {
   await prisma.showSession.update({ where: { id: sessionId }, data: { claimed: true } });
+}
+
+/**
+ * Record who published this session's Bluesky live status (issue #682): the
+ * DID that pressed "go live", which with co-hosts may differ from the one who
+ * later ends the show. `endLiveShow` (src/lib/live.ts) deletes THAT person's
+ * `app.bsky.actor.status/self` record, not the ending caller's. Best-effort,
+ * like the rest of this file: a failure here just means the ender's own DID
+ * is used as the fallback when the show is torn down.
+ */
+export async function setSessionLiveStatusDid(sessionId: string, did: string): Promise<void> {
+  try {
+    await prisma.showSession.update({ where: { id: sessionId }, data: { liveStatusDid: did } });
+  } catch (err) {
+    swallow('metrics.session.live_status_did_failed', { sessionId })(err);
+  }
 }
 
 export interface EndShowSessionInput {

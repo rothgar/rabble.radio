@@ -29,6 +29,13 @@ import {
 } from '@/lib/spaces';
 import { recordLeave, recordStageChange } from '@/lib/metrics';
 import { isRestrictedAudience } from '@/lib/audience';
+import {
+  getCoHostRow,
+  isAcceptedCoHost,
+  listAcceptedCoHosts,
+  mayHostAiring,
+  removeCoHost,
+} from '@/lib/cohosts';
 import { pushHostFollowersOnAir } from '@/lib/push';
 import { prisma } from '@/lib/db';
 import { limitsFor, planBadgeFor } from '@/lib/plans';
@@ -133,17 +140,24 @@ export class StageError extends Error {
 
 /**
  * How many stage slots a show's plan cap already holds: the host (always
- * on stage, never in StageSpeaker), every active speaker, and — for the
- * invite-time check — every pending invite, since each one can still be
- * accepted. `acceptStageInvite`'s own re-check omits pending invites: by
- * then the only thing that matters is who is actually on stage.
+ * on stage, never in StageSpeaker), every active speaker, the accepted
+ * co-hosts (issue #682 — they hold no StageSpeaker row, so without this
+ * they sat outside the cap entirely), and — for the invite-time check —
+ * every pending invite, since each one can still be accepted.
+ *
+ * The counts are summed (not unioned) to stay consistent with the atomic
+ * inserts below, which count rows the same way; a co-host who also holds a
+ * stage seat is therefore counted twice, which only ever makes the cap
+ * stricter, never looser. `acceptStageInvite`'s own re-check omits pending
+ * invites: by then the only thing that matters is who is actually on stage.
  */
 async function stageOccupancy(spaceId: string, countPendingInvites: boolean): Promise<number> {
-  const [speakers, invites] = await Promise.all([
+  const [speakers, invites, coHosts] = await Promise.all([
     listActiveSpeakers(spaceId),
     countPendingInvites ? listPendingInvites(spaceId) : Promise.resolve([]),
+    listAcceptedCoHosts(spaceId),
   ]);
-  return 1 + speakers.length + invites.length;
+  return 1 + speakers.length + invites.length + coHosts.length;
 }
 
 function stageFullError(limit: number): StageError {
@@ -235,9 +249,13 @@ async function resolveSpace(spaceId: string): Promise<{
 }
 
 /**
- * Resolve a space and require that `hostDid` owns it, throwing
- * StageError('forbidden', 403, …) with `verb` worked into the message
- * (e.g. "invite speakers") if not. Used by every host-only action below.
+ * Resolve a space and require that `hostDid` may host THIS airing of it,
+ * throwing StageError('forbidden', 403, …) with `verb` worked into the
+ * message (e.g. "invite speakers") if not. "May host" is the co-host-aware
+ * predicate (issue #682): the owner always may; an accepted co-host may
+ * only while they hold a valid charge for this airing, so a co-host who is
+ * out of their weekly allowance can no longer run the stage (invite,
+ * remove, kick, block, mute) the way the pre-audit code let them.
  */
 async function requireHost(
   spaceId: string,
@@ -245,7 +263,7 @@ async function requireHost(
   verb: string
 ): Promise<Awaited<ReturnType<typeof resolveSpace>>> {
   const space = await resolveSpace(spaceId);
-  if (space.hostId !== hostDid) {
+  if (!(await mayHostAiring(space, hostDid))) {
     throw new StageError('forbidden', 403, `Only the show host can ${verb}.`);
   }
   return space;
@@ -410,13 +428,19 @@ export async function inviteToStage(
       // lost) or OR IGNORE skipped a row that already exists — a second,
       // concurrent invite to this same target got there first, which is
       // the no-op this invite wanted anyway, so only the former is refused.
+      //
+      // Accepted co-hosts hold no StageSpeaker/StageInvite row but still
+      // occupy a stage slot (issue #682), so they are reserved out of the
+      // cap here too — otherwise a capped show could seat more people than
+      // its plan allows once co-hosts are on stage.
+      const coHostCount = (await listAcceptedCoHosts(space.id)).length;
       const inserted = await prisma.$executeRaw`
         INSERT OR IGNORE INTO "StageInvite" ("spaceId", "targetIdentity", "hostDid", "roomName")
         SELECT ${space.id}, ${input.targetIdentity}, ${input.hostDid}, ${space.roomName}
         WHERE (
           (SELECT COUNT(*) FROM "StageSpeaker" WHERE "spaceId" = ${space.id}) +
           (SELECT COUNT(*) FROM "StageInvite" WHERE "spaceId" = ${space.id})
-        ) < ${limits.maxStageSize - 1}
+        ) < ${limits.maxStageSize - 1 - coHostCount}
       `;
       if (inserted === 0 && !(await getPendingInvite(space.id, input.targetIdentity))) {
         await recordPlanLimitEvent({
@@ -492,10 +516,16 @@ export async function acceptStageInvite(
     // IGNORE skipped a row that already exists — a concurrent accept of
     // this same invite seated them first, which is the no-op this accept
     // wanted anyway, so only the former is refused.
+    //
+    // Accepted co-hosts hold no StageSpeaker row but still occupy a stage
+    // slot (issue #682), so reserve their seats out of the cap here too,
+    // or a capped show could seat more people than its plan allows once
+    // co-hosts are on stage.
+    const coHostCount = (await listAcceptedCoHosts(space.id)).length;
     const inserted = await prisma.$executeRaw`
       INSERT OR IGNORE INTO "StageSpeaker" ("spaceId", "identity")
       SELECT ${space.id}, ${input.userDid}
-      WHERE (SELECT COUNT(*) FROM "StageSpeaker" WHERE "spaceId" = ${space.id}) < ${limits.maxStageSize - 1}
+      WHERE (SELECT COUNT(*) FROM "StageSpeaker" WHERE "spaceId" = ${space.id}) < ${limits.maxStageSize - 1 - coHostCount}
     `;
     if (inserted === 0 && !(await isSpeaker(space.id, input.userDid))) {
       await deleteInvite(space.id, input.userDid);
@@ -683,6 +713,11 @@ export async function removeFromStage(
   }
 
   const space = await requireHost(input.spaceId, input.hostDid, 'remove speakers');
+  // A co-host may not remove the owner from the stage (issue #682 audit):
+  // only the owner may target the owner.
+  if (input.targetIdentity === space.hostId && input.hostDid !== space.hostId) {
+    throw new StageError('forbidden', 403, 'You cannot remove the show host.');
+  }
 
   await unmarkSpeaker(space.id, input.targetIdentity);
   // Clear any pending invite just in case.
@@ -757,6 +792,11 @@ export async function kickFromSpace(
     );
   }
   const space = await requireHost(input.spaceId, input.hostDid, 'kick participants');
+  // A co-host may not kick the owner (issue #682 audit): only the owner may
+  // target the owner.
+  if (input.targetIdentity === space.hostId && input.hostDid !== space.hostId) {
+    throw new StageError('forbidden', 403, 'You cannot kick the show host.');
+  }
   await unmarkSpeaker(space.id, input.targetIdentity);
   await deleteInvite(space.id, input.targetIdentity);
   await removeParticipant(space.roomName, input.targetIdentity);
@@ -809,11 +849,36 @@ export async function blockFromSpace(
     );
   }
   const space = await requireHost(input.spaceId, input.hostDid, 'block participants');
+  // A co-host may not block the owner (issue #682 audit): a block written
+  // through the owner's session would also lock the owner out of their own
+  // show (the join route checks the block before the host check).
+  if (input.targetIdentity === space.hostId && input.hostDid !== space.hostId) {
+    throw new StageError('forbidden', 403, 'You cannot block the show host.');
+  }
+  // A co-host may not block another co-host (issue #682 audit): a block
+  // written by a co-host would permanently lock the target out (no unblock
+  // route exists) while they keep their own host rights, and the design
+  // reserves removing a co-host to the owner. This covers any ShowHost row —
+  // an accepted co-host, a pending invitee, or a declined one — so a co-host
+  // cannot lock someone out before (or after) they accept.
+  if (input.hostDid !== space.hostId && (await getCoHostRow(space.id, input.targetIdentity))) {
+    throw new StageError('forbidden', 403, 'You cannot block a co-host of this show.');
+  }
   await prisma.stageBlock.upsert({
     where: { spaceId_identity: { spaceId: space.id, identity: input.targetIdentity } },
     create: { spaceId: space.id, identity: input.targetIdentity },
     update: {},
   });
+  // When the owner blocks a co-host, strip their co-host status (issue #682
+  // audit): a blocked co-host must not keep host rights, and the design
+  // reserves removing a host to the owner. This covers any ShowHost row —
+  // an accepted co-host, a pending invitee, or a declined one — so blocking a
+  // pending invitee also strips the row and they can no longer accept their
+  // way back to host rights. (A co-host caller could not have reached this
+  // point for a co-host target — that is refused above.)
+  if (input.hostDid === space.hostId && (await getCoHostRow(space.id, input.targetIdentity))) {
+    await removeCoHost(space.id, input.targetIdentity);
+  }
   await unmarkSpeaker(space.id, input.targetIdentity);
   await deleteInvite(space.id, input.targetIdentity);
   await removeParticipant(space.roomName, input.targetIdentity);
@@ -823,8 +888,12 @@ export async function blockFromSpace(
     // Imported lazily so the (heavy) @atproto/api dependency only loads
     // when a host actually asks for a network-wide block.
     const { publishBlockRecord } = await import('@/lib/atproto');
+    // The network block is written to the *caller's* own repo, not the
+    // owner's (issue #682 audit): a co-host must not be able to make the
+    // owner's account block someone through this route. The in-show block
+    // above is what applies to the show itself.
     const result = await publishBlockRecord({
-      did: space.hostId,
+      did: input.hostDid,
       targetDid: input.targetIdentity,
     });
     if (!result.ok) {
@@ -852,12 +921,18 @@ export interface MuteSpeakerInput {
  * mic toggle goes through this same action). Delegates to the LiveKit
  * RoomServiceClient.updateParticipant permission update, which grants
  * publish rights on an unmute — so both directions are restricted to
- * identities that hold (or, muting, held) them: the host, or a current
- * stage seat (`StageSpeaker`, the same roster the stage cap counts).
- * Without this check a host could grant any listener publish rights
- * through `unmute` with no invite, no accept and no cap, or make a
- * LiveKit call against an identity with no seat to mute in the first
- * place.
+ * identities that hold (or, muting, held) them: the host, a current
+ * stage seat (`StageSpeaker`, the same roster the stage cap counts), or
+ * an accepted co-host (issue #682). Without this check a host could grant
+ * any listener publish rights through `unmute` with no invite, no accept
+ * and no cap, or make a LiveKit call against an identity with no seat to
+ * mute in the first place.
+ *
+ * Co-hosts (issue #682) are a new on-stage participant type: not the
+ * owner and holding no `StageSpeaker` seat. The owner may mute a co-host
+ * in place, and a co-host may mute another co-host (a co-host can already
+ * mute speakers, so this grants nothing new). A co-host may NOT mute the
+ * owner, and the owner's own mic is only ever muted by the owner.
  */
 export async function muteSpeaker(
   input: MuteSpeakerInput
@@ -871,14 +946,49 @@ export async function muteSpeaker(
   }
   const space = await requireHost(input.spaceId, input.hostDid, 'mute speakers');
   const isHost = input.targetIdentity === space.hostId;
+  // A co-host (issue #682) is neither the owner nor a seated speaker, so it
+  // needs its own branch: an accepted co-host may be muted by the owner or
+  // by another co-host (who can already mute speakers), but never by a
+  // co-host muting the owner.
+  const isCoHost =
+    !isHost && (await isAcceptedCoHost(space.id, input.targetIdentity));
+  // A co-host can also hold a stage seat (nothing stops inviting one to the
+  // stage), so the seat check is independent of co-host status: a dual-role
+  // speaker's mute must still persist to their StageSpeaker row, and their
+  // unmute must still clear it.
   const seated = !isHost && (await isSpeaker(space.id, input.targetIdentity));
-  if (!isHost && !seated) {
+  if (isHost) {
+    // Only the owner may mute the owner's own mic; a co-host may not mute
+    // the owner (issue #682).
+    if (input.hostDid !== space.hostId) {
+      throw new StageError(
+        'not_on_stage',
+        409,
+        'Only the host or a current stage speaker can be muted or unmuted.'
+      );
+    }
+  } else if (!seated && !isCoHost) {
     throw new StageError(
       'not_on_stage',
       409,
       'Only the host or a current stage speaker can be muted or unmuted.'
     );
   }
+
+  // Unmuting a co-host brings them onto the stage (issue #682). Refuse it if
+  // the stage is already over its plan cap — a defence-in-depth backstop on
+  // top of the invite/accept cap checks, which is where the cap is normally
+  // enforced.
+  if (!input.muted && isCoHost && !seated) {
+    const limits = await limitsFor(space.hostId);
+    if (limits.maxStageSize !== null) {
+      const occupancy = await stageOccupancy(space.id, false);
+      if (occupancy > limits.maxStageSize) {
+        throw stageFullError(limits.maxStageSize);
+      }
+    }
+  }
+
   // Persist a seated speaker's mute (issue #554): only a seat has a
   // StageSpeaker row for the webhook's reconnect restore to read, so the
   // host's own mic and a muted-but-never-seated listener have nothing to
@@ -923,13 +1033,21 @@ export async function muteSpeaker(
   // acceptStageInvite's own re-check, re-read the roster rather than trust
   // the pre-grant read for either the persisted mute or the grant itself —
   // persisting a mute onto a seat that's gone would have nothing to write.
-  if (!input.muted && !isHost) {
-    if (await isSpeaker(space.id, input.targetIdentity)) {
-      await prisma.stageSpeaker.update({
-        where: { spaceId_identity: { spaceId: space.id, identity: input.targetIdentity } },
-        data: { muted: false },
-      });
-    } else {
+  //
+  // A co-host (issue #682) holds no StageSpeaker seat, but can be removed
+  // (removeCoHost) just the same, so re-check their standing too and revoke
+  // the unmute if they're gone by the time the grant lands.
+  if (!input.muted) {
+    if (seated) {
+      if (await isSpeaker(space.id, input.targetIdentity)) {
+        await prisma.stageSpeaker.update({
+          where: { spaceId_identity: { spaceId: space.id, identity: input.targetIdentity } },
+          data: { muted: false },
+        });
+      } else {
+        await muteParticipant(space.roomName, input.targetIdentity, true, space.isLive);
+      }
+    } else if (isCoHost && !(await isAcceptedCoHost(space.id, input.targetIdentity))) {
       await muteParticipant(space.roomName, input.targetIdentity, true, space.isLive);
     }
   }

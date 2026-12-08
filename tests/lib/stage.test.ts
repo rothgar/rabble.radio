@@ -19,6 +19,8 @@ const {
   mockListenLimitStatusFor,
   mockPlanBadgeFor,
   mockRecordPlanLimitEvent,
+  mockGetOpenSession,
+  mockClaimCoHostWeeklySlot,
 } = vi.hoisted(() => ({
   mockGetLiveKitClient: vi.fn(),
   mockGenerateToken: vi.fn(),
@@ -30,6 +32,10 @@ const {
   mockClaimHostSpace: vi.fn(),
   mockPushHostFollowersOnAir: vi.fn(async () => ({ users: 0, delivered: 0 })),
   mockLimitsFor: vi.fn(async () => ({ maxStageSize: null as number | null, plan: 'free' as string })),
+  // No open airing by default: mayHostAiring then treats an accepted
+  // co-host as able to host without taking a (chargeable) claim.
+  mockGetOpenSession: vi.fn(async () => null as { startedAt: Date } | null),
+  mockClaimCoHostWeeklySlot: vi.fn(async () => ({ charged: true, overLimit: false })),
   mockListenLimitStatusFor: vi.fn(async () => ({
     limitSeconds: null as number | null,
     secondsUsed: 0,
@@ -48,6 +54,11 @@ vi.mock('@/lib/metrics', () => ({
   recordJoin: vi.fn(async () => undefined),
   recordLeave: vi.fn(async () => undefined),
   recordStageChange: vi.fn(async () => undefined),
+  getOpenSession: mockGetOpenSession,
+}));
+
+vi.mock('@/lib/weekly-show-limit', () => ({
+  claimCoHostWeeklySlot: mockClaimCoHostWeeklySlot,
 }));
 
 vi.mock('@/lib/push', () => ({
@@ -84,11 +95,17 @@ vi.mock('@/lib/atproto', () => ({
 // In-memory stand-in for the D1 tables that hold stage state.
 const fakeDb = vi.hoisted(() => {
   type Row = Record<string, unknown>;
-  const tables: Record<string, Row[]> = { stageInvite: [], stageSpeaker: [], stageBlock: [] };
+  const tables: Record<string, Row[]> = {
+    stageInvite: [],
+    stageSpeaker: [],
+    stageBlock: [],
+    showHost: [],
+  };
   const keyFields: Record<string, [string, string]> = {
     stageInvite: ['spaceId', 'targetIdentity'],
     stageSpeaker: ['spaceId', 'identity'],
     stageBlock: ['spaceId', 'identity'],
+    showHost: ['spaceId', 'did'],
   };
   const matches = (row: Row, where: Row) =>
     Object.entries(where).every(([k, v]) => row[k] === v);
@@ -177,6 +194,10 @@ const fakeDb = vi.hoisted(() => {
       stageInvite: model('stageInvite'),
       stageSpeaker: model('stageSpeaker'),
       stageBlock: model('stageBlock'),
+      // Co-host rows (issue #682). Tests seed accepted co-hosts here to
+      // exercise the co-host branches of requireHost / stageOccupancy; with
+      // no rows seeded only the owner passes requireHost, as before.
+      showHost: model('showHost'),
       $executeRaw: executeRaw,
       $queryRaw: queryRaw,
     },
@@ -282,6 +303,10 @@ beforeEach(() => {
     overBySeconds: 0,
     resetsAt: null,
   });
+  // No airing is open and a co-host's weekly claim succeeds unless a test
+  // says otherwise (issue #682 audit: mayHostAiring).
+  mockGetOpenSession.mockResolvedValue(null);
+  mockClaimCoHostWeeklySlot.mockResolvedValue({ charged: true, overLimit: false });
 });
 
 /** Seeds an active speaker straight into the fake D1 table, for stage-cap tests. */
@@ -1290,6 +1315,129 @@ describe('muteSpeaker (security audit, issue #485)', () => {
       })
     ).rejects.toMatchObject({ code: 'forbidden', status: 403 });
   });
+
+  // Make the given DIDs read as accepted co-hosts in the fake D1, returning a
+  // restore function so each test leaves the fake as it found it.
+  function mockAcceptedCoHosts(...dids: string[]): () => void {
+    const restore = fakeDb.prisma.showHost.findUnique;
+    (
+      fakeDb.prisma.showHost as {
+        findUnique: (a: { where: { spaceId_did: { did: string } } }) => Promise<{ status: string } | null>;
+      }
+    ).findUnique = async ({ where }) =>
+      dids.includes(where.spaceId_did.did) ? { status: 'accepted' } : null;
+    return () => {
+      fakeDb.prisma.showHost.findUnique = restore;
+    };
+  }
+
+  it('lets the owner mute an accepted co-host in place (issue #682)', async () => {
+    const stage = await import('@/lib/stage');
+    fakeDb.reset();
+    const restore = mockAcceptedCoHosts('did:plc:cohost1');
+    try {
+      const result = await stage.muteSpeaker({
+        spaceId: 'sp1',
+        hostDid: 'did:plc:host123',
+        targetIdentity: 'did:plc:cohost1',
+        muted: true,
+      });
+      expect(result).toEqual({ ok: true, muted: true });
+      expect(mockMuteParticipant).toHaveBeenCalledWith('space-sp1', 'did:plc:cohost1', true);
+    } finally {
+      restore();
+    }
+  });
+
+  it('refuses a co-host muting the owner (issue #682)', async () => {
+    const stage = await import('@/lib/stage');
+    fakeDb.reset();
+    const restore = mockAcceptedCoHosts('did:plc:cohost1');
+    try {
+      await expect(
+        stage.muteSpeaker({
+          spaceId: 'sp1',
+          hostDid: 'did:plc:cohost1',
+          targetIdentity: 'did:plc:host123',
+          muted: true,
+        })
+      ).rejects.toMatchObject({ code: 'not_on_stage', status: 409 });
+      expect(mockMuteParticipant).not.toHaveBeenCalled();
+    } finally {
+      restore();
+    }
+  });
+
+  it('lets a co-host mute another co-host, who can already mute speakers (issue #682)', async () => {
+    const stage = await import('@/lib/stage');
+    fakeDb.reset();
+    const restore = mockAcceptedCoHosts('did:plc:cohost1', 'did:plc:cohost2');
+    try {
+      const result = await stage.muteSpeaker({
+        spaceId: 'sp1',
+        hostDid: 'did:plc:cohost1',
+        targetIdentity: 'did:plc:cohost2',
+        muted: true,
+      });
+      expect(result).toEqual({ ok: true, muted: true });
+      expect(mockMuteParticipant).toHaveBeenCalledWith('space-sp1', 'did:plc:cohost2', true);
+    } finally {
+      restore();
+    }
+  });
+
+  it('revokes a co-host unmute if the co-host is removed before the grant lands (issue #682)', async () => {
+    const stage = await import('@/lib/stage');
+    fakeDb.reset();
+    // Accepted when the gate checks, gone by the time the post-grant re-check
+    // runs (a concurrent removeCoHost landed in between).
+    const realFindUnique = fakeDb.prisma.showHost.findUnique;
+    let checks = 0;
+    (
+      fakeDb.prisma.showHost as {
+        findUnique: (a: { where: { spaceId_did: { did: string } } }) => Promise<{ status: string } | null>;
+      }
+    ).findUnique = async ({ where }) => {
+      if (where.spaceId_did.did !== 'did:plc:cohost1') return null;
+      checks += 1;
+      return checks <= 1 ? { status: 'accepted' } : null;
+    };
+    try {
+      const result = await stage.muteSpeaker({
+        spaceId: 'sp1',
+        hostDid: 'did:plc:host123',
+        targetIdentity: 'did:plc:cohost1',
+        muted: false,
+      });
+      expect(result).toEqual({ ok: true, muted: false });
+      // The unmute grant, then the revoke once the re-check sees the removal.
+      expect(mockMuteParticipant).toHaveBeenNthCalledWith(1, 'space-sp1', 'did:plc:cohost1', false);
+      expect(mockMuteParticipant).toHaveBeenNthCalledWith(2, 'space-sp1', 'did:plc:cohost1', true, false);
+    } finally {
+      fakeDb.prisma.showHost.findUnique = realFindUnique;
+    }
+  });
+
+  it('persists a mute for a co-host who also holds a stage seat (issue #682)', async () => {
+    const stage = await import('@/lib/stage');
+    fakeDb.reset();
+    const restore = mockAcceptedCoHosts('did:plc:cohost1');
+    // A co-host who also holds a stage seat (nothing stops inviting one to the
+    // stage): the mute must persist to the seat, not just the live grant.
+    await seedSpeaker('did:plc:cohost1');
+    try {
+      const result = await stage.muteSpeaker({
+        spaceId: 'sp1',
+        hostDid: 'did:plc:host123',
+        targetIdentity: 'did:plc:cohost1',
+        muted: true,
+      });
+      expect(result).toEqual({ ok: true, muted: true });
+      expect(await stage.isSpeakerMuted('sp1', 'did:plc:cohost1')).toBe(true);
+    } finally {
+      restore();
+    }
+  });
 });
 
 describe('listPendingInvites', () => {
@@ -1453,5 +1601,241 @@ describe('blockFromSpace scope (issue #748)', () => {
     // The in-show block still stands: the StageBlock row was written before
     // the network write was attempted.
     expect(await stage.isBlocked('sp1', 'did:plc:listener')).toBe(true);
+  });
+});
+
+describe('co-host security audit (issue #682 audit)', () => {
+  // Seed an accepted co-host into the fake D1 so both isAcceptedCoHost
+  // (findUnique) and listAcceptedCoHosts (findMany) see it.
+  async function seedCoHost(did: string, spaceId = 'sp1'): Promise<void> {
+    await fakeDb.prisma.showHost.create({
+      data: { spaceId, did, status: 'accepted' },
+    });
+  }
+
+  describe('a co-host may not target the show owner', () => {
+    it('refuses a co-host removing the owner from the stage', async () => {
+      const stage = await import('@/lib/stage');
+      fakeDb.reset();
+      await seedCoHost('did:plc:cohost1');
+
+      await expect(
+        stage.removeFromStage({
+          spaceId: 'sp1',
+          hostDid: 'did:plc:cohost1',
+          targetIdentity: 'did:plc:host123',
+        })
+      ).rejects.toMatchObject({ code: 'forbidden', status: 403 });
+    });
+
+    it('refuses a co-host kicking the owner', async () => {
+      const stage = await import('@/lib/stage');
+      fakeDb.reset();
+      await seedCoHost('did:plc:cohost1');
+
+      await expect(
+        stage.kickFromSpace({
+          spaceId: 'sp1',
+          hostDid: 'did:plc:cohost1',
+          targetIdentity: 'did:plc:host123',
+        })
+      ).rejects.toMatchObject({ code: 'forbidden', status: 403 });
+    });
+
+    it('refuses a co-host blocking the owner (in-show and network)', async () => {
+      const stage = await import('@/lib/stage');
+      fakeDb.reset();
+      await seedCoHost('did:plc:cohost1');
+
+      await expect(
+        stage.blockFromSpace({
+          spaceId: 'sp1',
+          hostDid: 'did:plc:cohost1',
+          targetIdentity: 'did:plc:host123',
+        })
+      ).rejects.toMatchObject({ code: 'forbidden', status: 403 });
+      // The owner must not be left blocked in the show as a side effect.
+      expect(await stage.isBlocked('sp1', 'did:plc:host123')).toBe(false);
+    });
+
+    it('still lets the owner remove a co-host', async () => {
+      const stage = await import('@/lib/stage');
+      fakeDb.reset();
+      await seedCoHost('did:plc:cohost1');
+
+      const result = await stage.removeFromStage({
+        spaceId: 'sp1',
+        hostDid: 'did:plc:host123',
+        targetIdentity: 'did:plc:cohost1',
+      });
+      expect(result).toEqual({ ok: true });
+    });
+  });
+
+  describe('a co-host may not lock out another co-host (issue #682 audit)', () => {
+    it('refuses a co-host blocking another co-host (no unblock route exists)', async () => {
+      const stage = await import('@/lib/stage');
+      fakeDb.reset();
+      await seedCoHost('did:plc:cohost1');
+      await seedCoHost('did:plc:cohost2');
+
+      await expect(
+        stage.blockFromSpace({
+          spaceId: 'sp1',
+          hostDid: 'did:plc:cohost1',
+          targetIdentity: 'did:plc:cohost2',
+        })
+      ).rejects.toMatchObject({ code: 'forbidden', status: 403 });
+      // The target must not be left blocked in the show as a side effect.
+      expect(await stage.isBlocked('sp1', 'did:plc:cohost2')).toBe(false);
+    });
+
+    it('refuses a co-host blocking a pending (not-yet-accepted) co-host invitee', async () => {
+      const stage = await import('@/lib/stage');
+      fakeDb.reset();
+      await seedCoHost('did:plc:cohost1');
+      // A pending invitee: a ShowHost row that is not yet accepted. The guard
+      // must protect them too, so a co-host cannot lock them out pre-accept.
+      await fakeDb.prisma.showHost.create({
+        data: { spaceId: 'sp1', did: 'did:plc:cohost2', status: 'pending' },
+      });
+
+      await expect(
+        stage.blockFromSpace({
+          spaceId: 'sp1',
+          hostDid: 'did:plc:cohost1',
+          targetIdentity: 'did:plc:cohost2',
+        })
+      ).rejects.toMatchObject({ code: 'forbidden', status: 403 });
+      // The pending invitee must not be left blocked as a side effect.
+      expect(await stage.isBlocked('sp1', 'did:plc:cohost2')).toBe(false);
+    });
+
+    it('strips the ShowHost row when the owner blocks an accepted co-host', async () => {
+      const stage = await import('@/lib/stage');
+      fakeDb.reset();
+      await seedCoHost('did:plc:cohost1');
+
+      const result = await stage.blockFromSpace({
+        spaceId: 'sp1',
+        hostDid: 'did:plc:host123',
+        targetIdentity: 'did:plc:cohost1',
+      });
+      expect(result).toEqual({ ok: true });
+      // The owner's block strips the co-host's host rights (their ShowHost row)…
+      const rows = await fakeDb.prisma.showHost.findMany({
+        where: { did: 'did:plc:cohost1' },
+      });
+      expect(rows).toHaveLength(0);
+      // …while the in-show block itself stands.
+      expect(await stage.isBlocked('sp1', 'did:plc:cohost1')).toBe(true);
+    });
+
+    it('strips the ShowHost row when the owner blocks a pending co-host invitee', async () => {
+      const stage = await import('@/lib/stage');
+      fakeDb.reset();
+      // A pending (not-yet-accepted) co-host invitee.
+      await fakeDb.prisma.showHost.create({
+        data: { spaceId: 'sp1', did: 'did:plc:cohost1', status: 'pending' },
+      });
+
+      const result = await stage.blockFromSpace({
+        spaceId: 'sp1',
+        hostDid: 'did:plc:host123',
+        targetIdentity: 'did:plc:cohost1',
+      });
+      expect(result).toEqual({ ok: true });
+      // Blocking a pending invitee strips their row too, so they can no longer
+      // accept their way back to host rights.
+      const rows = await fakeDb.prisma.showHost.findMany({
+        where: { did: 'did:plc:cohost1' },
+      });
+      expect(rows).toHaveLength(0);
+      expect(await stage.isBlocked('sp1', 'did:plc:cohost1')).toBe(true);
+    });
+  });
+
+  describe('co-hosts count toward the stage-size cap', () => {
+    it('counts accepted co-hosts against the cap when inviting a speaker', async () => {
+      const stage = await import('@/lib/stage');
+      fakeDb.reset();
+      // Cap of 3: host (1) + two co-hosts (2) already fills it, so a new
+      // speaker invite must be refused even though no one is on stage yet.
+      mockLimitsFor.mockResolvedValue({ maxStageSize: 3, plan: 'free' });
+      await seedCoHost('did:plc:cohost1');
+      await seedCoHost('did:plc:cohost2');
+
+      await expect(
+        stage.inviteToStage({
+          spaceId: 'sp1',
+          hostDid: 'did:plc:host123',
+          targetIdentity: 'did:plc:listener',
+        })
+      ).rejects.toMatchObject({ code: 'stage_full', status: 409 });
+    });
+
+    it('refuses to unmute a co-host once the stage is over its cap', async () => {
+      const stage = await import('@/lib/stage');
+      fakeDb.reset();
+      // Cap of 2: host (1) + one co-host (1) already fills it, so unmuting a
+      // second co-host (who would take the next seat) must be refused.
+      mockLimitsFor.mockResolvedValue({ maxStageSize: 2, plan: 'free' });
+      await seedCoHost('did:plc:cohost1');
+      await seedCoHost('did:plc:cohost2');
+
+      await expect(
+        stage.muteSpeaker({
+          spaceId: 'sp1',
+          hostDid: 'did:plc:host123',
+          targetIdentity: 'did:plc:cohost2',
+          muted: false,
+        })
+      ).rejects.toMatchObject({ code: 'stage_full', status: 409 });
+    });
+  });
+
+  describe('mayHostAiring (issue #682 audit)', () => {
+    const space = { id: 'sp1', hostId: 'did:plc:host123' };
+
+    it('lets the owner host unconditionally', async () => {
+      const { mayHostAiring } = await import('@/lib/cohosts');
+      fakeDb.reset();
+      await expect(mayHostAiring(space, 'did:plc:host123')).resolves.toBe(true);
+    });
+
+    it('refuses a non-co-host', async () => {
+      const { mayHostAiring } = await import('@/lib/cohosts');
+      fakeDb.reset();
+      await expect(mayHostAiring(space, 'did:plc:stranger')).resolves.toBe(false);
+    });
+
+    it('lets an accepted co-host host while no airing is open (no charge yet)', async () => {
+      const { mayHostAiring } = await import('@/lib/cohosts');
+      fakeDb.reset();
+      await seedCoHost('did:plc:cohost1');
+      // No open session (default): admitted without taking a charge.
+      await expect(mayHostAiring(space, 'did:plc:cohost1')).resolves.toBe(true);
+      expect(mockClaimCoHostWeeklySlot).not.toHaveBeenCalled();
+    });
+
+    it('lets an accepted co-host host when their claim for the open airing succeeds', async () => {
+      const { mayHostAiring } = await import('@/lib/cohosts');
+      fakeDb.reset();
+      await seedCoHost('did:plc:cohost1');
+      mockGetOpenSession.mockResolvedValueOnce({ startedAt: new Date() });
+      mockClaimCoHostWeeklySlot.mockResolvedValueOnce({ charged: true, overLimit: false });
+
+      await expect(mayHostAiring(space, 'did:plc:cohost1')).resolves.toBe(true);
+    });
+
+    it('refuses an accepted co-host whose claim for the open airing fails', async () => {
+      const { mayHostAiring } = await import('@/lib/cohosts');
+      fakeDb.reset();
+      await seedCoHost('did:plc:cohost1');
+      mockGetOpenSession.mockResolvedValueOnce({ startedAt: new Date() });
+      mockClaimCoHostWeeklySlot.mockResolvedValueOnce({ charged: false, overLimit: true });
+
+      await expect(mayHostAiring(space, 'did:plc:cohost1')).resolves.toBe(false);
+    });
   });
 });

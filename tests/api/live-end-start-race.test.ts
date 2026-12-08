@@ -123,6 +123,15 @@ const { db, prisma, mocks, limits } = vi.hoisted(() => {
           .sort((a, b) => a.startedAt.getTime() - b.startedAt.getTime());
         return rows.length ? { startedAt: rows[0].startedAt } : null;
       },
+      // releaseWeeklyShowSlot / releaseCoHostWeeklySlot undo a claim by
+      // deleting the exact ShowAiring row they inserted (issue #682 re-audit).
+      deleteMany: async ({ where }: { where: { id: string } }) => {
+        const before = db.airings.length;
+        for (let i = db.airings.length - 1; i >= 0; i--) {
+          if (db.airings[i].id === where.id) db.airings.splice(i, 1);
+        }
+        return { count: before - db.airings.length };
+      },
     },
     $transaction: async (ops: Array<Promise<unknown>>) => {
       await tick();
@@ -133,9 +142,39 @@ const { db, prisma, mocks, limits } = vi.hoisted(() => {
     // it does not perturb the race's pinned interleaving.
     $queryRaw: async () => [],
     stageInvite: { deleteMany: async () => ({ count: 0 }) },
-    // The atomic claim from src/lib/weekly-show-limit.ts:
-    // INSERT INTO "ShowAiring" (...) SELECT ... WHERE (COUNT in window) < limit
-    $executeRaw: (_strings: TemplateStringsArray, ...values: unknown[]) => {
+    // Two shapes share $executeRaw (issue #682 re-audit):
+    //  (1) the session-open conditional insert (startShowSession):
+    //      INSERT INTO "ShowSession" ... WHERE NOT EXISTS (open session);
+    //  (2) the atomic weekly-claim from src/lib/weekly-show-limit.ts:
+    //      INSERT INTO "ShowAiring" (...) SELECT ... WHERE (COUNT) < limit.
+    $executeRaw: (strings: TemplateStringsArray, ...values: unknown[]) => {
+      if (strings.join('').includes('INSERT INTO "ShowSession"')) {
+        const [id, spaceId, hostDid, startedAtIso] = values as [
+          string,
+          string,
+          string,
+          string,
+          number,
+          string,
+        ];
+        return (async () => {
+          await tick();
+          // WHERE NOT EXISTS (an open session for this space)
+          const hasOpen = db.sessions.some(
+            (s) => s.spaceId === spaceId && s.endedAt === null
+          );
+          if (hasOpen) return 0;
+          db.sessions.push({
+            id,
+            spaceId,
+            hostDid,
+            startedAt: new Date(startedAtIso),
+            endedAt: null,
+            claimed: true,
+          });
+          return 1;
+        })();
+      }
       const [id, hostDid, spaceId, startedAtIso, , windowStartIso, limit] = values as [
         string,
         string,

@@ -84,6 +84,8 @@ vi.mock('@/lib/db', () => ({
     },
     // The join route checks StageBlock; nobody is blocked in this flow.
     stageBlock: { findUnique: vi.fn(async () => null) },
+    // isShowHost (issue #682): nobody in this flow is a co-host.
+    showHost: { findUnique: vi.fn(async () => null) },
     // The join route checks StageSpeaker; nobody is on stage in this flow.
     stageSpeaker: { findUnique: vi.fn(async () => null) },
     // endLiveShow's stage cleanup (issue #549): clearStageForSpace's

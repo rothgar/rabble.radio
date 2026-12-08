@@ -49,6 +49,7 @@ import { createLogger, correlationIdFromRequest } from '@/lib/logger';
 import { anonymousListenerLimit, newAnonymousIdentity } from '@/lib/anonymous';
 import { getIceServers, type IceServer } from '@/lib/turn';
 import { getOpenSession, recordJoin } from '@/lib/metrics';
+import { isShowHost, mayHostAiring } from '@/lib/cohosts';
 import { showLimitsFor } from '@/lib/show-limits';
 import { BACKSTOP_GRACE_SECONDS, listenLimitStatusFor } from '@/lib/listen-limit';
 import { recordPlanLimitEvent } from '@/lib/plan-limit-events';
@@ -129,6 +130,12 @@ interface JoinResponseBody {
    */
   hostPlan?: EffectivePlan;
   /**
+   * True when this caller is a co-host whose weekly show allowance is
+   * exhausted, so they joined without host rights for this airing
+   * (issue #682). Lets the client explain why they can't host.
+   */
+  coHostOutOfShows?: boolean;
+  /**
    * STUN/TURN servers minted for this participant (Cloudflare TURN). Absent
    * when no relay is configured or the credential request failed; clients
    * then use the SFU's own ICE server list, which only works on the LAN.
@@ -158,30 +165,51 @@ export async function POST(
     return jsonError(404, 'not_found');
   }
 
-  // A listener the host blocked from this show stays out.
-  if (!anonymous && (await isBlocked(space.id, user.did))) {
+  // A listener the host blocked from this show stays out. The owner is
+  // exempt: a block written against the owner (e.g. by a co-host, which the
+  // stage API now refuses but which a legacy row could still hold) must not
+  // lock the owner out of their own show (issue #682 audit).
+  if (!anonymous && user.did !== space.hostId && (await isBlocked(space.id, user.did))) {
     return jsonError(403, 'blocked', 'You have been removed from this show.');
   }
 
-  // A restricted show (issue #331): the host always gets in; everyone else
-  // must clear the audience gate. Anonymous listeners never do — there is
-  // no identity to check against followers/following/invited.
-  if (user.did !== space.hostId && isRestrictedAudience(space.audience)) {
+  // A co-host (issue #682) is a host for admission purposes: like the
+  // owner, they clear the restricted-audience gate and take the host role.
+  const isShowHostUser = !anonymous && (await isShowHost(space, user.did));
+
+  // A restricted show (issue #331): the host and co-hosts always get in;
+  // everyone else must clear the audience gate. Anonymous listeners never
+  // do — there is no identity to check against followers/following/invited.
+  if (!isShowHostUser && isRestrictedAudience(space.audience)) {
     if (anonymous || !(await canJoinRestrictedSpace(space, user.did))) {
       return jsonError(403, 'invite_only', 'You are not invited to this show.');
     }
   }
 
-  // A speaker who reloads (or opens the room link again) must rejoin with
-  // publish rights: the room derives stage membership from the token's
-  // role, so an audience token here would leave them sitting in the
-  // audience while the roster still counts them on stage (issue #238).
-  const role: SpaceRole =
-    !anonymous && user.did === space.hostId
-      ? 'host'
-      : !anonymous && (await isSpeaker(space.id, user.did))
-        ? 'speaker'
-        : 'audience';
+  // A co-host (issue #682) may host this airing only while they hold a valid
+  // charge for it. `mayHostAiring` is the single server-side predicate (also
+  // used by the stage API and the live route): it charges an accepted
+  // co-host idempotently for this airing and reports whether they may host.
+  // A co-host out of their weekly allowance is refused a host token here
+  // (flagged below) rather than handed one for free.
+  let coHostOutOfShows = false;
+  let role: SpaceRole;
+  if (isShowHostUser) {
+    if (await mayHostAiring(space, user.did)) {
+      role = 'host';
+    } else {
+      // An accepted co-host whose claim for this airing failed (out of their
+      // weekly allowance) joins without host rights this airing.
+      coHostOutOfShows = true;
+      role = (await isSpeaker(space.id, user.did)) ? 'speaker' : 'audience';
+    }
+  } else {
+    // A speaker who reloads (or opens the room link again) must rejoin with
+    // publish rights: the room derives stage membership from the token's
+    // role, so an audience token here would leave them sitting in the
+    // audience while the roster still counts them on stage (issue #238).
+    role = !anonymous && (await isSpeaker(space.id, user.did)) ? 'speaker' : 'audience';
+  }
   const roomName = roomNameForSpace(space.id);
   const limits = await showLimitsFor(space.hostId);
 
@@ -372,6 +400,7 @@ export async function POST(
         listenSecondsLeft: listenLimit?.secondsLeft ?? null,
         listenLimitResetsAt: listenLimit?.resetsAt?.toISOString() ?? null,
         ...(role === 'host' ? { maxStageSize: limits.maxStageSize, hostPlan: limits.plan } : {}),
+        ...(coHostOutOfShows ? { coHostOutOfShows: true } : {}),
         ...(iceServers ? { iceServers } : {}),
       } satisfies JoinResponseBody,
       { status: 200 }

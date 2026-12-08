@@ -1,0 +1,356 @@
+// src/lib/cohosts.ts
+//
+// Show co-hosts (issue #682): a show's extra hosts, stored as ShowHost rows.
+// The owner (Space.hostId) is never a row here; a row is one invited person.
+//
+// Lifecycle: the owner invites (status "pending"); the invitee accepts or
+// declines from their /me page; the owner may remove anyone, a co-host may
+// leave. A pending invite older than COHOST_INVITE_TTL_MS is treated as
+// expired on read (no cron) and its row is tidied opportunistically on the
+// next write for that show. Re-inviting a declined (or lapsed) person flips
+// the row back to pending with a fresh clock; re-inviting an accepted
+// co-host is a no-op.
+//
+// At most MAX_SHOW_COHOSTS co-hosts per show, so at most four hosts in
+// total (the owner plus three), the same four PublicSpace.onStageHosts
+// already renders.
+
+import { getTranslations } from 'next-intl/server';
+import { prisma } from '@/lib/db';
+import { logger } from '@/lib/logger';
+import { sendPushToUser } from '@/lib/push';
+import { DEFAULT_LOCALE, type Locale } from '@/lib/locale';
+import { getUserLocales } from '@/lib/users';
+import { defaultPublicOrigin } from '@/lib/spaces';
+import { getOpenSession } from '@/lib/metrics';
+import { claimCoHostWeeklySlot } from '@/lib/weekly-show-limit';
+
+/** At most this many co-hosts per show (four hosts in total with the owner). */
+export const MAX_SHOW_COHOSTS = 3;
+/** A pending invite older than this is treated as expired on read. */
+export const COHOST_INVITE_TTL_MS = 14 * 24 * 60 * 60 * 1000;
+
+export type CoHostStatus = 'pending' | 'accepted' | 'declined';
+
+export interface CoHostRow {
+  spaceId: string;
+  did: string;
+  handle: string | null;
+  /** One of {@link CoHostStatus}; a plain `string` here because Prisma types
+   *  the backing String column that way, and the app only ever writes the
+   *  three valid values. */
+  status: string;
+  invitedBy: string;
+  createdAt: Date;
+  respondedAt: Date | null;
+}
+
+export class CoHostError extends Error {
+  code: string;
+  status: number;
+  constructor(code: string, status: number, message: string) {
+    super(message);
+    this.name = 'CoHostError';
+    this.code = code;
+    this.status = status;
+  }
+}
+
+const ROW_SELECT = {
+  spaceId: true,
+  did: true,
+  handle: true,
+  status: true,
+  invitedBy: true,
+  createdAt: true,
+  respondedAt: true,
+} as const;
+
+export function isCoHostInviteExpired(
+  row: Pick<CoHostRow, 'status' | 'createdAt'>,
+  now: Date = new Date()
+): boolean {
+  return (
+    row.status === 'pending' &&
+    now.getTime() - row.createdAt.getTime() > COHOST_INVITE_TTL_MS
+  );
+}
+
+export async function getCoHostRow(spaceId: string, did: string): Promise<CoHostRow | null> {
+  return prisma.showHost.findUnique({
+    where: { spaceId_did: { spaceId, did } },
+    select: ROW_SELECT,
+  });
+}
+
+/** Whether `did` is an accepted co-host of the show (never the owner). */
+export async function isAcceptedCoHost(spaceId: string, did: string): Promise<boolean> {
+  const row = await prisma.showHost.findUnique({
+    where: { spaceId_did: { spaceId, did } },
+    select: { status: true },
+  });
+  return row?.status === 'accepted';
+}
+
+/** The one predicate every host-gated route checks: the owner or an
+ *  accepted co-host (issue #682). */
+export async function isShowHost(
+  space: { id: string; hostId: string },
+  did: string
+): Promise<boolean> {
+  if (did === space.hostId) return true;
+  return isAcceptedCoHost(space.id, did);
+}
+
+/**
+ * Whether `did` may host THIS airing of the show (issue #682 security
+ * follow-up). This is the single server-side decision the join route,
+ * `requireHost` (src/lib/stage.ts) and the live route all share, so a
+ * co-host's standing is decided in exactly one place instead of being
+ * re-derived — and inconsistently — at each gate.
+ *
+ * The owner may always host. An accepted co-host may host this airing only
+ * while they hold a valid charge for it: the claim is taken here,
+ * idempotently, so a co-host who is out of their weekly allowance is
+ * refused the moment the airing they want to host exists. While no airing is
+ * open yet (the pre-show hold) there is nothing to charge against, so an
+ * accepted co-host is admitted and the charge is taken at go-live instead —
+ * which is also where a co-host whose claim fails is demoted (the live
+ * route). A co-host who is out of allowance is refused, not merely logged.
+ */
+export async function mayHostAiring(
+  space: { id: string; hostId: string },
+  did: string
+): Promise<boolean> {
+  if (did === space.hostId) return true;
+  if (!(await isAcceptedCoHost(space.id, did))) return false;
+  const session = await getOpenSession(space.id);
+  if (!session) return true;
+  try {
+    const claim = await claimCoHostWeeklySlot(did, space.id, session.startedAt);
+    return claim.charged;
+  } catch {
+    // A claim that errors must not grant host rights: fail closed (issue
+    // #682 audit). The co-host is treated as out of allowance rather than
+    // being granted a free host token on a transient write failure.
+    return false;
+  }
+}
+
+export async function listCoHosts(spaceId: string): Promise<CoHostRow[]> {
+  return prisma.showHost.findMany({
+    where: { spaceId },
+    orderBy: { createdAt: 'asc' },
+    select: ROW_SELECT,
+  });
+}
+
+export async function listAcceptedCoHosts(spaceId: string): Promise<CoHostRow[]> {
+  return prisma.showHost.findMany({
+    where: { spaceId, status: 'accepted' },
+    orderBy: { createdAt: 'asc' },
+    select: ROW_SELECT,
+  });
+}
+
+/** Co-host rows for many spaces at once, keyed by space id. */
+export async function listCoHostsForSpaces(
+  spaceIds: string[]
+): Promise<Map<string, CoHostRow[]>> {
+  const map = new Map<string, CoHostRow[]>();
+  if (spaceIds.length === 0) return map;
+  const rows = await prisma.showHost.findMany({
+    where: { spaceId: { in: spaceIds } },
+    orderBy: { createdAt: 'asc' },
+    select: ROW_SELECT,
+  });
+  for (const row of rows) {
+    const list = map.get(row.spaceId) ?? [];
+    list.push(row);
+    map.set(row.spaceId, list);
+  }
+  return map;
+}
+
+/**
+ * Invite (or re-invite) a co-host. A pending or declined invite is flipped
+ * back to pending with a fresh clock; an accepted co-host is returned as-is;
+ * a new invitee is added within the MAX_SHOW_COHOSTS cap. Best-effort push
+ * notification to the invitee.
+ */
+export async function inviteCoHost(opts: {
+  spaceId: string;
+  did: string;
+  handle?: string | null;
+  invitedBy: string;
+  now?: Date;
+}): Promise<CoHostRow> {
+  const { spaceId, did, invitedBy } = opts;
+  const now = opts.now ?? new Date();
+  if (did === invitedBy) {
+    throw new CoHostError('self_invite', 400, 'You cannot invite yourself.');
+  }
+  const handle = opts.handle?.trim() ? opts.handle.trim() : null;
+
+  const existing = await prisma.showHost.findUnique({
+    where: { spaceId_did: { spaceId, did } },
+  });
+  if (existing?.status === 'accepted') return existing;
+
+  if (!existing) {
+    const active = await prisma.showHost.count({
+      where: { spaceId, status: { in: ['pending', 'accepted'] } },
+    });
+    if (active >= MAX_SHOW_COHOSTS) {
+      throw new CoHostError(
+        'cohost_limit',
+        409,
+        `This show already has the maximum of ${MAX_SHOW_COHOSTS} co-hosts.`
+      );
+    }
+    await prisma.showHost.create({
+      data: { spaceId, did, handle, status: 'pending', invitedBy, createdAt: now },
+    });
+  } else {
+    // Re-invite: a pending or declined invite becomes pending again with a
+    // fresh clock (issue #682).
+    await prisma.showHost.update({
+      where: { spaceId_did: { spaceId, did } },
+      data: { status: 'pending', handle, invitedBy, createdAt: now, respondedAt: null },
+    });
+  }
+
+  // Clear any in-show block written before this invite (issue #682 audit): a
+  // blocked-then-invited co-host must not be locked out of the very show they
+  // now co-host while holding host rights. Inviting is an act of trust that
+  // supersedes a prior block, so the owner re-inviting someone un-blocks them.
+  await prisma.stageBlock.deleteMany({ where: { spaceId, identity: did } });
+
+  await tidyExpiredCoHostInvites(spaceId, now);
+  await notifyCoHostInvited(spaceId, did);
+  return (await prisma.showHost.findUnique({
+    where: { spaceId_did: { spaceId, did } },
+    select: ROW_SELECT,
+  }))!;
+}
+
+/**
+ * Accept or decline a pending invite. Throws when there is no pending,
+ * unexpired invite to answer.
+ */
+export async function respondToCoHostInvite(
+  spaceId: string,
+  did: string,
+  response: 'accepted' | 'declined',
+  now: Date = new Date()
+): Promise<CoHostRow> {
+  const row = await prisma.showHost.findUnique({
+    where: { spaceId_did: { spaceId, did } },
+  });
+  if (!row) {
+    throw new CoHostError('not_found', 404, 'No co-host invitation found.');
+  }
+  if (row.status !== 'pending') {
+    throw new CoHostError('not_pending', 409, 'This invitation was already answered.');
+  }
+  if (isCoHostInviteExpired(row, now)) {
+    throw new CoHostError('invite_expired', 410, 'This invitation has expired.');
+  }
+  return prisma.showHost.update({
+    where: { spaceId_did: { spaceId, did } },
+    data: { status: response, respondedAt: now },
+    select: ROW_SELECT,
+  });
+}
+
+/** The owner removes any co-host (pending, accepted or declined). */
+export async function removeCoHost(spaceId: string, did: string): Promise<void> {
+  const res = await prisma.showHost.deleteMany({ where: { spaceId, did } });
+  if (res.count === 0) {
+    throw new CoHostError('not_found', 404, 'No such co-host.');
+  }
+}
+
+/** A co-host leaves the show themselves. */
+export async function leaveCoHost(spaceId: string, did: string): Promise<void> {
+  await removeCoHost(spaceId, did);
+}
+
+/**
+ * Delete pending invites that have outlived their 14-day window. Called
+ * opportunistically on every write for a show (no cron).
+ */
+export async function tidyExpiredCoHostInvites(
+  spaceId: string,
+  now: Date = new Date()
+): Promise<number> {
+  const cutoff = new Date(now.getTime() - COHOST_INVITE_TTL_MS);
+  const res = await prisma.showHost.deleteMany({
+    where: { spaceId, status: 'pending', createdAt: { lt: cutoff } },
+  });
+  return res.count;
+}
+
+export interface CoHostInviteInfo {
+  spaceId: string;
+  spaceTitle: string;
+  hostDid: string;
+  hostHandle: string;
+  invitedAt: Date;
+}
+
+/**
+ * The viewer's own pending, unexpired co-host invitations, with the show
+ * title and host for the /me invite cards.
+ */
+export async function getPendingCoHostInvites(
+  did: string,
+  now: Date = new Date()
+): Promise<CoHostInviteInfo[]> {
+  const rows = await prisma.showHost.findMany({
+    where: { did, status: 'pending' },
+    include: {
+      space: {
+        select: {
+          id: true,
+          title: true,
+          hostId: true,
+          host: { select: { handle: true } },
+        },
+      },
+    },
+  });
+  return rows
+    .filter((r) => !isCoHostInviteExpired(r, now))
+    .map((r) => ({
+      spaceId: r.spaceId,
+      spaceTitle: r.space.title,
+      hostDid: r.space.hostId,
+      hostHandle: r.space.host.handle,
+      invitedAt: r.createdAt,
+    }));
+}
+
+/**
+ * Best-effort push to the invitee (issue #682): they also see the invite on
+ * their /me page, so a failed push never loses the invitation.
+ */
+async function notifyCoHostInvited(spaceId: string, did: string): Promise<void> {
+  try {
+    const [space, locale] = await Promise.all([
+      prisma.space.findUnique({ where: { id: spaceId }, select: { title: true } }),
+      getUserLocales([did])
+        .then((m) => m.get(did) ?? DEFAULT_LOCALE)
+        .catch(() => DEFAULT_LOCALE as Locale),
+    ]);
+    const t = await getTranslations({ locale: locale, namespace: 'Push' });
+    await sendPushToUser(did, {
+      title: t('coHostInviteTitle'),
+      body: t('coHostInviteBody', { title: space?.title ?? 'a show' }),
+      url: `${defaultPublicOrigin()}/me`,
+      tag: `cohost-invite-${spaceId}`,
+    });
+  } catch (err) {
+    logger.warn('cohosts.push_failed', { err, spaceId, did });
+  }
+}

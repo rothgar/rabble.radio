@@ -992,7 +992,12 @@ describe('getHostedSpaces', () => {
     expect(rows[0].tags).toEqual(['Music']);
     expect(mockSpaceFindMany).toHaveBeenCalledWith(
       expect.objectContaining({
-        where: { hostId: 'did:plc:host' },
+        where: {
+          OR: [
+            { hostId: 'did:plc:host' },
+            { coHosts: { some: { did: 'did:plc:host', status: 'accepted' } } },
+          ],
+        },
         orderBy: [{ lastLiveAt: 'desc' }, { createdAt: 'desc' }],
       })
     );

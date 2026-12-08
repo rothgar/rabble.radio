@@ -72,6 +72,19 @@ export async function endLiveShow(
     const before = await prisma.space.findUnique({ where: { id: spaceId }, select: { isLive: true } });
     wasLive = before?.isLive ?? false;
   }
+  // The DID that actually published the "live" banner is recorded on the
+  // session (issue #682): with co-hosts, the person who ends the show may
+  // not be the one who put it on air, and it is the publisher's
+  // `app.bsky.actor.status/self` record that has to be deleted, not the
+  // ending caller's. Read it before `endShowSession` closes the session
+  // below (after which `getOpenSession` would return nothing). A null
+  // `liveStatusDid` means the show never published a status (a restricted
+  // show) or the write is still pending, so fall back to the caller's own
+  // session, exactly as before co-hosts existed.
+  const openSession = await getOpenSession(spaceId);
+  const statusSession: BlueskySessionLike = openSession?.liveStatusDid
+    ? { did: openSession.liveStatusDid }
+    : session;
   const updated = await setSpaceLive(spaceId, false);
   // Only a host-initiated end passes the generation setSpaceLive just
   // bumped, so only it can back off to a concurrent "start" that reused the
@@ -88,7 +101,7 @@ export async function endLiveShow(
   // instead of the last one's departed speakers still counting against the
   // plan cap (issue #549).
   await clearStageForSpace(spaceId);
-  const atproto = await deleteLiveStatus({ session });
+  const atproto = await deleteLiveStatus({ session: statusSession });
 
   // Show length cap hit (issue #727): recorded against the host's plan,
   // whether this came from the host's own client ending the show at zero

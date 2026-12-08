@@ -19,6 +19,8 @@ import { SiteHeader } from '@/components/SiteHeaderServer';
 import { StartShowButton } from '@/components/StartShowButton';
 import { HostedShowCard, type HostedRecording } from '@/components/HostedShowCard';
 import { JoinedShowCard, type JoinedShowView } from '@/components/JoinedShowCard';
+import { CoHostInviteCards, type CoHostInvite } from '@/components/CoHostInviteCards';
+import { getPendingCoHostInvites, listCoHostsForSpaces, type CoHostRow } from '@/lib/cohosts';
 import { Card, PageLayout, PlanRing } from '@/components/ui';
 
 export const dynamic = 'force-dynamic';
@@ -30,14 +32,16 @@ export default async function MePage(): Promise<ReactElement> {
     redirect(`/login?next=${encodeURIComponent('/me')}`);
   }
 
-  const [profile, hostedRows, joinedRows, recordingRows, followingFeedToken, limits] = await Promise.all([
-    getUserByDid(user.did),
-    getHostedSpaces(user.did),
-    getJoinedShows(user.did),
-    getRecordingsForHost(user.did),
-    getOrCreateFollowingFeedToken(user.did),
-    showLimitsFor(user.did),
-  ]);
+  const [profile, hostedRows, joinedRows, recordingRows, followingFeedToken, limits, pendingInvites] =
+    await Promise.all([
+      getUserByDid(user.did),
+      getHostedSpaces(user.did),
+      getJoinedShows(user.did),
+      getRecordingsForHost(user.did),
+      getOrCreateFollowingFeedToken(user.did),
+      showLimitsFor(user.did),
+      getPendingCoHostInvites(user.did).catch(() => []),
+    ]);
 
   // The viewer's own ring and every host they listened to, in two queries
   // (issue #585). Display only: a failure costs the rings, not the page.
@@ -48,6 +52,27 @@ export default async function MePage(): Promise<ReactElement> {
 
   const origin = defaultPublicOrigin();
   const hosted = hostedRows.map((s) => toPublicSpace(s, origin));
+
+  // Co-host rosters for every hosted show in one query (issue #682). The
+  // owner sees every invite with its status; a co-host who isn't the owner
+  // sees only the accepted ones, mirroring GET /api/spaces/[id]/cohosts.
+  const coHostsBySpace = await listCoHostsForSpaces(hostedRows.map((s) => s.id)).catch(
+    () => new Map<string, CoHostRow[]>()
+  );
+  const coHostViews = new Map<
+    string,
+    { did: string; handle: string | null; status: string }[]
+  >();
+  for (const space of hosted) {
+    const isOwner = user.did === space.host.did;
+    coHostViews.set(
+      space.id,
+      (coHostsBySpace.get(space.id) ?? [])
+        .filter((r) => (isOwner ? true : r.status === 'accepted'))
+        .map((r) => ({ did: r.did, handle: r.handle, status: r.status }))
+    );
+  }
+
   const recordingsBySpace = new Map<string, HostedRecording[]>();
   for (const row of recordingRows) {
     const pub = toPublicRecording(row);
@@ -75,6 +100,16 @@ export default async function MePage(): Promise<ReactElement> {
       tags: j.space.tags,
       host: { ...j.space.host, planBadge: planBadges.get(j.space.host.did) ?? null },
     },
+  }));
+
+  // Co-host invitations awaiting this user's answer (issue #682), shaped for
+  // the client component (invitedAt as an ISO string, not a Date).
+  const coHostInvites: CoHostInvite[] = pendingInvites.map((inv) => ({
+    spaceId: inv.spaceId,
+    spaceTitle: inv.spaceTitle,
+    hostDid: inv.hostDid,
+    hostHandle: inv.hostHandle,
+    invitedAt: inv.invitedAt.toISOString(),
   }));
 
   const handle = profile?.handle ?? user.handle;
@@ -176,11 +211,15 @@ export default async function MePage(): Promise<ReactElement> {
                   recordings={recordingsBySpace.get(space.id) ?? []}
                   canRecord={limits.canRecord}
                   hasPodcastFeed={limits.hasPodcastFeed}
+                  isOwner={user.did === space.host.did}
+                  coHosts={coHostViews.get(space.id) ?? []}
                 />
               ))}
             </div>
           )}
         </section>
+
+        <CoHostInviteCards invites={coHostInvites} />
 
         <section className="flex flex-col gap-3" data-testid="me-following-feed-section">
           <h2 className="text-title font-semibold">{t('followingTitle')}</h2>

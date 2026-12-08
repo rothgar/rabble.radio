@@ -27,7 +27,17 @@ vi.mock('@/lib/spaces', () => ({
 vi.mock('@/lib/metrics', () => ({ getJoinedShows: m.getJoinedShows }));
 vi.mock('@/lib/space-extras', () => ({ decoratePublicSpaces: m.decoratePublicSpaces }));
 vi.mock('@/lib/host-follows', () => ({ getFollowedHostDids: m.getFollowedHostDids }));
-vi.mock('@/lib/plans', () => ({ planBadgesFor: m.planBadgesFor }));
+vi.mock('@/lib/plans', () => ({
+  planBadgesFor: m.planBadgesFor,
+  // show-limits.ts reads PLAN_LIMITS.free.* at module load (via the
+  // cohosts -> weekly-show-limit chain), so the mock must supply it.
+  PLAN_LIMITS: {
+    free: { maxListeners: 100, maxStageSize: 3, maxShowMinutes: 75, maxShowsPerWeek: 3, maxListenSecondsPerWeek: 14400, canRecord: false, hasPodcastFeed: false },
+    plus: { maxListeners: 250, maxStageSize: 6, maxShowMinutes: 120, maxShowsPerWeek: 10, maxListenSecondsPerWeek: null, canRecord: true, hasPodcastFeed: false },
+    pro: { maxListeners: null, maxStageSize: 6, maxShowMinutes: null, maxShowsPerWeek: null, maxListenSecondsPerWeek: null, canRecord: true, hasPodcastFeed: true },
+    admin: { maxListeners: null, maxStageSize: null, maxShowMinutes: null, maxShowsPerWeek: null, maxListenSecondsPerWeek: null, canRecord: true, hasPodcastFeed: true },
+  },
+}));
 vi.mock('@/lib/recording', () => ({
   getRecordingsForHost: m.getRecordingsForHost,
   toPublicRecording: (r: { id: string; status: string; startedAt: string; endedAt: string | null; sizeBytes: number | null }) => r,

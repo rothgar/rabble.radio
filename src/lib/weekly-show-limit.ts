@@ -133,6 +133,103 @@ export async function claimWeeklyShowSlot(
 }
 
 /**
+ * The outcome of a {@link claimCoHostWeeklySlot} call. `slotId` is the id of
+ * the `ShowAiring` row *this call* inserted, present only on a fresh insert
+ * (a first-time charge for the airing). It is `undefined` on an idempotent
+ * re-join (the row already existed) and on a refusal, so a caller can tell
+ * whether *it* is the one that wrote a row worth releasing later.
+ */
+export interface CoHostSlotClaim {
+  charged: boolean;
+  overLimit: boolean;
+  /** The `ShowAiring` row this call inserted; only set on a fresh insert. */
+  slotId?: string;
+}
+
+/**
+ * Charge a co-host for joining an airing they're not the one who started
+ * (issue #682). Unlike {@link claimWeeklyShowSlot} — which the owner's
+ * "go live" path calls once per go-live — a co-host can re-join the same
+ * airing (a reload, a reconnect, a second tab) and must be charged only once
+ * for it. So this claim is idempotent per airing: the single
+ * `INSERT ... SELECT` writes a row only when the host is under their weekly
+ * cap AND has no `ShowAiring` row for this airing yet, so a racing re-join is
+ * a no-op instead of a second charge (the check-then-act a separate read
+ * would leave open).
+ *
+ * Returns whether the co-host now holds a valid charge for this airing:
+ * `charged: true` when this call charged them or they were already charged
+ * for the airing; `overLimit: true` only when they're over their weekly
+ * allowance with no existing charge for this airing. `slotId` is the id of
+ * the row *this call* inserted (see {@link CoHostSlotClaim}), so a caller can
+ * release exactly the row it created and nothing else (issue #682 re-audit).
+ */
+export async function claimCoHostWeeklySlot(
+  hostDid: string,
+  spaceId: string,
+  sessionStartedAt: Date,
+  now: Date = new Date()
+): Promise<CoHostSlotClaim> {
+  const limits = await showLimitsFor(hostDid, now);
+  const id = globalThis.crypto?.randomUUID?.() ?? Math.random().toString(36).slice(2);
+  const windowStart = new Date(now.getTime() - WEEK_MS);
+
+  let inserted = 0;
+  if (limits.maxShowsPerWeek === null) {
+    // Unlimited plan: no cap to race against, so just enforce one row per
+    // airing.
+    inserted = await prisma.$executeRaw`
+      INSERT INTO "ShowAiring" ("id", "hostDid", "spaceId", "startedAt")
+      SELECT ${id}, ${hostDid}, ${spaceId}, ${toSqliteIso(now)}
+      WHERE NOT EXISTS (
+        SELECT 1 FROM "ShowAiring"
+        WHERE "hostDid" = ${hostDid} AND "spaceId" = ${spaceId}
+          AND "startedAt" >= ${toSqliteIso(sessionStartedAt)}
+      )
+    `;
+  } else {
+    inserted = await prisma.$executeRaw`
+      INSERT INTO "ShowAiring" ("id", "hostDid", "spaceId", "startedAt")
+      SELECT ${id}, ${hostDid}, ${spaceId}, ${toSqliteIso(now)}
+      WHERE (
+        SELECT COUNT(*) FROM "ShowAiring"
+        WHERE "hostDid" = ${hostDid} AND "startedAt" >= ${toSqliteIso(windowStart)}
+      ) < ${limits.maxShowsPerWeek}
+      AND NOT EXISTS (
+        SELECT 1 FROM "ShowAiring"
+        WHERE "hostDid" = ${hostDid} AND "spaceId" = ${spaceId}
+          AND "startedAt" >= ${toSqliteIso(sessionStartedAt)}
+      )
+    `;
+  }
+
+  // A fresh insert: this call is the one that wrote the charge, so hand back
+  // the row's id. A caller releasing on a failed start must release exactly
+  // this row (releaseCoHostWeeklySlot), never a range of rows.
+  if (inserted > 0) return { charged: true, overLimit: false, slotId: id };
+
+  // The insert was a no-op. Either this airing was already charged (an
+  // idempotent re-join — still a valid host) or the host is over their
+  // allowance; tell them apart so the caller only downgrades a co-host who
+  // is genuinely out of allowance. No slotId here: this call inserted
+  // nothing, so there is nothing of its own to release.
+  const alreadyCharged = await prisma.showAiring.findFirst({
+    where: { hostDid, spaceId, startedAt: { gte: sessionStartedAt } },
+    select: { id: true },
+  });
+  if (alreadyCharged) return { charged: true, overLimit: false };
+
+  await recordPlanLimitEvent({
+    kind: 'weekly_show',
+    subjectDid: hostDid,
+    plan: limits.plan,
+    spaceId,
+    now,
+  });
+  return { charged: false, overLimit: true };
+}
+
+/**
  * Undo a `claimWeeklyShowSlot` claim for a start that failed after it
  * (issue #603): `markSessionClaimed` couldn't record the claim against the
  * session, so the route fails the start rather than let the sweep end a
@@ -150,6 +247,27 @@ export async function releaseWeeklyShowSlot(id: string): Promise<void> {
     await prisma.showAiring.deleteMany({ where: { id } });
   } catch (err) {
     logger.warn('weekly_show_limit.release_failed', { id, err });
+  }
+}
+
+/**
+ * Undo a {@link claimCoHostWeeklySlot} for a start that failed after it
+ * (issue #682 audit): a co-host pressed On air and their slot was claimed
+ * before `setSpaceLive`, but the start then failed (e.g. the ATProto publish
+ * failed), so they must not be charged for a show that never aired.
+ *
+ * `slotId` is the id of the exact `ShowAiring` row that claim inserted (see
+ * {@link CoHostSlotClaim.slotId}). Deleting by that id — rather than by a
+ * `(hostDid, spaceId, startedAt >= …)` range, as this once did — is what
+ * keeps a failed start from deleting a charge that belongs to a different,
+ * already-happened airing: a range delete could reach back over an earlier
+ * airing's row and refund a show that genuinely aired.
+ */
+export async function releaseCoHostWeeklySlot(slotId: string): Promise<void> {
+  try {
+    await prisma.showAiring.deleteMany({ where: { id: slotId } });
+  } catch (err) {
+    logger.warn('cohost_weekly_slot.release_failed', { slotId, err });
   }
 }
 

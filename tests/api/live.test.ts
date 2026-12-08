@@ -17,6 +17,7 @@ vi.mock('@/lib/metrics', () => ({
   recordJoin: vi.fn(async () => undefined),
   recordLeave: vi.fn(async () => undefined),
   recordStageChange: vi.fn(async () => undefined),
+  setSessionLiveStatusDid: vi.fn(async () => undefined),
 }));
 
 vi.mock('@/lib/db', () => ({
@@ -25,6 +26,8 @@ vi.mock('@/lib/db', () => ({
     // `DELETE ... RETURNING` finds nothing to revoke in this fixture.
     $queryRaw: vi.fn(async () => []),
     stageInvite: { deleteMany: vi.fn(async () => ({ count: 0 })) },
+    // isAcceptedCoHost / isShowHost (issue #682): no co-hosts in this fixture.
+    showHost: { findUnique: vi.fn(async () => null) },
   },
 }));
 vi.mock('@/lib/show-limits', () => ({
@@ -34,6 +37,9 @@ vi.mock('@/lib/show-limits', () => ({
 vi.mock('@/lib/weekly-show-limit', () => ({
   weeklyShowUsage: mockWeeklyShowUsage,
   claimWeeklyShowSlot: mockClaimWeeklyShowSlot,
+  claimCoHostWeeklySlot: mockClaimCoHostWeeklySlot,
+  releaseWeeklyShowSlot: mockReleaseWeeklyShowSlot,
+  releaseCoHostWeeklySlot: mockReleaseCoHostWeeklySlot,
   weeklyShowLimitMessage: (usage: { limit: number | null; resetsAt: string | null }) =>
     `You've aired ${usage.limit} shows this week, the most your plan allows.`,
 }));
@@ -66,6 +72,13 @@ const {
   mockClaimWeeklyShowSlot,
   mockGetRoomListenerIdentities,
   mockGetRoomSpeakerIdentities,
+  mockClaimCoHostWeeklySlot,
+  mockReleaseCoHostWeeklySlot,
+  mockReleaseWeeklyShowSlot,
+  mockMuteParticipant,
+  mockMayHostAiring,
+  mockIsShowHost,
+  mockListAcceptedCoHosts,
 } = vi.hoisted(() => ({
   mockGetCurrentUser: vi.fn(),
   mockResolveSpaceForUser: vi.fn(),
@@ -86,11 +99,30 @@ const {
   mockGetOpenSession: vi.fn(),
   mockGetLiveSession: vi.fn(),
   mockGetSpaceById: vi.fn(),
-  mockDiscardShowSession: vi.fn(async () => undefined),
+  mockDiscardShowSession: vi.fn(async (): Promise<boolean | undefined> => undefined),
   mockWeeklyShowUsage: vi.fn(),
   mockClaimWeeklyShowSlot: vi.fn(),
   mockGetRoomListenerIdentities: vi.fn(async () => [] as string[]),
   mockGetRoomSpeakerIdentities: vi.fn(async () => [] as string[]),
+  mockClaimCoHostWeeklySlot: vi.fn(
+    async (
+      _did: string
+    ): Promise<{ charged: boolean; overLimit: boolean; slotId?: string }> => ({
+      charged: true,
+      overLimit: false,
+    })
+  ),
+  mockReleaseCoHostWeeklySlot: vi.fn(async () => undefined),
+  mockReleaseWeeklyShowSlot: vi.fn(async () => undefined),
+  mockMuteParticipant: vi.fn(async () => true),
+  // Default: only the owner may host. Co-host tests override per-test.
+  mockMayHostAiring: vi.fn(async (_space: { hostId: string }, did: string) =>
+    did === 'did:plc:host123'
+  ),
+  mockIsShowHost: vi.fn(async (_space: { hostId: string }, did: string) =>
+    did === 'did:plc:host123'
+  ),
+  mockListAcceptedCoHosts: vi.fn(async () => [] as Array<{ did: string }>),
 }));
 
 vi.mock('@/lib/paid-features', () => ({
@@ -116,6 +148,7 @@ vi.mock('@/lib/livekit', () => ({
   broadcastRoomData: mockBroadcastRoomData,
   getRoomListenerIdentities: mockGetRoomListenerIdentities,
   getRoomSpeakerIdentities: mockGetRoomSpeakerIdentities,
+  muteParticipant: mockMuteParticipant,
 }));
 
 vi.mock('@/lib/recording', () => ({
@@ -140,6 +173,15 @@ vi.mock('@/lib/spaces', () => ({
 vi.mock('@/lib/atproto', () => ({
   publishLiveStatus: mockPublishLiveStatus,
   deleteLiveStatus: mockDeleteLiveStatus,
+}));
+
+// The co-host predicate is driven per-test so the route's co-host branches can
+// be exercised in isolation from the real (DB-backed) mayHostAiring logic,
+// which is covered by tests/lib/stage.test.ts.
+vi.mock('@/lib/cohosts', () => ({
+  mayHostAiring: mockMayHostAiring,
+  isShowHost: mockIsShowHost,
+  listAcceptedCoHosts: mockListAcceptedCoHosts,
 }));
 
 vi.mock('@/lib/host-eligibility', () => ({
@@ -190,7 +232,16 @@ beforeEach(() => {
   mockDiscardShowSession.mockResolvedValue(undefined);
   mockWeeklyShowUsage.mockResolvedValue({ limit: null, used: 0, resetsAt: null });
   mockClaimWeeklyShowSlot.mockResolvedValue({ claimed: true, id: 'air-1' });
-  // A default so a rollback's second setSpaceLive call (issue #541: the
+  // Co-host (issue #682 audit): only the owner may host by default; co-host
+  // tests override mayHostAiring per-test. The co-host slot claim/release and
+  // in-room mute default to the happy path so owner-driven tests are unaffected.
+  mockMayHostAiring.mockImplementation(async (_space, did) => did === 'did:plc:host123');
+  mockIsShowHost.mockImplementation(async (_space, did) => did === 'did:plc:host123');
+  mockListAcceptedCoHosts.mockResolvedValue([]);
+  mockClaimCoHostWeeklySlot.mockResolvedValue({ charged: true, overLimit: false });
+  mockReleaseCoHostWeeklySlot.mockResolvedValue(undefined);
+  mockReleaseWeeklyShowSlot.mockResolvedValue(undefined);
+  mockMuteParticipant.mockResolvedValue(true);
   // weekly-claim refusal, and the pre-existing atproto-failure refusal)
   // resolves instead of throwing when a test hasn't queued its own
   // mockResolvedValueOnce for that call.
@@ -518,6 +569,311 @@ describe('POST /api/spaces/[id]/live', () => {
     expect(body.resetsAt).toBe('2026-12-05T00:00:00.000Z');
     expect(mockSetSpaceLive).not.toHaveBeenCalled();
     expect(mockPublishLiveStatus).not.toHaveBeenCalled();
+  });
+
+  // --- Co-host go-live (issue #682 audit) ---------------------------------
+
+  it('start: an out-of-allowance co-host is refused with weekly_show_limit before the show goes live (issue #682 audit)', async () => {
+    mockGetCurrentUser.mockResolvedValueOnce({
+      did: 'did:plc:cohost',
+      handle: 'co.bsky.social',
+    });
+    mockResolveSpaceForUser.mockResolvedValueOnce({
+      space: makeSpace({ isLive: false }), // hostId is did:plc:host123
+      isHost: true,
+    });
+    // The co-host is accepted, so mayHostAiring lets them through the gate…
+    mockMayHostAiring.mockResolvedValueOnce(true);
+    // …but they are out of their weekly allowance when the route claims
+    // their slot before the show goes live.
+    mockClaimCoHostWeeklySlot.mockResolvedValueOnce({ charged: false, overLimit: true });
+    mockWeeklyShowUsage.mockResolvedValueOnce({
+      limit: 3,
+      used: 3,
+      resetsAt: '2026-12-05T00:00:00.000Z',
+    });
+
+    const { POST } = await import('@/app/api/spaces/[id]/live/route');
+    const res = await POST(makeRequest({ action: 'start' }), {
+      params: Promise.resolve({ id: 'sp1' }),
+    });
+    expect(res.status).toBe(403);
+    const body = await res.json();
+    expect(body.ok).toBe(false);
+    expect(body.error).toBe('weekly_show_limit');
+    expect(body.limit).toBe(3);
+    expect(body.used).toBe(3);
+    // The show must not go live and the co-host must not be charged.
+    expect(mockSetSpaceLive).not.toHaveBeenCalled();
+    expect(mockPublishLiveStatus).not.toHaveBeenCalled();
+    expect(mockClaimCoHostWeeklySlot).toHaveBeenCalled();
+    expect(mockReleaseCoHostWeeklySlot).not.toHaveBeenCalled();
+  });
+
+  it('start: a refused co-host releases the owner slot and discards the session it opened (issue #682 audit)', async () => {
+    mockGetCurrentUser.mockResolvedValueOnce({
+      did: 'did:plc:cohost',
+      handle: 'co.bsky.social',
+    });
+    mockResolveSpaceForUser.mockResolvedValueOnce({
+      space: makeSpace({ isLive: false }),
+      isHost: true,
+    });
+    // The co-host is accepted (passes the gate) but is out of allowance.
+    mockMayHostAiring.mockResolvedValueOnce(true);
+    mockClaimCoHostWeeklySlot.mockResolvedValueOnce({ charged: false, overLimit: true });
+    mockWeeklyShowUsage.mockResolvedValueOnce({
+      limit: 3,
+      used: 3,
+      resetsAt: '2026-12-05T00:00:00.000Z',
+    });
+    // The owner's slot was claimed upfront (no open session hint), and this
+    // request opened a fresh session that must be torn down on refusal.
+    (
+      startShowSession as unknown as {
+        mockResolvedValueOnce: (v: unknown) => void;
+      }
+    ).mockResolvedValueOnce({
+      session: { id: 'sess-refused', startedAt: new Date() },
+      created: true,
+    });
+    // The discard succeeds, so the owner's slot is released too.
+    mockDiscardShowSession.mockResolvedValueOnce(true);
+
+    const { POST } = await import('@/app/api/spaces/[id]/live/route');
+    const res = await POST(makeRequest({ action: 'start' }), {
+      params: Promise.resolve({ id: 'sp1' }),
+    });
+    expect(res.status).toBe(403);
+    const body = await res.json();
+    expect(body.ok).toBe(false);
+    expect(body.error).toBe('weekly_show_limit');
+    // The show must not go live.
+    expect(mockSetSpaceLive).not.toHaveBeenCalled();
+    expect(mockPublishLiveStatus).not.toHaveBeenCalled();
+    // The opened session is discarded and the owner's slot released, so a
+    // refused co-host neither orphans a session nor charges the owner.
+    expect(mockDiscardShowSession).toHaveBeenCalledWith('sess-refused');
+    expect(mockReleaseWeeklyShowSlot).toHaveBeenCalledWith('air-1');
+  });
+
+  it('start: an in-allowance co-host goes live and their slot is claimed (issue #682 audit)', async () => {
+    mockGetCurrentUser.mockResolvedValueOnce({
+      did: 'did:plc:cohost',
+      handle: 'co.bsky.social',
+    });
+    mockResolveSpaceForUser.mockResolvedValueOnce({
+      space: makeSpace({ isLive: false }),
+      isHost: true,
+    });
+    mockMayHostAiring.mockResolvedValueOnce(true);
+    mockClaimCoHostWeeklySlot.mockResolvedValueOnce({ charged: true, overLimit: false });
+    mockSetSpaceLive.mockResolvedValueOnce(makeSpace({ isLive: true }));
+    mockPublishLiveStatus.mockResolvedValueOnce({ ok: true, uri: 'at://x', record: {} });
+
+    const { POST } = await import('@/app/api/spaces/[id]/live/route');
+    const res = await POST(makeRequest({ action: 'start' }), {
+      params: Promise.resolve({ id: 'sp1' }),
+    });
+    expect(res.status).toBe(200);
+    // The acting co-host's own slot is claimed before the show goes live.
+    expect(mockClaimCoHostWeeklySlot).toHaveBeenCalledWith(
+      'did:plc:cohost',
+      'sp1',
+      expect.any(Date)
+    );
+    expect(mockReleaseCoHostWeeklySlot).not.toHaveBeenCalled();
+  });
+
+  it('start: releases the co-host slot when the atproto publish fails (issue #682 audit)', async () => {
+    mockGetCurrentUser.mockResolvedValueOnce({
+      did: 'did:plc:cohost',
+      handle: 'co.bsky.social',
+    });
+    mockResolveSpaceForUser.mockResolvedValueOnce({
+      space: makeSpace({ isLive: false }),
+      isHost: true,
+    });
+    mockMayHostAiring.mockResolvedValueOnce(true);
+    // The claim inserted a fresh ShowAiring row; the release must target that
+    // exact row by id, not a (host, space, time) range (issue #682 re-audit).
+    mockClaimCoHostWeeklySlot.mockResolvedValueOnce({
+      charged: true,
+      overLimit: false,
+      slotId: 'co-air-1',
+    });
+    mockSetSpaceLive
+      .mockResolvedValueOnce(makeSpace({ isLive: true }))
+      .mockResolvedValueOnce(makeSpace({ isLive: false }));
+    mockPublishLiveStatus.mockResolvedValueOnce({ ok: false, error: 'PDS unavailable' });
+
+    const { POST } = await import('@/app/api/spaces/[id]/live/route');
+    const res = await POST(makeRequest({ action: 'start' }), {
+      params: Promise.resolve({ id: 'sp1' }),
+    });
+    expect(res.status).toBe(502);
+    expect((await res.json()).error).toBe('atproto_failed');
+    // The slot claimed before setSpaceLive is released again on the failed
+    // start — by the exact row id this claim inserted, not a time range.
+    expect(mockReleaseCoHostWeeklySlot).toHaveBeenCalledWith('co-air-1');
+  });
+
+  it('start: releases the owner slot when the atproto publish fails (issue #682 audit)', async () => {
+    mockGetCurrentUser.mockResolvedValueOnce({
+      did: 'did:plc:cohost',
+      handle: 'co.bsky.social',
+    });
+    mockResolveSpaceForUser.mockResolvedValueOnce({
+      space: makeSpace({ isLive: false }),
+      isHost: true,
+    });
+    mockMayHostAiring.mockResolvedValueOnce(true);
+    mockClaimCoHostWeeklySlot.mockResolvedValueOnce({ charged: true, overLimit: false });
+    // The owner's slot is claimed upfront (no open session hint).
+    mockClaimWeeklyShowSlot.mockResolvedValueOnce({ claimed: true, id: 'air-owner' });
+    mockSetSpaceLive
+      .mockResolvedValueOnce(makeSpace({ isLive: true }))
+      .mockResolvedValueOnce(makeSpace({ isLive: false }));
+    mockPublishLiveStatus.mockResolvedValueOnce({ ok: false, error: 'PDS unavailable' });
+
+    const { POST } = await import('@/app/api/spaces/[id]/live/route');
+    const res = await POST(makeRequest({ action: 'start' }), {
+      params: Promise.resolve({ id: 'sp1' }),
+    });
+    expect(res.status).toBe(502);
+    expect((await res.json()).error).toBe('atproto_failed');
+    // The show never aired, so the owner's slot is refunded too — a co-host
+    // must not be able to drain the owner's allowance by failing the publish.
+    expect(mockReleaseWeeklyShowSlot).toHaveBeenCalledWith('air-owner');
+  });
+
+  it('start: releases the owner slot claimed in the re-confirm branch when the publish fails (issue #682 audit)', async () => {
+    // The upfront hint says a session is open, so no slot is claimed up front;
+    // but by the time the re-confirm runs that session is gone, so a fresh
+    // owner slot is claimed in the re-confirm branch (the third claim site).
+    mockGetCurrentUser.mockResolvedValueOnce({
+      did: 'did:plc:host123',
+      handle: 'alice.bsky.social',
+    });
+    mockResolveSpaceForUser.mockResolvedValueOnce({
+      space: makeSpace({ isLive: false }),
+      isHost: true,
+    });
+    // First getOpenSession (the upfront hint) sees an open session; the
+    // re-confirm's getOpenSession finds nothing left.
+    mockGetOpenSession
+      .mockResolvedValueOnce({ id: 'hint', startedAt: new Date(), claimed: true })
+      .mockResolvedValueOnce(null);
+    // startShowSession first "reuses" the (now-gone) session, then starts a
+    // fresh one in the re-confirm branch.
+    vi.mocked(startShowSession)
+      .mockResolvedValueOnce({
+        session: { id: 'sess-1', startedAt: new Date() } as never,
+        created: false,
+      })
+      .mockResolvedValueOnce({
+        session: { id: 'sess-2', startedAt: new Date() } as never,
+        created: true,
+      });
+    mockClaimWeeklyShowSlot.mockResolvedValueOnce({ claimed: true, id: 'air-reconfirm' });
+    mockPublishLiveStatus.mockResolvedValueOnce({ ok: false, error: 'PDS unavailable' });
+
+    const { POST } = await import('@/app/api/spaces/[id]/live/route');
+    const res = await POST(makeRequest({ action: 'start' }), {
+      params: Promise.resolve({ id: 'sp1' }),
+    });
+    expect(res.status).toBe(502);
+    expect((await res.json()).error).toBe('atproto_failed');
+    // The slot claimed in the re-confirm branch must be refunded when the
+    // publish fails, not orphaned (issue #682 audit, third claim site).
+    expect(mockReleaseWeeklyShowSlot).toHaveBeenCalledWith('air-reconfirm');
+  });
+
+  it('start: releases the upfront owner slot when it reuses a session it did not create (issue #682 re-audit)', async () => {
+    mockGetCurrentUser.mockResolvedValueOnce({
+      did: 'did:plc:host123',
+      handle: 'alice.bsky.social',
+    });
+    mockResolveSpaceForUser.mockResolvedValueOnce({
+      space: makeSpace({ isLive: false }),
+      isHost: true,
+    });
+    // No open session at the upfront hint, so the owner slot is claimed up
+    // front…
+    mockGetOpenSession
+      .mockResolvedValueOnce(null)
+      // …but a concurrent "start" opened a session before this request's
+      // startShowSession ran, so it reuses that one (created: false) rather
+      // than opening its own.
+      .mockResolvedValueOnce({ id: 'sess-race', startedAt: new Date(), claimed: true });
+    mockClaimWeeklyShowSlot.mockResolvedValueOnce({ claimed: true, id: 'air-upfront' });
+    vi.mocked(startShowSession).mockResolvedValueOnce({
+      session: { id: 'sess-race', startedAt: new Date() } as never,
+      created: false,
+    });
+    mockSetSpaceLive.mockResolvedValueOnce(makeSpace({ isLive: true }));
+    mockPublishLiveStatus.mockResolvedValueOnce({ ok: true, uri: 'at://x', record: {} });
+
+    const { POST } = await import('@/app/api/spaces/[id]/live/route');
+    const res = await POST(makeRequest({ action: 'start' }), {
+      params: Promise.resolve({ id: 'sp1' }),
+    });
+    expect(res.status).toBe(200);
+    // Reusing a session we did not create makes our upfront claim redundant,
+    // so it is released and the owner is charged only once.
+    expect(mockReleaseWeeklyShowSlot).toHaveBeenCalledWith('air-upfront');
+  });
+
+  it('start: charges in-room co-hosts and mutes the ones out of allowance (issue #682 audit)', async () => {
+    mockGetCurrentUser.mockResolvedValueOnce({
+      did: 'did:plc:host123',
+      handle: 'alice.bsky.social',
+    });
+    mockResolveSpaceForUser.mockResolvedValueOnce({
+      space: makeSpace({ isLive: false }),
+      isHost: true,
+    });
+    mockSetSpaceLive.mockResolvedValueOnce(makeSpace({ isLive: true }));
+    mockPublishLiveStatus.mockResolvedValueOnce({ ok: true, uri: 'at://x', record: {} });
+    // Two accepted co-hosts are already on the stage in the room.
+    mockGetRoomSpeakerIdentities.mockResolvedValueOnce([
+      'did:plc:cohost1',
+      'did:plc:cohost2',
+    ]);
+    mockListAcceptedCoHosts.mockResolvedValueOnce([
+      { did: 'did:plc:cohost1' },
+      { did: 'did:plc:cohost2' },
+    ]);
+    // cohost1 is in allowance; cohost2 is over it.
+    mockClaimCoHostWeeklySlot.mockImplementation(async (did: string) =>
+      did === 'did:plc:cohost1'
+        ? { charged: true, overLimit: false }
+        : { charged: false, overLimit: true }
+    );
+
+    const { POST } = await import('@/app/api/spaces/[id]/live/route');
+    const res = await POST(makeRequest({ action: 'start' }), {
+      params: Promise.resolve({ id: 'sp1' }),
+    });
+    expect(res.status).toBe(200);
+    // Both in-room co-hosts are charged for the airing…
+    expect(mockClaimCoHostWeeklySlot).toHaveBeenCalledWith(
+      'did:plc:cohost1',
+      'sp1',
+      expect.any(Date)
+    );
+    expect(mockClaimCoHostWeeklySlot).toHaveBeenCalledWith(
+      'did:plc:cohost2',
+      'sp1',
+      expect.any(Date)
+    );
+    // …and the one out of allowance is muted, the other is left alone.
+    expect(mockMuteParticipant).toHaveBeenCalledWith('space-sp1', 'did:plc:cohost2', true);
+    expect(mockMuteParticipant).not.toHaveBeenCalledWith(
+      'space-sp1',
+      'did:plc:cohost1',
+      true
+    );
   });
 
   it('start: refuses with 500 and never marks the show live when the weekly-slot claim fails (issue #533)', async () => {

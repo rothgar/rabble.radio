@@ -68,6 +68,8 @@ import {
 } from '@/lib/audience';
 import { canUsePaidFeatures, PAID_FEATURE_MESSAGES, PLAN_REQUIRED } from '@/lib/paid-features';
 import { limitsFor, PLAN_DISPLAY_NAMES } from '@/lib/plans';
+import { isShowHost } from '@/lib/cohosts';
+import { getLiveSession } from '@/lib/metrics';
 
 export const dynamic = 'force-dynamic';
 export const runtime = 'nodejs';
@@ -277,8 +279,22 @@ export async function PATCH(
   if (!resolved) {
     return jsonError(404, 'not_found');
   }
-  if (!resolved.isHost) {
+  // A co-host may edit the show's title, topics and pre-show music (issue
+  // #682); the owner-only fields (audience, invite allowlist, podcast feed,
+  // description) stay with the owner.
+  const isOwner = resolved.isHost;
+  const isShowHostUser = isOwner || (await isShowHost(resolved.space, user.did));
+  if (!isShowHostUser) {
     return jsonError(403, 'forbidden', 'Only the host can edit this show.');
+  }
+  if (
+    !isOwner &&
+    (patch.description !== undefined ||
+      patch.audience !== undefined ||
+      patch.podcastFeedEnabled !== undefined ||
+      inviteDids !== undefined)
+  ) {
+    return jsonError(403, 'forbidden', 'Only the show owner can change that setting.');
   }
   if (
     patch.audience !== undefined &&
@@ -351,18 +367,33 @@ export async function PATCH(
       // route's own start action: that record sits in the host's own
       // Bluesky repo, visible to anyone who reads their profile, which
       // would defeat the point of restricting who can join.
-      const result = await publishLiveStatus({
-        session: { did: user.did, handle: user.handle },
-        spaceUrl: `${defaultPublicOrigin()}/show/${updated.id}`,
-        title: updated.title,
-        locale: user.locale,
-      });
-      if (!result.ok) {
-        logger.warn('space.patch.atproto_failed', { spaceId: updated.id, error: result.error });
+      //
+      // Only the account that holds the banner may republish it (issue #682):
+      // the banner lives on the account of whoever put the show on air
+      // (liveStatusDid), and endLiveShow deletes exactly that account's
+      // record. Republishing from a different account — e.g. a co-host
+      // editing the title — would drop a second banner on their own profile
+      // that endLiveShow never removes.
+      const liveSession = await getLiveSession(updated.id);
+      if (liveSession?.liveStatusDid === user.did) {
+        const result = await publishLiveStatus({
+          session: { did: user.did, handle: user.handle },
+          spaceUrl: `${defaultPublicOrigin()}/show/${updated.id}`,
+          title: updated.title,
+          locale: user.locale,
+        });
+        if (!result.ok) {
+          logger.warn('space.patch.atproto_failed', { spaceId: updated.id, error: result.error });
+        }
       }
     }
 
+    // The calendar.event record lives on the scheduler's (the owner's)
+    // Bluesky account; only they can republish it, so a co-host's title edit
+    // (issue #682) leaves the owner's event untouched rather than dropping a
+    // duplicate on the co-host's account.
     if (
+      isOwner &&
       updated.status === SPACE_STATUS.SCHEDULED &&
       updated.calendarEventUri &&
       (patch.title !== undefined || patch.description !== undefined)

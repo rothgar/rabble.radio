@@ -14,6 +14,7 @@ const m = vi.hoisted(() => {
     sessionUpdate: marker('showSession.update'),
     sessionDelete: vi.fn(async () => undefined),
     sessionFindMany: vi.fn(),
+    sessionTagCreateMany: vi.fn(async () => ({ count: 0 })),
     partFindUnique: vi.fn(),
     partCreate: marker('showParticipation.create'),
     partUpdate: marker('showParticipation.update'),
@@ -53,6 +54,7 @@ vi.mock('@/lib/db', () => ({
       delete: m.sessionDelete,
       findMany: m.sessionFindMany,
     },
+    showSessionTag: { createMany: m.sessionTagCreateMany },
     showParticipation: {
       findUnique: m.partFindUnique,
       create: m.partCreate,
@@ -180,7 +182,10 @@ describe('startShowSession', () => {
   // tests/api/live-orphaned-session.test.ts), not on `isLive`.
 
   it('creates a session with a snapshot of the tags, and reports it was created', async () => {
+    // Fast-path read finds no open session; the conditional insert then writes
+    // the row (issue #682 re-audit) and the tags are snapshotted alongside it.
     m.sessionFindFirst.mockResolvedValueOnce(null);
+    m.executeRaw.mockResolvedValueOnce(1);
     const { created } = await startShowSession({
       spaceId: 'sp1',
       hostDid: 'did:plc:host',
@@ -189,46 +194,44 @@ describe('startShowSession', () => {
       now: T0,
     });
     expect(created).toBe(true);
-    expect(m.sessionCreate).toHaveBeenCalledWith({
-      data: {
-        spaceId: 'sp1',
-        hostDid: 'did:plc:host',
-        tags: { create: [{ tag: 'Music' }] },
-        startedAt: T0,
-        claimed: true,
-      },
-      include: { tags: { select: { tag: true } } },
+    // Opened by one atomic conditional insert, not a plain create…
+    expect(m.executeRaw).toHaveBeenCalledTimes(1);
+    // …and the tag snapshot is written as its own rows.
+    expect(m.sessionTagCreateMany).toHaveBeenCalledWith({
+      data: [{ sessionId: expect.any(String), tag: 'Music' }],
     });
   });
 
   it('creates a session unclaimed by default', async () => {
     m.sessionFindFirst.mockResolvedValueOnce(null);
+    m.executeRaw.mockResolvedValueOnce(1);
     await startShowSession({ spaceId: 'sp1', hostDid: 'did:plc:host', tags: [], now: T0 });
-    expect(m.sessionCreate).toHaveBeenCalledWith(
-      expect.objectContaining({ data: expect.objectContaining({ claimed: false }) })
-    );
+    // The session is still opened by the conditional insert; with no tags there
+    // is nothing to snapshot, so no tag rows are written.
+    expect(m.executeRaw).toHaveBeenCalledTimes(1);
+    expect(m.sessionTagCreateMany).not.toHaveBeenCalled();
   });
 
-  it('creates a fresh session instead of reusing one that is open but unclaimed, an orphan a failed claim rollback left behind (#555)', async () => {
-    m.sessionFindFirst.mockResolvedValueOnce(session({ claimed: false }));
-    const { created } = await startShowSession({
+  it('converges on an open unclaimed orphan instead of opening a second session beside it (#555, #682 re-audit)', async () => {
+    // The fast-path read sees an unclaimed orphan; the conditional insert is a
+    // no-op because an open session already exists, so we converge on the
+    // orphan rather than open a second session beside it. The caller (route.ts)
+    // then claims a slot and marks it claimed, so it is never a free show.
+    m.sessionFindFirst
+      .mockResolvedValueOnce(session({ claimed: false })) // fast-path read
+      .mockResolvedValueOnce(session({ claimed: false })); // re-fetch after the no-op insert
+    m.executeRaw.mockResolvedValueOnce(0); // no-op: an open session already exists
+    const { session: s, created } = await startShowSession({
       spaceId: 'sp1',
       hostDid: 'did:plc:host',
       tags: ['Music'],
       claimed: true,
       now: T0,
     });
-    expect(created).toBe(true);
-    expect(m.sessionCreate).toHaveBeenCalledWith({
-      data: {
-        spaceId: 'sp1',
-        hostDid: 'did:plc:host',
-        tags: { create: [{ tag: 'Music' }] },
-        startedAt: T0,
-        claimed: true,
-      },
-      include: { tags: { select: { tag: true } } },
-    });
+    expect(created).toBe(false);
+    expect(s?.id).toBe('sess1'); // converged on the orphan, not a fresh session
+    expect(m.executeRaw).toHaveBeenCalledTimes(1);
+    expect(m.sessionTagCreateMany).not.toHaveBeenCalled();
   });
 
   it('never throws when the database is down, and reports it was not created', async () => {

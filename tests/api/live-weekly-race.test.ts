@@ -23,6 +23,12 @@ const fakePrisma = {
     count: async () => sessionsInWindow,
     findFirst: async () => null,
     create: async () => undefined,
+    // A release deletes the ShowAiring row, so the in-window count drops by
+    // one (releaseWeeklyShowSlot / releaseCoHostWeeklySlot both deleteMany).
+    deleteMany: async () => {
+      sessionsInWindow = Math.max(0, sessionsInWindow - 1);
+      return { count: 1 };
+    },
   },
   $executeRaw: (_strings: TemplateStringsArray, ...values: unknown[]) => {
     const limit = values[values.length - 1] as number;
@@ -86,6 +92,7 @@ vi.mock('@/lib/metrics', () => ({
   getLiveSession: mockGetOpenSession,
   discardShowSession: vi.fn(async () => undefined),
   markSessionClaimed: vi.fn(async () => undefined),
+  setSessionLiveStatusDid: vi.fn(async () => undefined),
   recordJoin: vi.fn(async () => undefined),
   recordLeave: vi.fn(async () => undefined),
   recordStageChange: vi.fn(async () => undefined),
@@ -227,5 +234,36 @@ describe('POST /api/spaces/[id]/live, weekly allowance under concurrency (#531)'
     expect(body.error).toBe('weekly_show_limit');
     // The window now holds 3 shows, not 4.
     expect(sessionsInWindow).toBe(3);
+  });
+
+  it('releases the owner slot when a start converges on a session it did not create (#682 re-audit)', async () => {
+    const { POST } = await import('@/app/api/spaces/[id]/live/route');
+    // Clean slate: no shows aired this week yet.
+    sessionsInWindow = 0;
+    // A session another start opened first: the request under test converges
+    // onto it rather than opening a second one.
+    const winnerSession = {
+      id: 'ss1',
+      spaceId: 'sp1',
+      startedAt: new Date(),
+      claimed: true,
+      endedAt: null,
+    };
+    // First read (the upfront hint) sees nothing open, so the route claims an
+    // owner slot up front; the later confirm read sees the session it converges
+    // on, so it takes the "converge on someone else's session" path.
+    mockGetOpenSession.mockResolvedValueOnce(null);
+    mockGetOpenSession.mockResolvedValue(winnerSession);
+    mockStartShowSession.mockResolvedValue({ session: winnerSession, created: false });
+
+    const res = await POST(makeRequest('sp1'), { params: Promise.resolve({ id: 'sp1' }) });
+
+    // The start succeeds by converging on the existing session…
+    expect(res.status).toBe(200);
+    // …and the owner slot it claimed up front is released again: a 200 means a
+    // slot was claimed, and the window is back to zero, so that slot was
+    // released rather than kept. A burst of such converging starts therefore
+    // cannot drain the owner's weekly allowance (issue #682 re-audit).
+    expect(sessionsInWindow).toBe(0);
   });
 });

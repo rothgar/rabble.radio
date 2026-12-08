@@ -173,13 +173,13 @@ export interface StartShowSessionResult {
  * Tying the claim to this function's own outcome instead closes that window
  * — whatever `created` is, it reflects the write that actually happened.
  *
- * An existing open session is only reused when it's `claimed`
- * (`markSessionClaimed` ran for it, or it was created with `claimed: true`):
- * one that isn't is an orphan a refused claim's rollback failed to delete
- * (issue #555), and reusing it would let the next start go on air without
- * ever being charged for it. A fresh session is created instead, behind its
- * own claim — the orphan is left exactly as it was, for whatever cleanup
- * reads `endedAt: null` rows later.
+ * An existing open session is always converged on, whether it's claimed or an
+ * unclaimed orphan a failed claim rollback left behind (issue #555): the
+ * conditional insert above blocks on ANY open row, so a racing "start" can
+ * never open a second session alongside it. Converging on an unclaimed orphan
+ * is not a free show — the caller must claim a weekly slot and mark the
+ * session claimed before the show airs (route.ts does both), so the orphan is
+ * charged for exactly like a freshly opened session.
  */
 export async function startShowSession(
   input: StartShowSessionInput
@@ -193,11 +193,13 @@ export async function startShowSession(
 
     // No open claimed session (or only an unclaimed orphan). Open a new one as
     // ONE atomic conditional insert (issue #682 re-audit): the row is written
-    // only if no open, claimed session exists *at insert time*. D1 has no
-    // multi-statement transactions, so the check and the insert must be one
-    // statement (the same shape as claimCoHostWeeklySlot's count check) — a
-    // read-then-create would let two racing "start"s each open a session and
-    // each keep a weekly slot.
+    // only if NO open session exists *at insert time*. D1 has no multi-statement
+    // transactions, so the check and the insert must be one statement (the same
+    // shape as claimCoHostWeeklySlot's count check) — a read-then-create would
+    // let two racing "start"s each open a session and each keep a weekly slot.
+    // The guard blocks on ANY open session, not just claimed ones: two starts
+    // that both pass `claimed: false` (e.g. both saw the same unclaimed orphan)
+    // would otherwise each open a session, since neither's row is `claimed = 1`.
     const id = globalThis.crypto?.randomUUID?.() ?? Math.random().toString(36).slice(2);
     const inserted = await prisma.$executeRaw`
       INSERT INTO "ShowSession"
@@ -205,14 +207,17 @@ export async function startShowSession(
       SELECT ${id}, ${input.spaceId}, ${input.hostDid}, ${toSqliteIso(now)}, ${input.claimed ? 1 : 0}, ${toSqliteIso(now)}
       WHERE NOT EXISTS (
         SELECT 1 FROM "ShowSession"
-        WHERE "spaceId" = ${input.spaceId} AND "endedAt" IS NULL AND "claimed" = 1
+        WHERE "spaceId" = ${input.spaceId} AND "endedAt" IS NULL
       )
     `;
     if (inserted === 0) {
-      // A claimed session appeared between the read above and this insert (a
-      // racing "start" won the race). Report it as not-created so the caller
-      // converges on the winner's session instead of opening a second one.
-      return { session: undefined, created: false };
+      // An open session already exists: either a racing "start" won the race and
+      // opened a claimed one, or an unclaimed orphan is open. Converge on it
+      // instead of opening a second one — hand the winner's session back so the
+      // caller can release any redundant upfront claim and key the co-host
+      // charge off the real startedAt (issue #682 re-audit).
+      const winner = await getOpenSession(input.spaceId);
+      return { session: winner ?? undefined, created: false };
     }
 
     // We created it. Snapshot the tags (best-effort: a tag failure must not

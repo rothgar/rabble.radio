@@ -451,8 +451,17 @@ export async function POST(
           // Someone else's session is the one genuinely open now (another
           // concurrent "start" for this same host, racing a tab or a
           // flaky client). Converge onto it rather than keep operating on
-          // our own possibly-stale reference.
+          // our own possibly-stale reference. We did not create this
+          // session, so any upfront slot we claimed is redundant: release it
+          // (issue #682 re-audit). Usually already released at the top of the
+          // handler, but this covers the path where openSession was undefined
+          // there and the claim was kept "for the recovery path".
           openSession = confirmed;
+          if (ownerSlotId) {
+            await releaseWeeklyShowSlot(ownerSlotId);
+            ownerSlotId = undefined;
+            claimedUpfront = false;
+          }
         } else {
           // Nothing is open at all: whatever we thought we were
           // continuing is gone, and nothing has replaced it. This is a
@@ -495,6 +504,31 @@ export async function POST(
           });
           openSession = fresh.session;
           created = fresh.created;
+          // We did not create the session we ended up on, so settle who pays
+          // for it (issue #682 re-audit):
+          if (!created && openSession) {
+            if (openSession.claimed) {
+              // Someone else's session is the one genuinely open: our own
+              // claim is redundant, so release it rather than double-charge
+              // the owner for one airing.
+              if (ownerSlotId) {
+                await releaseWeeklyShowSlot(ownerSlotId);
+                ownerSlotId = undefined;
+                claimedUpfront = false;
+              }
+            } else if (ownerSlotId) {
+              // An unclaimed orphan a failed claim rollback left open: we are
+              // now the one paying for it, so mark it claimed to keep the
+              // orphan sweep from ending an in-use show.
+              try {
+                await markSessionClaimed(openSession.id);
+              } catch (err) {
+                const discarded = await discardShowSession(openSession.id);
+                if (discarded && ownerSlotId) await releaseWeeklyShowSlot(ownerSlotId);
+                throw err;
+              }
+            }
+          }
         }
       }
 

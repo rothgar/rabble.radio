@@ -212,23 +212,26 @@ describe('startShowSession', () => {
     expect(m.sessionTagCreateMany).not.toHaveBeenCalled();
   });
 
-  it('creates a fresh session instead of reusing one that is open but unclaimed, an orphan a failed claim rollback left behind (#555)', async () => {
-    // The fast-path read sees only an unclaimed orphan, so a fresh (claimed)
-    // session is opened rather than reusing the orphan.
-    m.sessionFindFirst.mockResolvedValueOnce(session({ claimed: false }));
-    m.executeRaw.mockResolvedValueOnce(1);
-    const { created } = await startShowSession({
+  it('converges on an open unclaimed orphan instead of opening a second session beside it (#555, #682 re-audit)', async () => {
+    // The fast-path read sees an unclaimed orphan; the conditional insert is a
+    // no-op because an open session already exists, so we converge on the
+    // orphan rather than open a second session beside it. The caller (route.ts)
+    // then claims a slot and marks it claimed, so it is never a free show.
+    m.sessionFindFirst
+      .mockResolvedValueOnce(session({ claimed: false })) // fast-path read
+      .mockResolvedValueOnce(session({ claimed: false })); // re-fetch after the no-op insert
+    m.executeRaw.mockResolvedValueOnce(0); // no-op: an open session already exists
+    const { session: s, created } = await startShowSession({
       spaceId: 'sp1',
       hostDid: 'did:plc:host',
       tags: ['Music'],
       claimed: true,
       now: T0,
     });
-    expect(created).toBe(true);
+    expect(created).toBe(false);
+    expect(s?.id).toBe('sess1'); // converged on the orphan, not a fresh session
     expect(m.executeRaw).toHaveBeenCalledTimes(1);
-    expect(m.sessionTagCreateMany).toHaveBeenCalledWith({
-      data: [{ sessionId: expect.any(String), tag: 'Music' }],
-    });
+    expect(m.sessionTagCreateMany).not.toHaveBeenCalled();
   });
 
   it('never throws when the database is down, and reports it was not created', async () => {

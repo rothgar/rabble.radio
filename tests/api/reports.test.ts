@@ -83,11 +83,13 @@ describe('POST /api/reports', () => {
     expect(res.status).toBe(404);
   });
 
-  it('returns 403 when the caller is not the host', async () => {
+  it('returns 404, not 403, when the caller is not the host (issue #758)', async () => {
+    // A 403 would confirm the show exists to a caller who fails the access
+    // gate, so non-hosts get the same 404 as a missing show.
     mockGetCurrentUser.mockResolvedValue({ did: 'did:plc:guest', handle: 'guest.test' });
     mockGetSpaceById.mockResolvedValue({ id: 'sp1', hostId: 'did:plc:host' });
     const res = await post({ spaceId: 'sp1', targetIdentity: 'did:plc:other', reason: 'bad' });
-    expect(res.status).toBe(403);
+    expect(res.status).toBe(404);
     expect(mockCreateReport).not.toHaveBeenCalled();
   });
 

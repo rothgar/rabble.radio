@@ -45,7 +45,9 @@ export async function POST(request: NextRequest): Promise<NextResponse> {
     return jsonError(404, 'not_found');
   }
   if (space.hostId !== user.did) {
-    return jsonError(403, 'forbidden', 'Only the show host can report a speaker.');
+    // 404, not 403: a caller who fails the show's access gate must not be
+    // able to tell the show exists (issue #758).
+    return jsonError(404, 'not_found');
   }
 
   const speakers = await listActiveSpeakers(space.id);

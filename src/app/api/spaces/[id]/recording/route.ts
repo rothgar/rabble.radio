@@ -4,7 +4,8 @@
 //                                   space if the caller is the host.
 // POST /api/spaces/[id]/recording -> regenerate the signed download URL.
 //
-// 401 if unauthenticated, 403 if not the host, 404 if no space.
+// 401 if unauthenticated, 404 if not the host or no space (a 403 would tell a
+// viewer who fails the access gate that the show exists, issue #758).
 
 import { NextResponse, type NextRequest } from 'next/server';
 import { resolveSpaceForUser } from '@/lib/spaces';
@@ -34,7 +35,9 @@ export async function GET(
     return jsonError(404, 'not_found');
   }
   if (!resolved.isHost) {
-    return jsonError(403, 'forbidden', 'Only the host can access recordings.');
+    // 404, not 403: a viewer who fails the access gate must not be able to
+    // tell the show exists (issue #758).
+    return jsonError(404, 'not_found');
   }
   const recording = await getRecordingForSpace(resolved.space.id);
   return NextResponse.json(
@@ -58,7 +61,8 @@ export async function POST(
     return jsonError(404, 'not_found');
   }
   if (!resolved.isHost) {
-    return jsonError(403, 'forbidden', 'Only the host can refresh recordings.');
+    // 404, not 403: see the GET handler above (issue #758).
+    return jsonError(404, 'not_found');
   }
   const recording = await getRecordingForSpace(resolved.space.id);
   if (!recording) {

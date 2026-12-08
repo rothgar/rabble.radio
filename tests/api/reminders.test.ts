@@ -96,14 +96,17 @@ describe('/api/spaces/[id]/remind', () => {
 
   it('lets a blocked viewer clear their own reminder but not set a new one (issue #722)', async () => {
     // A viewer the host has blocked can no longer access the show, so setting a
-    // reminder is refused (404) — but turning one OFF only deletes their own
-    // row and stays allowed, so they are never stranded with a stuck toggle.
+    // reminder is refused (404) — but turning one OFF still deletes their own
+    // row, so they are never stranded with a stuck toggle. The answer is the
+    // same 404 as a missing show, never a 200 that would confirm the show
+    // exists (issue #758).
     m.canAccessSpace.mockResolvedValue(false);
     const off = await remindPost(post({ on: false }), ctx);
-    expect(off.status).toBe(200);
+    expect(off.status).toBe(404);
     expect(m.setReminder).toHaveBeenCalledWith('sp1', USER.did, false);
     const on = await remindPost(post({ on: true }), ctx);
     expect(on.status).toBe(404);
+    expect(m.setReminder).not.toHaveBeenCalledWith('sp1', USER.did, true);
   });
 });
 

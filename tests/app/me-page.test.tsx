@@ -14,6 +14,8 @@ const m = vi.hoisted(() => ({
   getRecordingsForHost: vi.fn(),
   getOrCreateFollowingFeedToken: vi.fn(),
   showLimitsFor: vi.fn(),
+  getSpaceById: vi.fn(),
+  canAccessSpace: vi.fn(),
   redirect: vi.fn((url: string) => {
     throw new Error(`REDIRECT:${url}`);
   }),
@@ -25,6 +27,7 @@ vi.mock('@/lib/users', () => ({ getUserByDid: m.getUserByDid }));
 vi.mock('@/lib/show-limits', () => ({ showLimitsFor: m.showLimitsFor }));
 vi.mock('@/lib/spaces', () => ({
   getHostedSpaces: m.getHostedSpaces,
+  getSpaceById: m.getSpaceById,
   defaultPublicOrigin: () => 'https://rabble.rodeo',
   toPublicSpace: (s: Record<string, unknown>) => ({
     ...s,
@@ -37,6 +40,7 @@ vi.mock('@/lib/spaces', () => ({
     shareableUrl: `https://rabble.rodeo/show/${s.id}`,
   }),
 }));
+vi.mock('@/lib/space-access', () => ({ canAccessSpace: m.canAccessSpace }));
 vi.mock('@/lib/metrics', () => ({ getJoinedShows: m.getJoinedShows }));
 vi.mock('@/lib/recording', () => ({
   getRecordingsForHost: m.getRecordingsForHost,
@@ -91,6 +95,14 @@ beforeEach(() => {
   m.getHostedSpaces.mockResolvedValue([]);
   m.getJoinedShows.mockResolvedValue([]);
   m.getRecordingsForHost.mockResolvedValue([]);
+  // The page re-checks the access gate for each joined show (issue #758);
+  // by default the lookup succeeds and the gate passes.
+  m.getSpaceById.mockImplementation(async (id: string) => ({
+    id,
+    hostId: 'did:plc:h',
+    audience: 'public',
+  }));
+  m.canAccessSpace.mockResolvedValue(true);
   m.getOrCreateFollowingFeedToken.mockResolvedValue('feedtoken123');
   m.showLimitsFor.mockResolvedValue({
     plan: 'free',
@@ -186,6 +198,32 @@ describe('/me', () => {
     expect(joined).toHaveTextContent('Other show');
     expect(joined).toHaveTextContent('@other.bsky.social');
     expect(screen.getByTestId('joined-show-role')).toHaveTextContent('Listened');
+  });
+
+  it('hides a joined show the viewer can no longer access (issue #758)', async () => {
+    m.getJoinedShows.mockResolvedValueOnce([
+      {
+        sessionId: 'sess1',
+        role: 'listener',
+        joinedAt: new Date('2026-11-01T10:00:00Z'),
+        leftAt: null,
+        stageSeconds: 0,
+        session: { startedAt: new Date(), endedAt: null, durationSeconds: 0, uniqueListeners: 1 },
+        space: {
+          id: 'sp9',
+          title: 'Secret show',
+          status: 'live',
+          isLive: true,
+          tags: [],
+          host: { did: 'did:plc:other', handle: 'other.bsky.social', displayName: null, avatarUrl: null },
+        },
+      },
+    ]);
+    m.canAccessSpace.mockResolvedValue(false);
+    const { default: MePage } = await import('@/app/me/page');
+    render(await MePage());
+    expect(screen.queryByTestId('joined-show-sess1')).not.toBeInTheDocument();
+    expect(screen.queryByText('Secret show')).not.toBeInTheDocument();
   });
 
   it('excludes a restricted show\'s published recording from the podcast feed count (issue #685)', async () => {

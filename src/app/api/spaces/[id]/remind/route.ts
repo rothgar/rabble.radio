@@ -36,16 +36,27 @@ export async function POST(
   const { id } = await context.params;
   const space = id ? await resolveSpace(id) : null;
   if (!space) return jsonError(404, 'not_found');
+  // The access gate runs before any body validation (issue #758): a viewer
+  // who fails it gets the same 404 as a missing show whatever the body says,
+  // so the request can never confirm the show exists.
+  if (!(await canAccessSpace(space, user.did))) {
+    // Turning a reminder OFF only deletes the caller's own row, so it stays
+    // allowed even for a viewer the host has since blocked (issue #722) —
+    // but the answer is the same 404 as a missing show, never a 200 that
+    // would confirm the show exists (issue #758).
+    const body = await readJson<{ on?: unknown }>(request, 'Body must be JSON.');
+    if (body && !(body instanceof NextResponse) && body.on === false) {
+      await setReminder(space.id, user.did, false).catch(() => {});
+    }
+    return jsonError(404, 'not_found');
+  }
   const body = await readJson<{ on?: unknown }>(request, 'Body must be JSON.');
   if (body instanceof NextResponse) return body;
-  if (typeof body.on !== 'boolean') {
+  // A JSON body of `null` parses to null: treat it as any other non-object
+  // body (400) rather than throwing on `body.on` (which would 500 and, for a
+  // gated viewer, leak the show's existence via the status code).
+  if (!body || typeof body.on !== 'boolean') {
     return jsonError(400, 'validation_error', "'on' must be a boolean.");
-  }
-  // Turning a reminder OFF only deletes the caller's own row, so it stays
-  // allowed even for a viewer the host has since blocked (issue #722); turning
-  // one ON still requires the access gate.
-  if (body.on && !(await canAccessSpace(space, user.did))) {
-    return jsonError(404, 'not_found');
   }
   const reminded = await setReminder(space.id, user.did, body.on);
   return NextResponse.json({ reminded }, { status: 200 });

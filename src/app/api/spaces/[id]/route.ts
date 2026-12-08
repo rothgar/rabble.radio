@@ -42,7 +42,8 @@ import {
 } from '@/lib/atproto';
 import { broadcastRoomData, getLiveKitClient, roomNameForSpace } from '@/lib/livekit';
 import { isAnonymousIdentity } from '@/lib/anonymous';
-import { isBlocked, kickFromSpace } from '@/lib/stage';
+import { kickFromSpace } from '@/lib/stage';
+import { canAccessSpace } from '@/lib/space-access';
 import { normalizeTags } from '@/lib/tags';
 import { isValidMood } from '@/lib/music';
 import {
@@ -93,20 +94,12 @@ export async function GET(
     viewer = null;
   }
   const isHost = viewer?.did === space.hostId;
-  // A restricted show (issue #331) stays unreadable, not just unlisted, to
-  // anyone who isn't its host and doesn't clear the same audience gate the
-  // join route enforces — otherwise the id/slug alone would still leak its
-  // title, description and host to an outsider who could never join it. A
-  // listener the host blocked is refused the same way even if they'd
-  // otherwise clear that gate (issue #687): blocking only drops them from
-  // the live room, not from the invite list or follow graph the gate checks.
-  if (!isHost && isRestrictedAudience(space.audience)) {
-    const blocked = viewer !== null && (await isBlocked(space.id, viewer.did));
-    const allowed =
-      !blocked && viewer !== null && (await canJoinRestrictedSpace(space, viewer.did));
-    if (!allowed) {
-      return jsonError(404, 'not_found');
-    }
+  // A restricted show stays unreadable to anyone who isn't its host and
+  // doesn't clear the audience gate, and a listener the host blocked is
+  // refused even on a public show (issue #687, #722). This is the same shared
+  // gate every id/slug route answers 404 with (src/lib/space-access.ts).
+  if (!(await canAccessSpace(space, viewer?.did ?? null))) {
+    return jsonError(404, 'not_found');
   }
   const inviteDids =
     isHost && audienceHasMode(space.audience, SPACE_AUDIENCE.INVITED)

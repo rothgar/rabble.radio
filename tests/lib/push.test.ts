@@ -22,6 +22,8 @@ const m = vi.hoisted(() => ({
   showFollowFindMany: vi.fn(),
   showFollowUpdateMany: vi.fn(),
   userFindMany: vi.fn(),
+  stageBlockFindMany: vi.fn(),
+  showInviteFindUnique: vi.fn(),
   resetHostFollowNotifications: vi.fn(async () => undefined),
   resetShowFollowNotifications: vi.fn(async () => undefined),
   getPresentIdentities: vi.fn(async () => new Map()),
@@ -52,6 +54,8 @@ vi.mock('@/lib/db', () => ({
     hostFollow: { findMany: m.hostFollowFindMany, updateMany: m.hostFollowUpdateMany },
     showFollow: { findMany: m.showFollowFindMany, updateMany: m.showFollowUpdateMany },
     user: { findMany: m.userFindMany },
+    stageBlock: { findMany: m.stageBlockFindMany },
+    showInvite: { findUnique: m.showInviteFindUnique },
   },
 }));
 vi.mock('@/lib/host-follows', () => ({ resetHostFollowNotifications: m.resetHostFollowNotifications }));
@@ -90,6 +94,10 @@ beforeEach(() => {
   m.deviceDeleteMany.mockResolvedValue({ count: 1 });
   m.fcmConfigured.mockReturnValue(true);
   m.deviceFindMany.mockResolvedValue([]);
+  // No one is blocked and nobody is on an invite list by default; individual
+  // tests opt in to a block or an invite (issue #722's send-time re-check).
+  m.stageBlockFindMany.mockResolvedValue([]);
+  m.showInviteFindUnique.mockResolvedValue(null);
   // No stored locale by default: every recipient falls back to English
   // (src/lib/locale.ts's DEFAULT_LOCALE), matching this file's plain-English
   // assertions. Tests of the Japanese path (issue #500) set this per-test.
@@ -305,7 +313,7 @@ describe('sendPushToUser / pushRemindersOnAir', () => {
     );
     const fetchImpl = vi.fn(async () => new Response(null, { status: 201 })) as unknown as typeof fetch;
     const out = await pushRemindersOnAir(
-      { id: 'sp1', title: 'Morning', host: { handle: 'h.test', displayName: 'Host' } },
+      { id: 'sp1', hostId: 'did:host', audience: 'public', title: 'Morning', host: { handle: 'h.test', displayName: 'Host' } },
       'https://rabble.rodeo',
       ENV,
       fetchImpl
@@ -330,7 +338,7 @@ describe('sendPushToUser / pushRemindersOnAir', () => {
     m.findMany.mockResolvedValue([SUB]);
     const fetchImpl = vi.fn(async () => new Response(null, { status: 201 })) as unknown as typeof fetch;
     await pushRemindersOnAir(
-      { id: 'sp1', title: 'Morning', host: { handle: 'h.test', displayName: 'Host' } },
+      { id: 'sp1', hostId: 'did:host', audience: 'public', title: 'Morning', host: { handle: 'h.test', displayName: 'Host' } },
       'https://rabble.rodeo',
       ENV,
       fetchImpl
@@ -357,7 +365,7 @@ describe('sendPushToUser / pushRemindersOnAir', () => {
     m.deviceFindMany.mockResolvedValue([DEVICE]);
     m.sendFcmMessage.mockResolvedValue('sent');
     const out = await pushRemindersOnAir(
-      { id: 'sp1', title: 'Morning', host: { handle: 'h.test', displayName: 'Host' } },
+      { id: 'sp1', hostId: 'did:host', audience: 'public', title: 'Morning', host: { handle: 'h.test', displayName: 'Host' } },
       'https://rabble.rodeo',
       ENV
     );
@@ -370,7 +378,7 @@ describe('sendPushToUser / pushRemindersOnAir', () => {
 
   it('never throws', async () => {
     m.reminderFindMany.mockRejectedValue(new Error('d1 down'));
-    expect(await pushRemindersOnAir({ id: 'sp1', title: 'T', host: { handle: 'h' } }, 'o', ENV)).toEqual({ users: 0, delivered: 0 });
+    expect(await pushRemindersOnAir({ id: 'sp1', hostId: 'did:host', audience: 'public', title: 'T', host: { handle: 'h' } }, 'o', ENV)).toEqual({ users: 0, delivered: 0 });
   });
 
   it('chunks the notified-marking update under D1\'s bind-parameter limit past a 150-strong fan-out', async () => {
@@ -378,7 +386,7 @@ describe('sendPushToUser / pushRemindersOnAir', () => {
     m.reminderFindMany.mockResolvedValue(dids.map((did) => ({ did })));
     m.findMany.mockResolvedValue([SUB]);
     const fetchImpl = vi.fn(async () => new Response(null, { status: 201 })) as unknown as typeof fetch;
-    const out = await pushRemindersOnAir({ id: 'sp1', title: 'T', host: { handle: 'h' } }, 'o', ENV, fetchImpl);
+    const out = await pushRemindersOnAir({ id: 'sp1', hostId: 'did:host', audience: 'public', title: 'T', host: { handle: 'h' } }, 'o', ENV, fetchImpl);
     expect(out).toEqual({ users: 150, delivered: 150 });
     expect(m.reminderUpdateMany.mock.calls.length).toBeGreaterThan(1);
     const marked = m.reminderUpdateMany.mock.calls.flatMap((c) => c[0].where.did.in);
@@ -386,6 +394,43 @@ describe('sendPushToUser / pushRemindersOnAir', () => {
       expect(call[0].where.did.in.length).toBeLessThanOrEqual(BIND_CHUNK_SIZE);
     }
     expect(marked.sort()).toEqual([...dids].sort());
+  });
+
+  it('skips a recipient the host has since blocked (issue #722)', async () => {
+    m.reminderFindMany.mockResolvedValue([{ did: 'did:a' }, { did: 'did:blocked' }]);
+    m.stageBlockFindMany.mockResolvedValue([{ identity: 'did:blocked' }]);
+    m.findMany.mockImplementation(async ({ where }: { where: { did: string } }) =>
+      where.did === 'did:a' ? [SUB] : []
+    );
+    const fetchImpl = vi.fn(async () => new Response(null, { status: 201 })) as unknown as typeof fetch;
+    const out = await pushRemindersOnAir(
+      { id: 'sp1', hostId: 'did:host', audience: 'public', title: 'Morning', host: { handle: 'h.test' } },
+      'https://rabble.rodeo',
+      ENV,
+      fetchImpl
+    );
+    expect(out).toEqual({ users: 1, delivered: 1 });
+    expect(m.reminderUpdateMany).toHaveBeenCalledWith({
+      where: { spaceId: 'sp1', did: { in: ['did:a'] } },
+      data: { notifiedAt: expect.any(Date) },
+    });
+  });
+
+  it('skips a recipient who fails the audience gate on a restricted show (issue #722)', async () => {
+    m.reminderFindMany.mockResolvedValue([{ did: 'did:a' }]);
+    // "invited" show and did:a is not on the invite list, so the audience
+    // gate (canJoinRestrictedSpace) fails and the push is withheld.
+    m.showInviteFindUnique.mockResolvedValue(null);
+    m.findMany.mockResolvedValue([SUB]);
+    const fetchImpl = vi.fn(async () => new Response(null, { status: 201 })) as unknown as typeof fetch;
+    const out = await pushRemindersOnAir(
+      { id: 'sp1', hostId: 'did:host', audience: 'invited', title: 'Morning', host: { handle: 'h.test' } },
+      'https://rabble.rodeo',
+      ENV,
+      fetchImpl
+    );
+    expect(out).toEqual({ users: 0, delivered: 0 });
+    expect(m.reminderUpdateMany).not.toHaveBeenCalled();
   });
 });
 
@@ -544,7 +589,7 @@ describe('pushShowFollowersOnAir', () => {
     );
     const fetchImpl = vi.fn(async () => new Response(null, { status: 201 })) as unknown as typeof fetch;
     const out = await pushShowFollowersOnAir(
-      { id: 'sp1', title: 'The Weekly Show', host: { handle: 'h.test', displayName: 'Host' } },
+      { id: 'sp1', hostId: 'did:host', audience: 'public', title: 'The Weekly Show', host: { handle: 'h.test', displayName: 'Host' } },
       'https://rabble.rodeo',
       ENV,
       fetchImpl
@@ -576,7 +621,7 @@ describe('pushShowFollowersOnAir', () => {
     m.findMany.mockResolvedValue([SUB]);
     const fetchImpl = vi.fn(async () => new Response(null, { status: 201 })) as unknown as typeof fetch;
     const out = await pushShowFollowersOnAir(
-      { id: 'sp1', title: 'The Weekly Show', host: { handle: 'h.test', displayName: 'Host' } },
+      { id: 'sp1', hostId: 'did:host', audience: 'public', title: 'The Weekly Show', host: { handle: 'h.test', displayName: 'Host' } },
       'https://rabble.rodeo',
       ENV,
       fetchImpl
@@ -591,7 +636,7 @@ describe('pushShowFollowersOnAir', () => {
   it('never throws', async () => {
     m.resetShowFollowNotifications.mockRejectedValueOnce(new Error('d1 down'));
     expect(
-      await pushShowFollowersOnAir({ id: 'sp1', title: 'T', host: { handle: 'h' } }, 'o', ENV)
+      await pushShowFollowersOnAir({ id: 'sp1', hostId: 'did:host', audience: 'public', title: 'T', host: { handle: 'h' } }, 'o', ENV)
     ).toEqual({ users: 0, delivered: 0 });
   });
 
@@ -601,7 +646,7 @@ describe('pushShowFollowersOnAir', () => {
     m.findMany.mockResolvedValue([SUB]);
     const fetchImpl = vi.fn(async () => new Response(null, { status: 201 })) as unknown as typeof fetch;
     const out = await pushShowFollowersOnAir(
-      { id: 'sp1', title: 'T', host: { handle: 'h' } },
+      { id: 'sp1', hostId: 'did:host', audience: 'public', title: 'T', host: { handle: 'h' } },
       'o',
       ENV,
       fetchImpl
@@ -622,7 +667,7 @@ describe('pushShowFollowersOnAir', () => {
     m.showFollowUpdateMany.mockRejectedValueOnce(new Error('transient d1 error'));
     const fetchImpl = vi.fn(async () => new Response(null, { status: 201 })) as unknown as typeof fetch;
     const out = await pushShowFollowersOnAir(
-      { id: 'sp1', title: 'T', host: { handle: 'h' } },
+      { id: 'sp1', hostId: 'did:host', audience: 'public', title: 'T', host: { handle: 'h' } },
       'o',
       ENV,
       fetchImpl

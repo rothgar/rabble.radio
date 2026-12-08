@@ -11,6 +11,7 @@
 import { NextResponse, type NextRequest } from 'next/server';
 import { jsonError, readJson, requireUser } from '@/lib/api';
 import { resolveSpace } from '@/lib/spaces';
+import { canAccessSpace } from '@/lib/space-access';
 import { hasShowFollow, setShowFollow } from '@/lib/show-follows';
 
 export const dynamic = 'force-dynamic';
@@ -25,6 +26,7 @@ export async function GET(
   const { id } = await context.params;
   const space = id ? await resolveSpace(id) : null;
   if (!space) return jsonError(404, 'not_found');
+  if (!(await canAccessSpace(space, user.did))) return jsonError(404, 'not_found');
   return NextResponse.json({ following: await hasShowFollow(space.id, user.did) }, { status: 200 });
 }
 
@@ -37,6 +39,7 @@ export async function POST(
   const { id } = await context.params;
   const space = id ? await resolveSpace(id) : null;
   if (!space) return jsonError(404, 'not_found');
+  if (!(await canAccessSpace(space, user.did))) return jsonError(404, 'not_found');
   if (space.host.did === user.did) {
     return jsonError(400, 'validation_error', 'You cannot follow your own show.');
   }

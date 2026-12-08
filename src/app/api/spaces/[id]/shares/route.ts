@@ -27,9 +27,9 @@
 
 import { NextResponse, type NextRequest } from 'next/server';
 import { resolveSpace } from '@/lib/spaces';
+import { canAccessSpace } from '@/lib/space-access';
 import { jsonError } from '@/lib/api';
 import { bufferShare } from '@/lib/share-buffer';
-import { canJoinRestrictedSpace, isRestrictedAudience } from '@/lib/audience';
 import { getCurrentUser } from '@/lib/session';
 
 const SHARE_KINDS = ['intent', 'copy_link'] as const;
@@ -60,20 +60,18 @@ export async function POST(
     return jsonError(404, 'not_found');
   }
 
-  if (isRestrictedAudience(space.audience)) {
-    let viewer: { did: string } | null = null;
-    try {
-      viewer = (await getCurrentUser()) ?? null;
-    } catch {
-      viewer = null;
-    }
-    const isHost = viewer?.did === space.hostId;
-    if (!isHost) {
-      const allowed = viewer !== null && (await canJoinRestrictedSpace(space, viewer.did));
-      if (!allowed) {
-        return jsonError(404, 'not_found');
-      }
-    }
+  // A restricted show stays unreadable (and its share count un-inflatable) to
+  // anyone who isn't its host and doesn't clear the audience gate, and a
+  // listener the host blocked is refused even on a public show (issue #722) —
+  // the same shared gate every id/slug route answers 404 with.
+  let viewer: { did: string } | null = null;
+  try {
+    viewer = (await getCurrentUser()) ?? null;
+  } catch {
+    viewer = null;
+  }
+  if (!(await canAccessSpace(space, viewer?.did ?? null))) {
+    return jsonError(404, 'not_found');
   }
 
   const kind = pickKind(await request.json().catch(() => null));

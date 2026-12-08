@@ -114,6 +114,11 @@ vi.mock('@/lib/stage', () => ({
   },
 }));
 
+// These stage tests assert the host-only *action* guard (the StageError the
+// service throws), not the audience/block gate, so the shared access check is
+// assumed to pass.
+vi.mock('@/lib/space-access', () => ({ canAccessSpace: async () => true }));
+
 vi.mock('@/lib/auth', () => ({
   getOAuthClient: () => ({
     authorize: mockAuthorize,
@@ -291,6 +296,7 @@ describe('POST /api/spaces/[id]/stage — host-only actions', () => {
       did: 'did:plc:listener',
       handle: 'bob.bsky.social',
     });
+    mockGetSpaceById.mockResolvedValueOnce(makeSpace());
     // The stage route uses the lib/stage service which throws StageError with
     // status=403 when called by a non-host for host-only actions.
     const { StageError } = await import('@/lib/stage');
@@ -317,6 +323,7 @@ describe('POST /api/spaces/[id]/stage — host-only actions', () => {
       did: 'did:plc:listener',
       handle: 'bob.bsky.social',
     });
+    mockGetSpaceById.mockResolvedValueOnce(makeSpace());
     const { StageError } = await import('@/lib/stage');
     mockRemoveFromStage.mockRejectedValueOnce(
       new (StageError as unknown as new (

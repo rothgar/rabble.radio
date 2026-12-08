@@ -313,7 +313,13 @@ describe('POST /api/spaces/[id]/live', () => {
     );
     // Reminders for this show and this host's followers both get pushed.
     expect(mockPushRemindersOnAir).toHaveBeenCalledWith(
-      { id: 'sp1', title: 'My room', host: { handle: 'alice.bsky.social', displayName: null } },
+      {
+        id: 'sp1',
+        title: 'My room',
+        hostId: 'did:plc:host123',
+        audience: 'public',
+        host: { handle: 'alice.bsky.social', displayName: null },
+      },
       'https://rabble.invalid'
     );
     expect(mockPushHostFollowersOnAir).toHaveBeenCalledWith(
@@ -321,7 +327,13 @@ describe('POST /api/spaces/[id]/live', () => {
       'https://rabble.invalid'
     );
     expect(mockPushShowFollowersOnAir).toHaveBeenCalledWith(
-      { id: 'sp1', title: 'My room', host: { handle: 'alice.bsky.social', displayName: null } },
+      {
+        id: 'sp1',
+        title: 'My room',
+        hostId: 'did:plc:host123',
+        audience: 'public',
+        host: { handle: 'alice.bsky.social', displayName: null },
+      },
       'https://rabble.invalid'
     );
   });

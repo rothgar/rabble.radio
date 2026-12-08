@@ -8,6 +8,7 @@
 import { NextResponse, type NextRequest } from 'next/server';
 import { jsonError, readJson, requireUser } from '@/lib/api';
 import { resolveSpace } from '@/lib/spaces';
+import { canAccessSpace } from '@/lib/space-access';
 import { hasReminder, setReminder } from '@/lib/reminders';
 
 export const dynamic = 'force-dynamic';
@@ -22,6 +23,7 @@ export async function GET(
   const { id } = await context.params;
   const space = id ? await resolveSpace(id) : null;
   if (!space) return jsonError(404, 'not_found');
+  if (!(await canAccessSpace(space, user.did))) return jsonError(404, 'not_found');
   return NextResponse.json({ reminded: await hasReminder(space.id, user.did) }, { status: 200 });
 }
 
@@ -34,6 +36,7 @@ export async function POST(
   const { id } = await context.params;
   const space = id ? await resolveSpace(id) : null;
   if (!space) return jsonError(404, 'not_found');
+  if (!(await canAccessSpace(space, user.did))) return jsonError(404, 'not_found');
   const body = await readJson<{ on?: unknown }>(request, 'Body must be JSON.');
   if (body instanceof NextResponse) return body;
   if (typeof body.on !== 'boolean') {

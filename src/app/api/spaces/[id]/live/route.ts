@@ -567,7 +567,13 @@ export async function POST(
       // notification's URL must be the canonical public origin, never the
       // request Host.
       await pushRemindersOnAir(
-        { id: space.id, title: space.title, host: { handle: user.handle, displayName: null } },
+        {
+          id: space.id,
+          title: space.title,
+          hostId: space.hostId,
+          audience: space.audience,
+          host: { handle: user.handle, displayName: null },
+        },
         defaultPublicOrigin()
       );
       // A show restricted to "invited" alone (issue #331, multi-select
@@ -591,7 +597,13 @@ export async function POST(
           defaultPublicOrigin()
         );
         await pushShowFollowersOnAir(
-          { id: space.id, title: space.title, host: { handle: user.handle, displayName: null } },
+          {
+            id: space.id,
+            title: space.title,
+            hostId: space.hostId,
+            audience: space.audience,
+            host: { handle: user.handle, displayName: null },
+          },
           defaultPublicOrigin()
         );
       }

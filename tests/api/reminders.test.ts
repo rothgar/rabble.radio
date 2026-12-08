@@ -29,6 +29,8 @@ vi.mock('@/lib/reminders', () => ({
 }));
 vi.mock('@/lib/host-follows', () => ({ takeDueHostFollows: m.takeDueHostFollows }));
 vi.mock('@/lib/show-follows', () => ({ takeDueShowFollows: m.takeDueShowFollows }));
+// These tests exercise the reminder endpoints, not the audience/block gate.
+vi.mock('@/lib/space-access', () => ({ canAccessSpace: async () => true }));
 
 import { GET as remindGet, POST as remindPost } from '@/app/api/spaces/[id]/remind/route';
 import { GET as meReminders } from '@/app/api/me/reminders/route';

@@ -24,7 +24,11 @@
 // row on is ordered by the transaction's own `transactionId` (Apple mints a
 // new, higher one per renewal/resubscribe): a later transaction can revive a
 // row, but a replay of the revoking transaction or a late refund of an earlier
-// period cannot (issue #784). No older event may ever overwrite a newer one.
+// period cannot (issue #784). A `revoked` row is only *left* by a strictly
+// greater `transactionId`, and one written before `lastTransactionId` existed
+// (no recorded id) is revived only by an authoritative source — the App Store
+// Server API or a Server Notification — never a client-submitted transaction
+// alone (issue #792). No older event may ever overwrite a newer one.
 // Apple's own `signedDate` carries millisecond precision (unlike Stripe's
 // whole-second `event.created`), so there's no same-second tie to break here
 // (issue #563 doesn't apply).
@@ -265,7 +269,12 @@ export interface AppStoreNotificationPayload {
  * subscription id so `expired` stays terminal, Apple reuses the same
  * `originalTransactionId` across a lapse-and-resubscribe: here only `revoked`
  * is truly final, and an `expired` row can still be revived by a later
- * resubscribe. */
+ * resubscribe. A `revoked` row is left only by a *strictly greater*
+ * `transactionId` (a replay of the revoking transaction cannot revive it), and
+ * a `revoked` row with no recorded `lastTransactionId` (written before that
+ * column existed) is revived only by an authoritative source — the App Store
+ * Server API or a Server Notification — never a client-submitted transaction
+ * alone (issue #792). */
 export type AppStoreSubscriptionStatus = 'active' | 'billing_retry' | 'grace_period' | 'expired' | 'revoked';
 
 function appStoreProductEnvVar(plan: Plan): string | null {

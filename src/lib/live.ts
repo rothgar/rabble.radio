@@ -20,6 +20,7 @@ import { endShowSession, getOpenSession } from '@/lib/metrics';
 import { setSpaceLive, type SpaceWithHost } from '@/lib/spaces';
 import { clearStageForSpace } from '@/lib/stage';
 import { showLimitsFor } from '@/lib/show-limits';
+import { recordPlanLimitEvent } from '@/lib/plan-limit-events';
 import { prisma } from '@/lib/db';
 import { logger } from '@/lib/logger';
 
@@ -56,6 +57,21 @@ export async function endLiveShow(
   opts: EndLiveShowOptions = {}
 ): Promise<EndLiveShowResult> {
   const roomName = roomNameForSpace(spaceId);
+  // Read before flipping isLive, only to tell a genuine duration-cap end
+  // from a second call racing (or retrying) to close a show that's already
+  // off air (review, issue #727): without this, the host's own client
+  // retrying its "end" past the first success, or endOverlongShows' sweep
+  // landing within the same tick as that client's own countdown, would
+  // both see `reason: 'duration_limit'` and each write a show_length event
+  // for the one show. Narrows the window to a true concurrent race (both
+  // reads before either write) rather than fixing it outright -- see the
+  // REVIEW.md note below -- which is enough for a dashboard counter that
+  // isn't relied on for enforcement.
+  let wasLive = false;
+  if (reason === 'duration_limit') {
+    const before = await prisma.space.findUnique({ where: { id: spaceId }, select: { isLive: true } });
+    wasLive = before?.isLive ?? false;
+  }
   const updated = await setSpaceLive(spaceId, false);
   // Only a host-initiated end passes the generation setSpaceLive just
   // bumped, so only it can back off to a concurrent "start" that reused the
@@ -73,6 +89,16 @@ export async function endLiveShow(
   // plan cap (issue #549).
   await clearStageForSpace(spaceId);
   const atproto = await deleteLiveStatus({ session });
+
+  // Show length cap hit (issue #727): recorded against the host's plan,
+  // whether this came from the host's own client ending the show at zero
+  // or from endOverlongShows below catching one its client never did.
+  // `wasLive` keeps a second call for the same already-ended show (a retry,
+  // or the sweep losing a close race) from recording it twice.
+  if (reason === 'duration_limit' && wasLive && session.did) {
+    const limits = await showLimitsFor(session.did);
+    await recordPlanLimitEvent({ kind: 'show_length', subjectDid: session.did, plan: limits.plan, spaceId });
+  }
 
   // Back to the green room: only the stage hears itself.
   await setAudienceSubscriptions(roomName, false);

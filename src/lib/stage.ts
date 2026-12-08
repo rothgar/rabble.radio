@@ -32,6 +32,7 @@ import { pushHostFollowersOnAir } from '@/lib/push';
 import { prisma } from '@/lib/db';
 import { limitsFor, planBadgeFor } from '@/lib/plans';
 import { BACKSTOP_GRACE_SECONDS, listenLimitStatusFor } from '@/lib/listen-limit';
+import { recordPlanLimitEvent } from '@/lib/plan-limit-events';
 
 export interface StageParticipantSummary {
   identity: string;
@@ -362,6 +363,12 @@ export async function inviteToStage(
     if (limits.maxStageSize !== null) {
       const occupancy = await stageOccupancy(space.id, true);
       if (occupancy >= limits.maxStageSize) {
+        await recordPlanLimitEvent({
+          kind: 'stage_cap',
+          subjectDid: space.hostId,
+          plan: limits.plan,
+          spaceId: space.id,
+        });
         throw stageFullError(limits.maxStageSize);
       }
     }
@@ -408,6 +415,12 @@ export async function inviteToStage(
         ) < ${limits.maxStageSize - 1}
       `;
       if (inserted === 0 && !(await getPendingInvite(space.id, input.targetIdentity))) {
+        await recordPlanLimitEvent({
+          kind: 'stage_cap',
+          subjectDid: space.hostId,
+          plan: limits.plan,
+          spaceId: space.id,
+        });
         throw stageFullError(limits.maxStageSize);
       }
     } else {
@@ -482,6 +495,12 @@ export async function acceptStageInvite(
     `;
     if (inserted === 0 && !(await isSpeaker(space.id, input.userDid))) {
       await deleteInvite(space.id, input.userDid);
+      await recordPlanLimitEvent({
+        kind: 'stage_cap',
+        subjectDid: space.hostId,
+        plan: limits.plan,
+        spaceId: space.id,
+      });
       throw stageFullError(limits.maxStageSize);
     }
   } else {

@@ -51,6 +51,7 @@ import { getIceServers, type IceServer } from '@/lib/turn';
 import { getOpenSession, recordJoin } from '@/lib/metrics';
 import { showLimitsFor } from '@/lib/show-limits';
 import { BACKSTOP_GRACE_SECONDS, listenLimitStatusFor } from '@/lib/listen-limit';
+import { recordPlanLimitEvent } from '@/lib/plan-limit-events';
 import { badgeForPlan, resolvePlan, subscriptionPlanFor } from '@/lib/plans';
 import type { EffectivePlan, PlanBadge } from '@/lib/plans';
 
@@ -191,6 +192,14 @@ export async function POST(
   if (role === 'audience' && limits.maxListeners !== null) {
     const check = await getRoomListenerCheck(roomName, user.did);
     if (check && !check.alreadyPresent && check.listenerCount >= limits.maxListeners) {
+      // Listener cap hit (issue #727): the host's plan, not the refused
+      // listener's, is what would raise this.
+      await recordPlanLimitEvent({
+        kind: 'listener_cap',
+        subjectDid: space.hostId,
+        plan: limits.plan,
+        spaceId: space.id,
+      });
       return jsonError(403, 'show_full', 'This show is full right now.');
     }
   }
@@ -203,6 +212,14 @@ export async function POST(
   if (role === 'audience') {
     listenLimit = await listenLimitStatusFor(user.did);
     if (listenLimit.overLimit) {
+      // Refused attempt (issue #727): this listener's own plan is the one
+      // that would raise their listen limit.
+      await recordPlanLimitEvent({
+        kind: 'listen',
+        subjectDid: user.did,
+        plan: listenLimit.plan,
+        spaceId: space.id,
+      });
       return jsonError(403, 'weekly_listen_limit', "You've used your listening time this week.", {
         resetsAt: listenLimit.resetsAt?.toISOString() ?? null,
       });

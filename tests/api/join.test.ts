@@ -31,6 +31,7 @@ const {
   mockGetRoomListenerCheck,
   mockGetOpenSession,
   mockListenLimitStatusFor,
+  mockRecordPlanLimitEvent,
 } = vi.hoisted(() => ({
   mockGetSpaceById: vi.fn(),
   mockGetSpaceBySlug: vi.fn(),
@@ -58,13 +59,19 @@ const {
       overLimit: false,
       overBySeconds: 0,
       resetsAt: null,
+      plan: 'free',
     })
   ),
+  mockRecordPlanLimitEvent: vi.fn(async () => undefined),
 }));
 
 vi.mock('@/lib/listen-limit', () => ({
   listenLimitStatusFor: mockListenLimitStatusFor,
   BACKSTOP_GRACE_SECONDS: 5 * 60,
+}));
+
+vi.mock('@/lib/plan-limit-events', () => ({
+  recordPlanLimitEvent: mockRecordPlanLimitEvent,
 }));
 
 vi.mock('@/lib/stage', () => ({
@@ -702,7 +709,7 @@ describe('POST /api/spaces/[id]/join', () => {
   });
 
   describe('the listener cap (issue #476)', () => {
-    it('refuses a new listener once the room is at the default cap', async () => {
+    it('refuses a new listener once the room is at the default cap, and records it against the host (issue #727)', async () => {
       mockGetCurrentUser.mockResolvedValueOnce({ did: 'did:plc:listener', handle: 'bob.bsky.social' });
       mockGetSpaceById.mockResolvedValueOnce(makeSpace());
       mockGetRoomListenerCheck.mockResolvedValueOnce({ listenerCount: 100, alreadyPresent: false });
@@ -714,6 +721,13 @@ describe('POST /api/spaces/[id]/join', () => {
       expect(res.status).toBe(403);
       expect((await res.json()).error).toBe('show_full');
       expect(mockGenerateToken).not.toHaveBeenCalled();
+      // The host's plan is responsible for this cap, not the refused listener's.
+      expect(mockRecordPlanLimitEvent).toHaveBeenCalledWith({
+        kind: 'listener_cap',
+        subjectDid: 'did:plc:host123',
+        plan: 'free',
+        spaceId: 'sp1',
+      });
     });
 
     it('always readmits a listener already in the room, even at the cap', async () => {
@@ -764,6 +778,7 @@ describe('POST /api/spaces/[id]/join', () => {
         overLimit: true,
         overBySeconds: 60,
         resetsAt: new Date('2026-12-11T00:00:00Z'),
+        plan: 'free',
       });
 
       const { POST } = await import('@/app/api/spaces/[id]/join/route');
@@ -776,6 +791,13 @@ describe('POST /api/spaces/[id]/join', () => {
       expect(body.resetsAt).toBe('2026-12-11T00:00:00.000Z');
       expect(mockGenerateToken).not.toHaveBeenCalled();
       expect(mockListenLimitStatusFor).toHaveBeenCalledWith('did:plc:listener');
+      // The refused listener's own plan is responsible for this limit (issue #727).
+      expect(mockRecordPlanLimitEvent).toHaveBeenCalledWith({
+        kind: 'listen',
+        subjectDid: 'did:plc:listener',
+        plan: 'free',
+        spaceId: 'sp1',
+      });
     });
 
     it('includes the seconds left for a listener still under the limit', async () => {
@@ -788,6 +810,7 @@ describe('POST /api/spaces/[id]/join', () => {
         overLimit: false,
         overBySeconds: 0,
         resetsAt: new Date('2026-12-08T00:00:00Z'),
+        plan: 'free',
       });
 
       const { POST } = await import('@/app/api/spaces/[id]/join/route');
@@ -810,6 +833,7 @@ describe('POST /api/spaces/[id]/join', () => {
         overLimit: false,
         overBySeconds: 0,
         resetsAt: new Date('2026-12-08T00:00:00Z'),
+        plan: 'free',
       });
 
       const { POST } = await import('@/app/api/spaces/[id]/join/route');
@@ -835,6 +859,7 @@ describe('POST /api/spaces/[id]/join', () => {
         overLimit: false,
         overBySeconds: 0,
         resetsAt: new Date('2026-12-08T00:00:00Z'),
+        plan: 'free',
       });
 
       const { POST } = await import('@/app/api/spaces/[id]/join/route');
@@ -871,6 +896,7 @@ describe('POST /api/spaces/[id]/join', () => {
         overLimit: true,
         overBySeconds: 1,
         resetsAt: null,
+        plan: 'free',
       });
       const { POST } = await import('@/app/api/spaces/[id]/join/route');
       const req = new NextRequest('http://localhost/api/spaces/sp1/join', { method: 'POST' });

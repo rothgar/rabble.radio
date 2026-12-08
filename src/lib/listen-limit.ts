@@ -19,7 +19,7 @@
 
 import { prisma } from '@/lib/db';
 import { getListenWindowUsage } from '@/lib/metrics';
-import { limitsFor } from '@/lib/plans';
+import { limitsFor, type EffectivePlan } from '@/lib/plans';
 import { getRoomListenerIdentities, removeParticipant, roomNameForSpace } from '@/lib/livekit';
 import { isSpeaker } from '@/lib/stage';
 import { logger } from '@/lib/logger';
@@ -48,6 +48,10 @@ export interface ListenLimitStatus {
    * the listener is back under the limit at this instant — only that it's
    * the earliest moment some of their usage stops counting. */
   resetsAt: Date | null;
+  /** This listener's resolved plan (issue #727), so a caller that refuses a
+   * join for `overLimit` can record which plan the refusal counts against
+   * without a second lookup. */
+  plan: EffectivePlan;
 }
 
 /**
@@ -70,6 +74,7 @@ export async function listenLimitStatusFor(
       overLimit: false,
       overBySeconds: 0,
       resetsAt: null,
+      plan: limits.plan,
     };
   }
 
@@ -83,6 +88,7 @@ export async function listenLimitStatusFor(
     overLimit: usage.secondsUsed >= limitSeconds,
     overBySeconds,
     resetsAt: usage.oldestJoinedAt ? new Date(usage.oldestJoinedAt.getTime() + WINDOW_MS) : null,
+    plan: limits.plan,
   };
 }
 

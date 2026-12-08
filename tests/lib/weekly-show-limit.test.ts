@@ -2,18 +2,28 @@
 
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 
-const { mockShowLimitsFor, mockCount, mockFindFirst, mockCreate, mockExecuteRaw, mockDeleteMany, mockWarn } =
-  vi.hoisted(() => ({
-    mockShowLimitsFor: vi.fn(),
-    mockCount: vi.fn(),
-    mockFindFirst: vi.fn(),
-    mockCreate: vi.fn(),
-    mockExecuteRaw: vi.fn(),
-    mockDeleteMany: vi.fn(),
-    mockWarn: vi.fn(),
-  }));
+const {
+  mockShowLimitsFor,
+  mockCount,
+  mockFindFirst,
+  mockCreate,
+  mockExecuteRaw,
+  mockDeleteMany,
+  mockWarn,
+  mockRecordPlanLimitEvent,
+} = vi.hoisted(() => ({
+  mockShowLimitsFor: vi.fn(),
+  mockCount: vi.fn(),
+  mockFindFirst: vi.fn(),
+  mockCreate: vi.fn(),
+  mockExecuteRaw: vi.fn(),
+  mockDeleteMany: vi.fn(),
+  mockWarn: vi.fn(),
+  mockRecordPlanLimitEvent: vi.fn(async () => undefined),
+}));
 
 vi.mock('@/lib/show-limits', () => ({ showLimitsFor: mockShowLimitsFor }));
+vi.mock('@/lib/plan-limit-events', () => ({ recordPlanLimitEvent: mockRecordPlanLimitEvent }));
 vi.mock('@/lib/db', () => ({
   prisma: {
     showAiring: {
@@ -115,11 +125,25 @@ describe('claimWeeklyShowSlot', () => {
     expect(claim).toMatchObject({ id: expect.any(String) });
   });
 
-  it('refuses the claim when the conditional insert matches no row', async () => {
-    mockShowLimitsFor.mockResolvedValueOnce({ maxShowsPerWeek: 3 });
+  it('refuses the claim when the conditional insert matches no row, and records the refusal (issue #727)', async () => {
+    mockShowLimitsFor.mockResolvedValueOnce({ maxShowsPerWeek: 3, plan: 'free' });
     mockExecuteRaw.mockResolvedValueOnce(0);
     const claim = await claimWeeklyShowSlot('did:plc:a', 'sp1', NOW);
     expect(claim).toEqual({ claimed: false });
+    expect(mockRecordPlanLimitEvent).toHaveBeenCalledWith({
+      kind: 'weekly_show',
+      subjectDid: 'did:plc:a',
+      plan: 'free',
+      spaceId: 'sp1',
+      now: NOW,
+    });
+  });
+
+  it('does not record a refusal when the claim succeeds', async () => {
+    mockShowLimitsFor.mockResolvedValueOnce({ maxShowsPerWeek: 3, plan: 'free' });
+    mockExecuteRaw.mockResolvedValueOnce(1);
+    await claimWeeklyShowSlot('did:plc:a', 'sp1', NOW);
+    expect(mockRecordPlanLimitEvent).not.toHaveBeenCalled();
   });
 
   it('admits exactly one of two concurrent claims for the last slot (issue #531)', async () => {

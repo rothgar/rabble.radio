@@ -152,7 +152,9 @@ describe('PATCH /api/spaces/[id]', () => {
     m.resolveSpaceForUser.mockResolvedValueOnce({ space: space(), isHost: false });
     const { PATCH } = await import('@/app/api/spaces/[id]/route');
     const res = await PATCH(patch({ title: 'x' }), ctx);
-    expect(res.status).toBe(403);
+    // 404, not 403: a non-host must not be able to confirm the show exists
+    // (issue #778).
+    expect(res.status).toBe(404);
     expect(m.updateSpace).not.toHaveBeenCalled();
   });
 

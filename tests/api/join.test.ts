@@ -157,8 +157,10 @@ describe('POST /api/spaces/[id]/join', () => {
     const res = await POST(jsonRequest('POST', 'http://localhost/api/spaces/sp1/join'), {
       params: Promise.resolve({ id: 'sp1' }),
     });
-    expect(res.status).toBe(403);
-    expect((await res.json()).error).toBe('blocked');
+    // 404, not 403: a blocked listener must not be able to confirm the show
+    // exists (issue #778).
+    expect(res.status).toBe(404);
+    expect((await res.json()).error).toBe('not_found');
     expect(mockIsBlocked).toHaveBeenCalledWith('sp1', 'did:plc:blocked');
     expect(mockGenerateToken).not.toHaveBeenCalled();
   });
@@ -970,8 +972,10 @@ describe('POST /api/spaces/[id]/join', () => {
       const res = await POST(jsonRequest('POST', 'http://localhost/api/spaces/sp1/join'), {
         params: Promise.resolve({ id: 'sp1' }),
       });
-      expect(res.status).toBe(403);
-      expect((await res.json()).error).toBe('invite_only');
+      // 404, not 403: a refused listener must not be able to confirm the
+      // show exists (issue #778).
+      expect(res.status).toBe(404);
+      expect((await res.json()).error).toBe('not_found');
       expect(mockCanJoinRestrictedSpace).not.toHaveBeenCalled();
       expect(mockGenerateToken).not.toHaveBeenCalled();
     });
@@ -985,8 +989,10 @@ describe('POST /api/spaces/[id]/join', () => {
       const res = await POST(jsonRequest('POST', 'http://localhost/api/spaces/sp1/join'), {
         params: Promise.resolve({ id: 'sp1' }),
       });
-      expect(res.status).toBe(403);
-      expect((await res.json()).error).toBe('invite_only');
+      // 404, not 403: a refused listener must not be able to confirm the
+      // show exists (issue #778).
+      expect(res.status).toBe(404);
+      expect((await res.json()).error).toBe('not_found');
       expect(mockGenerateToken).not.toHaveBeenCalled();
     });
 

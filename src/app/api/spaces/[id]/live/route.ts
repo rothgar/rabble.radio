@@ -155,6 +155,12 @@ export async function POST(
   // out of allowance is refused here rather than handed a free airing.
   const canHost = await mayHostAiring(space, user.did);
   if (!canHost.allowed) {
+    // A caller who is not a host of this show gets 404, not 403, so this
+    // route cannot confirm the show exists (issue #778). A co-host refused
+    // for being out of allowance is still a host and keeps the 403.
+    if (!(await isShowHost(space, user.did))) {
+      return jsonError(404, 'not_found', undefined, { ok: false });
+    }
     return jsonError(403, 'forbidden', 'Only the host can toggle live state.', { ok: false });
   }
   // mayHostAiring may have already charged an accepted co-host for an open

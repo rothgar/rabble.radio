@@ -140,7 +140,7 @@ describe('DELETE /api/spaces/[id]', () => {
     expect(prisma.space.delete).not.toHaveBeenCalled();
   });
 
-  it('returns 403 when user is not the host', async () => {
+  it('returns 404 when user is not the host', async () => {
     mockGetCurrentUser.mockResolvedValueOnce(HOST);
     mockResolveSpaceForUser.mockResolvedValueOnce({
       space: makeSpace(),
@@ -150,10 +150,12 @@ describe('DELETE /api/spaces/[id]', () => {
     const res = await DELETE(makeRequest('sp1'), {
       params: Promise.resolve({ id: 'sp1' }),
     });
-    expect(res.status).toBe(403);
+    // 404, not 403: a non-host must not be able to confirm the show exists
+    // (issue #778).
+    expect(res.status).toBe(404);
     const body = await res.json();
     expect(body.ok).toBe(false);
-    expect(body.error).toBe('forbidden');
+    expect(body.error).toBe('not_found');
     expect(prisma.space.delete).not.toHaveBeenCalled();
     expect(mockEndLiveShow).not.toHaveBeenCalled();
   });

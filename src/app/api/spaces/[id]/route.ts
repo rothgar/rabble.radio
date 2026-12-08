@@ -291,7 +291,9 @@ export async function PATCH(
   const isOwner = resolved.isHost;
   const isShowHostUser = isOwner || (await isShowHost(resolved.space, user.did));
   if (!isShowHostUser) {
-    return jsonError(403, 'forbidden', 'Only the host can edit this show.');
+    // 404, not 403: a caller who is not a host of this show must not be able
+    // to confirm the show exists (issue #778) — the same rule as GET above.
+    return jsonError(404, 'not_found');
   }
   if (
     !isOwner &&
@@ -463,7 +465,9 @@ export async function DELETE(
   }
   const { space, isHost } = resolved;
   if (!isHost) {
-    return jsonError(403, 'forbidden', 'Only the host can close this station.', { ok: false });
+    // 404, not 403: a caller who is not the host must not be able to confirm
+    // the show exists (issue #778) — the same rule as GET above.
+    return jsonError(404, 'not_found', undefined, { ok: false });
   }
 
   try {

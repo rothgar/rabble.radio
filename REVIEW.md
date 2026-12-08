@@ -1638,15 +1638,16 @@ to edge.
   (follow-up issue, not fixed here) — check a new audience check here
   against both directions, not just the server route it sits in. Issue #685
   fixed the `/me` page side of that (the publish lock and the "not in any
-  feed" caption, `HostedShowCard.tsx`), but the gate has a second mirror
-  surface this still doesn't reach: `src/app/show/[id]/layout.tsx`'s
-  `generateMetadata` emits `alternates.types['application/rss+xml']` from
-  `space.podcastFeedUrl` whenever the feed is enabled, with no
-  `isRestrictedAudience` check — so a restricted show's public page still
-  advertises a feed URL to crawlers and podcatchers (the feed route itself
-  404s it, so not a leak, but the claim is still false). A new audience
-  check needs to look at every place a feed or recording URL is handed out,
-  not just the feed queries and the host-facing card.
+  feed" caption, `HostedShowCard.tsx`), and #692 closed the gate's second
+  mirror surface: `src/app/show/[id]/layout.tsx`'s `generateMetadata` used
+  to emit `alternates.types['application/rss+xml']` from
+  `space.podcastFeedUrl` whenever the feed was enabled, with no
+  `isRestrictedAudience` check, so a restricted show's public page
+  advertised a feed URL to crawlers and podcatchers that the feed route
+  itself 404s (not a leak, but a false claim); it now advertises the feed
+  only for a public-audience show. A new audience check needs to look at
+  every place a feed or recording URL is handed out, not just the feed
+  queries and the host-facing card.
 
 ## src/components/SiteHeaderServer.tsx (importing a dynamic-API component silently converts a static page)
 

@@ -77,7 +77,11 @@ export async function generateMetadata({
     // A show with its own podcast feed (issue #502) is otherwise invisible
     // to crawlers: the feed route is XML-only, with no HTML page of its own
     // to carry a <link rel="alternate">, so this page is its one surface.
-    ...(space.podcastFeedUrl
+    // Only public shows: the feed route 404s a restricted show's feed
+    // (issue #679), so advertising it here would be a false claim. Inlined
+    // rather than importing isRestrictedAudience, which drags Prisma into
+    // this deliberately Prisma-free module.
+    ...(space.podcastFeedUrl && space.audience === 'public'
       ? { alternates: { types: { 'application/rss+xml': space.podcastFeedUrl } } }
       : {}),
   };

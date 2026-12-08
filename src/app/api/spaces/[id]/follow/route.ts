@@ -10,8 +10,7 @@
 
 import { NextResponse, type NextRequest } from 'next/server';
 import { jsonError, readJson, requireUser } from '@/lib/api';
-import { resolveSpace } from '@/lib/spaces';
-import { canAccessSpace } from '@/lib/space-access';
+import { resolveGatedSpace } from '@/lib/space-access';
 import { hasShowFollow, setShowFollow } from '@/lib/show-follows';
 
 export const dynamic = 'force-dynamic';
@@ -24,9 +23,10 @@ export async function GET(
   const user = await requireUser();
   if (user instanceof NextResponse) return user;
   const { id } = await context.params;
-  const space = id ? await resolveSpace(id) : null;
-  if (!space) return jsonError(404, 'not_found');
-  if (!(await canAccessSpace(space, user.did))) return jsonError(404, 'not_found');
+  const { space, allowed } = id
+    ? await resolveGatedSpace(id, user.did)
+    : { space: null, allowed: false };
+  if (!space || !allowed) return jsonError(404, 'not_found');
   return NextResponse.json({ following: await hasShowFollow(space.id, user.did) }, { status: 200 });
 }
 
@@ -42,12 +42,14 @@ export async function POST(
   const body = await readJson<{ on?: unknown }>(request, 'Body must be JSON.');
   if (body instanceof NextResponse) return body;
   const { id } = await context.params;
-  const space = id ? await resolveSpace(id) : null;
+  const { space, allowed } = id
+    ? await resolveGatedSpace(id, user.did)
+    : { space: null, allowed: false };
   if (!space) return jsonError(404, 'not_found');
   // The access gate runs before any body validation (issue #758): a viewer
   // who fails it gets the same 404 as a missing show whatever the body says,
   // so the request can never confirm the show exists.
-  if (!(await canAccessSpace(space, user.did))) {
+  if (!allowed) {
     // Turning a follow OFF only deletes the caller's own row, so it stays
     // allowed even for a viewer the host has since blocked (issue #722) —
     // otherwise they could never clear a pre-block follow. The answer is the

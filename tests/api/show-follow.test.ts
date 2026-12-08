@@ -23,7 +23,13 @@ vi.mock('@/lib/show-follows', () => ({
 }));
 
 // These tests exercise the follow endpoint, not the audience/block gate.
-vi.mock('@/lib/space-access', () => ({ canAccessSpace: async () => true }));
+vi.mock('@/lib/space-access', () => ({
+  canAccessSpace: async () => true,
+  resolveGatedSpace: async (id: string) => {
+    const space = (await m.getSpaceById(id)) ?? (await m.getSpaceBySlug(id));
+    return { space, allowed: space !== null };
+  },
+}));
 
 import { GET as followGet, POST as followPost } from '@/app/api/spaces/[id]/follow/route';
 

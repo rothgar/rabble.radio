@@ -28,6 +28,12 @@ vi.mock('@/lib/session', () => ({
 vi.mock('@/lib/audience', () => ({
   canJoinRestrictedSpace: mockCanJoinRestrictedSpace,
   isRestrictedAudience: (audience: string) => audience !== 'public',
+  SPACE_AUDIENCE: {
+    PUBLIC: 'public',
+    FOLLOWERS: 'followers',
+    FOLLOWING: 'following',
+    INVITED: 'invited',
+  },
 }));
 
 vi.mock('@/lib/spaces', () => ({

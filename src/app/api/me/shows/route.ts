@@ -9,7 +9,8 @@
 
 import { NextResponse, type NextRequest } from 'next/server';
 import { requireUser } from '@/lib/api';
-import { getHostedSpaces, originFromRequest, toPublicSpace } from '@/lib/spaces';
+import { getHostedSpaces, getSpaceById, originFromRequest, toPublicSpace } from '@/lib/spaces';
+import { canAccessSpace } from '@/lib/space-access';
 import { getJoinedShows } from '@/lib/metrics';
 import { decoratePublicSpaces } from '@/lib/space-extras';
 import { getFollowedHostDids } from '@/lib/host-follows';
@@ -81,7 +82,7 @@ export async function GET(request: NextRequest): Promise<NextResponse> {
   // A lookup, like every one in decoratePublicSpaces: if it fails the
   // listing still renders, just without the avatar's follow ring.
   const joinedHostDids = joinedRows.map((j) => j.space.host.did);
-  const [subscribed, planBadges] = await Promise.all([
+  const [subscribed, planBadges, joinedSpaces] = await Promise.all([
     Promise.resolve()
       .then(() => getFollowedHostDids(user.did, joinedHostDids))
       .catch(() => new Set<string>()),
@@ -92,21 +93,38 @@ export async function GET(request: NextRequest): Promise<NextResponse> {
     Promise.resolve()
       .then(() => planBadgesFor(joinedHostDids))
       .catch(() => new Map<string, PlanBadge>()),
+    // Re-resolve each joined show so the access gate can be re-checked: a
+    // show the caller can no longer access must not leak its title or
+    // on-air state (issue #758). A lookup failure fails closed — the show
+    // is dropped rather than listed.
+    Promise.all(joinedRows.map((j) => getSpaceById(j.space.id).catch(() => null))),
   ]);
-  const joined: JoinedShowSummary[] = joinedRows.map((j) => ({
-    sessionId: j.sessionId,
-    role: j.role,
-    joinedAt: j.joinedAt.toISOString(),
-    stageSeconds: j.stageSeconds,
-    space: {
-      id: j.space.id,
-      title: j.space.title,
-      status: j.space.status,
-      isLive: j.space.isLive,
-      tags: j.space.tags,
-      host: { ...j.space.host, planBadge: planBadges.get(j.space.host.did) ?? null },
-      hostSubscribed: subscribed.has(j.space.host.did),
-    },
-  }));
+  // Re-check the gate for every joined show, in parallel: a show the caller
+  // can no longer access must not leak its title or on-air state (issue
+  // #758). A failed check fails closed — the show is dropped.
+  const accessible = await Promise.all(
+    joinedSpaces.map((s) =>
+      s ? canAccessSpace(s, user.did).catch(() => false) : Promise.resolve(false)
+    )
+  );
+  const joined: JoinedShowSummary[] = [];
+  joinedRows.forEach((j, i) => {
+    if (!accessible[i]) return;
+    joined.push({
+      sessionId: j.sessionId,
+      role: j.role,
+      joinedAt: j.joinedAt.toISOString(),
+      stageSeconds: j.stageSeconds,
+      space: {
+        id: j.space.id,
+        title: j.space.title,
+        status: j.space.status,
+        isLive: j.space.isLive,
+        tags: j.space.tags,
+        host: { ...j.space.host, planBadge: planBadges.get(j.space.host.did) ?? null },
+        hostSubscribed: subscribed.has(j.space.host.did),
+      },
+    });
+  });
   return NextResponse.json({ hosted, joined, coHostInvites }, { status: 200 });
 }

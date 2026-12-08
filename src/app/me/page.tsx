@@ -8,7 +8,8 @@ import type { ReactElement } from 'react';
 import { getTranslations } from 'next-intl/server';
 import { getCurrentUser } from '@/lib/session';
 import { getUserByDid } from '@/lib/users';
-import { defaultPublicOrigin, getHostedSpaces, toPublicSpace } from '@/lib/spaces';
+import { defaultPublicOrigin, getHostedSpaces, getSpaceById, toPublicSpace } from '@/lib/spaces';
+import { canAccessSpace } from '@/lib/space-access';
 import { getJoinedShows } from '@/lib/metrics';
 import { getRecordingsForHost, toPublicRecording } from '@/lib/recording';
 import { getOrCreateFollowingFeedToken } from '@/lib/feed-token';
@@ -88,19 +89,30 @@ export default async function MePage(): Promise<ReactElement> {
     });
     recordingsBySpace.set(row.spaceId, list);
   }
-  const joined: JoinedShowView[] = joinedRows.map((j) => ({
-    sessionId: j.sessionId,
-    role: j.role,
-    joinedAt: j.joinedAt.toISOString(),
-    stageSeconds: j.stageSeconds,
-    space: {
-      id: j.space.id,
-      title: j.space.title,
-      isLive: j.space.isLive,
-      tags: j.space.tags,
-      host: { ...j.space.host, planBadge: planBadges.get(j.space.host.did) ?? null },
-    },
-  }));
+  // A show the viewer can no longer access must not leak its title or
+  // on-air state (issue #758) — the same re-check GET /api/me/shows applies.
+  // A lookup or check failure fails closed: the show is dropped.
+  const joinedAccessible = await Promise.all(
+    joinedRows.map(async (j) => {
+      const space = await getSpaceById(j.space.id).catch(() => null);
+      return space ? canAccessSpace(space, user.did).catch(() => false) : false;
+    })
+  );
+  const joined: JoinedShowView[] = joinedRows
+    .filter((_, i) => joinedAccessible[i])
+    .map((j) => ({
+      sessionId: j.sessionId,
+      role: j.role,
+      joinedAt: j.joinedAt.toISOString(),
+      stageSeconds: j.stageSeconds,
+      space: {
+        id: j.space.id,
+        title: j.space.title,
+        isLive: j.space.isLive,
+        tags: j.space.tags,
+        host: { ...j.space.host, planBadge: planBadges.get(j.space.host.did) ?? null },
+      },
+    }));
 
   // Co-host invitations awaiting this user's answer (issue #682), shaped for
   // the client component (invitedAt as an ISO string, not a Date).

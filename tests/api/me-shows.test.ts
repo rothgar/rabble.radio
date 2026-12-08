@@ -11,11 +11,14 @@ const m = vi.hoisted(() => ({
   getFollowedHostDids: vi.fn(),
   planBadgesFor: vi.fn(),
   getRecordingsForHost: vi.fn(),
+  getSpaceById: vi.fn(),
+  canAccessSpace: vi.fn(),
 }));
 
 vi.mock('@/lib/session', () => ({ getCurrentUser: m.getCurrentUser }));
 vi.mock('@/lib/spaces', () => ({
   getHostedSpaces: m.getHostedSpaces,
+  getSpaceById: m.getSpaceById,
   defaultPublicOrigin: () => 'https://rabble.rodeo',
   originFromRequest: (request: Request) => new URL(request.url).origin,
   toPublicSpace: (s: { id: string; title: string }, origin: string) => ({
@@ -24,6 +27,7 @@ vi.mock('@/lib/spaces', () => ({
     shareableUrl: `${origin}/show/${s.id}`,
   }),
 }));
+vi.mock('@/lib/space-access', () => ({ canAccessSpace: m.canAccessSpace }));
 vi.mock('@/lib/metrics', () => ({ getJoinedShows: m.getJoinedShows }));
 vi.mock('@/lib/space-extras', () => ({ decoratePublicSpaces: m.decoratePublicSpaces }));
 vi.mock('@/lib/host-follows', () => ({ getFollowedHostDids: m.getFollowedHostDids }));
@@ -55,6 +59,14 @@ beforeEach(() => {
   );
   m.getFollowedHostDids.mockResolvedValue(new Set());
   m.getRecordingsForHost.mockResolvedValue([]);
+  // The route re-resolves each joined show to re-check the access gate
+  // (issue #758); by default the lookup succeeds and the gate passes.
+  m.getSpaceById.mockImplementation(async (id: string) => ({
+    id,
+    hostId: 'did:plc:h',
+    audience: 'public',
+  }));
+  m.canAccessSpace.mockResolvedValue(true);
 });
 
 describe('GET /api/me/shows', () => {

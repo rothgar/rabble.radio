@@ -168,9 +168,11 @@ export async function POST(
   // A listener the host blocked from this show stays out. The owner is
   // exempt: a block written against the owner (e.g. by a co-host, which the
   // stage API now refuses but which a legacy row could still hold) must not
-  // lock the owner out of their own show (issue #682 audit).
+  // lock the owner out of their own show (issue #682 audit). The answer is
+  // 404, not 403, so a blocked listener cannot use it to confirm the show
+  // exists (issue #778) — the same rule as GET /api/spaces/[id].
   if (!anonymous && user.did !== space.hostId && (await isBlocked(space.id, user.did))) {
-    return jsonError(403, 'blocked', 'You have been removed from this show.');
+    return jsonError(404, 'not_found');
   }
 
   // A co-host (issue #682) is a host for admission purposes: like the
@@ -180,9 +182,12 @@ export async function POST(
   // A restricted show (issue #331): the host and co-hosts always get in;
   // everyone else must clear the audience gate. Anonymous listeners never
   // do — there is no identity to check against followers/following/invited.
+  // The refusal is a 404, not a 403, so a viewer who fails the gate cannot
+  // use it to confirm the show exists (issue #778) — the same rule as GET
+  // /api/spaces/[id].
   if (!isShowHostUser && isRestrictedAudience(space.audience)) {
     if (anonymous || !(await canJoinRestrictedSpace(space, user.did))) {
-      return jsonError(403, 'invite_only', 'You are not invited to this show.');
+      return jsonError(404, 'not_found');
     }
   }
 

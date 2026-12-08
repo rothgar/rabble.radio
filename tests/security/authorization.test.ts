@@ -274,7 +274,7 @@ describe('LiveKit token grants', () => {
 // ---------------------------------------------------------------------------
 
 describe('POST /api/spaces/[id]/live — host only', () => {
-  it('returns 403 when non-host tries to start live', async () => {
+  it('returns 404 when a non-host tries to start live', async () => {
     mockGetCurrentUser.mockResolvedValueOnce({
       did: 'did:plc:listener',
       handle: 'bob.bsky.social',
@@ -288,7 +288,9 @@ describe('POST /api/spaces/[id]/live — host only', () => {
       jsonRequest('POST', 'http://localhost/api/spaces/sp1/live', { action: 'start' }),
       { params: Promise.resolve({ id: 'sp1' }) }
     );
-    expect(res.status).toBe(403);
+    // 404, not 403: a non-host must not be able to confirm the show exists
+    // (issue #778).
+    expect(res.status).toBe(404);
   });
 });
 

@@ -372,7 +372,9 @@ describe('flow: host creates a station show, users join, host goes live', () => 
       }),
       params(showId)
     );
-    expect(res.status).toBe(403);
+    // 404, not 403: a non-host must not be able to confirm the show exists
+    // (issue #778).
+    expect(res.status).toBe(404);
     const { getSpaceById } = await import('@/lib/spaces');
     expect((await getSpaceById(showId))!.isLive).toBe(false);
   });

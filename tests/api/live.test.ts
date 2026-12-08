@@ -292,7 +292,7 @@ describe('POST /api/spaces/[id]/live', () => {
     expect(mockPublishLiveStatus).not.toHaveBeenCalled();
   });
 
-  it('rejects non-host with 403', async () => {
+  it('rejects a non-host with 404, not 403 (issue #778)', async () => {
     mockGetCurrentUser.mockResolvedValueOnce({
       did: 'did:plc:listener',
       handle: 'bob.bsky.social',
@@ -305,9 +305,11 @@ describe('POST /api/spaces/[id]/live', () => {
     const res = await POST(makeRequest({ action: 'start' }), {
       params: Promise.resolve({ id: 'sp1' }),
     });
-    expect(res.status).toBe(403);
+    // 404, not 403: a non-host must not be able to confirm the show exists
+    // (issue #778).
+    expect(res.status).toBe(404);
     const body = await res.json();
-    expect(body.error).toBe('forbidden');
+    expect(body.error).toBe('not_found');
     expect(mockPublishLiveStatus).not.toHaveBeenCalled();
   });
 

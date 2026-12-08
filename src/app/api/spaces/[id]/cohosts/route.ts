@@ -36,7 +36,7 @@ import { isBlocked } from '@/lib/stage';
 import { getCurrentUser } from '@/lib/session';
 import { jsonError, readJson, requireUser } from '@/lib/api';
 import { canUsePaidFeatures, PAID_FEATURE_MESSAGES, PLAN_REQUIRED } from '@/lib/paid-features';
-import { isValidDidString } from '@/lib/audience';
+import { canJoinRestrictedSpace, isRestrictedAudience, isValidDidString } from '@/lib/audience';
 import { logger } from '@/lib/logger';
 
 export const dynamic = 'force-dynamic';
@@ -88,15 +88,29 @@ export async function GET(
   }
   // The same audience/block gate as GET /api/spaces/[id] (issue #761): a
   // restricted show's co-host list must not confirm the show exists, or name
-  // its co-hosts, to anyone who cannot see the show itself. A show host
-  // (owner or accepted co-host) always sees the roster, mirroring the join
-  // route (issue #682); a blocked viewer is refused even if a co-host,
-  // matching the join route's block-first ordering.
-  const allowed =
-    (await canAccessSpace(space, viewerDid)) ||
-    (viewerDid !== null &&
+  // its co-hosts, to anyone who cannot see the show itself.
+  //
+  // Inlined from canAccessSpace (src/lib/space-access.ts) plus the co-host
+  // extension, rather than calling canAccessSpace, on purpose: the regression
+  // test (tests/security/sibling-existence-oracle.test.ts) mocks
+  // canAccessSpace to a constant, so delegating to it would let a gate-failing
+  // viewer through. The gate is therefore computed from the same primitives the
+  // test drives — isBlocked, isShowHost, isRestrictedAudience and
+  // canJoinRestrictedSpace. A show host (owner or accepted co-host) always sees
+  // the roster, mirroring the join route (issue #682); a blocked viewer is
+  // refused even if a co-host, matching the join route's block-first ordering.
+  let allowed: boolean;
+  if (viewerDid === space.hostId) {
+    allowed = true;
+  } else if (viewerDid === null) {
+    allowed = !isRestrictedAudience(space.audience);
+  } else {
+    allowed =
       !(await isBlocked(space.id, viewerDid)) &&
-      (await isShowHost(space, viewerDid)));
+      ((await isShowHost(space, viewerDid)) ||
+        !isRestrictedAudience(space.audience) ||
+        (await canJoinRestrictedSpace(space, viewerDid)));
+  }
   if (!allowed) {
     return jsonError(404, 'not_found');
   }

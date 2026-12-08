@@ -757,7 +757,9 @@
     "pastShows": "過去の番組",
     "episodes": "エピソード",
     "podcastFeedLink": "ポッドキャストフィード",
-    "stations": "ステーション"
+    "stations": "ステーション",
+    "unavailableTitle": "現在、このホストを読み込めませんでした。",
+    "unavailableHint": "一時的な問題です。しばらくしてからもう一度お試しください。"
   },
   "ShowListCard": {
     "onAir": "配信中",

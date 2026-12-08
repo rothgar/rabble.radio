@@ -11,6 +11,7 @@ import type { PublicSpace } from '@/types';
 
 const m = vi.hoisted(() => ({
   resolveHostByIdentifier: vi.fn(),
+  isResolutionTimeout: vi.fn(),
   getSpacesForHost: vi.fn(),
   decoratePublicSpaces: vi.fn(),
   getPublishedEpisodesForHost: vi.fn(),
@@ -27,7 +28,10 @@ const m = vi.hoisted(() => ({
   }),
 }));
 
-vi.mock('@/lib/hosts', () => ({ resolveHostByIdentifier: m.resolveHostByIdentifier }));
+vi.mock('@/lib/hosts', () => ({
+  resolveHostByIdentifier: m.resolveHostByIdentifier,
+  isResolutionTimeout: m.isResolutionTimeout,
+}));
 vi.mock('@/lib/spaces', () => ({
   getSpacesForHost: m.getSpacesForHost,
   toPublicSpace: (s: unknown) => s,
@@ -121,6 +125,13 @@ describe('/hosts/[handle] page', () => {
   it('404s on a malformed percent-sequence', async () => {
     await expect(renderHost('100%')).rejects.toThrow('NEXT_NOT_FOUND');
     expect(m.resolveHostByIdentifier).not.toHaveBeenCalled();
+  });
+
+  it('shows a retry-able error state (not a 404) when the resolution times out (issue #732)', async () => {
+    m.resolveHostByIdentifier.mockResolvedValue({ __resolutionTimeout: true });
+    m.isResolutionTimeout.mockReturnValueOnce(true);
+    await renderHost('alice.bsky.social');
+    expect(screen.getByTestId('host-page-unavailable')).toBeInTheDocument();
   });
 
   it('permanently redirects to the current handle when the URL carries a stale one', async () => {

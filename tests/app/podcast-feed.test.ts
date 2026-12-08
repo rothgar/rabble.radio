@@ -8,11 +8,13 @@ import { NextRequest } from 'next/server';
 
 const m = vi.hoisted(() => ({
   resolveHostByIdentifier: vi.fn(),
+  isResolutionTimeout: vi.fn(),
   getPublishedEpisodesForHost: vi.fn(),
 }));
 
 vi.mock('@/lib/hosts', () => ({
   resolveHostByIdentifier: m.resolveHostByIdentifier,
+  isResolutionTimeout: m.isResolutionTimeout,
 }));
 vi.mock('@/lib/recording', () => ({
   getPublishedEpisodesForHost: m.getPublishedEpisodesForHost,
@@ -111,6 +113,17 @@ describe('GET /podcast/[handle]/feed.xml', () => {
       params: Promise.resolve({ handle: 'nobody' }),
     });
     expect(res.status).toBe(404);
+  });
+
+  it('answers 503 with a Retry-After when the resolution times out (issue #732)', async () => {
+    m.resolveHostByIdentifier.mockResolvedValueOnce({ __resolutionTimeout: true });
+    m.isResolutionTimeout.mockReturnValueOnce(true);
+    const res = await GET(new NextRequest('http://localhost/podcast/alice.bsky.social/feed.xml'), {
+      params: Promise.resolve({ handle: 'alice.bsky.social' }),
+    });
+    expect(res.status).toBe(503);
+    expect(res.headers.get('retry-after')).toBe('5');
+    expect(await res.json()).toEqual({ error: 'unavailable' });
   });
 
   it('404s on a malformed percent-sequence in the handle', async () => {

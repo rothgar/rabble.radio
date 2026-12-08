@@ -228,6 +228,12 @@ const RESOLUTION_CACHE_TTL_MS = 5 * 60 * 1000;
 // a cache window means an identifier can be evicted before it expires under
 // sustained abuse, trading a few extra resolutions for a bounded cache.
 const RESOLUTION_CACHE_MAX_ENTRIES = 2_000;
+// The longest a *healthy* (non-hung) resolution can take: the handle branch
+// runs two sequential IDENTITY_RESOLUTION_TIMEOUT_MS-bounded steps back to
+// back, so a healthy chain settles well under RESOLUTION_AWAIT_TIMEOUT_MS. An
+// in-flight entry older than this is hung, not merely slow, so a new caller
+// starts its own resolution instead of joining it (issue #732).
+const HEALTHY_RESOLUTION_CEILING_MS = 2 * IDENTITY_RESOLUTION_TIMEOUT_MS;
 
 const TIMED_OUT = Symbol('host-identity-resolution-timeout');
 
@@ -255,6 +261,29 @@ async function withTimeout<T>(promise: Promise<T>, ms: number, event: string): P
 }
 
 /**
+ * Returned by `resolveHostByIdentifier` (via `withAwaiterTimeout`) when a
+ * resolution could not complete within its awaiter timeout. Deliberately
+ * distinct from a genuine miss (`null`): a timeout means "we couldn't tell you
+ * yet" (retry later — a 503 with `Retry-After` on the feed, an error state on
+ * the page), not "no such host" (a 404). Conflating the two was what let a
+ * single hung registration masquerade as a missing host (issue #732).
+ */
+export const RESOLUTION_TIMEOUT = Object.freeze({ __resolutionTimeout: true as const });
+export type ResolutionTimeout = typeof RESOLUTION_TIMEOUT;
+
+/**
+ * Type guard for the timeout sentinel. A plain `resolved === RESOLUTION_TIMEOUT`
+ * does not narrow the `ResolvedHost | ResolutionTimeout | null` union for the
+ * compiler, so consumers use this to recover a concrete `ResolvedHost` after
+ * ruling out the timeout case.
+ */
+export function isResolutionTimeout(
+  result: ResolvedHost | ResolutionTimeout | null
+): result is ResolutionTimeout {
+  return result === RESOLUTION_TIMEOUT;
+}
+
+/**
  * Bounds one caller's wait on a (possibly shared, possibly cached) resolution
  * promise, independent of whatever happens to that promise itself. A cached
  * promise's D1 queries run on the *registering* request's own Prisma client
@@ -273,15 +302,29 @@ async function withTimeout<T>(promise: Promise<T>, ms: number, event: string): P
  * Evicting it here — only if the cache still points at this exact promise,
  * never a newer registration that already replaced it — lets the next call
  * start a fresh resolution instead of joining the same dead one.
+ *
+ * On timeout it resolves to `RESOLUTION_TIMEOUT` (not `null`) so a caller can
+ * tell "we couldn't resolve this yet" (temporary — retry) from a genuine
+ * "no such host" miss (issue #732).
  */
-function withAwaiterTimeout(key: string, promise: Promise<ResolvedHost | null>): Promise<ResolvedHost | null> {
+function withAwaiterTimeout(
+  key: string,
+  promise: Promise<ResolvedHost | null>
+): Promise<ResolvedHost | ResolutionTimeout | null> {
   return withTimeout(promise, RESOLUTION_AWAIT_TIMEOUT_MS, 'hosts.resolution_timeout').catch(() => {
     if (resolutionCache.get(key)?.promise === promise) resolutionCache.delete(key);
-    return null;
+    return RESOLUTION_TIMEOUT;
   });
 }
 
-type CachedResolution = { promise: Promise<ResolvedHost | null>; expiresAt: number };
+type CachedResolution = {
+  promise: Promise<ResolvedHost | null>;
+  expiresAt: number;
+  /** When this resolution started, so a caller can tell a hung entry (in flight past a healthy chain's ceiling) from a merely slow one. */
+  startedAt: number;
+  /** True once the promise has settled (resolved or rejected); a settled entry is a confirmed answer, not an in-flight wait. */
+  settled: boolean;
+};
 let resolutionCache = new Map<string, CachedResolution>();
 // Mutated by `currentHandleFor` and the top-level handle resolution below:
 // set once a step inside a resolution threw or timed out, so the caller that
@@ -317,15 +360,29 @@ export function __resetHostResolutionCacheForTests(): void {
  *
  * Returns null when there is no `User` row for the resolved DID (nobody has
  * signed into Rabble as them) or for the reserved system host, which has no
- * page of its own.
+ * page of its own. Returns `RESOLUTION_TIMEOUT` when the resolution could not
+ * complete within its awaiter window (a temporary failure, not a miss), so a
+ * caller can answer "try again" rather than "no such host" (issue #732).
  */
-export function resolveHostByIdentifier(identifier: string): Promise<ResolvedHost | null> {
+export function resolveHostByIdentifier(
+  identifier: string
+): Promise<ResolvedHost | ResolutionTimeout | null> {
   const trimmed = identifier.trim();
   if (!trimmed) return Promise.resolve(null);
 
   const now = Date.now();
   const cached = resolutionCache.get(trimmed);
-  if (cached && cached.expiresAt > now) return withAwaiterTimeout(trimmed, cached.promise);
+  if (cached && cached.expiresAt > now) {
+    // A settled entry is a confirmed answer: serve it no matter how old it is
+    // (within the TTL). An unsettled one is only worth joining while it could
+    // still be a healthy, in-flight resolution — once it has been in flight
+    // longer than a healthy chain can take, it is hung, so start over rather
+    // than wait out the full awaiter timeout on a dead promise (issue #732).
+    if (cached.settled || now - cached.startedAt <= HEALTHY_RESOLUTION_CEILING_MS) {
+      return withAwaiterTimeout(trimmed, cached.promise);
+    }
+    // Otherwise fall through and start a fresh resolution below.
+  }
 
   if (resolutionCache.size >= RESOLUTION_CACHE_MAX_ENTRIES) {
     const oldestKey = resolutionCache.keys().next().value;
@@ -333,9 +390,16 @@ export function resolveHostByIdentifier(identifier: string): Promise<ResolvedHos
   }
   const quality: ResolutionQuality = { degraded: false };
   const promise = resolveHostByIdentifierUncached(trimmed, quality);
-  resolutionCache.set(trimmed, { promise, expiresAt: now + RESOLUTION_CACHE_TTL_MS });
+  const entry: CachedResolution = {
+    promise,
+    expiresAt: now + RESOLUTION_CACHE_TTL_MS,
+    startedAt: now,
+    settled: false,
+  };
+  resolutionCache.set(trimmed, entry);
   promise.then(
     () => {
+      entry.settled = true;
       // A degraded result (some step threw or timed out) is a guess, not a
       // confirmed answer — caching it for the full window would keep
       // serving that guess long after the transient failure that produced
@@ -346,6 +410,7 @@ export function resolveHostByIdentifier(identifier: string): Promise<ResolvedHos
       }
     },
     () => {
+      entry.settled = true;
       // A rejected lookup (e.g. the database itself unreachable) must not
       // poison the cache for the rest of the window either; let the next
       // call retry.

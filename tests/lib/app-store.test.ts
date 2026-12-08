@@ -458,4 +458,18 @@ describe('syncAppStoreSubscription', () => {
     expect(mockCreateSubscription).toHaveBeenCalledTimes(1);
     expect(fakeRow?.status).toBe('active');
   });
+
+  it('a stale terminal event (older than the row) cannot overwrite a newer active row', async () => {
+    await syncAppStoreSubscription(input({ status: 'active', eventAt: new Date('2026-01-01T00:00:00Z') }));
+    await syncAppStoreSubscription(input({ status: 'expired', eventAt: new Date('2025-12-15T00:00:00Z') }));
+    expect(fakeRow?.status).toBe('active');
+  });
+
+  it('resubscribe: a later active event revives an expired row with the same originalTransactionId', async () => {
+    await syncAppStoreSubscription(input({ status: 'active', eventAt: new Date('2026-01-01T00:00:00Z') }));
+    await syncAppStoreSubscription(input({ status: 'expired', eventAt: new Date('2026-02-01T00:00:00Z') }));
+    expect(fakeRow?.status).toBe('expired');
+    await syncAppStoreSubscription(input({ status: 'active', eventAt: new Date('2026-03-01T00:00:00Z') }));
+    expect(fakeRow?.status).toBe('active');
+  });
 });

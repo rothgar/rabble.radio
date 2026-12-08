@@ -2842,6 +2842,25 @@ to edge.
   these, not just the `buildToAnchor` call: `X509ChainBuilder` itself does
   not check CA constraints, usage or OIDs (its own doc comment says so).
 
+## src/lib/app-store.ts (syncAppStoreSubscription's guard and its doc blocks)
+
+- The module header (top of file) and the `AppStoreSubscriptionStatus` doc
+  comment both describe which statuses are terminal, so they must track the
+  guard in `syncAppStoreSubscription` (the `status: { notIn: [...] }` clause
+  and the `lastEventAt` ordering guard). Issue #766 made `expired` revivable
+  (a resubscribe revives an `expired` row) while keeping only `revoked`
+  final, and both doc blocks still said "expired/revoked are terminal" — the
+  same doc-drifts-the-guard failure the `src/lib/subscriptions.ts` note above
+  warns about, just in the App Store module. When the guard's set of terminal
+  statuses or its ordering rule changes, update BOTH the module header and the
+  `AppStoreSubscriptionStatus` doc comment in the same commit.
+- Note the deliberate divergence from Stripe here: Apple reuses the same
+  `originalTransactionId` across a lapse-and-resubscribe, so `expired` is
+  revivable in this provider where it is terminal in `syncSubscription` (a
+  Stripe resubscribe mints a *new* subscription id). Don't "fix" the App
+  Store docs to match Stripe's `TERMINAL_SUBSCRIPTION_STATUSES` — the
+  difference is intentional, and the two doc blocks above call it out.
+
 ## ios/RabbleTests/StoreKitPurchaseTests.swift (purchase() hangs with no Transaction.updates listener running)
 
 - Issue #483's first version of this file hung the iOS CI job for 75+

@@ -119,7 +119,7 @@ describe('POST /api/subscriptions/app-store/notifications', () => {
     });
     const res = await POST(post({ signedPayload: 'payload' }));
     expect(res.status).toBe(200);
-    expect(m.deriveAppStoreStatus).toHaveBeenCalledWith(TRANSACTION, RENEWAL);
+    expect(m.deriveAppStoreStatus).toHaveBeenCalledWith(TRANSACTION, RENEWAL, new Date(SIGNED_DATE));
     expect(m.syncAppStoreSubscription).toHaveBeenCalledWith({
       did: 'did:plc:alice',
       originalTransactionId: 'otx_1',
@@ -182,7 +182,7 @@ describe('POST /api/subscriptions/app-store/notifications', () => {
     });
     const res = await POST(post({ signedPayload: 'payload' }));
     expect(res.status).toBe(200);
-    expect(m.deriveAppStoreStatus).toHaveBeenCalledWith(revokedTransaction, null);
+    expect(m.deriveAppStoreStatus).toHaveBeenCalledWith(revokedTransaction, null, new Date(SIGNED_DATE));
     expect(m.syncAppStoreSubscription).toHaveBeenCalledWith(expect.objectContaining({ status: 'revoked' }));
   });
 
@@ -235,5 +235,43 @@ describe('POST /api/subscriptions/app-store/notifications', () => {
       { bundleId: notification().data.bundleId, environment: notification().data.environment },
       'did:plc:alice'
     );
+  });
+
+  it('200s and ignores an envelope with no data (e.g. RENEWAL_EXTENSION)', async () => {
+    m.verifyAppleSignedPayload.mockImplementation(async () => ({
+      notificationType: 'RENEWAL_EXTENSION',
+      notificationUUID: 'uuid-1',
+      signedDate: SIGNED_DATE,
+    }));
+    const res = await POST(post({ signedPayload: 'payload' }));
+    expect(res.status).toBe(200);
+    expect(m.syncAppStoreSubscription).not.toHaveBeenCalled();
+  });
+
+  it('200s and ignores an envelope whose data has no signedTransactionInfo (renewal-info-only)', async () => {
+    m.verifyAppleSignedPayload.mockImplementation(async () => ({
+      notificationType: 'DID_RENEW',
+      notificationUUID: 'uuid-1',
+      signedDate: SIGNED_DATE,
+      data: {
+        bundleId: 'radio.rabble.ios',
+        environment: 'Production' as const,
+        signedRenewalInfo: 'sri',
+      },
+    }));
+    const res = await POST(post({ signedPayload: 'payload' }));
+    expect(res.status).toBe(200);
+    expect(m.syncAppStoreSubscription).not.toHaveBeenCalled();
+  });
+
+  it('4xxs (not 500) when the inner signedTransactionInfo fails verification', async () => {
+    m.verifyAppleSignedPayload.mockImplementation(async (jws: string) => {
+      if (jws === 'payload') return notification();
+      throw new m.AppStoreVerificationError('inner payload failed verification');
+    });
+    const res = await POST(post({ signedPayload: 'payload' }));
+    expect(res.status).toBeGreaterThanOrEqual(400);
+    expect(res.status).toBeLessThan(500);
+    expect(m.syncAppStoreSubscription).not.toHaveBeenCalled();
   });
 });

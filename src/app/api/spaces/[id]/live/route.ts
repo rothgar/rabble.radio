@@ -297,8 +297,14 @@ export async function POST(
       // Restricted audience outlives the paid plan (issue #515): a show
       // that's already restricted can go live again through this route
       // directly, with no reopen or PATCH call at all, so the plan gate
-      // (checked on create/reopen/PATCH) has to be checked here too.
-      if (isRestrictedAudience(space.audience) && !(await canUsePaidFeatures(user))) {
+      // (checked on create/reopen/PATCH) has to be checked here too. The
+      // gate reads the OWNER's plan, not the acting caller's (issue #760):
+      // a co-host may take a show on air (issue #682), so the caller's own
+      // plan — paid or free — is irrelevant to whether THIS show may air.
+      if (
+        isRestrictedAudience(space.audience) &&
+        !(await canUsePaidFeatures({ did: space.hostId }))
+      ) {
         // The show will not air, so refund a co-host mayHostAiring charged
         // (issue #775) before refusing.
         if (coHostSlotId) await releaseCoHostWeeklySlot(coHostSlotId);

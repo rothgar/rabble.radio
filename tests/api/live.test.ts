@@ -1704,6 +1704,63 @@ describe('POST /api/spaces/[id]/live', () => {
     expect(mockPublishLiveStatus).not.toHaveBeenCalled();
   });
 
+  it('start: a paid co-host cannot start a restricted show whose owner has no paid plan (issue #760)', async () => {
+    mockGetCurrentUser.mockResolvedValueOnce({
+      did: 'did:plc:cohost',
+      handle: 'co.bsky.social',
+    });
+    mockResolveSpaceForUser.mockResolvedValueOnce({
+      space: makeSpace({ isLive: false, audience: 'followers' }),
+      isHost: true,
+    });
+    mockMayHostAiring.mockResolvedValueOnce({ allowed: true });
+    // The acting co-host is paid; the owner is not. The gate must read the
+    // owner's plan, not the caller's.
+    mockCanUsePaidFeatures.mockImplementation(async (user?: { did: string }) =>
+      user?.did === 'did:plc:cohost'
+    );
+
+    const { POST } = await import('@/app/api/spaces/[id]/live/route');
+    const res = await POST(makeRequest({ action: 'start' }), {
+      params: Promise.resolve({ id: 'sp1' }),
+    });
+    expect(res.status).toBe(403);
+    const body = await res.json();
+    expect(body.ok).toBe(false);
+    expect(body.error).toBe('plan_required');
+    expect(mockSetSpaceLive).not.toHaveBeenCalled();
+    expect(mockPublishLiveStatus).not.toHaveBeenCalled();
+  });
+
+  it('start: a free co-host can start a restricted show whose owner has a paid plan (issue #760)', async () => {
+    mockGetCurrentUser.mockResolvedValueOnce({
+      did: 'did:plc:cohost',
+      handle: 'co.bsky.social',
+    });
+    mockResolveSpaceForUser.mockResolvedValueOnce({
+      space: makeSpace({ isLive: false, audience: 'followers' }),
+      isHost: true,
+    });
+    mockMayHostAiring.mockResolvedValueOnce({ allowed: true });
+    // The owner is paid; the acting co-host is not. The gate must read the
+    // owner's plan, not the caller's.
+    mockCanUsePaidFeatures.mockImplementation(async (user?: { did: string }) =>
+      user?.did === 'did:plc:host123'
+    );
+    mockSetSpaceLive.mockResolvedValueOnce(
+      makeSpace({ isLive: true, audience: 'followers' })
+    );
+    mockPublishLiveStatus.mockResolvedValueOnce({ ok: true, uri: 'at://x', record: {} });
+
+    const { POST } = await import('@/app/api/spaces/[id]/live/route');
+    const res = await POST(makeRequest({ action: 'start' }), {
+      params: Promise.resolve({ id: 'sp1' }),
+    });
+    expect(res.status).toBe(200);
+    const body = await res.json();
+    expect(body.ok).toBe(true);
+  });
+
   it('start: a recording failure never leaks the upstream error into the 200 body', async () => {
     mockGetCurrentUser.mockResolvedValueOnce({
       did: 'did:plc:host123',

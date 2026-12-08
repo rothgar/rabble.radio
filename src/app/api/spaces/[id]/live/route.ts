@@ -401,7 +401,16 @@ export async function POST(
             // unclaimed, which must stay charged, or the next sweep ends it
             // as an orphan for free.
             const discarded = await discardShowSession(openSession.id);
-            if (discarded) await releaseWeeklyShowSlot(claim.id);
+            if (discarded) {
+              await releaseWeeklyShowSlot(claim.id);
+              // The show never aired (its session is gone), so the co-host
+              // must not be charged for it either (issue #775) — the same
+              // "release on every failed start" rule as the other refusal
+              // paths. Guarded on `discarded` for the same reason the owner's
+              // slot is: a discard that failed leaves a session that may still
+              // be airing, which must stay charged.
+              if (coHostSlotId) await releaseCoHostWeeklySlot(coHostSlotId);
+            }
             throw err;
           }
           if (!won) {
@@ -632,7 +641,15 @@ export async function POST(
                 won = await markSessionClaimed(openSession.id);
               } catch (err) {
                 const discarded = await discardShowSession(openSession.id);
-                if (discarded && ownerSlotId) await releaseWeeklyShowSlot(ownerSlotId);
+                if (discarded) {
+                  if (ownerSlotId) await releaseWeeklyShowSlot(ownerSlotId);
+                  // The show never aired (its session is gone), so the co-host
+                  // must not be charged for it either (issue #775) — the same
+                  // "release on every failed start" rule as the other refusal
+                  // paths. Guarded on `discarded` for the same reason the
+                  // owner's slot is (see the created-branch catch above).
+                  if (coHostSlotId) await releaseCoHostWeeklySlot(coHostSlotId);
+                }
                 throw err;
               }
               if (!won) {

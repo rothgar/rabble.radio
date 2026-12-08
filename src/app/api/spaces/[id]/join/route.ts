@@ -210,6 +210,13 @@ export async function POST(
     // audience while the roster still counts them on stage (issue #238).
     role = !anonymous && (await isSpeaker(space.id, user.did)) ? 'speaker' : 'audience';
   }
+  // A co-host (a show host who is not the owner) keeps the `host` role for the
+  // client, but their token must not carry canPublish of its own (issue #764):
+  // their mic comes from a live grant (the webhook's reconnect restore or the
+  // stage API's unmute path), never from the token. Only the owner's token
+  // keeps the host's own publish grant.
+  const tokenRole: SpaceRole =
+    role === 'host' && user.did !== space.hostId ? 'cohost' : role;
   const roomName = roomNameForSpace(space.id);
   const limits = await showLimitsFor(space.hostId);
 
@@ -363,7 +370,7 @@ export async function POST(
     const { token, wsUrl } = await generateToken({
       room: roomName,
       identity: user.did,
-      role,
+      role: tokenRole,
       name: anonymous ? 'Listener' : user.handle,
       // Host and speakers hear each other during the pre-show hold; only
       // the audience's subscribe grant waits for on-air.

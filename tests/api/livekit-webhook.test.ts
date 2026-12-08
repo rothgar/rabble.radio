@@ -26,6 +26,8 @@ const {
   mockIsBlocked,
   mockIsSpeaker,
   mockIsSpeakerMuted,
+  mockMayHostAiring,
+  mockIsAcceptedCoHost,
   mockListenLimitStatus,
 } = vi.hoisted(() => ({
   mockReceive: vi.fn(),
@@ -49,6 +51,8 @@ const {
   mockIsBlocked: vi.fn(async () => false),
   mockIsSpeaker: vi.fn(async () => false),
   mockIsSpeakerMuted: vi.fn(async () => false),
+  mockMayHostAiring: vi.fn(async () => ({ allowed: false })),
+  mockIsAcceptedCoHost: vi.fn(async () => false),
   mockListenLimitStatus: vi.fn(
     async (): Promise<ListenLimitStatus> => ({
       limitSeconds: null,
@@ -83,6 +87,11 @@ vi.mock('@/lib/stage', () => ({
   isBlocked: mockIsBlocked,
   isSpeaker: mockIsSpeaker,
   isSpeakerMuted: mockIsSpeakerMuted,
+}));
+
+vi.mock('@/lib/cohosts', () => ({
+  mayHostAiring: mockMayHostAiring,
+  isAcceptedCoHost: mockIsAcceptedCoHost,
 }));
 
 vi.mock('@/lib/listen-limit', () => ({
@@ -185,6 +194,52 @@ describe('POST /api/livekit/webhook', () => {
     await POST(post({}));
     expect(mockRecordJoin).toHaveBeenNthCalledWith(1, { spaceId: 'sp1', identity: 'did:plc:guest', role: 'speaker' });
     expect(mockRecordJoin).toHaveBeenNthCalledWith(2, { spaceId: 'sp1', identity: 'anon:1', role: 'listener' });
+  });
+
+  it('restores a co-host mic on reconnect (issue #764)', async () => {
+    // A co-host's token carries no canPublish of its own (issue #764), so
+    // their mic comes from this live grant. A co-host holds no StageSpeaker
+    // seat, so the seat-based restore can't find them — the webhook must grant
+    // the mic itself when they may host this airing.
+    mockMayHostAiring.mockResolvedValueOnce({ allowed: true });
+    mockIsAcceptedCoHost.mockResolvedValueOnce(true);
+    mockReceive.mockResolvedValueOnce({
+      event: 'participant_joined',
+      room: { name: 'space-sp1' },
+      participant: { identity: 'did:plc:cohost', permission: { canPublish: false, canSubscribe: true } },
+    });
+    const { POST } = await import('@/app/api/livekit/webhook/route');
+    const res = await POST(post({}));
+    expect(res.status).toBe(200);
+    // The mic is granted (unmuted), keeping the full subscribe grant.
+    expect(mockMuteParticipant).toHaveBeenCalledWith('space-sp1', 'did:plc:cohost', false, true);
+    // And a co-host is recorded as a host for the join.
+    expect(mockRecordJoin).toHaveBeenCalledWith({
+      spaceId: 'sp1',
+      identity: 'did:plc:cohost',
+      role: 'host',
+    });
+  });
+
+  it('grants no mic to a co-host out of their weekly allowance (issue #764)', async () => {
+    // A co-host out of their weekly allowance must not be handed a mic, even
+    // on reconnect: mayHostAiring refuses them, so no grant is issued.
+    mockMayHostAiring.mockResolvedValueOnce({ allowed: false });
+    mockReceive.mockResolvedValueOnce({
+      event: 'participant_joined',
+      room: { name: 'space-sp1' },
+      participant: { identity: 'did:plc:cohost', permission: { canPublish: false, canSubscribe: true } },
+    });
+    const { POST } = await import('@/app/api/livekit/webhook/route');
+    const res = await POST(post({}));
+    expect(res.status).toBe(200);
+    // No grant is issued, and they are recorded as a plain listener.
+    expect(mockMuteParticipant).not.toHaveBeenCalled();
+    expect(mockRecordJoin).toHaveBeenCalledWith({
+      spaceId: 'sp1',
+      identity: 'did:plc:cohost',
+      role: 'listener',
+    });
   });
 
   it('removes a blocked listener who reconnects on a kept token (issue #540)', async () => {

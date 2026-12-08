@@ -61,6 +61,7 @@ import { expireSpace, getSpaceById, SPACE_STATUS } from '@/lib/spaces';
 import { endLiveShow } from '@/lib/live';
 import { listenLimitStatusFor } from '@/lib/listen-limit';
 import { isBlocked, isSpeaker, isSpeakerMuted } from '@/lib/stage';
+import { isAcceptedCoHost, mayHostAiring } from '@/lib/cohosts';
 import { createLogger, correlationIdFromRequest } from '@/lib/logger';
 import { runInBackground } from '@/lib/background';
 import { prisma } from '@/lib/db';
@@ -212,19 +213,30 @@ export async function POST(request: NextRequest): Promise<NextResponse> {
     // off. For a non-host without a seat, an audience-rule disagreement
     // syncs as well; a reconnect already in sync (the common case) skips
     // the LiveKit call entirely.
-    const canPublishNow = seated && !(await isSpeakerMuted(space.id, identity));
-    if (!isHost && (canPublishNow !== canPublish || (!seated && canSubscribe !== space.isLive))) {
+    // A co-host (issue #682) holds no StageSpeaker seat, so `seated` is never
+    // true for them and the seat-based restore above would never restore
+    // their mic. Their token carries no canPublish of its own (issue #764),
+    // so their mic comes from this live grant (or the stage API's unmute
+    // path): grant it when they may host this airing, mirroring how the
+    // owner is exempt. mayHostAiring is the same single predicate the join
+    // route and the live route use, so an out-of-allowance co-host gets no
+    // mic here either.
+    const coHost = !isHost && !seated && (await mayHostAiring(space, identity)).allowed;
+    const canPublishNow = (seated && !(await isSpeakerMuted(space.id, identity))) || coHost;
+    if (
+      !isHost &&
+      (canPublishNow !== canPublish || (!seated && !coHost && canSubscribe !== space.isLive))
+    ) {
       // canSubscribe follows muteParticipant's own rule (src/lib/livekit.ts):
-      // restoring a seated speaker's mic is an unmute of someone staying on
-      // stage, so it keeps the default `true` (hosts and speakers hear each
-      // other during the pre-show hold, same as the join route) for any
-      // seated speaker, host-muted or not; only the revoke direction demotes
-      // to the audience rule.
+      // restoring a seated speaker's (or co-host's) mic is an unmute of
+      // someone staying on stage, so it keeps the default `true` (hosts and
+      // speakers hear each other during the pre-show hold, same as the join
+      // route); only the revoke direction demotes to the audience rule.
       const synced = await muteParticipant(
         roomName,
         identity,
         /* muted */ !canPublishNow,
-        seated ? true : space.isLive
+        seated || coHost ? true : space.isLive
       );
       if (!synced) {
         log.error('livekit.webhook.permission_sync_failed', { spaceId: space.id, identity, seated });
@@ -243,13 +255,17 @@ export async function POST(request: NextRequest): Promise<NextResponse> {
       // audience rule.
       if (canPublishNow) {
         const stillSeated = await isSpeaker(space.id, identity);
+        // A co-host holds no seat, so "still seated" is the wrong test for
+        // them: re-verify they're still an accepted co-host instead (they may
+        // have been removed between the read above and this grant landing).
+        const stillCoHost = coHost && (await isAcceptedCoHost(space.id, identity));
         const nowMuted = stillSeated && (await isSpeakerMuted(space.id, identity));
-        if (!stillSeated || nowMuted) {
+        if ((!stillSeated && !stillCoHost) || nowMuted) {
           const revoked = await muteParticipant(
             roomName,
             identity,
             /* muted */ true,
-            stillSeated ? true : space.isLive
+            stillSeated || stillCoHost ? true : space.isLive
           );
           if (!revoked) {
             log.error('livekit.webhook.permission_revoke_failed', { spaceId: space.id, identity });
@@ -275,7 +291,8 @@ export async function POST(request: NextRequest): Promise<NextResponse> {
       }
     }
 
-    const role: ParticipantRole = isHost ? 'host' : canPublish || seated ? 'speaker' : 'listener';
+    const role: ParticipantRole =
+      isHost || coHost ? 'host' : canPublish || seated ? 'speaker' : 'listener';
     await recordJoin({ spaceId: space.id, identity, role });
   } else {
     await recordLeave({ spaceId: space.id, identity });

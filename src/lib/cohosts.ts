@@ -115,9 +115,17 @@ export interface MayHostResult {
    * against, and on any refusal. A caller that later refuses the host for
    * any reason (eligibility, audience, a failed start, …) must release this
    * with {@link releaseCoHostWeeklySlot} so the co-host is not charged for a
-   * show that never aired (issue #775).
+   * show that never aired (issue #775) — but ONLY when `fresh` is true (see
+   * below); a re-joined charge belongs to the request that created it.
    */
   slotId?: string;
+  /**
+   * True only when THIS call inserted the `ShowAiring` row (a fresh charge).
+   * A caller may release `slotId` only when this is true: on an idempotent
+   * re-join the row pre-existed, charged by an earlier request, and releasing
+   * it here would refund a charge that must stand (issue #775 follow-up).
+   */
+  fresh?: boolean;
 }
 
 /**
@@ -151,7 +159,7 @@ export async function mayHostAiring(
   if (!session) return { allowed: true };
   try {
     const claim = await claimCoHostWeeklySlot(did, space.id, session.startedAt);
-    return { allowed: claim.charged, slotId: claim.slotId };
+    return { allowed: claim.charged, slotId: claim.slotId, fresh: claim.fresh };
   } catch {
     // A claim that errors must not grant host rights: fail closed (issue
     // #682 audit). The co-host is treated as out of allowance rather than

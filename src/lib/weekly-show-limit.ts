@@ -149,6 +149,14 @@ export interface CoHostSlotClaim {
    * re-join. `undefined` only when the co-host was not charged (a refusal).
    */
   slotId?: string;
+  /**
+   * True only when THIS call inserted `slotId` (a fresh charge). `false` on
+   * an idempotent re-join (the row pre-existed, charged by an earlier
+   * request) and on a refusal. A caller may only release `slotId` when this
+   * is true: releasing a pre-existing row would refund a charge that belongs
+   * to the request that created it (issue #775 follow-up).
+   */
+  fresh: boolean;
 }
 
 /**
@@ -168,8 +176,10 @@ export interface CoHostSlotClaim {
  * allowance with no existing charge for this airing. `slotId` is the id of
  * the row this airing is charged against — the row this call inserted on a
  * fresh charge, or the pre-existing row on an idempotent re-join (see
- * {@link CoHostSlotClaim}) — so a caller can release exactly that row and
- * nothing else (issue #682 re-audit, #775).
+ * {@link CoHostSlotClaim}). `fresh` tells the caller whether THIS call wrote
+ * that row: only then may the caller release it on a later refusal. A re-join
+ * returns a row an earlier request owns, which must not be released here
+ * (issue #682 re-audit, #775).
  */
 export async function claimCoHostWeeklySlot(
   hostDid: string,
@@ -213,7 +223,7 @@ export async function claimCoHostWeeklySlot(
   // A fresh insert: this call is the one that wrote the charge, so hand back
   // the row's id. A caller releasing on a failed start must release exactly
   // this row (releaseCoHostWeeklySlot), never a range of rows.
-  if (inserted > 0) return { charged: true, overLimit: false, slotId: id };
+  if (inserted > 0) return { charged: true, overLimit: false, slotId: id, fresh: true };
 
   // The insert was a no-op. Either this airing was already charged (an
   // idempotent re-join — still a valid host) or the host is over their
@@ -230,7 +240,10 @@ export async function claimCoHostWeeklySlot(
     where: { hostDid, spaceId, startedAt: { gte: sessionStartedAt } },
     select: { id: true },
   });
-  if (alreadyCharged) return { charged: true, overLimit: false, slotId: alreadyCharged.id };
+  // A pre-existing row: this call did NOT write it (an earlier request did),
+  // so it must not be released as if this call created it (fresh: false).
+  if (alreadyCharged)
+    return { charged: true, overLimit: false, slotId: alreadyCharged.id, fresh: false };
 
   await recordPlanLimitEvent({
     kind: 'weekly_show',
@@ -239,7 +252,7 @@ export async function claimCoHostWeeklySlot(
     spaceId,
     now,
   });
-  return { charged: false, overLimit: true };
+  return { charged: false, overLimit: true, fresh: false };
 }
 
 /**

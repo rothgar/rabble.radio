@@ -235,6 +235,8 @@ describe('claimCoHostWeeklySlot', () => {
     expect(claim.charged).toBe(true);
     expect(claim.overLimit).toBe(false);
     expect(claim.slotId).toEqual(expect.any(String));
+    // This call wrote the row, so the caller may release it on a later refusal.
+    expect(claim.fresh).toBe(true);
   });
 
   it('returns the pre-existing row id on an idempotent re-join (already charged, nothing inserted) (issue #775)', async () => {
@@ -244,11 +246,12 @@ describe('claimCoHostWeeklySlot', () => {
     const claim = await claimCoHostWeeklySlot('did:plc:a', 'sp1', NOW);
     expect(claim.charged).toBe(true);
     expect(claim.overLimit).toBe(false);
-    // The row was charged earlier in the same request (e.g. by mayHostAiring),
-    // so this call inserts nothing but must still hand back the pre-existing
-    // row's id: the route needs it to release the slot if the start is later
-    // refused (issue #775).
+    // The row was charged earlier (by this or a prior request), so this call
+    // inserts nothing but must still hand back the pre-existing row's id.
     expect(claim.slotId).toBe('air-existing');
+    // The row pre-existed, so this call must NOT claim it as its own: a
+    // caller must not release a row it did not create (issue #775 follow-up).
+    expect(claim.fresh).toBe(false);
   });
 
   it('returns no slot id and overLimit when the co-host is out of allowance', async () => {
@@ -256,7 +259,7 @@ describe('claimCoHostWeeklySlot', () => {
     mockExecuteRaw.mockResolvedValueOnce(0);
     mockFindFirst.mockResolvedValueOnce(null); // not already charged either
     const claim = await claimCoHostWeeklySlot('did:plc:a', 'sp1', NOW);
-    expect(claim).toEqual({ charged: false, overLimit: true });
+    expect(claim).toEqual({ charged: false, overLimit: true, fresh: false });
     expect(claim.slotId).toBeUndefined();
   });
 });

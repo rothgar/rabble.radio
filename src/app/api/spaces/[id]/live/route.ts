@@ -162,7 +162,12 @@ export async function POST(
   // eligibility, the audience gate, the owner's claim, a publish failure —
   // can release it, rather than leaving the co-host billed for a show that
   // never aired (issue #775).
-  let coHostSlotId: string | undefined = canHost.slotId;
+  //
+  // Only track the slot for release when THIS request created the charge
+  // (fresh). On an idempotent re-join the row pre-existed, charged by an
+  // earlier request, and releasing it here would refund a charge that must
+  // stand — letting a co-host defeat their weekly cap (issue #775 follow-up).
+  let coHostSlotId: string | undefined = canHost.fresh ? canHost.slotId : undefined;
 
   // The response's `space` reflects the request's own origin (fine: it's
   // only shown back to this browser), but anything written to Bluesky or a
@@ -468,9 +473,11 @@ export async function POST(
       // and only discovering it afterwards. The owner's own claim is the
       // claimWeeklyShowSlot above; this is the co-host's equivalent. This is
       // an idempotent re-join of the charge mayHostAiring may already have
-      // taken, so it re-derives the same slot id and refreshes coHostSlotId
-      // (issue #775) — the slot is released again if the start fails below
-      // (atproto publish failure) or the owner's own claim is refused.
+      // taken (issue #775): it re-derives the same slot id, and is tracked
+      // for release only when this request created the charge (fresh) — a
+      // re-joined row belongs to the request that created it. The slot is
+      // released again if the start fails below (atproto publish failure) or
+      // the owner's own claim is refused.
       if (user.did !== space.hostId) {
         const coHostClaim = await claimCoHostWeeklySlot(
           user.did,
@@ -500,7 +507,12 @@ export async function POST(
             resetsAt: usage.resetsAt,
           });
         }
-        coHostSlotId = coHostClaim.slotId;
+        // Only track the slot for release when THIS request created the
+        // charge (a fresh insert). On an idempotent re-join the row
+        // pre-existed, charged by an earlier request, so it must not be
+        // released here — that would refund a charge that must stand
+        // (issue #775 follow-up).
+        if (coHostClaim.fresh) coHostSlotId = coHostClaim.slotId;
       }
 
       // If we are converging on an unclaimed session we did not create (an

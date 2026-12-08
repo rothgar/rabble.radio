@@ -183,6 +183,11 @@
     <string name="show_notice_host_changed">%1$sさんがこの番組のホストになりました。</string>
     <string name="show_error_connect">ルームに接続できませんでした。</string>
     <string name="show_error_invite">招待を送信できませんでした。</string>
+    <string name="show_error_block">ブロックできませんでした。</string>
+    <string name="show_block_title">%1$sさんをブロックしますか？</string>
+    <string name="show_block_body">ブロックする範囲を選んでください。</string>
+    <string name="show_block_show_only">この番組のみブロック</string>
+    <string name="show_block_network">全ATアプリでブロック</string>
     <string name="show_notice_on_stage">ステージに上がりました。</string>
     <string name="show_error_stage_action">ステージの操作に失敗しました。</string>
     <string name="show_notice_on_air">配信を開始しました。リスナーにステージの音声が聞こえています。</string>

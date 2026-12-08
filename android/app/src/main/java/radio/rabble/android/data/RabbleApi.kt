@@ -203,6 +203,22 @@ class RabbleApi(
         request(post("/api/spaces/$showId/stage", JSONObject().put("action", "invite").put("targetIdentity", targetIdentity)))
     }
 
+    /**
+     * Host: block a listener (issue #749). [scope] is `"show"` (this show
+     * only — the existing per-show block) or `"network"` (also write an
+     * `app.bsky.graph.block` record, so they're blocked on Bluesky / all AT
+     * apps too). Mirrors the web host's block dialog (issue #748); the server
+     * validates the scope and rejects anything else.
+     */
+    suspend fun blockListener(showId: String, targetIdentity: String, scope: String) {
+        request(
+            post(
+                "/api/spaces/$showId/stage",
+                JSONObject().put("action", "block").put("targetIdentity", targetIdentity).put("scope", scope),
+            ),
+        )
+    }
+
     /** Record a reaction; the server counts it and broadcasts it to the room with our profile. */
     suspend fun react(showId: String, emoji: String) {
         request(post("/api/spaces/$showId/reactions", JSONObject().put("emoji", emoji)))

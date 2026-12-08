@@ -309,6 +309,8 @@ fun ShowScreen(app: RabbleApp, showId: String, sessionVersion: Int, onLogin: () 
     var hostFollowBusy by remember { mutableStateOf(false) }
     var showFollowing by remember { mutableStateOf(false) }
     var showFollowBusy by remember { mutableStateOf(false) }
+    /** The listener the host is choosing a block scope for (issue #749), or null. */
+    var blockTarget by remember { mutableStateOf<RoomMember?>(null) }
     val notifPermission = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { }
 
     fun toggleRemind() {
@@ -667,6 +669,38 @@ fun ShowScreen(app: RabbleApp, showId: String, sessionVersion: Int, onLogin: () 
         )
     }
 
+    // Host's block dialog (issue #749): mirrors the web's block dialog, letting
+    // the host pick "this show only" or "all AT apps" (which also writes an
+    // app.bsky.graph.block record on the server).
+    val blockTargetMember = blockTarget
+    if (blockTargetMember != null) {
+        AlertDialog(
+            onDismissRequest = { blockTarget = null },
+            title = { Text(stringResource(R.string.show_block_title, blockTargetMember.name)) },
+            text = {
+                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Text(stringResource(R.string.show_block_body), color = RabbleColors.TextSecondary)
+                    TextButton(
+                        onClick = { app.roomHolder.block(showId, blockTargetMember.identity, "network"); blockTarget = null },
+                        modifier = Modifier.fillMaxWidth().height(44.dp),
+                    ) {
+                        Text(stringResource(R.string.show_block_network), color = RabbleColors.LiveText)
+                    }
+                }
+            },
+            confirmButton = {
+                TextButton(onClick = { app.roomHolder.block(showId, blockTargetMember.identity, "show"); blockTarget = null }, modifier = Modifier.height(44.dp)) {
+                    Text(stringResource(R.string.show_block_show_only), color = RabbleColors.LiveText)
+                }
+            },
+            dismissButton = {
+                TextButton(onClick = { blockTarget = null }, modifier = Modifier.height(44.dp)) {
+                    Text(stringResource(R.string.action_cancel))
+                }
+            },
+        )
+    }
+
     Scaffold(
         containerColor = RabbleColors.Bg,
         topBar = {
@@ -749,6 +783,7 @@ fun ShowScreen(app: RabbleApp, showId: String, sessionVersion: Int, onLogin: () 
                             onToggleOnAir = { setOnAir(!(connected?.onAir ?: false)) },
                             onStepDown = { stage("leave") },
                             onOpenHost = onOpenHost,
+                            onTapMember = if (isHostOfShow) { { m -> blockTarget = m } } else null,
                         )
                         if (showReplay && replay != null) {
                             // Off air with a recording: play it instead of opening an empty stage.
@@ -799,6 +834,7 @@ fun ShowScreen(app: RabbleApp, showId: String, sessionVersion: Int, onLogin: () 
                                 musicGuest = s.show.musicMood != null && connected.onAir && !s.show.musicOnStage,
                                 isHost = isHostOfShow,
                                 onInviteMusic = { setMusicOnStage(true) },
+                                onTapMember = if (isHostOfShow) { { m -> blockTarget = m } } else null,
                             )
                         } else if (isWideScreen() && !showReplay) {
                             Card {
@@ -881,6 +917,7 @@ private fun StudioBox(
     onToggleOnAir: () -> Unit,
     onStepDown: () -> Unit,
     onOpenHost: (String) -> Unit,
+    onTapMember: ((RoomMember) -> Unit)?,
 ) {
     val outlineColor by androidx.compose.animation.animateColorAsState(
         targetValue = if (onAir) RabbleColors.Live else RabbleColors.Border,
@@ -965,7 +1002,7 @@ private fun StudioBox(
                 val cap = room?.let(::stageCapFor)
                 FlowRow(horizontalArrangement = Arrangement.spacedBy(12.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
                     musicTile?.invoke()
-                    stage.forEach { m -> MemberTile(m, large = true, onAvatarCentre = { c -> avatarCentres[m.identity] = c }) }
+                    stage.forEach { m -> MemberTile(m, large = true, onAvatarCentre = { c -> avatarCentres[m.identity] = c }, onTap = onTapMember?.let { cb -> { cb(m) } }) }
                     ShareStageTile(onShare = onShare)
                     if (isHost && room != null && cap == null) {
                         InviteStageTile(
@@ -1468,6 +1505,7 @@ private fun AudiencePanel(
     musicGuest: Boolean,
     isHost: Boolean,
     onInviteMusic: () -> Unit,
+    onTapMember: ((RoomMember) -> Unit)?,
 ) {
     val audience = room.members.filter { !it.onStage }
     val listening = audience.size + room.anonymousListeners
@@ -1481,7 +1519,7 @@ private fun AudiencePanel(
                 )
             } else {
                 FlowRow(horizontalArrangement = Arrangement.spacedBy(10.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                    audience.forEach { m -> MemberTile(m, large = false, onAvatarCentre = { c -> avatarCentres[m.identity] = c }) }
+                    audience.forEach { m -> MemberTile(m, large = false, onAvatarCentre = { c -> avatarCentres[m.identity] = c }, onTap = onTapMember?.let { cb -> { cb(m) } }) }
                     if (musicGuest) MusicListenerTile(isHost = isHost, onInvite = onInviteMusic)
                 }
                 if (room.anonymousListeners > 0) {
@@ -1532,7 +1570,7 @@ private fun MusicListenerTile(isHost: Boolean, onInvite: () -> Unit) {
 }
 
 @Composable
-private fun MemberTile(member: RoomMember, large: Boolean, onAvatarCentre: (Offset) -> Unit) {
+private fun MemberTile(member: RoomMember, large: Boolean, onAvatarCentre: (Offset) -> Unit, onTap: (() -> Unit)? = null) {
     val size = if (large) 64 else 44
     val you = stringResource(R.string.member_you)
     val suffixHost = stringResource(R.string.member_suffix_host)
@@ -1546,7 +1584,10 @@ private fun MemberTile(member: RoomMember, large: Boolean, onAvatarCentre: (Offs
     }
     Column(
         horizontalAlignment = Alignment.CenterHorizontally,
-        modifier = Modifier.width((size + 16).dp).clearAndSetSemantics { contentDescription = description },
+        modifier = Modifier
+            .width((size + 16).dp)
+            .then(if (onTap != null) Modifier.clickable(role = Role.Button, onClick = onTap) else Modifier)
+            .clearAndSetSemantics { contentDescription = description },
     ) {
         PlanRing(member.planBadge, size) {
             Box(

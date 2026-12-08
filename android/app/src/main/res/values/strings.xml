@@ -183,6 +183,11 @@
     <string name="show_notice_host_changed">%1$s is now hosting this show.</string>
     <string name="show_error_connect">Could not connect to the room.</string>
     <string name="show_error_invite">Could not send the invite.</string>
+    <string name="show_error_block">Could not block this listener.</string>
+    <string name="show_block_title">Block %1$s?</string>
+    <string name="show_block_body">Choose where to block them.</string>
+    <string name="show_block_show_only">Block from this show only</string>
+    <string name="show_block_network">Block on all AT apps</string>
     <string name="show_notice_on_stage">You\'re on stage.</string>
     <string name="show_error_stage_action">Stage action failed.</string>
     <string name="show_notice_on_air">You\'re on air. Listeners can hear the stage now.</string>

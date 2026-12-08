@@ -2758,6 +2758,47 @@ to edge.
   semantics against the branch it would join, rather than assuming every
   provider's grace window is Stripe's 3 days.
 
+## src/lib/app-store.ts (a verified Apple signature alone doesn't prove the transaction is ours)
+
+- `verifyAppleSignedPayload` proves Apple signed a JWS; it does not prove
+  Apple signed it *for this app*. The first version of issue #483's App
+  Store routes (`verify`/`notifications`) read `productId` off the decoded
+  transaction and granted a plan whenever it matched
+  `APPLE_PRODUCT_PLUS`/`APPLE_PRODUCT_PRO`, with no check at all on which
+  app or environment the transaction came from (security audit). Exploit:
+  any other app that happens to declare a product id string equal to ours
+  grants Pro/Plus here too, and a free Sandbox purchase works just as well
+  as a real one. Fixed by `assertAppStoreAttribution`, called in both
+  routes before anything else runs: `bundleId` must equal `APPLE_BUNDLE_ID`
+  (fails closed when that secret is unset — don't relax this to "warn and
+  continue"), and `environment` must be `Production` outside an allowlisted
+  App Review/Sandbox-tester did on `rabble.radio`. A route that adds a new
+  way to grant a plan from a client-submitted or Apple-pushed payload needs
+  this same check before it trusts `productId`.
+- Once `verify/route.ts`'s App Store Server API lookup was configured
+  (`appStoreServerApiEnabled`), a failed lookup used to fall back to
+  trusting the client's own transaction alone — the same fallback used
+  when the API isn't configured *at all* yet, but silently reused for a
+  configured API's transient failure too. That fallback defeats the point
+  of calling the authoritative source in the first place: a failed lookup
+  now rejects (503) once the API is configured, and only the "not
+  configured yet" path still falls back to the bare transaction.
+- `verifyAppleSignedPayload`'s chain check used to build to any certificate
+  under Apple Root CA G3, which signs several Apple CAs for unrelated
+  purposes (WWDR, Apple Application Integration CA), not only the one that
+  issues App Store receipt-signing certificates — and never checked
+  `CA:true` on the intermediate. A certificate issued by any of those,
+  however it was obtained, would also verify as a Apple-signed App Store
+  payload. Fixed by requiring exactly three `x5c` certificates (Apple's own
+  chain always carries leaf, intermediate and root together, rather than a
+  typical TLS chain's separately-fetched root), the intermediate's
+  `CA:true`, and both of Apple's marker OIDs (`1.2.840.113635.100.6.2.1` on
+  the intermediate, `1.2.840.113635.100.6.11.1` on the leaf) — the same
+  checks Apple's own `app-store-server-library` makes. A future change to
+  this function that touches the chain-building step should keep all of
+  these, not just the `buildToAnchor` call: `X509ChainBuilder` itself does
+  not check CA constraints, usage or OIDs (its own doc comment says so).
+
 ## ios/RabbleTests/StoreKitPurchaseTests.swift (purchase() hangs with no Transaction.updates listener running)
 
 - Issue #483's first version of this file hung the iOS CI job for 75+

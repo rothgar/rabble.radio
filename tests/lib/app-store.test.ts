@@ -17,6 +17,7 @@ import * as jose from 'jose';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import {
   verifyAppleSignedPayload,
+  assertAppStoreAttribution,
   AppStoreVerificationError,
   appStoreProductIdForPlan,
   planForAppStoreProductId,
@@ -26,6 +27,12 @@ import {
   syncAppStoreSubscription,
   type SyncAppStoreSubscriptionInput,
 } from '@/lib/app-store';
+
+// Apple's own marker OIDs (src/lib/app-store.ts#verifyAppleSignedPayload);
+// a NULL value since only the OID's presence is checked, never its content.
+const APPLE_INTERMEDIATE_OID = '1.2.840.113635.100.6.2.1';
+const APPLE_LEAF_OID = '1.2.840.113635.100.6.11.1';
+const ASN1_NULL = new Uint8Array([0x05, 0x00]).buffer;
 
 const { mockUpdateManySubscription, mockCreateSubscription, mockFindFirstSubscription, mockFindUniqueToken } =
   vi.hoisted(() => ({
@@ -55,11 +62,23 @@ interface Chain {
   x5c: string[];
 }
 
+interface BuildChainOptions {
+  /** Default true: the marker extensions both have to carry. */
+  intermediateOid?: boolean;
+  leafOid?: boolean;
+  /** Default true: BasicConstraints#ca on the intermediate. */
+  intermediateCA?: boolean;
+  leafNotBefore?: Date;
+  leafNotAfter?: Date;
+  /** Appended to the real chain's x5c, so a test can make it the wrong length. */
+  extraCerts?: x509.X509Certificate[];
+}
+
 /** A realistic 3-certificate chain (root -> intermediate -> leaf, like
- * Apple's own: leaf and intermediate travel in the JWS's `x5c`, the root is
- * the pinned trust anchor) signed with real ES256 keys generated on the
- * fly — never Apple's actual keys or certificates. */
-async function buildChain(): Promise<Chain> {
+ * Apple's own: all three travel in the JWS's `x5c`, the root checked by
+ * exact equality against the pinned trust anchor) signed with real ES256
+ * keys generated on the fly — never Apple's actual keys or certificates. */
+async function buildChain(options: BuildChainOptions = {}): Promise<Chain> {
   const alg = { name: 'ECDSA', hash: 'SHA-256' } as const;
   const rootKeys = await crypto.subtle.generateKey({ name: 'ECDSA', namedCurve: 'P-256' }, true, ['sign', 'verify']);
   const root = await x509.X509CertificateGenerator.createSelfSigned({
@@ -72,27 +91,39 @@ async function buildChain(): Promise<Chain> {
     'sign',
     'verify',
   ]);
+  const intermediateExtensions: x509.Extension[] = [
+    new x509.BasicConstraintsExtension(options.intermediateCA ?? true, 0, true),
+  ];
+  if (options.intermediateOid ?? true) {
+    intermediateExtensions.push(new x509.Extension(APPLE_INTERMEDIATE_OID, false, ASN1_NULL));
+  }
   const intermediate = await x509.X509CertificateGenerator.create({
     subject: 'CN=Test Intermediate CA',
     issuer: root.subject,
     publicKey: intermediateKeys.publicKey,
     signingKey: rootKeys.privateKey,
     signingAlgorithm: alg,
-    extensions: [new x509.BasicConstraintsExtension(true, 0, true)],
+    extensions: intermediateExtensions,
   });
   const leafKeys = await crypto.subtle.generateKey({ name: 'ECDSA', namedCurve: 'P-256' }, true, ['sign', 'verify']);
+  const leafExtensions: x509.Extension[] = [new x509.BasicConstraintsExtension(false)];
+  if (options.leafOid ?? true) {
+    leafExtensions.push(new x509.Extension(APPLE_LEAF_OID, false, ASN1_NULL));
+  }
   const leaf = await x509.X509CertificateGenerator.create({
     subject: 'CN=Test Leaf',
     issuer: intermediate.subject,
     publicKey: leafKeys.publicKey,
     signingKey: intermediateKeys.privateKey,
     signingAlgorithm: alg,
-    extensions: [new x509.BasicConstraintsExtension(false)],
+    notBefore: options.leafNotBefore,
+    notAfter: options.leafNotAfter,
+    extensions: leafExtensions,
   });
   return {
     root,
     leafKeys,
-    x5c: [leaf, intermediate].map((c) => Buffer.from(c.rawData).toString('base64')),
+    x5c: [leaf, intermediate, root, ...(options.extraCerts ?? [])].map((c) => Buffer.from(c.rawData).toString('base64')),
   };
 }
 
@@ -143,29 +174,87 @@ describe('verifyAppleSignedPayload', () => {
   });
 
   it('rejects a chain whose leaf certificate is not valid yet/anymore', async () => {
-    const alg = { name: 'ECDSA', hash: 'SHA-256' } as const;
-    const rootKeys = await crypto.subtle.generateKey({ name: 'ECDSA', namedCurve: 'P-256' }, true, ['sign', 'verify']);
-    const root = await x509.X509CertificateGenerator.createSelfSigned({
-      name: 'CN=Test Root CA',
-      keys: rootKeys,
-      signingAlgorithm: alg,
-      extensions: [new x509.BasicConstraintsExtension(true, undefined, true)],
+    const chain = await buildChain({
+      leafNotBefore: new Date(Date.now() - 2 * 24 * 60 * 60 * 1000),
+      leafNotAfter: new Date(Date.now() - 24 * 60 * 60 * 1000),
     });
-    const leafKeys = await crypto.subtle.generateKey({ name: 'ECDSA', namedCurve: 'P-256' }, true, ['sign', 'verify']);
-    const expiredLeaf = await x509.X509CertificateGenerator.create({
-      subject: 'CN=Expired Leaf',
-      issuer: root.subject,
-      publicKey: leafKeys.publicKey,
-      signingKey: rootKeys.privateKey,
-      signingAlgorithm: alg,
-      notBefore: new Date(Date.now() - 2 * 24 * 60 * 60 * 1000),
-      notAfter: new Date(Date.now() - 24 * 60 * 60 * 1000),
-      extensions: [new x509.BasicConstraintsExtension(false)],
-    });
-    const jws = await new jose.CompactSign(new TextEncoder().encode(JSON.stringify({ hello: 'world' })))
-      .setProtectedHeader({ alg: 'ES256', x5c: [Buffer.from(expiredLeaf.rawData).toString('base64')] })
-      .sign(leafKeys.privateKey);
-    await expect(verifyAppleSignedPayload(jws, [root.toString('pem')])).rejects.toThrow(AppStoreVerificationError);
+    const jws = await sign(chain, { hello: 'world' });
+    await expect(verifyAppleSignedPayload(jws, [chain.root.toString('pem')])).rejects.toThrow(AppStoreVerificationError);
+  });
+
+  it('rejects a chain whose x5c does not have exactly three certificates', async () => {
+    const chain = await buildChain({ extraCerts: [(await buildChain()).root] });
+    const jws = await sign(chain, { hello: 'world' });
+    await expect(verifyAppleSignedPayload(jws, [chain.root.toString('pem')])).rejects.toThrow(AppStoreVerificationError);
+  });
+
+  it("rejects a chain whose intermediate isn't a CA (basicConstraints ca:false)", async () => {
+    const chain = await buildChain({ intermediateCA: false });
+    const jws = await sign(chain, { hello: 'world' });
+    await expect(verifyAppleSignedPayload(jws, [chain.root.toString('pem')])).rejects.toThrow(AppStoreVerificationError);
+  });
+
+  it("rejects a chain whose intermediate is missing Apple's marker extension (e.g. a WWDR-style cert issued for something else)", async () => {
+    const chain = await buildChain({ intermediateOid: false });
+    const jws = await sign(chain, { hello: 'world' });
+    await expect(verifyAppleSignedPayload(jws, [chain.root.toString('pem')])).rejects.toThrow(AppStoreVerificationError);
+  });
+
+  it("rejects a chain whose leaf is missing Apple's marker extension", async () => {
+    const chain = await buildChain({ leafOid: false });
+    const jws = await sign(chain, { hello: 'world' });
+    await expect(verifyAppleSignedPayload(jws, [chain.root.toString('pem')])).rejects.toThrow(AppStoreVerificationError);
+  });
+});
+
+describe('assertAppStoreAttribution', () => {
+  const PROD = { APPLE_BUNDLE_ID: 'radio.rabble.ios', PUBLIC_URL: 'https://rabble.radio' };
+  const DEV = { APPLE_BUNDLE_ID: 'radio.rabble.ios' };
+
+  it('rejects when APPLE_BUNDLE_ID is not configured, whatever the transaction says', () => {
+    expect(() => assertAppStoreAttribution({ bundleId: 'radio.rabble.ios', environment: 'Production' }, null, {})).toThrow(
+      AppStoreVerificationError
+    );
+  });
+
+  it('rejects a transaction from a different app', () => {
+    expect(() =>
+      assertAppStoreAttribution({ bundleId: 'com.someone.else', environment: 'Production' }, null, PROD)
+    ).toThrow(AppStoreVerificationError);
+  });
+
+  it('accepts a Production transaction for this app on any deployment', () => {
+    expect(() =>
+      assertAppStoreAttribution({ bundleId: 'radio.rabble.ios', environment: 'Production' }, null, PROD)
+    ).not.toThrow();
+  });
+
+  it('accepts a Sandbox transaction outside production (PUBLIC_URL unset)', () => {
+    expect(() =>
+      assertAppStoreAttribution({ bundleId: 'radio.rabble.ios', environment: 'Sandbox' }, null, DEV)
+    ).not.toThrow();
+  });
+
+  it('rejects a Sandbox transaction on rabble.radio with no allowlisted did', () => {
+    expect(() =>
+      assertAppStoreAttribution({ bundleId: 'radio.rabble.ios', environment: 'Sandbox' }, 'did:plc:someone', PROD)
+    ).toThrow(AppStoreVerificationError);
+  });
+
+  it('rejects a Sandbox transaction on rabble.radio with no did at all', () => {
+    expect(() =>
+      assertAppStoreAttribution({ bundleId: 'radio.rabble.ios', environment: 'Sandbox' }, null, PROD)
+    ).toThrow(AppStoreVerificationError);
+  });
+
+  it('accepts a Sandbox transaction on rabble.radio for an allowlisted App Review did', () => {
+    expect(() =>
+      assertAppStoreAttribution(
+        { bundleId: 'radio.rabble.ios', environment: 'Sandbox' },
+        'did:plc:reviewer',
+        { ...PROD, APPLE_SANDBOX_REVIEW_DIDS: 'did:plc:other, did:plc:reviewer' }
+      )
+    ).not.toThrow();
   });
 });
 
@@ -191,6 +280,7 @@ describe('deriveAppStoreStatus', () => {
     originalTransactionId: 'otx_1',
     transactionId: 'tx_1',
     productId: 'plus.monthly',
+    bundleId: 'radio.rabble.ios',
     signedDate: now.getTime(),
     environment: 'Production' as const,
   };

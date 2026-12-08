@@ -17,6 +17,7 @@ const m = vi.hoisted(() => {
     deriveAppStoreStatus: vi.fn(),
     syncAppStoreSubscription: vi.fn(async () => undefined),
     resolveAppStoreDid: vi.fn(),
+    assertAppStoreAttribution: vi.fn(),
     appStoreServerApiEnabled: vi.fn(),
     getAllSubscriptionStatuses: vi.fn(),
     AppStoreVerificationError,
@@ -30,6 +31,7 @@ vi.mock('@/lib/app-store', () => ({
   deriveAppStoreStatus: m.deriveAppStoreStatus,
   syncAppStoreSubscription: m.syncAppStoreSubscription,
   resolveAppStoreDid: m.resolveAppStoreDid,
+  assertAppStoreAttribution: m.assertAppStoreAttribution,
   AppStoreVerificationError: m.AppStoreVerificationError,
 }));
 vi.mock('@/lib/app-store-api', () => ({
@@ -45,6 +47,7 @@ const TRANSACTION = {
   originalTransactionId: 'otx_1',
   transactionId: 'tx_1',
   productId: 'plus.monthly',
+  bundleId: 'radio.rabble.ios',
   appAccountToken: 'tok_1',
   expiresDate: Date.now() + 86_400_000,
   signedDate: Date.now(),
@@ -69,6 +72,7 @@ beforeEach(() => {
   m.planForAppStoreProductId.mockReturnValue('plus');
   m.deriveAppStoreStatus.mockReturnValue(DERIVED);
   m.appStoreServerApiEnabled.mockReturnValue(false);
+  m.assertAppStoreAttribution.mockReturnValue(undefined);
 });
 
 describe('POST /api/subscriptions/app-store/verify', () => {
@@ -89,6 +93,25 @@ describe('POST /api/subscriptions/app-store/verify', () => {
     const res = await POST(post({ signedTransaction: 'jws' }));
     expect(res.status).toBe(400);
     expect((await res.json()).error).toBe('invalid_transaction');
+  });
+
+  it('400s when the transaction fails app/environment attribution (e.g. a different bundle id)', async () => {
+    m.assertAppStoreAttribution.mockImplementation(() => {
+      throw new m.AppStoreVerificationError('Transaction does not belong to this app.');
+    });
+    const res = await POST(post({ signedTransaction: 'jws' }));
+    expect(res.status).toBe(400);
+    expect((await res.json()).error).toBe('invalid_transaction');
+    expect(m.resolveAppStoreDid).not.toHaveBeenCalled();
+    expect(m.syncAppStoreSubscription).not.toHaveBeenCalled();
+  });
+
+  it('passes the viewer did to assertAppStoreAttribution, for the Sandbox/App-Review allowlist', async () => {
+    await POST(post({ signedTransaction: 'jws' }));
+    expect(m.assertAppStoreAttribution).toHaveBeenCalledWith(
+      { bundleId: TRANSACTION.bundleId, environment: TRANSACTION.environment },
+      VIEWER.did
+    );
   });
 
   it("403s when the transaction's appAccountToken was not issued to this account", async () => {
@@ -155,12 +178,21 @@ describe('POST /api/subscriptions/app-store/verify', () => {
     );
   });
 
-  it('falls back to the client transaction when the status lookup fails', async () => {
+  it('rejects (503) rather than falling back to the client transaction when the status lookup fails once the Server API is configured', async () => {
     m.appStoreServerApiEnabled.mockReturnValue(true);
     m.getAllSubscriptionStatuses.mockRejectedValue(new Error('network error'));
     const res = await POST(post({ signedTransaction: 'jws' }));
-    expect(res.status).toBe(200);
-    expect(m.syncAppStoreSubscription).toHaveBeenCalledWith(expect.objectContaining({ originalTransactionId: 'otx_1' }));
+    expect(res.status).toBe(503);
+    expect((await res.json()).error).toBe('app_store_lookup_failed');
+    expect(m.syncAppStoreSubscription).not.toHaveBeenCalled();
+  });
+
+  it('rejects (503) when the Server API is configured but reports no entries for this transaction', async () => {
+    m.appStoreServerApiEnabled.mockReturnValue(true);
+    m.getAllSubscriptionStatuses.mockResolvedValue([]);
+    const res = await POST(post({ signedTransaction: 'jws' }));
+    expect(res.status).toBe(503);
+    expect(m.syncAppStoreSubscription).not.toHaveBeenCalled();
   });
 
   it('duplicate: verifying the same transaction again is a harmless repeat sync', async () => {

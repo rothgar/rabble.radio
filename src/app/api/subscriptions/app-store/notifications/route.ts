@@ -19,6 +19,15 @@
 // discipline src/lib/subscriptions.ts#syncSubscription applies to Stripe's
 // events. A redelivered notification (Apple retries until it gets a 2xx)
 // upserts the same row again, a no-op past the first delivery.
+//
+// This endpoint is otherwise unauthenticated (its JWS chain is the only
+// check), so it additionally has to confirm a verified notification is
+// actually about this app and an environment this deployment accepts —
+// assertAppStoreAttribution, checked against the envelope's own
+// data.bundleId/data.environment rather than the inner transaction's
+// copies, once the did has resolved (security audit, issue #483). A
+// mismatch is logged and ignored (200, not retried), the same as the
+// existing unknown-product/no-did cases below.
 
 import { NextResponse, type NextRequest } from 'next/server';
 import { createLogger, correlationIdFromRequest } from '@/lib/logger';
@@ -28,6 +37,7 @@ import {
   deriveAppStoreStatus,
   syncAppStoreSubscription,
   resolveAppStoreDid,
+  assertAppStoreAttribution,
   AppStoreVerificationError,
   type AppStoreNotificationPayload,
   type AppStoreTransactionPayload,
@@ -78,6 +88,19 @@ export async function POST(request: NextRequest): Promise<NextResponse> {
       originalTransactionId: transaction.originalTransactionId,
     });
     return NextResponse.json({ ok: true, ignored: 'no_did' }, { status: 200 });
+  }
+
+  try {
+    assertAppStoreAttribution({ bundleId: notification.data.bundleId, environment: notification.data.environment }, did);
+  } catch (err) {
+    if (err instanceof AppStoreVerificationError) {
+      log.warn('subscriptions.app_store.notifications.rejected_attribution', {
+        err: err.message,
+        originalTransactionId: transaction.originalTransactionId,
+      });
+      return NextResponse.json({ ok: true, ignored: 'attribution_mismatch' }, { status: 200 });
+    }
+    throw err;
   }
 
   const { status, currentPeriodEnd, cancelAtPeriodEnd } = deriveAppStoreStatus(transaction, renewal);

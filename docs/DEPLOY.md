@@ -266,8 +266,8 @@ dry run. Before the first real deploy:
    | `STRIPE_SECRET_KEY` | The Stripe account's secret key (**Developers → API keys**). Until it is set, `POST /api/hosts/[did]/tip` 503s and everything else works (issue #260). |
    | `STRIPE_WEBHOOK_SECRET` | The signing secret for the webhook endpoint added in step 4 below (**Developers → Webhooks**, the endpoint's own page). |
    | `STRIPE_SUBSCRIPTIONS_WEBHOOK_SECRET` | The signing secret for the subscriptions webhook endpoint added in step 4 below — its own endpoint, its own secret, separate from the tips one above (issue #482). |
-   | `APPLE_IAP_KEY_ID`, `APPLE_IAP_ISSUER_ID`, `APPLE_IAP_PRIVATE_KEY` | An App Store Connect in-app purchase key (**Users and Access → Integrations → In-App Purchase**, Paid Apps agreement, tax and banking must be accepted first): the key id, the team's issuer id, and the downloaded `.p8` file's whole contents respectively. `src/lib/app-store-api.ts` signs its own JWT with these to call the App Store Server API ("Get All Subscription Statuses") for a client-submitted transaction's authoritative renewal state. Until all three (and `APPLE_BUNDLE_ID` below) are set, App Store verification falls back to the client's own transaction alone — see that file's own comment for what's lost. |
-   | `APPLE_BUNDLE_ID` | The iOS app's bundle id (e.g. `radio.rabble.ios`), committed in the Xcode project too; the secret here is what the Worker signs its App Store Server API JWTs with (`bid` claim). |
+   | `APPLE_IAP_KEY_ID`, `APPLE_IAP_ISSUER_ID`, `APPLE_IAP_PRIVATE_KEY` | An App Store Connect in-app purchase key (**Users and Access → Integrations → In-App Purchase**, Paid Apps agreement, tax and banking must be accepted first): the key id, the team's issuer id, and the downloaded `.p8` file's whole contents respectively. `src/lib/app-store-api.ts` signs its own JWT with these to call the App Store Server API ("Get All Subscription Statuses") for a client-submitted transaction's authoritative renewal state. Until all three are set, App Store verification falls back to the client's own transaction alone — see that file's own comment for what's lost; once they are, a failed lookup rejects the request instead. |
+   | `APPLE_BUNDLE_ID` | The iOS app's bundle id (e.g. `radio.rabble.ios`), committed in the Xcode project too; the Worker signs its App Store Server API JWTs with it (`bid` claim) and, separately, every verified transaction/notification must carry this same bundle id or `src/lib/app-store.ts#assertAppStoreAttribution` rejects it — set this before App Store verification can accept anything at all. |
 
    Issue #482's two monthly products and prices are created in the Stripe
    dashboard (test mode for `rabble-dev`, live mode for `rabble-prod`), and
@@ -292,7 +292,11 @@ dry run. Before the first real deploy:
    without it "Manage subscription" 500s for a subscriber trying to open
    it — and, for the App Store, create a sandbox tester
    (**Users and Access → Sandbox → Testers**) for verifying a purchase
-   before it ships.
+   before it ships. A Sandbox transaction against `rabble.radio` (the
+   production deployment) is otherwise rejected — `APPLE_SANDBOX_REVIEW_DIDS`
+   in the same `vars` is a comma-separated allowlist for when Apple's own
+   App Review needs to test the live production build with a Sandbox
+   tester account; leave it empty until that's actually needed.
 
    `wrangler secret list --env production` shows what is set.
 

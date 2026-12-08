@@ -36,6 +36,14 @@
 //                                            the Plus/Pro auto-renewable
 //                                            subscriptions (one subscription
 //                                            group, Plus and Pro as levels).
+//   APPLE_BUNDLE_ID                          Required for assertAppStoreAttribution
+//                                            below to accept anything (fails
+//                                            closed when unset) — see that
+//                                            function's own comment.
+//   APPLE_SANDBOX_REVIEW_DIDS                Comma-separated dids let through
+//                                            with a Sandbox transaction on
+//                                            rabble.radio (Apple's own App
+//                                            Review); empty by default.
 
 import 'reflect-metadata';
 import * as x509 from '@peculiar/x509';
@@ -78,12 +86,33 @@ at+qIxUCMG1mihDK1A3UT82NQz60imOlM27jbdoXt2QfyFMm+YhidDkLF1vLUagM
 6BgD56KyKA==
 -----END CERTIFICATE-----`;
 
+/** Apple's own marker OIDs on the two non-root certificates in a StoreKit/
+ * notifications `x5c` chain (the checks Apple's own `app-store-server-
+ * library` `SignedDataVerifier`/`ChainVerifier` make, per the security
+ * audit on issue #483): without these, `X509ChainBuilder.buildToAnchor`
+ * alone accepts *any* certificate issued under Apple Root CA G3 for *any*
+ * purpose — e.g. one from Apple Worldwide Developer Relations CA, issued
+ * to a completely unrelated developer key — as long as it signs an
+ * otherwise-well-formed payload. */
+const APPLE_INTERMEDIATE_OID = '1.2.840.113635.100.6.2.1';
+const APPLE_LEAF_OID = '1.2.840.113635.100.6.11.1';
+
 /** Decode and verify a JWS whose protected header carries its signing
  * chain (`x5c`): the chain must build to one of `trustedRoots` (signatures
- * checked along the way) with every certificate valid right now, and the
+ * checked along the way) with every certificate valid right now, the
+ * intermediate must be a CA and carry Apple's intermediate marker
+ * extension, the leaf must carry Apple's leaf marker extension, and the
  * leaf certificate's key must verify the JWS itself. Throws
  * AppStoreVerificationError on any failure — never returns a payload this
- * didn't fully check. */
+ * didn't fully check.
+ *
+ * Apple's `x5c` always carries the full chain, root included (unlike a
+ * typical TLS chain): exactly three certificates, leaf, intermediate, root
+ * — so the chain can be checked self-contained rather than needing a
+ * separate network fetch, and the only thing that still has to come from
+ * outside the JWS is which root(s) are actually Apple's (`trustedRoots`,
+ * checked by exact certificate equality, not merely a signature that
+ * verifies — a forged "root" could otherwise vouch for itself). */
 export async function verifyAppleSignedPayload<T>(
   signedPayload: string,
   trustedRoots: readonly string[] = [APPLE_ROOT_CA_G3_PEM]
@@ -94,30 +123,33 @@ export async function verifyAppleSignedPayload<T>(
   } catch {
     throw new AppStoreVerificationError('Malformed JWS.');
   }
-  if (!Array.isArray(x5c) || x5c.length === 0 || typeof x5c[0] !== 'string') {
-    throw new AppStoreVerificationError('JWS has no certificate chain (x5c).');
+  if (!Array.isArray(x5c) || x5c.length !== 3 || x5c.some((c) => typeof c !== 'string')) {
+    throw new AppStoreVerificationError('JWS certificate chain (x5c) must have exactly three certificates.');
   }
 
-  let chainCerts: x509.X509Certificate[];
+  let leaf: x509.X509Certificate, intermediate: x509.X509Certificate, root: x509.X509Certificate;
   let anchors: x509.X509Certificate[];
   try {
-    chainCerts = x5c.map((c) => new x509.X509Certificate(Buffer.from(c as string, 'base64')));
+    [leaf, intermediate, root] = x5c.map((c) => new x509.X509Certificate(Buffer.from(c as string, 'base64')));
     anchors = trustedRoots.map((pem) => new x509.X509Certificate(pem));
   } catch {
     throw new AppStoreVerificationError('Could not parse the certificate chain.');
   }
-  const leaf = chainCerts[0];
-  if (!leaf) {
-    throw new AppStoreVerificationError('JWS certificate chain is empty.');
+
+  if (!anchors.some((anchor) => anchor.equal(root))) {
+    throw new AppStoreVerificationError('Certificate chain does not end at a trusted Apple root.');
   }
 
   let verifiedChain: x509.X509Certificates;
   try {
-    verifiedChain = await new x509.X509ChainBuilder({ certificates: chainCerts }).buildToAnchor(leaf, {
-      trustAnchors: anchors,
+    verifiedChain = await new x509.X509ChainBuilder({ certificates: [leaf, intermediate, root] }).buildToAnchor(leaf, {
+      trustAnchors: [root],
     });
   } catch {
     throw new AppStoreVerificationError('Certificate chain does not lead to a trusted Apple root.');
+  }
+  if (verifiedChain.length !== 3) {
+    throw new AppStoreVerificationError('Certificate chain did not verify leaf through intermediate to root.');
   }
 
   const now = new Date();
@@ -125,6 +157,16 @@ export async function verifyAppleSignedPayload<T>(
     if (now < cert.notBefore || now > cert.notAfter) {
       throw new AppStoreVerificationError('A certificate in the chain is not valid now.');
     }
+  }
+
+  if (!intermediate.getExtension(x509.BasicConstraintsExtension)?.ca) {
+    throw new AppStoreVerificationError('Intermediate certificate is not a CA.');
+  }
+  if (!intermediate.getExtension(APPLE_INTERMEDIATE_OID)) {
+    throw new AppStoreVerificationError("Intermediate certificate is missing Apple's marker extension.");
+  }
+  if (!leaf.getExtension(APPLE_LEAF_OID)) {
+    throw new AppStoreVerificationError("Leaf certificate is missing Apple's marker extension.");
   }
 
   const publicKey = await leaf.publicKey.export();
@@ -149,6 +191,11 @@ export interface AppStoreTransactionPayload {
   originalTransactionId: string;
   transactionId: string;
   productId: string;
+  /** The app this transaction was purchased in — checked against
+   * APPLE_BUNDLE_ID (assertAppStoreAttribution) so a transaction signed
+   * for a different app can't be replayed here just because it happens to
+   * declare a product id string equal to ours. */
+  bundleId: string;
   /** Set by the app at purchase time (src/app/api/subscriptions/app-store/token)
    * to the did-mapped UUID; absent on a transaction that predates this
    * feature or wasn't purchased through this app build. */
@@ -182,6 +229,12 @@ export interface AppStoreNotificationPayload {
   notificationUUID: string;
   signedDate: number;
   data: {
+    /** The app and environment this notification is about — part of the
+     * same signed envelope as signedTransactionInfo, so these (not the
+     * inner transaction's own copies) are what assertAppStoreAttribution
+     * checks for this route. */
+    bundleId: string;
+    environment: 'Sandbox' | 'Production';
     signedTransactionInfo: string;
     signedRenewalInfo?: string;
   };
@@ -222,6 +275,41 @@ export function planForAppStoreProductId(productId: string, env: Record<string, 
  * Stripe's subscriptionsEnabled on the web (src/lib/subscriptions.ts). */
 export function appStoreProductsConfigured(env: Record<string, string | undefined> = process.env): boolean {
   return Boolean(appStoreProductIdForPlan('plus', env)) && Boolean(appStoreProductIdForPlan('pro', env));
+}
+
+function sandboxReviewDids(env: Record<string, string | undefined>): Set<string> {
+  const raw = readEnv('APPLE_SANDBOX_REVIEW_DIDS', env);
+  return new Set(raw ? raw.split(',').map((d) => d.trim()).filter(Boolean) : []);
+}
+
+/**
+ * Reject a transaction/notification that doesn't belong here — the one
+ * check a bare Apple signature can't make on its own (security audit,
+ * issue #483): Apple signs a transaction for *an* app, not necessarily
+ * this one, so any other app that happens to declare a product id string
+ * equal to ours (radio.rabble.plus.monthly/radio.rabble.pro.monthly) would
+ * otherwise verify clean here too, and a Sandbox purchase (free) would
+ * grant a real plan. Fails closed: APPLE_BUNDLE_ID must be configured, or
+ * every transaction is rejected. `did`, when given, lets one allowlisted
+ * account (APPLE_SANDBOX_REVIEW_DIDS) through with a Sandbox transaction
+ * even on rabble.radio — Apple's own App Review tests the live production
+ * build signed into a Sandbox tester account, and a Sandbox transaction is
+ * otherwise only expected on rabble.rodeo (PUBLIC_URL), where nothing real
+ * is at stake.
+ */
+export function assertAppStoreAttribution(
+  input: { bundleId: string; environment: 'Sandbox' | 'Production' },
+  did: string | null = null,
+  env: Record<string, string | undefined> = process.env
+): void {
+  const expectedBundleId = readEnv('APPLE_BUNDLE_ID', env);
+  if (!expectedBundleId || input.bundleId !== expectedBundleId) {
+    throw new AppStoreVerificationError('Transaction does not belong to this app.');
+  }
+  const isProductionDeployment = readEnv('PUBLIC_URL', env) === 'https://rabble.radio';
+  if (input.environment === 'Production' || !isProductionDeployment) return;
+  if (did && sandboxReviewDids(env).has(did)) return;
+  throw new AppStoreVerificationError('Sandbox transactions are not accepted on this deployment.');
 }
 
 /** Derive the current status/period/auto-renew from a transaction and

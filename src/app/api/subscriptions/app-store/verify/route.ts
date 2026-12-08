@@ -22,6 +22,17 @@
 // (POST /api/subscriptions/app-store/token) — anything else is rejected,
 // so a captured or replayed transaction can't attribute someone else's
 // purchase to this session (security review, issue #483).
+//
+// App/environment attribution: a verified JWS only proves Apple signed it
+// for *some* app — assertAppStoreAttribution additionally checks it's
+// *this* app's bundle id and an environment this deployment accepts,
+// before anything else runs, so a transaction from a different app (or a
+// Sandbox purchase replayed against production) can't be laundered into a
+// real plan just because its productId string matches ours (security
+// audit, issue #483). Once the App Store Server API is configured, a
+// failed status lookup rejects the request rather than falling back to
+// trusting the client's own transaction alone — that fallback is only for
+// when the API isn't configured yet at all.
 
 import { NextResponse, type NextRequest } from 'next/server';
 import { jsonError, readJson, requireUser } from '@/lib/api';
@@ -32,6 +43,7 @@ import {
   deriveAppStoreStatus,
   syncAppStoreSubscription,
   resolveAppStoreDid,
+  assertAppStoreAttribution,
   AppStoreVerificationError,
   type AppStoreTransactionPayload,
   type AppStoreRenewalInfoPayload,
@@ -49,36 +61,34 @@ interface AuthoritativeEntry {
 /** The transaction(s) to write: every entry the App Store Server API
  * reports for the client transaction's subscription group, re-verified the
  * same way as the client's own submission — or, when that API isn't
- * configured or the lookup fails, the client transaction alone (no renewal
- * info). */
+ * configured at all yet, the client transaction alone (no renewal info).
+ * Once it is configured, a failed lookup throws rather than falling back:
+ * silently trusting the client's own transaction whenever the
+ * authoritative source can't be reached defeats the point of having it
+ * (security audit, issue #483). */
 async function resolveAuthoritativeEntries(
-  transaction: AppStoreTransactionPayload,
-  log: Logger
+  transaction: AppStoreTransactionPayload
 ): Promise<AuthoritativeEntry[]> {
   if (!appStoreServerApiEnabled()) {
     return [{ transaction, renewal: null }];
   }
-  try {
-    const groups = await getAllSubscriptionStatuses(transaction.originalTransactionId, transaction.environment);
-    const entries: AuthoritativeEntry[] = [];
-    for (const group of groups) {
-      for (const last of group.lastTransactions) {
-        const [txn, renewal] = await Promise.all([
-          verifyAppleSignedPayload<AppStoreTransactionPayload>(last.signedTransactionInfo),
-          last.signedRenewalInfo
-            ? verifyAppleSignedPayload<AppStoreRenewalInfoPayload>(last.signedRenewalInfo)
-            : Promise.resolve(null),
-        ]);
-        entries.push({ transaction: txn, renewal });
-      }
+  const groups = await getAllSubscriptionStatuses(transaction.originalTransactionId, transaction.environment);
+  const entries: AuthoritativeEntry[] = [];
+  for (const group of groups) {
+    for (const last of group.lastTransactions) {
+      const [txn, renewal] = await Promise.all([
+        verifyAppleSignedPayload<AppStoreTransactionPayload>(last.signedTransactionInfo),
+        last.signedRenewalInfo
+          ? verifyAppleSignedPayload<AppStoreRenewalInfoPayload>(last.signedRenewalInfo)
+          : Promise.resolve(null),
+      ]);
+      entries.push({ transaction: txn, renewal });
     }
-    return entries.length > 0 ? entries : [{ transaction, renewal: null }];
-  } catch (err) {
-    log.warn('subscriptions.app_store.verify.status_lookup_failed', {
-      err: err instanceof Error ? err.message : String(err),
-    });
-    return [{ transaction, renewal: null }];
   }
+  if (entries.length === 0) {
+    throw new Error('App Store Server API returned no subscription entries for this transaction.');
+  }
+  return entries;
 }
 
 export async function POST(request: NextRequest): Promise<NextResponse> {
@@ -95,6 +105,7 @@ export async function POST(request: NextRequest): Promise<NextResponse> {
   let transaction: AppStoreTransactionPayload;
   try {
     transaction = await verifyAppleSignedPayload<AppStoreTransactionPayload>(body.signedTransaction);
+    assertAppStoreAttribution({ bundleId: transaction.bundleId, environment: transaction.environment }, user.did);
   } catch (err) {
     if (err instanceof AppStoreVerificationError) {
       log.warn('subscriptions.app_store.verify.rejected', { err: err.message });
@@ -112,7 +123,15 @@ export async function POST(request: NextRequest): Promise<NextResponse> {
     return jsonError(403, 'unrecognized_transaction', 'This transaction could not be matched to your account.');
   }
 
-  const entries = await resolveAuthoritativeEntries(transaction, log);
+  let entries: AuthoritativeEntry[];
+  try {
+    entries = await resolveAuthoritativeEntries(transaction);
+  } catch (err) {
+    log.warn('subscriptions.app_store.verify.status_lookup_failed', {
+      err: err instanceof Error ? err.message : String(err),
+    });
+    return jsonError(503, 'app_store_lookup_failed', 'Could not verify this transaction against the App Store right now.');
+  }
   for (const entry of entries) {
     const plan = planForAppStoreProductId(entry.transaction.productId);
     if (!plan) {

@@ -17,6 +17,7 @@ const m = vi.hoisted(() => {
     deriveAppStoreStatus: vi.fn(),
     syncAppStoreSubscription: vi.fn(async () => undefined),
     resolveAppStoreDid: vi.fn(),
+    assertAppStoreAttribution: vi.fn(),
     AppStoreVerificationError,
   };
 });
@@ -27,6 +28,7 @@ vi.mock('@/lib/app-store', () => ({
   deriveAppStoreStatus: m.deriveAppStoreStatus,
   syncAppStoreSubscription: m.syncAppStoreSubscription,
   resolveAppStoreDid: m.resolveAppStoreDid,
+  assertAppStoreAttribution: m.assertAppStoreAttribution,
   AppStoreVerificationError: m.AppStoreVerificationError,
 }));
 
@@ -44,6 +46,8 @@ function notification(
     notificationUUID: 'uuid-1',
     signedDate: SIGNED_DATE,
     data: {
+      bundleId: 'radio.rabble.ios',
+      environment: 'Production' as const,
       signedTransactionInfo: 'sti',
       ...(signedRenewalInfo === null ? {} : { signedRenewalInfo }),
     },
@@ -54,6 +58,7 @@ const TRANSACTION = {
   originalTransactionId: 'otx_1',
   transactionId: 'tx_1',
   productId: 'plus.monthly',
+  bundleId: 'radio.rabble.ios',
   appAccountToken: 'tok_1',
   expiresDate: Date.now() + 86_400_000,
   signedDate: SIGNED_DATE,
@@ -80,6 +85,7 @@ beforeEach(() => {
   m.planForAppStoreProductId.mockReturnValue('plus');
   m.deriveAppStoreStatus.mockReturnValue(DERIVED);
   m.resolveAppStoreDid.mockResolvedValue('did:plc:alice');
+  m.assertAppStoreAttribution.mockReturnValue(undefined);
 });
 
 describe('POST /api/subscriptions/app-store/notifications', () => {
@@ -205,5 +211,29 @@ describe('POST /api/subscriptions/app-store/notifications', () => {
     const res = await POST(post({ signedPayload: 'payload' }));
     expect(res.status).toBe(200);
     expect(m.syncAppStoreSubscription).not.toHaveBeenCalled();
+  });
+
+  it('ignores (200s without syncing) a notification that fails app/environment attribution', async () => {
+    m.assertAppStoreAttribution.mockImplementation(() => {
+      throw new m.AppStoreVerificationError('Transaction does not belong to this app.');
+    });
+    const res = await POST(post({ signedPayload: 'payload' }));
+    expect(res.status).toBe(200);
+    expect((await res.json()).ignored).toBe('attribution_mismatch');
+    expect(m.syncAppStoreSubscription).not.toHaveBeenCalled();
+  });
+
+  it("checks attribution against the notification envelope's own bundleId/environment, not the inner transaction's", async () => {
+    m.verifyAppleSignedPayload.mockImplementation(async (jws: string) => {
+      if (jws === 'payload') return notification();
+      if (jws === 'sti') return TRANSACTION;
+      if (jws === 'sri') return RENEWAL;
+      throw new Error('unexpected');
+    });
+    await POST(post({ signedPayload: 'payload' }));
+    expect(m.assertAppStoreAttribution).toHaveBeenCalledWith(
+      { bundleId: notification().data.bundleId, environment: notification().data.environment },
+      'did:plc:alice'
+    );
   });
 });

@@ -2802,11 +2802,24 @@ to edge.
   producing a clean, readable `XCTAssertEqual` failure instead of nothing.
   That failure was real, but unrelated to the earlier hang: right after
   upgrading Plus to Pro, `testUpgradingToProReplacesThePlusEntitlement`'s
-  `Transaction.currentEntitlements` still listed Plus. The `.storekit`
-  config's subscription group is correct (both products share group
-  `21000000000001`, Pro at the higher `groupNumber`); this reads as
-  `SKTestSession` revoking the superseded tier asynchronously, slightly
-  after the Pro purchase's own `finish()` returns. Fixed by polling
-  `currentEntitlements` (10 attempts, 0.5s apart) until it settles, instead
-  of reading it once. A future assertion on `currentEntitlements` right
-  after a same-group purchase in this file should poll the same way.
+  `Transaction.currentEntitlements` still listed Plus. First guess was an
+  async-revocation race in `SKTestSession` and the fix was a poll loop
+  (10 attempts, 0.5s apart) instead of one read -- wrong: a second CI run
+  with the poll in place failed with the *exact same* result after
+  exhausting all 10 attempts, which rules out a race (a poll would have
+  caught a merely-slow revocation) and means the entitlement was never
+  going to change no matter how long this waited. The actual cause was
+  `Rabble.storekit`'s `groupNumber`: Plus had `1` and Pro had `2`, i.e. Plus
+  ranked as the *higher* tier of the pair. StoreKit treats a move to a
+  *lower* `groupNumber` as an upgrade (replaces the entitlement
+  immediately) and a move to a *higher* one as a downgrade (takes effect
+  only at the next renewal) -- so buying Pro while Plus was active was,
+  from StoreKit's point of view, a downgrade, and correctly left Plus
+  entitled until a renewal that a test session never reaches. Fixed by
+  swapping the two: Pro is `groupNumber` 1, Plus is `groupNumber` 2,
+  matching that Pro is the higher tier. The poll loop stays (harmless,
+  and still a reasonable guard against a genuine short revocation delay)
+  but was not itself the fix. Any future subscription tier added to this
+  group must get a `groupNumber` ranking its actual price/feature tier,
+  not just a sequential id -- the group's ranking is itself the upgrade/
+  downgrade decision, not a cosmetic ordering.

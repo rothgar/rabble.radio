@@ -64,13 +64,11 @@
     // STRIPE_WEBHOOK_SECRET / STRIPE_SUBSCRIPTIONS_WEBHOOK_SECRET above.
     "STRIPE_PRICE_PLUS": "price_1Uj0y7DSUo3ShbTDhF1aZGnb",
     "STRIPE_PRICE_PRO": "price_1Uj0yhDSUo3ShbTDazUFmuqi",
-    // App Store Connect subscription product ids (issue #483), sandbox.
-    // The APPLE_IAP_* and APPLE_BUNDLE_ID secrets are still set with
-    // `wrangler secret put`. Empty by default — App Store verification
-    // falls back to the client's transaction alone until the owner creates
-    // the subscription group and sets these (docs/DEPLOY.md).
-    "APPLE_PRODUCT_PLUS": "",
-    "APPLE_PRODUCT_PRO": ""
+    // App Store Connect subscription product ids (issue #483). The
+    // APPLE_IAP_* and APPLE_BUNDLE_ID secrets are still set with
+    // `wrangler secret put` (docs/DEPLOY.md).
+    "APPLE_PRODUCT_PLUS": "radio.rabble.plus.monthly",
+    "APPLE_PRODUCT_PRO": "radio.rabble.pro.monthly"
     // Cloudflare Web Analytics is off until the owner creates the site
     // (Account Home → Web Analytics → Add a site) and adds
     // "NEXT_PUBLIC_CF_BEACON_TOKEN" here with the beacon token it prints.
@@ -121,10 +119,10 @@
         // the top-level vars.
         "STRIPE_PRICE_PLUS": "price_1Uj0oFDSUo3ShbTDIwH7K3JA",
         "STRIPE_PRICE_PRO": "price_1Uj0oSDSUo3ShbTDUFGpdL2P",
-        // App Store Connect subscription product ids (issue #483), live
-        // mode; see the top-level vars. Empty until the owner creates them.
-        "APPLE_PRODUCT_PLUS": "",
-        "APPLE_PRODUCT_PRO": ""
+        // App Store Connect subscription product ids (issue #483); see
+        // the top-level vars.
+        "APPLE_PRODUCT_PLUS": "radio.rabble.plus.monthly",
+        "APPLE_PRODUCT_PRO": "radio.rabble.pro.monthly"
         // Add "NEXT_PUBLIC_CF_BEACON_TOKEN" here once a production Web
         // Analytics site exists for rabble.radio; see the top-level vars.
       }

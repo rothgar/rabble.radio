@@ -107,6 +107,9 @@ vi.mock('@/lib/cohosts', () => ({
   mayHostAiring: vi.fn(async () => true),
   listAcceptedCoHosts: vi.fn(async () => []),
   isShowHost: vi.fn(async () => true),
+  // #773 wraps every live response in withCoHosts(...); mirror the real helper
+  // (see tests/api/live.test.ts) so the route's withCoHosts(...) calls resolve.
+  withCoHosts: vi.fn(async (space: unknown) => ({ ...(space as object), coHosts: [] })),
 }));
 
 // The route decorates its success response with plan badges via

@@ -617,6 +617,10 @@ private struct RoomPanel: View {
                         idle
                     case .joining:
                         Text("Connecting…").foregroundStyle(RabbleColors.textSecondary)
+                    case .noAccess(let message):
+                        // Access was revoked mid-session (issue #755): a
+                        // terminal state, so no join/remind controls below it.
+                        Text(message).foregroundStyle(RabbleColors.liveText)
                     case .connected(let room):
                         connected(room)
                     }

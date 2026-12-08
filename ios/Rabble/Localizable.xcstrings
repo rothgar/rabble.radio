@@ -2355,6 +2355,17 @@
         }
       }
     },
+    "You no longer have access to this show.": {
+      "extractionState": "manual",
+      "localizations": {
+        "ja": {
+          "stringUnit": {
+            "state": "needs_review",
+            "value": "この番組へのアクセスができなくなりました。"
+          }
+        }
+      }
+    },
     "You'll be in the audience, ready the moment the host goes on air.": {
       "extractionState": "manual",
       "localizations": {

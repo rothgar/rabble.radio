@@ -122,6 +122,7 @@ import kotlinx.coroutines.launch
 import radio.rabble.android.RabbleApp
 import radio.rabble.android.applyShowPatch
 import radio.rabble.android.hostDisplayName
+import radio.rabble.android.data.ApiException
 import radio.rabble.android.data.JoinResponse
 import radio.rabble.android.data.PlanBadge
 import radio.rabble.android.data.Show
@@ -278,6 +279,13 @@ sealed interface RoomState {
     ) : RoomState
     /** [showId]: as [Joining]. [code]/[resetsAt] carry a `weekly_listen_limit` refusal's reset time for the pre-join card. */
     data class Failed(val showId: String, val message: String, val code: String? = null, val resetsAt: String? = null) : RoomState
+    /**
+     * Access to this show was revoked mid-session (issue #755): a 404 from an
+     * access-gated endpoint (reactions, stage, remind, follow). Unlike [Failed]
+     * there is nothing to retry — the user is blocked or no longer invited, so
+     * the screen surfaces a terminal no-access state rather than a re-join.
+     */
+    data class NoAccess(val showId: String, val message: String) : RoomState
 }
 
 private val REACTIONS = listOf("👍", "❤️", "😂", "🎉", "👏")
@@ -297,6 +305,7 @@ fun ShowScreen(app: RabbleApp, showId: String, sessionVersion: Int, onLogin: () 
         is RoomState.Joining -> if (r.showId == showId) r else RoomState.Idle
         is RoomState.Connected -> if (r.showId == showId) r else RoomState.Idle
         is RoomState.Failed -> if (r.showId == showId) r else RoomState.Idle
+        is RoomState.NoAccess -> if (r.showId == showId) r else RoomState.Idle
         RoomState.Idle -> RoomState.Idle
     }
     var signedIn by remember { mutableStateOf(false) }
@@ -323,7 +332,8 @@ fun ShowScreen(app: RabbleApp, showId: String, sessionVersion: Int, onLogin: () 
                 if (reminded && !Reminders.canPost(context)) notifPermission.launch(Manifest.permission.POST_NOTIFICATIONS)
                 if (reminded) Reminders.schedule(context.applicationContext)
             } catch (e: Exception) {
-                Diagnostics.event("remind_failed", e.message ?: "")
+                if (e is ApiException && e.status == 404) app.roomHolder.accessRevoked()
+                else Diagnostics.event("remind_failed", e.message ?: "")
             } finally {
                 remindBusy = false
             }
@@ -359,7 +369,8 @@ fun ShowScreen(app: RabbleApp, showId: String, sessionVersion: Int, onLogin: () 
                 if (showFollowing && !Reminders.canPost(context)) notifPermission.launch(Manifest.permission.POST_NOTIFICATIONS)
                 if (showFollowing) Reminders.schedule(context.applicationContext)
             } catch (e: Exception) {
-                Diagnostics.event("show_follow_failed", e.message ?: "")
+                if (e is ApiException && e.status == 404) app.roomHolder.accessRevoked()
+                else Diagnostics.event("show_follow_failed", e.message ?: "")
             } finally {
                 showFollowBusy = false
             }
@@ -593,7 +604,16 @@ fun ShowScreen(app: RabbleApp, showId: String, sessionVersion: Int, onLogin: () 
     fun react(emoji: String) {
         val current = room as? RoomState.Connected ?: return
         spawnReaction(emoji, current.join.identity)
-        scope.launch { runCatching { app.api.react(showId, emoji) } }
+        scope.launch {
+            try {
+                app.api.react(showId, emoji)
+            } catch (e: ApiException) {
+                // A 404 means our access was revoked (issue #755); other errors are transient.
+                if (e.status == 404) app.roomHolder.accessRevoked()
+            } catch (e: Exception) {
+                // Transient error: ignore, as before.
+            }
+        }
     }
 
     LaunchedEffect(state) {
@@ -1405,6 +1425,7 @@ private fun RoomPanel(
                         }
                     }
                 }
+                is RoomState.NoAccess -> Text(room.message, color = RabbleColors.LiveText)
                 is RoomState.Joining -> Text(stringResource(R.string.status_connecting_ellipsis), color = RabbleColors.TextSecondary)
                 is RoomState.Connected -> {
                     val onStage = room.join.role != "audience"

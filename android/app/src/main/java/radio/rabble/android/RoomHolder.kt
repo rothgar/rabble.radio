@@ -475,6 +475,16 @@ class RoomHolder(private val app: RabbleApp) {
                 } else {
                     updateConnected { it.copy(stageBusy = false, invitePending = false) }
                 }
+            } catch (e: ApiException) {
+                // A 404 means our access was revoked (issue #755); other
+                // errors are transient and just surface as a notice.
+                if (e.status == 404) {
+                    accessRevoked()
+                } else {
+                    updateConnected {
+                        it.copy(stageBusy = false, invitePending = false, notice = e.message ?: app.getString(R.string.show_error_stage_action))
+                    }
+                }
             } catch (e: Exception) {
                 updateConnected {
                     it.copy(stageBusy = false, invitePending = false, notice = e.message ?: app.getString(R.string.show_error_stage_action))
@@ -576,12 +586,58 @@ class RoomHolder(private val app: RabbleApp) {
             while (true) {
                 val current = _state.value as? RoomState.Connected ?: break
                 if (!current.join.anonymous) {
-                    runCatching { app.api.stageStatus(showId) }.getOrNull()?.let { status ->
+                    try {
+                        val status = app.api.stageStatus(showId)
                         updateConnected { it.copy(onAir = status.onAir, scheduled = it.scheduled && !status.onAir, invitePending = status.pendingInviteFrom != null) }
+                    } catch (e: ApiException) {
+                        // A 404 means our access to this show was revoked (issue
+                        // #755): stop polling and surface the no-access state.
+                        // Any other status is a transient error we can ignore.
+                        if (e.status == 404) {
+                            accessRevoked()
+                            break
+                        }
+                    } catch (e: Exception) {
+                        // A transient network or parse error (a dropped
+                        // connection, a malformed body): ignore it and keep
+                        // polling, as the old runCatching did. A network blip
+                        // is not a revocation, and must not crash the app.
                     }
                 }
                 delay(STAGE_POLL_MS)
             }
+        }
+    }
+
+    /**
+     * Our access to this show was revoked (a 404 from an access-gated endpoint,
+     * issue #755). Tear the session down and surface the no-access state instead
+     * of treating it as a transient, retryable error. Idempotent.
+     */
+    fun accessRevoked() {
+        if (_state.value is RoomState.NoAccess) return
+        val showId = currentShowId ?: return
+        currentShowId = null
+        joinJob?.cancel()
+        lkRoom?.disconnect()
+        stopSession()
+        _state.value = RoomState.NoAccess(showId, app.getString(R.string.show_no_access))
+        Diagnostics.event("access_revoked", "404 from an access-gated endpoint")
+    }
+
+    /**
+     * Whether the server now refuses us access to [showId] (a 404 from an
+     * access-gated endpoint, issue #755). A network failure or any other error
+     * is not treated as a revocation — that is a normal disconnect, not a block.
+     */
+    private suspend fun accessRevokedOnServer(showId: String): Boolean {
+        return try {
+            app.api.stageStatus(showId)
+            false
+        } catch (e: ApiException) {
+            e.status == 404
+        } catch (e: Exception) {
+            false
         }
     }
 
@@ -619,9 +675,32 @@ class RoomHolder(private val app: RabbleApp) {
             is RoomEvent.DataReceived -> handleData(event)
             is RoomEvent.Disconnected -> {
                 val wasConnected = _state.value is RoomState.Connected
+                val showId = currentShowId
                 currentShowId = null
                 stopSession()
-                if (wasConnected) _state.value = RoomState.Idle
+                if (wasConnected) {
+                    // Drop to Idle now so the UI never lingers on a stale
+                    // connected/live view while we work out what happened
+                    // (issue #755). A disconnect can mean our access was
+                    // revoked (a block or an audience change evicted us) or
+                    // just a normal disconnect; the probe below only ever
+                    // upgrades this to NoAccess on a 404, never downgrades it.
+                    _state.value = RoomState.Idle
+                    if (showId != null) {
+                        scope.launch {
+                            if (accessRevokedOnServer(showId)) {
+                                // Only surface the no-access state if we're
+                                // still idle. If the user has since re-joined
+                                // (a fresh currentShowId, no longer Idle),
+                                // don't stomp that live session.
+                                if (_state.value is RoomState.Idle && currentShowId == null) {
+                                    _state.value = RoomState.NoAccess(showId, app.getString(R.string.show_no_access))
+                                    Diagnostics.event("access_revoked", "detected on disconnect")
+                                }
+                            }
+                        }
+                    }
+                }
             }
             else -> Unit
         }

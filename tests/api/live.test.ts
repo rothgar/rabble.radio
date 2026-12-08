@@ -1001,6 +1001,50 @@ describe('POST /api/spaces/[id]/live', () => {
     expect(mockReleaseCoHostWeeklySlot).toHaveBeenCalledWith('co-air-upfront');
   });
 
+  it('start: releases the co-host slot when a co-host lands on an unclaimed open session and the owner is out of allowance (issue #775)', async () => {
+    // A co-host (not the owner) presses On air on a space whose only open
+    // session is an unclaimed orphan a failed claim rollback left behind.
+    mockGetCurrentUser.mockResolvedValueOnce({
+      did: 'did:plc:cohost',
+      handle: 'co.bsky.social',
+    });
+    mockResolveSpaceForUser.mockResolvedValueOnce({
+      space: makeSpace({ isLive: false }),
+      isHost: false,
+    });
+    // mayHostAiring charged the co-host for the open (unclaimed) session.
+    mockMayHostAiring.mockResolvedValueOnce({ allowed: true, slotId: 'co-orphan' });
+    const orphan = { id: 'orphan-1', startedAt: new Date(), claimed: false };
+    mockGetOpenSession.mockResolvedValueOnce(orphan);
+    vi.mocked(startShowSession).mockResolvedValueOnce({
+      session: orphan as never,
+      created: false,
+    });
+    // The co-host's re-claim re-derives the same slot mayHostAiring charged.
+    mockClaimCoHostWeeklySlot.mockResolvedValueOnce({
+      charged: true,
+      overLimit: false,
+      slotId: 'co-orphan',
+    });
+    // The owner is out of allowance, so the claim for this start is refused.
+    mockClaimWeeklyShowSlot.mockResolvedValueOnce({ claimed: false });
+    mockWeeklyShowUsage.mockResolvedValueOnce({
+      limit: 3,
+      used: 3,
+      resetsAt: '2026-12-05T00:00:00.000Z',
+    });
+
+    const { POST } = await import('@/app/api/spaces/[id]/live/route');
+    const res = await POST(makeRequest({ action: 'start' }), {
+      params: Promise.resolve({ id: 'sp1' }),
+    });
+    expect(res.status).toBe(403);
+    const body = await res.json();
+    expect(body.error).toBe('weekly_show_limit');
+    // The show never aired, so the co-host's slot must be refunded.
+    expect(mockReleaseCoHostWeeklySlot).toHaveBeenCalledWith('co-orphan');
+  });
+
   it('start: charges in-room co-hosts and mutes the ones out of allowance (issue #682 audit)', async () => {
     mockGetCurrentUser.mockResolvedValueOnce({
       did: 'did:plc:host123',

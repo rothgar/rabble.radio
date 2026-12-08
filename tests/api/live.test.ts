@@ -45,7 +45,7 @@ vi.mock('@/lib/weekly-show-limit', () => ({
 }));
 
 import { NextRequest } from 'next/server';
-import { recordJoin, startShowSession } from '@/lib/metrics';
+import { recordJoin, startShowSession, type OpenSession } from '@/lib/metrics';
 import { showLimitsFor as mockShowLimitsFor } from '@/lib/show-limits';
 
 const {
@@ -771,6 +771,167 @@ describe('POST /api/spaces/[id]/live', () => {
     // The show never aired, so the owner's slot is refunded too — a co-host
     // must not be able to drain the owner's allowance by failing the publish.
     expect(mockReleaseWeeklyShowSlot).toHaveBeenCalledWith('air-owner');
+  });
+
+  it('start: releases the co-host slot when a 500 fails the start before the show airs (issue #777)', async () => {
+    mockGetCurrentUser.mockResolvedValueOnce({
+      did: 'did:plc:cohost',
+      handle: 'co.bsky.social',
+    });
+    mockResolveSpaceForUser.mockResolvedValueOnce({
+      space: makeSpace({ isLive: false }),
+      isHost: true,
+    });
+    mockMayHostAiring.mockResolvedValueOnce({ allowed: true });
+    // The co-host's slot is claimed (freshly, by this request) before the show
+    // goes live…
+    mockClaimCoHostWeeklySlot.mockResolvedValueOnce({
+      charged: true,
+      overLimit: false,
+      slotId: 'co-air-777',
+      fresh: true,
+    });
+    // This request creates the session the owner's charge is for; the 500 must
+    // tear it down, and the discard confirming it is gone is what lets the
+    // owner's slot be refunded (issue #777: release only once the paid-for
+    // session is confirmed gone).
+    vi.mocked(startShowSession).mockResolvedValueOnce({
+      session: {
+        id: 'sess-777-cohost',
+        spaceId: 'sp1',
+        hostDid: 'did:plc:cohost',
+        startedAt: new Date(),
+        claimed: true,
+        tags: [] as string[],
+      } as OpenSession,
+      created: true,
+    });
+    mockDiscardShowSession.mockResolvedValueOnce(true);
+    // …and a DB error on the isLive write fails the start with a 500 before
+    // the show can air (the publish is never reached).
+    mockSetSpaceLive.mockRejectedValueOnce(new Error('D1 transient failure'));
+
+    const { POST } = await import('@/app/api/spaces/[id]/live/route');
+    const res = await POST(makeRequest({ action: 'start' }), {
+      params: Promise.resolve({ id: 'sp1' }),
+    });
+    expect(res.status).toBe(500);
+    const body = await res.json();
+    expect(body.ok).toBe(false);
+    expect(body.error).toBe('live_failed');
+    // The show demonstrably never aired, so neither slot may be left charged
+    // for it: the co-host's…
+    expect(mockReleaseCoHostWeeklySlot).toHaveBeenCalledWith('co-air-777');
+    // …and the owner's, claimed up front for the same never-aired show
+    // (issue #777 leaks both slots on the same 500).
+    expect(mockReleaseWeeklyShowSlot).toHaveBeenCalledWith('air-1');
+  });
+
+  it('start: keeps the co-host slot when a 500 fails an already-airing show (issue #777)', async () => {
+    // The show is already on air (a claimed live session exists), so a co-host
+    // pressing start is charged for an airing that is demonstrably live.
+    mockGetCurrentUser.mockResolvedValueOnce({
+      did: 'did:plc:cohost',
+      handle: 'co.bsky.social',
+    });
+    mockResolveSpaceForUser.mockResolvedValueOnce({
+      space: makeSpace({ isLive: true }),
+      isHost: true,
+    });
+    // The co-host is freshly charged for this airing…
+    mockMayHostAiring.mockResolvedValueOnce({
+      allowed: true,
+      fresh: true,
+      slotId: 'co-live-777',
+    });
+    // …and the show is demonstrably airing (a claimed live session exists).
+    mockGetLiveSession.mockResolvedValueOnce({
+      id: 'sess-live',
+      claimed: true,
+      startedAt: new Date(),
+    });
+    // A DB error in the fast path (after the liveness check) 500s the request.
+    vi.mocked(mockShowLimitsFor).mockRejectedValueOnce(
+      new Error('D1 transient failure')
+    );
+
+    const { POST } = await import('@/app/api/spaces/[id]/live/route');
+    const res = await POST(makeRequest({ action: 'start' }), {
+      params: Promise.resolve({ id: 'sp1' }),
+    });
+    expect(res.status).toBe(500);
+    const body = await res.json();
+    expect(body.ok).toBe(false);
+    expect(body.error).toBe('live_failed');
+    // The show IS airing (a claimed live session was confirmed), so the
+    // co-host's charge must stand — a 500 here must NOT refund it.
+    expect(mockReleaseCoHostWeeklySlot).not.toHaveBeenCalled();
+  });
+
+  it('start: a 500 before the show airs discards the session so a retry cannot air for free (issue #777)', async () => {
+    // A plain start by the owner: no session is open yet, so the owner's slot
+    // is claimed up front and a fresh session is created.
+    mockGetCurrentUser.mockResolvedValue({
+      did: 'did:plc:host123',
+      handle: 'alice.bsky.social',
+    });
+    mockResolveSpaceForUser.mockResolvedValue({
+      space: makeSpace({ isLive: false }),
+      isHost: true,
+    });
+    // Model a real session: it exists once the start creates it and stops
+    // existing once discarded. This is what makes the retry meaningful — a
+    // discarded session cannot be ridden along on for free.
+    const openSession = {
+      id: 'sess-777',
+      spaceId: 'sp1',
+      hostDid: 'did:plc:host123',
+      startedAt: new Date(),
+      claimed: true,
+      tags: [] as string[],
+    } as OpenSession;
+    let sessionExists = false;
+    mockGetOpenSession.mockImplementation(async () =>
+      sessionExists ? openSession : null
+    );
+    vi.mocked(startShowSession).mockImplementation(async () => {
+      if (sessionExists) return { session: openSession, created: false };
+      sessionExists = true;
+      return { session: openSession, created: true };
+    });
+    mockDiscardShowSession.mockImplementation(async () => {
+      sessionExists = false;
+      return true;
+    });
+    mockClaimWeeklyShowSlot.mockResolvedValue({ claimed: true, id: 'air-777' });
+    mockPublishLiveStatus.mockResolvedValue({
+      ok: true,
+      uri: 'at://did:plc:host123/app.bsky.actor.status/self',
+      record: { status: 'live' },
+    });
+    // The first start 500s on the isLive write; the retry's write succeeds.
+    mockSetSpaceLive
+      .mockRejectedValueOnce(new Error('D1 transient failure'))
+      .mockResolvedValue(makeSpace({ isLive: true }));
+
+    const { POST } = await import('@/app/api/spaces/[id]/live/route');
+
+    // First attempt: the 500 must tear the freshly-created session down and,
+    // because the discard confirms it is gone, refund the owner's slot.
+    const first = await POST(makeRequest({ action: 'start' }), {
+      params: Promise.resolve({ id: 'sp1' }),
+    });
+    expect(first.status).toBe(500);
+    expect(mockDiscardShowSession).toHaveBeenCalledWith('sess-777');
+    expect(mockReleaseWeeklyShowSlot).toHaveBeenCalledWith('air-777');
+
+    // Retry: the discarded session is gone, so the retry must claim a fresh
+    // slot of its own rather than ride along on the abandoned session for free.
+    const retry = await POST(makeRequest({ action: 'start' }), {
+      params: Promise.resolve({ id: 'sp1' }),
+    });
+    expect(retry.status).toBe(200);
+    expect(mockClaimWeeklyShowSlot).toHaveBeenCalledTimes(2);
   });
 
   it('start: releases the owner slot claimed in the re-confirm branch when the publish fails (issue #682 audit)', async () => {

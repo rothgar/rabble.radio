@@ -974,6 +974,17 @@ to edge.
   show airing must give the charge back", not "the specific refusals we
   remember today". A new refusal path that forgets this leaves a co-host
   billed for a show that never aired.
+- The mirror rule: once the show has demonstrably aired, a later 500 must NOT
+  refund the charge. "Aired" means the atproto banner published
+  (`publishLiveStatus` returned ok) OR a claimed live session was confirmed in
+  the "already on air" fast path; the route tracks this with an `aired` flag
+  it sets in both cases, and the 500 catch releases slots only while `aired`
+  is still false. A 500 thrown after the banner published (push, recording,
+  audience open) — or anywhere in the already-airing fast path — must keep the
+  charge, because the show is on air and refunding it hands out a free show.
+  Issue #777's first draft set `aired` only after `publishLiveStatus`, so the
+  fast path (which never calls it) still refunded a co-host for a show that
+  was already on air.
 
 ## src/components/SiteHeader.tsx and src/components/NocturneShell.tsx (brand link touch target)
 

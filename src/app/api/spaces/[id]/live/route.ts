@@ -175,6 +175,37 @@ export async function POST(
   // stand — letting a co-host defeat their weekly cap (issue #775 follow-up).
   let coHostSlotId: string | undefined = canHost.fresh ? canHost.slotId : undefined;
 
+  // Whether the show demonstrably aired (issue #777): either the atproto
+  // "going live" banner was published successfully (the fresh-start path), or
+  // we confirmed an already-airing claimed live session (the "already on air"
+  // fast path below). A 500 thrown before that point means the show
+  // demonstrably never aired, so any slot this request claimed must be
+  // released in the catch below; a 500 thrown after it (push, recording,
+  // audience open) must NOT release, because the show did air and the charge
+  // must stand.
+  let aired = false;
+  // True once the route has made a FINAL decision about the slots for this
+  // request, so the 500 catch below must not second-guess it (issue #777).
+  // The only place that happens is the markSessionClaimed-failure handling
+  // (issue #603/#607): there the slot is released only if the session is
+  // confirmed gone, and deliberately KEPT when the discard failed (the session
+  // may still be airing). In both sub-cases the decision is final, so the
+  // 500 catch must not release (or re-release) anything.
+  let slotSettled = false;
+  // The id of the owner's ShowAiring row claimed by THIS request, so a later
+  // refusal — or a 500 before the show aired (issue #777) — can release it
+  // rather than leaving the owner charged for a show that never aired
+  // (issue #682 audit). Declared here (not inside the start branch) so the
+  // 500 catch below can release it too.
+  let ownerSlotId: string | undefined;
+  // The id of the ShowSession this request's owner-slot charge is paying for,
+  // set only when THIS request is responsible for that session (it created the
+  // session, or it claimed an unclaimed orphan). The 500 catch below uses it to
+  // discard the session and confirm it is gone before refunding the owner's
+  // slot: a session left open and claimed would let the next start ride along
+  // for free (issue #777 audit).
+  let paidSessionId: string | undefined;
+
   // The response's `space` reflects the request's own origin (fine: it's
   // only shown back to this browser), but anything written to Bluesky or a
   // push payload must use the canonical public origin, never the request
@@ -217,6 +248,11 @@ export async function POST(
       if (space.isLive) {
         const liveSession = await getLiveSession(space.id);
         if (liveSession?.claimed) {
+          // The show is demonstrably airing (a claimed live session exists), so
+          // a 500 from here on (e.g. showLimitsFor) must NOT refund the
+          // co-host's slot — the show is on air and the charge stands
+          // (issue #777).
+          aired = true;
           // Limits resolve from the owner, not the acting co-host (issue #682).
           const limits = await showLimitsFor(space.hostId);
           const endsAt =
@@ -280,11 +316,10 @@ export async function POST(
       // down, and that has to cost a slot regardless of what this read saw.
       const alreadyOpenHint = await getOpenSession(space.id);
       let claimedUpfront = false;
-      // The id of the owner's ShowAiring row claimed by THIS request, so a
-      // later refusal (e.g. an out-of-allowance co-host) can release it
-      // rather than leaving the owner charged for a show that never aired
-      // (issue #682 audit).
-      let ownerSlotId: string | undefined;
+      // `ownerSlotId` (declared at function scope so the 500 catch can release
+      // it too, issue #777) holds the id of the owner's ShowAiring row claimed
+      // by THIS request, so a later refusal can release it rather than leaving
+      // the owner charged for a show that never aired (issue #682 audit).
       if (!alreadyOpenHint) {
         // The claim itself (issue #531) is one atomic conditional write,
         // not a count read followed by an insert: concurrent "start"
@@ -316,6 +351,7 @@ export async function POST(
         tags: space.tags,
         claimed: claimedUpfront,
       });
+      if (created && openSession) paidSessionId = openSession.id;
 
       // If we claimed a slot up front but ended up reusing a session we did
       // not create (a concurrent "start" won the race and opened it first),
@@ -355,6 +391,7 @@ export async function POST(
             hostDid: space.hostId,
             tags: space.tags,
           }));
+          if (created && openSession) paidSessionId = openSession.id;
         }
       }
 
@@ -422,6 +459,11 @@ export async function POST(
               // be airing, which must stay charged.
               if (coHostSlotId) await releaseCoHostWeeklySlot(coHostSlotId);
             }
+            // A final decision about the slots has been made here (released if
+            // the session is confirmed gone, deliberately kept if the discard
+            // failed and the session may still be airing). The 500 catch must
+            // not release or re-release anything on top of it (issue #777).
+            slotSettled = true;
             throw err;
           }
           if (!won) {
@@ -635,6 +677,7 @@ export async function POST(
           });
           openSession = fresh.session;
           created = fresh.created;
+          if (created && openSession) paidSessionId = openSession.id;
           // We did not create the session we ended up on, so settle who pays
           // for it (issue #682 re-audit):
           if (!created && openSession) {
@@ -668,8 +711,16 @@ export async function POST(
                   // owner's slot is (see the created-branch catch above).
                   if (coHostSlotId) await releaseCoHostWeeklySlot(coHostSlotId);
                 }
+                // A final decision about the slots has been made here (see the
+                // created-branch catch above): the 500 catch must not release
+                // or re-release on top of it (issue #777).
+                slotSettled = true;
                 throw err;
               }
+              // We won the claim on this (previously unclaimed) orphan, so our
+              // charge now backs it: track it so the 500 catch can discard it
+              // and confirm it is gone before refunding (issue #777 audit).
+              if (won) paidSessionId = openSession.id;
               if (!won) {
                 // The mark flipped no row. That is ambiguous (issue #772
                 // audit): either a racing "start" claimed this orphan first
@@ -755,6 +806,11 @@ export async function POST(
         logger.warn('live.start.atproto_failed', { spaceId: space.id, error: result.error });
         return jsonError(502, 'atproto_failed', 'Failed to publish live status.', { ok: false });
       }
+
+      // The banner is published: the show has demonstrably aired. Any 500
+      // thrown from here on (push, recording, audience open) must NOT release
+      // the slots — the show is on air and the charge must stand (issue #777).
+      aired = true;
 
       // Record who actually published the banner (issue #682): with
       // co-hosts, the person ending the show later may not be the one who
@@ -1046,6 +1102,39 @@ export async function POST(
     );
   } catch (err) {
     logger.error('live.action_failed', { err, spaceId: space.id, action });
+    // A 500 thrown before the show demonstrably aired (i.e. before
+    // `publishLiveStatus` succeeded, so `aired` is still false) must not leave
+    // the host charged for a show that never aired (issue #777). Release the
+    // co-host's slot, and the owner's slot too — but only once the session the
+    // owner paid for is confirmed gone (see below): the same 500 paths (a DB
+    // error in setSpaceLive, getOpenSession, …) leak both. A 500 thrown
+    // *after* the banner published (`aired` true — push, recording, audience
+    // open) must NOT release: the show is on air and the charge stands. Gated
+    // on `start` because an "end" 500 is for a show that is already airing,
+    // whose charge must stand.
+    //
+    // `slotSettled` guards the one case where an inner handler has already
+    // made a FINAL decision about the slots: the markSessionClaimed-failure
+    // path (issue #603/#607) releases the slot only if the session is
+    // confirmed gone, and deliberately keeps it when the discard failed (the
+    // session may still be airing). That decision must not be overridden here.
+    if (action === 'start' && !aired && !slotSettled) {
+      if (coHostSlotId) await releaseCoHostWeeklySlot(coHostSlotId);
+      if (ownerSlotId && paidSessionId) {
+        // This request created (or claimed) the session its charge is for:
+        // discard it and refund only once the discard confirms it is gone.
+        // If the discard fails the session may still be airing, so the charge
+        // must stand — releasing it would let the next start ride along on a
+        // session that is still open and claimed, for free (issue #777 audit).
+        const discarded = await discardShowSession(paidSessionId);
+        if (discarded) await releaseWeeklyShowSlot(ownerSlotId);
+        // If the discard did not confirm the session is gone, keep the charge:
+        // the session may still be airing and must not become a free ride.
+      }
+      // When this request did not create/claim a session it is responsible for
+      // (no paidSessionId), we cannot confirm any session is gone, so the charge
+      // is deliberately KEPT rather than released (issue #777 audit).
+    }
     return jsonError(500, 'live_failed', 'Live action failed.', { ok: false });
   }
 }

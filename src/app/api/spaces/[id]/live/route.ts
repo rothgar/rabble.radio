@@ -387,15 +387,38 @@ export async function POST(
             throw err;
           }
           if (!won) {
-            // A racing "start" converged on this session and claimed it first
-            // (issue #772): the mark flipped no row because it is now claimed
-            // and in use by that winner. Do NOT discard it — that would delete
-            // a live, paid, in-use session. Release our own slot and ride
-            // along on the winner's charge, exactly as a converging "start"
-            // does (see the !created branch below).
-            await releaseWeeklyShowSlot(ownerSlotId);
-            ownerSlotId = undefined;
-            claimedUpfront = false;
+            // The mark flipped no row. That is ambiguous (issue #772 audit):
+            // either a racing "start" claimed this session first (it is still
+            // open, now claimed, and airing) or a racing "end" deleted it.
+            // `markSessionClaimed` alone cannot tell the two apart, so re-read
+            // the session to decide.
+            const stillOpen = await getOpenSession(space.id);
+            if (stillOpen) {
+              // The session is still open, so a racing "start" converged on it
+              // and claimed it first (issue #772): a lost mark means the row is
+              // either claimed by that winner or gone, never left open and
+              // unclaimed, so a non-null read means the winner is airing it.
+              // Do NOT discard it — that would delete a live, paid, in-use
+              // session. Release our own (now redundant) slot and ride along
+              // on the winner's charge, exactly as a converging "start" does
+              // (see the !created branch below).
+              await releaseWeeklyShowSlot(ownerSlotId);
+              ownerSlotId = undefined;
+              claimedUpfront = false;
+            } else {
+              // The session is gone: a racing "end" closed it after we created
+              // it. Fail the start rather than set `isLive` true over a session
+              // that no longer exists — that would be a free, repeatable show
+              // with no ShowAiring row behind it. Keep the slot (do not release
+              // it): releasing here could race a re-claim and leave a live show
+              // uncharged.
+              return jsonError(
+                409,
+                'session_conflict',
+                'This show was ended while it was starting; please try again.',
+                { ok: false }
+              );
+            }
           }
         }
       }
@@ -572,9 +595,38 @@ export async function POST(
                 throw err;
               }
               if (!won) {
-                await releaseWeeklyShowSlot(ownerSlotId);
-                ownerSlotId = undefined;
-                claimedUpfront = false;
+                // The mark flipped no row. That is ambiguous (issue #772
+                // audit): either a racing "start" claimed this orphan first
+                // (still open, now claimed, airing) or a racing "end" deleted
+                // it. `markSessionClaimed` cannot tell the two apart, so
+                // re-read the session.
+                const stillOpen = await getOpenSession(space.id);
+                if (stillOpen) {
+                  // The session is still open, so a racing "start" claimed it
+                  // first (issue #772): a lost mark means the row is either
+                  // claimed by that winner or gone, never left open and
+                  // unclaimed, so a non-null read means the winner is airing
+                  // it. Release our redundant slot and ride along on their
+                  // charge.
+                  await releaseWeeklyShowSlot(ownerSlotId);
+                  ownerSlotId = undefined;
+                  claimedUpfront = false;
+                } else {
+                  // The session is gone: a racing "end" closed it after we set
+                  // `isLive` true above. Undo that write so we never leave
+                  // `isLive` true with no open session and no ShowAiring row
+                  // (a free, repeatable show), and fail the start. Keep the
+                  // slot: releasing it here could race a re-claim and leave a
+                  // live show uncharged.
+                  await setSpaceLive(space.id, false);
+                  if (coHostSlotId) await releaseCoHostWeeklySlot(coHostSlotId);
+                  return jsonError(
+                    409,
+                    'session_conflict',
+                    'This show was ended while it was starting; please try again.',
+                    { ok: false }
+                  );
+                }
               }
             }
           }

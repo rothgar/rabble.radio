@@ -303,4 +303,53 @@ describe('POST /api/spaces/[id]/live landing on an unclaimed open session (#772)
     // ...and we do NOT discard the session the winner is now airing.
     expect(mockDiscardShowSession).not.toHaveBeenCalled();
   });
+
+  it('fails the start and never sets isLive when a lost mark finds the session already gone (creator branch)', async () => {
+    // We CREATED this session (created: true) and claimed a slot, but by the
+    // time we try to mark it claimed a racing "end" has already deleted it:
+    // the mark flips no row AND the open-session re-read comes back empty.
+    // The start must fail rather than set isLive true over a session that no
+    // longer exists (a free, repeatable show with no ShowAiring row).
+    mockStartShowSession.mockResolvedValue({ session: ORPHAN, created: true });
+    mockClaimWeeklyShowSlot.mockResolvedValue({ claimed: true, id: 'air-creator-gone' });
+    // We LOST the single-winner mark, and the session is gone.
+    mockMarkSessionClaimed.mockResolvedValue(false);
+    // 1st read (the early hint) saw the session; the re-read after the lost
+    // mark finds nothing.
+    mockGetOpenSession.mockResolvedValueOnce(ORPHAN).mockResolvedValue(null);
+
+    const { POST } = await import('@/app/api/spaces/[id]/live/route');
+    const res = await POST(makeRequest(), { params: Promise.resolve({ id: 'sp1' }) });
+
+    // The start is refused with a conflict...
+    expect(res.status).toBe(409);
+    expect(await res.json()).toMatchObject({ error: 'session_conflict' });
+    // ...and isLive was never written true, and the slot is kept (not
+    // released) so a racing re-claim cannot go uncharged.
+    expect(mockSetSpaceLive).not.toHaveBeenCalled();
+    expect(mockReleaseWeeklyShowSlot).not.toHaveBeenCalled();
+  });
+
+  it('fails the start and clears isLive when a lost mark finds the session gone (converger branch)', async () => {
+    // Converging on an unclaimed orphan (created: false): we claim the slot,
+    // flip isLive true, then lose the claim mark to a racing "end" that has
+    // already deleted the session. The re-read finds nothing, so the start
+    // must fail and the isLive=true write must be undone.
+    mockClaimWeeklyShowSlot.mockResolvedValue({ claimed: true, id: 'air-converger' });
+    mockMarkSessionClaimed.mockResolvedValue(false);
+    // 1st read (early hint) sees the orphan; the confirm + re-read after the
+    // lost mark find it gone.
+    mockGetOpenSession.mockResolvedValueOnce(ORPHAN).mockResolvedValue(null);
+
+    const { POST } = await import('@/app/api/spaces/[id]/live/route');
+    const res = await POST(makeRequest(), { params: Promise.resolve({ id: 'sp1' }) });
+
+    expect(res.status).toBe(409);
+    expect(await res.json()).toMatchObject({ error: 'session_conflict' });
+    // isLive was set true then must be cleared: the last write wins and is the
+    // "off" write, so the Space is not left live over a missing session.
+    expect(mockSetSpaceLive).toHaveBeenLastCalledWith('sp1', false);
+    // The slot is kept, not released, so a racing re-claim cannot go uncharged.
+    expect(mockReleaseWeeklyShowSlot).not.toHaveBeenCalled();
+  });
 });

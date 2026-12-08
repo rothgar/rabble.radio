@@ -354,6 +354,18 @@ to edge.
   `updateMany`, before assuming a new write is under the bind limit — the
   failure mode is the same D1_ERROR either way, just from a different shape
   of statement.
+- Issue #712 checked this convention against a real Prisma 6.19.3 +
+  `@prisma/adapter-d1` client (`engineType = "client"`): its query compiler
+  now auto-chunks `createMany` and `findMany({ in: })` under the bind limit
+  on its own, but **not** `updateMany({ in: })`, which still throws `P2029`
+  past 98 binds. Don't propose dropping the `updateMany` chunking above on
+  the strength of that finding — it's still the only thing standing between
+  this code and #325/#326/#334. The plain fan-out `createMany`/`findMany
+  in:` chunking elsewhere (`audience.ts`'s `setShowInvites`, plus
+  `host-follows.ts`'s own `findMany` calls, `users.ts`, `plans.ts`) is now
+  belt-and-suspenders and was kept, not removed, as the decision in
+  `src/lib/bind-limit.ts`'s own comment explains — a future review proposing
+  to delete it as dead weight should read that comment and issue #712 first.
 
 ## src/lib/atproto-runtime.ts (resolveDidMigrationTarget)
 
@@ -1666,6 +1678,16 @@ to edge.
   carries its own `orderBy`/`take` needs this same merge-resort-recap step,
   not just the batch-and-concatenate shape that's correct for an unordered
   write.
+- Issue #712 found that Prisma's query compiler now auto-chunks a plain
+  `findMany({ in: })` under D1's bind limit on its own. That doesn't make
+  this file's `chunk()` call redundant the way it does for a plain fan-out
+  read (`host-follows.ts`, `users.ts`, `plans.ts`): the chunking here is load-
+  bearing for the merge-resort-recap correctness above regardless of what
+  the compiler does at the bind-limit layer, since each chunk's own `take`
+  is what bounds how many rows any one chunk can contribute to the final
+  top-N. Don't reclassify this call site as "belt-and-suspenders" insurance
+  against a Prisma downgrade — removing it changes the result, not just the
+  risk of a `P2029`.
 
 ## .github/workflows/ci.yml (the e2e job)
 

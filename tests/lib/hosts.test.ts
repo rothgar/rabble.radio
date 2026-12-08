@@ -5,16 +5,30 @@
 
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 
-const { mockSpaceFindMany, mockUserFindUnique, mockUserFindFirst, mockUserUpdate, mockResolveHandleToDid, mockResolveDidDocument, mockHandleFromDidDocument } =
-  vi.hoisted(() => ({
-    mockSpaceFindMany: vi.fn(),
-    mockUserFindUnique: vi.fn(),
-    mockUserFindFirst: vi.fn(),
-    mockUserUpdate: vi.fn(),
-    mockResolveHandleToDid: vi.fn(),
-    mockResolveDidDocument: vi.fn(),
-    mockHandleFromDidDocument: vi.fn(),
-  }));
+const {
+  mockSpaceFindMany,
+  mockUserFindUnique,
+  mockUserFindFirst,
+  mockUserUpdate,
+  mockResolveHandleToDid,
+  mockResolveDidDocument,
+  mockHandleFromDidDocument,
+  MockHandleNotFoundError,
+} = vi.hoisted(() => ({
+  mockSpaceFindMany: vi.fn(),
+  mockUserFindUnique: vi.fn(),
+  mockUserFindFirst: vi.fn(),
+  mockUserUpdate: vi.fn(),
+  mockResolveHandleToDid: vi.fn(),
+  mockResolveDidDocument: vi.fn(),
+  mockHandleFromDidDocument: vi.fn(),
+  MockHandleNotFoundError: class extends Error {
+    constructor(handle: string) {
+      super(`No such handle: ${handle}`);
+      this.name = 'HandleNotFoundError';
+    }
+  },
+}));
 
 vi.mock('@/lib/db', () => ({
   prisma: {
@@ -33,6 +47,7 @@ vi.mock('@/lib/atproto-runtime', () => ({
   resolveHandleToDid: mockResolveHandleToDid,
   resolveDidDocument: mockResolveDidDocument,
   handleFromDidDocument: mockHandleFromDidDocument,
+  HandleNotFoundError: MockHandleNotFoundError,
 }));
 
 import { getTopHosts, resolveHostByIdentifier, __resetHostResolutionCacheForTests } from '@/lib/hosts';

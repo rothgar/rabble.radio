@@ -26,6 +26,19 @@ export interface DidDocumentLike {
 
 export const HANDLE_INVALID = 'handle.invalid';
 
+/**
+ * The resolver's own authoritative "no such handle" answer (HTTP 400 from
+ * `com.atproto.identity.resolveHandle`) — a completed negative answer, not a
+ * failed check. Callers that cache resolutions must tell this apart from a
+ * network error, timeout or 5xx (issue #731).
+ */
+export class HandleNotFoundError extends Error {
+  constructor(handle: string) {
+    super(`No such handle: ${handle}`);
+    this.name = 'HandleNotFoundError';
+  }
+}
+
 /** `redirect: "error"` emulation for runtimes that only know follow/manual. */
 export const workerFetch: typeof fetch = async (input, init) => {
   const wantsError =
@@ -49,6 +62,9 @@ export async function resolveHandleToDid(
   const url = new URL('/xrpc/com.atproto.identity.resolveHandle', HANDLE_RESOLVER_URL);
   url.searchParams.set('handle', handle);
   const res = await f(url, { signal: options.signal, redirect: 'manual' });
+  if (res.status === 400) {
+    throw new HandleNotFoundError(handle);
+  }
   if (res.status !== 200) {
     throw new Error(`Could not resolve handle ${handle} (HTTP ${res.status})`);
   }

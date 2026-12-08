@@ -737,6 +737,48 @@ describe('POST /api/spaces/[id]/live', () => {
     expect(mockReleaseWeeklyShowSlot).toHaveBeenCalledWith('air-owner');
   });
 
+  it('start: releases the owner slot claimed in the re-confirm branch when the publish fails (issue #682 audit)', async () => {
+    // The upfront hint says a session is open, so no slot is claimed up front;
+    // but by the time the re-confirm runs that session is gone, so a fresh
+    // owner slot is claimed in the re-confirm branch (the third claim site).
+    mockGetCurrentUser.mockResolvedValueOnce({
+      did: 'did:plc:host123',
+      handle: 'alice.bsky.social',
+    });
+    mockResolveSpaceForUser.mockResolvedValueOnce({
+      space: makeSpace({ isLive: false }),
+      isHost: true,
+    });
+    // First getOpenSession (the upfront hint) sees an open session; the
+    // re-confirm's getOpenSession finds nothing left.
+    mockGetOpenSession
+      .mockResolvedValueOnce({ id: 'hint', startedAt: new Date(), claimed: true })
+      .mockResolvedValueOnce(null);
+    // startShowSession first "reuses" the (now-gone) session, then starts a
+    // fresh one in the re-confirm branch.
+    vi.mocked(startShowSession)
+      .mockResolvedValueOnce({
+        session: { id: 'sess-1', startedAt: new Date() } as never,
+        created: false,
+      })
+      .mockResolvedValueOnce({
+        session: { id: 'sess-2', startedAt: new Date() } as never,
+        created: true,
+      });
+    mockClaimWeeklyShowSlot.mockResolvedValueOnce({ claimed: true, id: 'air-reconfirm' });
+    mockPublishLiveStatus.mockResolvedValueOnce({ ok: false, error: 'PDS unavailable' });
+
+    const { POST } = await import('@/app/api/spaces/[id]/live/route');
+    const res = await POST(makeRequest({ action: 'start' }), {
+      params: Promise.resolve({ id: 'sp1' }),
+    });
+    expect(res.status).toBe(502);
+    expect((await res.json()).error).toBe('atproto_failed');
+    // The slot claimed in the re-confirm branch must be refunded when the
+    // publish fails, not orphaned (issue #682 audit, third claim site).
+    expect(mockReleaseWeeklyShowSlot).toHaveBeenCalledWith('air-reconfirm');
+  });
+
   it('start: charges in-room co-hosts and mutes the ones out of allowance (issue #682 audit)', async () => {
     mockGetCurrentUser.mockResolvedValueOnce({
       did: 'did:plc:host123',

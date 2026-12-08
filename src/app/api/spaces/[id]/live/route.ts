@@ -462,6 +462,12 @@ export async function POST(
                 resetsAt: usage.resetsAt,
               });
             }
+            // Track this claim so the atproto-failure branch below can
+            // release it (issue #682 audit). Without this, a slot claimed
+            // here would be orphaned if the publish later failed: this is
+            // the third and last of the claim sites that feed ownerSlotId,
+            // so a failed publish now refunds every slot this request took.
+            ownerSlotId = claim.id;
           }
           const fresh = await startShowSession({
             spaceId: space.id,

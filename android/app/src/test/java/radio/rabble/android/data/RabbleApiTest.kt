@@ -148,6 +148,56 @@ class RabbleApiTest {
         assertNull(response.role)
     }
 
+    // blockListener (issue #749)
+
+    @Test
+    fun `blockListener posts the block action with the show scope`() = runBlocking {
+        server.enqueue(MockResponse().setBody("{}"))
+
+        api.blockListener("show-1", "did:plc:target", "show")
+
+        val request = server.takeRequest()
+        assertEquals("POST", request.method)
+        assertEquals("/api/spaces/show-1/stage", request.path)
+        val body = JSONObject(request.body.readUtf8())
+        assertEquals("block", body.getString("action"))
+        assertEquals("did:plc:target", body.getString("targetIdentity"))
+        assertEquals("show", body.getString("scope"))
+    }
+
+    @Test
+    fun `blockListener posts the network scope for an all-AT-apps block`() = runBlocking {
+        server.enqueue(MockResponse().setBody("{}"))
+
+        api.blockListener("show-1", "did:plc:target", "network")
+
+        val request = server.takeRequest()
+        assertEquals("/api/spaces/show-1/stage", request.path)
+        val body = JSONObject(request.body.readUtf8())
+        assertEquals("block", body.getString("action"))
+        assertEquals("did:plc:target", body.getString("targetIdentity"))
+        assertEquals("network", body.getString("scope"))
+    }
+
+    @Test
+    fun `blockListener surfaces the server error when the scope is rejected`() = runBlocking {
+        server.enqueue(
+            MockResponse()
+                .setResponseCode(400)
+                .setBody("""{"error":"validation_error","message":"scope must be 'show' or 'network'."}""")
+        )
+
+        val error = try {
+            api.blockListener("show-1", "did:plc:target", "bogus")
+            null
+        } catch (e: ApiException) {
+            e
+        }
+
+        assertEquals(400, error?.status)
+        assertEquals("validation_error", error?.code)
+    }
+
     // setOnAir
 
     @Test

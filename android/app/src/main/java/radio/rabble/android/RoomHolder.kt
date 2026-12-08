@@ -435,6 +435,22 @@ class RoomHolder(private val app: RabbleApp) {
     }
 
     /**
+     * Host: block a listener (issue #749). [scope] is `"show"` (this show
+     * only) or `"network"` (also block on Bluesky / all AT apps). The server
+     * kicks them from the room, so LiveKit drops them and they fall out of
+     * the member list on their own — no local bookkeeping needed on success.
+     */
+    fun block(showId: String, identity: String, blockScope: String) {
+        scope.launch {
+            try {
+                app.api.blockListener(showId, identity, blockScope)
+            } catch (e: Exception) {
+                updateConnected { it.copy(notice = e.message ?: app.getString(R.string.show_error_block)) }
+            }
+        }
+    }
+
+    /**
      * `leave`: step down from the stage, reconnecting with an audience
      * token. `accept`/`decline`: answer a pending stage invite.
      */

@@ -754,3 +754,32 @@ model BlueskyMention {
 
   @@index([indexedAt])
 }
+
+/// A refusal or a cap being reached, caused by a plan limit (issue #727):
+/// one row per occurrence, written at the enforcement point itself so the
+/// admin usage dashboard can show who hit or went over their limits after
+/// the week rolls over, instead of recomputing it from ShowAiring /
+/// ShowParticipation. `subjectDid` is whose plan is responsible for the
+/// limit -- the host for 'weekly_show', 'listener_cap', 'stage_cap' and
+/// 'show_length', the listener themself (including an `anon:` identity)
+/// for 'listen' -- since that's whose plan the owner would gift to fix it,
+/// not necessarily who made the refused request. `plan` is that subject's
+/// resolved plan at the time, kept here rather than re-resolved later so a
+/// plan change this week doesn't rewrite history. No denormalized handle:
+/// unlike ModerationAction (one write per moderator action, already paying
+/// for a User read) every enforcement point writing this is a hot path
+/// (join, go-live, stage invite), so the dashboard resolves handles itself
+/// with one batched User query over the (usually small) set of DIDs that
+/// show up here in the window it's showing.
+model PlanLimitEvent {
+  id         String   @id @default(cuid())
+  /// 'weekly_show' | 'listen' | 'listener_cap' | 'stage_cap' | 'show_length'
+  kind       String
+  subjectDid String
+  plan       String
+  spaceId    String?
+  createdAt  DateTime @default(now())
+
+  @@index([subjectDid, createdAt])
+  @@index([kind, createdAt])
+}

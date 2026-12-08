@@ -191,9 +191,15 @@ export async function POST(
       // still falls through to the ordinary start below, the same recovery
       // every other orphan in this route gets, rather than answering
       // "already live" for a show that is not actually airing anything.
+      //
+      // The fast path only applies to a *claimed* live session (issue #772):
+      // an unclaimed session under a live Space is the orphan a failed claim
+      // rollback left behind, and riding on it for free would be exactly the
+      // free show this route exists to prevent. Such a session falls through
+      // to the ordinary start below, which claims (and pays for) it.
       if (space.isLive) {
         const liveSession = await getLiveSession(space.id);
-        if (liveSession) {
+        if (liveSession?.claimed) {
           // Limits resolve from the owner, not the acting co-host (issue #682).
           const limits = await showLimitsFor(space.hostId);
           const endsAt =
@@ -362,8 +368,9 @@ export async function POST(
         }
         ownerSlotId = claim.id;
         if (openSession) {
+          let won: boolean;
           try {
-            await markSessionClaimed(openSession.id);
+            won = await markSessionClaimed(openSession.id);
           } catch (err) {
             // The claim landed but the mark that would keep this session off
             // `endOverlongShows`'s orphan sweep never did (issue #603): a
@@ -378,6 +385,17 @@ export async function POST(
             const discarded = await discardShowSession(openSession.id);
             if (discarded) await releaseWeeklyShowSlot(claim.id);
             throw err;
+          }
+          if (!won) {
+            // A racing "start" converged on this session and claimed it first
+            // (issue #772): the mark flipped no row because it is now claimed
+            // and in use by that winner. Do NOT discard it — that would delete
+            // a live, paid, in-use session. Release our own slot and ride
+            // along on the winner's charge, exactly as a converging "start"
+            // does (see the !created branch below).
+            await releaseWeeklyShowSlot(ownerSlotId);
+            ownerSlotId = undefined;
+            claimedUpfront = false;
           }
         }
       }
@@ -419,6 +437,28 @@ export async function POST(
           });
         }
         coHostSlotId = coHostClaim.slotId;
+      }
+
+      // If we are converging on an unclaimed session we did not create (an
+      // orphan a failed claim rollback left behind, issue #555), claim the
+      // owner's weekly slot NOW — before flipping `isLive` — so a refused
+      // claim never leaves the Space live over an unpaid session (issue
+      // #772). The single-winner mark that decides who actually pays happens
+      // below, after the Space is live; a refused claim returns 403 without
+      // ever writing `isLive`.
+      if (!created && openSession && !openSession.claimed && !claimedUpfront) {
+        const claim = await claimWeeklyShowSlot(space.hostId, space.id);
+        if (!claim.claimed) {
+          const usage = await weeklyShowUsage(space.hostId);
+          return jsonError(403, 'weekly_show_limit', weeklyShowLimitMessage(usage), {
+            ok: false,
+            limit: usage.limit,
+            used: usage.used,
+            resetsAt: usage.resetsAt,
+          });
+        }
+        ownerSlotId = claim.id;
+        claimedUpfront = true;
       }
 
       const updated = await setSpaceLive(space.id, true);
@@ -519,13 +559,22 @@ export async function POST(
             } else if (ownerSlotId) {
               // An unclaimed orphan a failed claim rollback left open: we are
               // now the one paying for it, so mark it claimed to keep the
-              // orphan sweep from ending an in-use show.
+              // orphan sweep from ending an in-use show. The mark is
+              // single-winner (issue #772): if a racing start claimed it
+              // first, we release our slot and ride along on their charge
+              // instead of double-charging the owner.
+              let won: boolean;
               try {
-                await markSessionClaimed(openSession.id);
+                won = await markSessionClaimed(openSession.id);
               } catch (err) {
                 const discarded = await discardShowSession(openSession.id);
                 if (discarded && ownerSlotId) await releaseWeeklyShowSlot(ownerSlotId);
                 throw err;
+              }
+              if (!won) {
+                await releaseWeeklyShowSlot(ownerSlotId);
+                ownerSlotId = undefined;
+                claimedUpfront = false;
               }
             }
           }

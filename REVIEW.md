@@ -933,6 +933,22 @@ to edge.
   state must report its own failure the same way — nothing downstream of it
   has another way to notice.
 
+## src/app/api/spaces/[id]/live/route.ts (a lost single-winner mark means the session is claimed, never discard on it)
+
+- `markSessionClaimed` is a single-winner conditional update
+  (`UPDATE "ShowSession" SET "claimed"=1 WHERE "id"=? AND "claimed"=0`): it
+  returns `false` only when it flipped no row, which happens exactly when a
+  racing "start" already flipped `claimed` to true (or the row is gone). A
+  `false` therefore means the session is now CLAIMED and in use by that
+  winner, not unclaimed. On a lost mark the loser must release its own slot
+  and ride along on the winner's charge (both the `!created` converger
+  branch and the creator branch do this) — never `discardShowSession` the
+  session, which would delete a live, paid, in-use session (its metrics row,
+  duration-cap enforcement and end-of-show roll-up all key off it). A lost
+  mark is a benign race, not an error: do not turn it into a 500 either.
+  (Issue #772's first draft discarded on a lost mark in the creator branch;
+  the converger branch is the model to copy.)
+
 ## src/components/SiteHeader.tsx and src/components/NocturneShell.tsx (brand link touch target)
 
 - A fix that adds `min-h-touch` to a tappable element without `min-w-touch`

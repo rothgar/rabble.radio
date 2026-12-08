@@ -15,7 +15,7 @@ import { describe, it, expect, vi, beforeEach } from 'vitest';
 import { NextRequest } from 'next/server';
 
 const {
-  mockSessionUpdate,
+  mockSessionUpdateMany,
   mockGetCurrentUser,
   mockResolveSpaceForUser,
   mockSetSpaceLive,
@@ -40,7 +40,7 @@ const {
   mockGetRoomListenerIdentities,
   mockGetRoomSpeakerIdentities,
 } = vi.hoisted(() => ({
-  mockSessionUpdate: vi.fn(),
+  mockSessionUpdateMany: vi.fn(),
   mockGetCurrentUser: vi.fn(),
   mockResolveSpaceForUser: vi.fn(),
   mockSetSpaceLive: vi.fn(),
@@ -67,10 +67,12 @@ const {
 }));
 
 // The only prisma surface the real `markSessionClaimed` touches:
-// `prisma.showSession.update({ where: { id }, data: { claimed: true } })`.
+// `prisma.showSession.updateMany({ where: { id, claimed: false },
+// data: { claimed: true } })` (issue #772: a single-winner conditional
+// update, not a plain update).
 vi.mock('@/lib/db', () => ({
   prisma: {
-    showSession: { update: mockSessionUpdate },
+    showSession: { updateMany: mockSessionUpdateMany },
   },
 }));
 
@@ -227,7 +229,7 @@ beforeEach(() => {
   mockWeeklyShowUsage.mockResolvedValue({ limit: null, used: 0, resetsAt: null });
   mockClaimWeeklyShowSlot.mockResolvedValue({ claimed: true, id: 'air-1' });
   // The transient D1 failure: every attempt to write the claim mark fails.
-  mockSessionUpdate.mockRejectedValue(new Error('D1 transient: request timed out'));
+  mockSessionUpdateMany.mockRejectedValue(new Error('D1 transient: request timed out'));
 });
 
 describe('POST /api/spaces/[id]/live with a failed claim-mark write (#603)', () => {
@@ -241,7 +243,7 @@ describe('POST /api/spaces/[id]/live with a failed claim-mark write (#603)', () 
     expect(mockClaimWeeklyShowSlot).toHaveBeenCalledWith('did:plc:host123', 'sp1', expect.any(Date));
     // ...but the mark never landed: every write attempt failed, so the row
     // in D1 is still `claimed: false`.
-    expect(mockSessionUpdate).toHaveBeenCalled();
+    expect(mockSessionUpdateMany).toHaveBeenCalled();
 
     const wentLive = mockSetSpaceLive.mock.calls.some(
       ([id, live]) => id === 'sp1' && live === true

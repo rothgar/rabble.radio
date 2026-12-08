@@ -1,0 +1,306 @@
+// tests/api/live-unclaimed-session.test.ts
+//
+// #772: a "start" that lands on an *unclaimed* open session (the orphan a
+// failed claim rollback left behind, #555) is mishandled in two ways:
+//
+//   1. Every concurrent "start" that lands on it pays for it. Each request
+//      reads the session as unclaimed, claims an owner slot, and marks it
+//      claimed — so N racing starts leave N owner ShowAiring rows for one
+//      session instead of one.
+//
+//   2. A *refused* start (the owner is out of weekly allowance) still flips
+//      the Space live, because `setSpaceLive(true)` runs before the owner's
+//      slot claim is checked. The Space is left `isLive` over an open,
+//      unclaimed session with no slot behind it, and the next "start" then
+//      sails through the already-live fast path for free.
+//
+// Both are reproduced here against the real route handler with the metrics
+// and weekly-limit modules stood in, so the assertions are about the route's
+// own control flow, not the SQL.
+
+import { describe, it, expect, vi, beforeEach } from 'vitest';
+import { NextRequest } from 'next/server';
+
+const HOST = 'did:plc:host123';
+
+// The unclaimed open session a failed claim rollback left behind (#555).
+const ORPHAN = {
+  id: 'orphan-1',
+  spaceId: 'sp1',
+  hostDid: HOST,
+  startedAt: new Date('2025-01-02T00:00:00Z'),
+  endedAt: null,
+  claimed: false,
+  tags: [] as string[],
+};
+
+const {
+  mockGetCurrentUser,
+  mockResolveSpaceForUser,
+  mockSetSpaceLive,
+  mockPublishLiveStatus,
+  mockToPublicSpace,
+  mockSetAudienceSubscriptions,
+  mockBroadcastRoomData,
+  mockPushRemindersOnAir,
+  mockPushHostFollowersOnAir,
+  mockPushShowFollowersOnAir,
+  mockFindActiveRecordingForSpace,
+  mockCheckHostEligibility,
+  mockCanUsePaidFeatures,
+  mockGetOpenSession,
+  mockGetLiveSession,
+  mockStartShowSession,
+  mockMarkSessionClaimed,
+  mockDiscardShowSession,
+  mockClaimWeeklyShowSlot,
+  mockReleaseWeeklyShowSlot,
+  mockWeeklyShowUsage,
+} = vi.hoisted(() => ({
+  mockGetCurrentUser: vi.fn(),
+  mockResolveSpaceForUser: vi.fn(),
+  mockSetSpaceLive: vi.fn(),
+  mockPublishLiveStatus: vi.fn(),
+  mockToPublicSpace: vi.fn(),
+  mockSetAudienceSubscriptions: vi.fn(async () => 0),
+  mockBroadcastRoomData: vi.fn(async () => true),
+  mockPushRemindersOnAir: vi.fn(async () => ({ users: 0, delivered: 0 })),
+  mockPushHostFollowersOnAir: vi.fn(async () => ({ users: 0, delivered: 0 })),
+  mockPushShowFollowersOnAir: vi.fn(async () => ({ users: 0, delivered: 0 })),
+  mockFindActiveRecordingForSpace: vi.fn(async () => null),
+  mockCheckHostEligibility: vi.fn(),
+  mockCanUsePaidFeatures: vi.fn(async () => true),
+  mockGetOpenSession: vi.fn(),
+  mockGetLiveSession: vi.fn(),
+  mockStartShowSession: vi.fn(),
+  mockMarkSessionClaimed: vi.fn(async (): Promise<boolean | undefined> => undefined),
+  mockDiscardShowSession: vi.fn(async () => true),
+  mockClaimWeeklyShowSlot: vi.fn(),
+  mockReleaseWeeklyShowSlot: vi.fn(async () => undefined),
+  mockWeeklyShowUsage: vi.fn(),
+}));
+
+vi.mock('@/lib/metrics', () => ({
+  startShowSession: mockStartShowSession,
+  getOpenSession: mockGetOpenSession,
+  getLiveSession: mockGetLiveSession,
+  markSessionClaimed: mockMarkSessionClaimed,
+  discardShowSession: mockDiscardShowSession,
+  endShowSession: vi.fn(async () => undefined),
+  setSessionLiveStatusDid: vi.fn(async () => undefined),
+  recordJoin: vi.fn(async () => undefined),
+  recordLeave: vi.fn(async () => undefined),
+  recordStageChange: vi.fn(async () => undefined),
+}));
+
+vi.mock('@/lib/weekly-show-limit', () => ({
+  claimWeeklyShowSlot: mockClaimWeeklyShowSlot,
+  releaseWeeklyShowSlot: mockReleaseWeeklyShowSlot,
+  claimCoHostWeeklySlot: vi.fn(async () => ({ charged: true, slotId: 'cs1' })),
+  releaseCoHostWeeklySlot: vi.fn(async () => undefined),
+  weeklyShowUsage: mockWeeklyShowUsage,
+  weeklyShowLimitMessage: (usage: { limit: number | null; resetsAt: string | null }) =>
+    `You have aired ${usage.limit} shows this week, the most your plan allows.`,
+}));
+
+vi.mock('@/lib/cohosts', () => ({
+  mayHostAiring: vi.fn(async () => true),
+  listAcceptedCoHosts: vi.fn(async () => []),
+  isShowHost: vi.fn(async () => true),
+}));
+
+vi.mock('@/lib/spaces', () => ({
+  originFromRequest: (request: Request) => new URL(request.url).origin,
+  defaultPublicOrigin: () => 'https://rabble.invalid',
+  resolveSpaceForUser: mockResolveSpaceForUser,
+  setSpaceLive: mockSetSpaceLive,
+  toPublicSpace: mockToPublicSpace,
+  getSpaceById: vi.fn(async () => makeSpace()),
+}));
+
+vi.mock('@/lib/session', () => ({
+  getCurrentUser: mockGetCurrentUser,
+}));
+
+vi.mock('@/lib/atproto', () => ({
+  publishLiveStatus: mockPublishLiveStatus,
+  deleteLiveStatus: vi.fn(),
+}));
+
+vi.mock('@/lib/livekit', () => ({
+  roomNameForSpace: (id: string) => `space-${id}`,
+  startRecording: vi.fn(async () => null),
+  stopRecording: vi.fn(async () => false),
+  setAudienceSubscriptions: mockSetAudienceSubscriptions,
+  broadcastRoomData: mockBroadcastRoomData,
+  getRoomListenerIdentities: vi.fn(async () => [] as string[]),
+  getRoomSpeakerIdentities: vi.fn(async () => null),
+  muteParticipant: vi.fn(async () => undefined),
+}));
+
+vi.mock('@/lib/recording', () => ({
+  findActiveRecordingForSpace: mockFindActiveRecordingForSpace,
+  createRecording: vi.fn(async () => undefined),
+  buildRecordingKey: () => 'key',
+}));
+
+vi.mock('@/lib/push', () => ({
+  pushRemindersOnAir: mockPushRemindersOnAir,
+  pushHostFollowersOnAir: mockPushHostFollowersOnAir,
+  pushShowFollowersOnAir: mockPushShowFollowersOnAir,
+}));
+
+vi.mock('@/lib/show-limits', () => ({
+  showLimitsFor: vi.fn(async () => ({
+    maxShowsPerWeek: null,
+    maxShowMinutes: null,
+    canRecord: false,
+  })),
+}));
+
+vi.mock('@/lib/paid-features', () => ({
+  canUsePaidFeatures: mockCanUsePaidFeatures,
+  PAID_FEATURE_MESSAGES: {
+    schedule: 'Scheduling a show is part of a paid plan.',
+    audience: 'Choosing who can join is part of a paid plan.',
+  },
+  PLAN_REQUIRED: 'plan_required',
+}));
+
+vi.mock('@/lib/host-eligibility', () => ({
+  checkHostEligibility: mockCheckHostEligibility,
+  hostIneligibleMessage: (e: { followers: number; follows: number }) =>
+    `Hosting needs 100 followers and 20 follows on Bluesky; you have ${e.followers} and ${e.follows}.`,
+  MIN_FOLLOWERS: 100,
+  MIN_FOLLOWS: 20,
+}));
+
+function makeSpace(id = 'sp1') {
+  return {
+    id,
+    slug: id,
+    title: `Show ${id}`,
+    description: null,
+    hostId: HOST,
+    isLive: false,
+    audience: 'public',
+    tags: [],
+    createdAt: new Date('2025-01-02T00:00:00Z'),
+    updatedAt: new Date('2025-01-02T00:00:00Z'),
+    host: {
+      did: HOST,
+      handle: 'alice.bsky.social',
+      displayName: null,
+      avatarUrl: null,
+    },
+  };
+}
+
+function makeRequest(id = 'sp1') {
+  return new NextRequest(`http://localhost/api/spaces/${id}/live`, {
+    method: 'POST',
+    headers: { 'content-type': 'application/json' },
+    body: JSON.stringify({ action: 'start' }),
+  });
+}
+
+beforeEach(() => {
+  vi.clearAllMocks();
+  mockGetCurrentUser.mockResolvedValue({ did: HOST, handle: 'alice.bsky.social' });
+  mockResolveSpaceForUser.mockResolvedValue({ space: makeSpace(), isHost: true });
+  mockToPublicSpace.mockImplementation((space: unknown) => space);
+  mockSetSpaceLive.mockImplementation(async (id: string, isLive: boolean) => makeSpace(id));
+  mockCheckHostEligibility.mockResolvedValue({ eligible: true, followers: 500, follows: 500 });
+  mockCanUsePaidFeatures.mockResolvedValue(true);
+  mockPublishLiveStatus.mockResolvedValue({
+    ok: true,
+    uri: 'at://did:plc:host123/app.bsky.actor.status/self',
+    record: { status: 'live' },
+  });
+  mockFindActiveRecordingForSpace.mockResolvedValue(null);
+  // The unclaimed orphan is what every read of the open session returns.
+  mockGetOpenSession.mockResolvedValue(ORPHAN);
+  mockGetLiveSession.mockResolvedValue(ORPHAN);
+  mockStartShowSession.mockResolvedValue({ session: ORPHAN, created: false });
+  mockWeeklyShowUsage.mockResolvedValue({ limit: 3, used: 3, resetsAt: null });
+});
+
+describe('POST /api/spaces/[id]/live landing on an unclaimed open session (#772)', () => {
+  it('does not leave the Space live when the owner is out of allowance', async () => {
+    // The owner is at their weekly limit: the claim for this start is refused.
+    mockClaimWeeklyShowSlot.mockResolvedValue({ claimed: false });
+
+    const { POST } = await import('@/app/api/spaces/[id]/live/route');
+    const res = await POST(makeRequest(), { params: Promise.resolve({ id: 'sp1' }) });
+
+    // The start is refused with the weekly-limit error...
+    expect(res.status).toBe(403);
+    expect(await res.json()).toMatchObject({ error: 'weekly_show_limit' });
+
+    // ...and the Space must NOT have been flipped live. The claim is refused,
+    // so no slot backs this start and `isLive` must stay false. (Before the fix
+    // the route flipped `isLive` true *before* checking the claim, so a refused
+    // start left the Space live over an unclaimed session.)
+    expect(mockSetSpaceLive).not.toHaveBeenCalledWith('sp1', true);
+  });
+
+  it('leaves exactly one owner ShowAiring row after N concurrent starts', async () => {
+    // The owner is within allowance, so each start's claim would succeed.
+    mockClaimWeeklyShowSlot.mockImplementation(async () => {
+      const id = `air-${mockClaimWeeklyShowSlot.mock.calls.length}`;
+      return { claimed: true, id };
+    });
+    // Simulate the DB's single-winner mark
+    // (`UPDATE "ShowSession" SET "claimed"=1 WHERE "id"=? AND "claimed"=0`):
+    // exactly one racing caller flips the row, the rest find it already
+    // claimed. Without this, no correct implementation could leave exactly one
+    // row, because every caller would read the mark as a loss and release.
+    let markCalls = 0;
+    mockMarkSessionClaimed.mockImplementation(async () => {
+      markCalls += 1;
+      return markCalls === 1;
+    });
+
+    const { POST } = await import('@/app/api/spaces/[id]/live/route');
+    const [r1, r2, r3, r4] = await Promise.all([
+      POST(makeRequest(), { params: Promise.resolve({ id: 'sp1' }) }),
+      POST(makeRequest(), { params: Promise.resolve({ id: 'sp1' }) }),
+      POST(makeRequest(), { params: Promise.resolve({ id: 'sp1' }) }),
+      POST(makeRequest(), { params: Promise.resolve({ id: 'sp1' }) }),
+    ]);
+
+    // All four starts succeed (they converge on the same open session)...
+    for (const r of [r1, r2, r3, r4]) expect(r.status).toBe(200);
+
+    // ...but only ONE owner ShowAiring row may remain for the single session.
+    // Each claim writes a row; a release deletes one. The net must be exactly
+    // one — the session's single paying slot.
+    const netRows =
+      mockClaimWeeklyShowSlot.mock.calls.length -
+      mockReleaseWeeklyShowSlot.mock.calls.length;
+    expect(netRows).toBe(1);
+  });
+
+  it('releases its slot and rides along when a racing start wins the mark (creator branch)', async () => {
+    // This request CREATED the session (created: true) but a racing "start"
+    // converged on it and claimed it first, so our single-winner mark flips
+    // no row (issue #772). We must NOT discard the session the winner is now
+    // airing — that would delete a live, paid, in-use session. Instead we
+    // release our own (now redundant) slot and ride along on their charge.
+    mockStartShowSession.mockResolvedValue({ session: ORPHAN, created: true });
+    mockClaimWeeklyShowSlot.mockResolvedValue({ claimed: true, id: 'air-creator' });
+    // We LOST the single-winner mark to the racer: the flip touched no row.
+    mockMarkSessionClaimed.mockResolvedValue(false);
+
+    const { POST } = await import('@/app/api/spaces/[id]/live/route');
+    const res = await POST(makeRequest(), { params: Promise.resolve({ id: 'sp1' }) });
+
+    // The start still succeeds: the show goes live via the winner's charge...
+    expect(res.status).toBe(200);
+    expect(mockSetSpaceLive).toHaveBeenCalledWith('sp1', true);
+    // ...we ride along on the winner's charge by releasing our redundant slot...
+    expect(mockReleaseWeeklyShowSlot).toHaveBeenCalledWith('air-creator');
+    // ...and we do NOT discard the session the winner is now airing.
+    expect(mockDiscardShowSession).not.toHaveBeenCalled();
+  });
+});

@@ -15,7 +15,7 @@ okhttp = "5.5.1"
 livekit = "2.29.2"
 coil = "3.3.0"
 work = "2.10.1"
-billing = "7.1.1"
+billing = "8.3.0"
 junit = "4.13.2"
 # Android's org.json classes are stub jars that throw at unit-test runtime;
 # the real implementation has the same package name, so it shadows the stub

@@ -87,8 +87,8 @@ class PlayBilling(context: Context) {
         }
         val params = QueryProductDetailsParams.newBuilder().setProductList(products).build()
         return suspendCancellableCoroutine { cont ->
-            client.queryProductDetailsAsync(params) { _, productDetailsList ->
-                if (cont.isActive) cont.resume(productDetailsList.associateBy { it.productId })
+            client.queryProductDetailsAsync(params) { _, result ->
+                if (cont.isActive) cont.resume(result.productDetailsList.associateBy { it.productId })
             }
         }
     }

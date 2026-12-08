@@ -2625,6 +2625,23 @@ to edge.
   letting it sit for the normal TTL. Any future cache in front of a
   confirmation step needs both: evicting a hung entry isn't enough on its
   own if a degraded-but-settled answer can still sit there just as long.
+- Issue #741 split a top-level 400 into an authoritative `HandleNotFoundError`
+  (cached for the full window) and a `HandleLookupError` — a *completed* but
+  non-authoritative 400, e.g. the resolver's own DNS/`.well-known` lookup of a
+  custom-domain handle failing — cached only for `RESOLUTION_NEGATIVE_TTL_MS`
+  (30s), so a resolver that recovers is picked up quickly. `currentHandleFor`
+  calls the same `resolveHandleToDid`, on the DID document's own claimed
+  handle, as its forward-confirmation check — so a `HandleLookupError` can
+  land in *its* catch too, not just `resolveHostByIdentifierUncached`'s. Check
+  this before assuming the 30s TTL applies everywhere a `HandleLookupError`
+  can be thrown: `currentHandleFor`'s catch deliberately treats it (like every
+  other failure there) as `null`, uncached — that function's job is
+  confirming a claim, not resolving the identifier itself, so an unconfirmable
+  claim must never be cached as if it were confirmed, whatever kind of 400
+  produced it. The 30s TTL is scoped to the identifier's own top-level
+  resolution only. A future reviewer who finds a `HandleLookupError` thrown
+  somewhere a cache's `ttlMs` doesn't reflect it needs to ask which of these
+  two roles that call site is actually playing before assuming it's a bug.
 
 ## prisma/schema.prisma (BlueskyMention.reason)
 

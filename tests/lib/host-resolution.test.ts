@@ -8,7 +8,7 @@
 //     further network calls, and
 //   - a hung identity endpoint cannot hang a page render forever.
 
-import { describe, it, expect, vi, beforeEach } from 'vitest';
+import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 
 const { findUnique, findFirst, update } = vi.hoisted(() => ({
   findUnique: vi.fn(),
@@ -198,12 +198,15 @@ describe('resolveHostByIdentifier caches an authoritative "no such handle" (issu
       calls += 1;
       const url = String(input);
       if (url.includes('com.atproto.identity.resolveHandle')) {
-        // The resolver's authoritative "no such handle" answer.
+        // The resolver's authoritative "no such handle" answer. Only the
+        // `HandleNotFound` body is authoritative (issue #741); a bare
+        // `InvalidRequest` is the resolver's own failed lookup, not a
+        // confirmed negative.
         return Promise.resolve(
-          new Response('{"error":"unable to resolve handle"}', {
-            status: 400,
-            headers: { 'content-type': 'application/json' },
-          })
+          new Response(
+            JSON.stringify({ error: 'HandleNotFound', message: 'Unable to resolve handle' }),
+            { status: 400, headers: { 'content-type': 'application/json' } }
+          )
         );
       }
       return Promise.resolve(new Response('{}', { status: 404 }));
@@ -218,5 +221,77 @@ describe('resolveHostByIdentifier caches an authoritative "no such handle" (issu
     const second = await resolveHostByIdentifier('nobody.example.com');
     expect(second).toBeNull();
     expect(calls).toBe(callsAfterFirst);
+  });
+});
+
+describe('resolveHostByIdentifier treats a non-authoritative 400 differently (issue #741)', () => {
+  afterEach(() => vi.useRealTimers());
+
+  it('does not hold a non-authoritative 400 (InvalidRequest) for the full window', async () => {
+    vi.useFakeTimers();
+    let calls = 0;
+    vi.spyOn(globalThis, 'fetch').mockImplementation((input) => {
+      const url = String(input);
+      if (url.includes('com.atproto.identity.resolveHandle')) {
+        calls += 1;
+        // The resolver's own upstream lookup of a custom-domain handle failed:
+        // a 400 that is *not* an authoritative "no such handle".
+        return Promise.resolve(
+          new Response(
+            JSON.stringify({ error: 'InvalidRequest', message: 'Unable to resolve handle' }),
+            { status: 400, headers: { 'content-type': 'application/json' } }
+          )
+        );
+      }
+      return Promise.resolve(new Response('{}', { status: 404 }));
+    });
+
+    const first = await resolveHostByIdentifier('host.custom-domain.example');
+    expect(first).toBeNull();
+    const callsAfterFirst = calls;
+    expect(callsAfterFirst).toBeGreaterThan(0);
+
+    // Advance just past the short negative window (30s) but well inside the
+    // full five-minute window. A non-authoritative miss must have expired by
+    // now, so a repeat view re-resolves (a new outbound call) — unlike the
+    // authoritative case, which would still be served from cache.
+    vi.advanceTimersByTime(31_000);
+    const second = await resolveHostByIdentifier('host.custom-domain.example');
+    expect(second).toBeNull();
+    expect(calls).toBeGreaterThan(callsAfterFirst);
+  });
+
+  it('re-resolves a custom-domain handle once the resolver recovers', async () => {
+    vi.useFakeTimers();
+    let resolverHealthy = false;
+    vi.spyOn(globalThis, 'fetch').mockImplementation((input) => {
+      const url = String(input);
+      if (url.includes('com.atproto.identity.resolveHandle')) {
+        if (!resolverHealthy) {
+          return Promise.resolve(
+            new Response(
+              JSON.stringify({ error: 'InvalidRequest', message: 'Unable to resolve handle' }),
+              { status: 400, headers: { 'content-type': 'application/json' } }
+            )
+          );
+        }
+        return Promise.resolve(jsonResponse({ did: DID }));
+      }
+      return Promise.resolve(jsonResponse({ id: DID, alsoKnownAs: [`at://${HANDLE}`] }));
+    });
+
+    // While the resolver's own lookup is failing, the view is a null miss.
+    expect(await resolveHostByIdentifier('host.custom-domain.example')).toBeNull();
+
+    // The resolver recovers. Once the short negative window has passed, a
+    // repeat view re-resolves and finds the host again.
+    resolverHealthy = true;
+    let reResolved = false;
+    for (let i = 0; i < 9 && !reResolved; i += 1) {
+      vi.advanceTimersByTime(30_000);
+      const result = await resolveHostByIdentifier('host.custom-domain.example');
+      if (result !== null) reResolved = true;
+    }
+    expect(reResolved).toBe(true);
   });
 });

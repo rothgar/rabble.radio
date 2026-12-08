@@ -12,6 +12,7 @@ const m = vi.hoisted(() => {
     sessionFindFirst: vi.fn(),
     sessionCreate: marker('showSession.create'),
     sessionUpdate: marker('showSession.update'),
+    sessionUpdateMany: vi.fn(async () => ({ count: 1 })),
     sessionDelete: vi.fn(async () => undefined),
     sessionFindMany: vi.fn(),
     sessionTagCreateMany: vi.fn(async () => ({ count: 0 })),
@@ -51,6 +52,7 @@ vi.mock('@/lib/db', () => ({
       findFirst: m.sessionFindFirst,
       create: m.sessionCreate,
       update: m.sessionUpdate,
+      updateMany: m.sessionUpdateMany,
       delete: m.sessionDelete,
       findMany: m.sessionFindMany,
     },
@@ -257,16 +259,22 @@ describe('discardShowSession', () => {
 });
 
 describe('markSessionClaimed', () => {
-  it('marks the session claimed', async () => {
-    await markSessionClaimed('sess1');
-    expect(m.sessionUpdate).toHaveBeenCalledWith({
-      where: { id: 'sess1' },
+  it('marks the session claimed and reports the win when a row flips', async () => {
+    m.sessionUpdateMany.mockResolvedValueOnce({ count: 1 });
+    await expect(markSessionClaimed('sess1')).resolves.toBe(true);
+    expect(m.sessionUpdateMany).toHaveBeenCalledWith({
+      where: { id: 'sess1', claimed: false },
       data: { claimed: true },
     });
   });
 
+  it('reports the loss when the row was already claimed (issue #772)', async () => {
+    m.sessionUpdateMany.mockResolvedValueOnce({ count: 0 });
+    await expect(markSessionClaimed('sess1')).resolves.toBe(false);
+  });
+
   it('throws when the database is down, unlike the rest of this file (issue #603)', async () => {
-    m.sessionUpdate.mockImplementationOnce(() => {
+    m.sessionUpdateMany.mockImplementationOnce(() => {
       throw new Error('db down');
     });
     await expect(markSessionClaimed('sess1')).rejects.toThrow('db down');

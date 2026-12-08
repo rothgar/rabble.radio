@@ -290,18 +290,30 @@ export async function discardShowSession(sessionId: string): Promise<boolean> {
  * `startShowSession` deferred to the caller (because the session didn't
  * exist yet to key it off) has actually succeeded.
  *
- * Throws on failure, unlike the rest of this file (issue #603): the caller's
- * weekly slot was already charged by `claimWeeklyShowSlot`, so a session
- * left `claimed: false` here is not harmless bookkeeping debt — it looks
- * exactly like the orphan an unclaimed, failed-rollback session is
+ * Single-winner (issue #772): the UPDATE is conditional on the session still
+ * being unclaimed (`claimed = 0`), so when several racing "start"s converge on
+ * the same unclaimed orphan, exactly one of them flips the flag and the rest
+ * update zero rows. It returns whether *this* call flipped it — the winner
+ * keeps its weekly slot, the losers release theirs and ride along on the
+ * winner's charge — rather than every racer believing it paid for the one
+ * airing.
+ *
+ * Throws on a database failure, unlike the rest of this file (issue #603):
+ * the caller's weekly slot was already charged by `claimWeeklyShowSlot`, so a
+ * session left `claimed: false` here is not harmless bookkeeping debt — it
+ * looks exactly like the orphan an unclaimed, failed-rollback session is
  * (issue #588), and `endOverlongShows` (src/lib/live.ts) ends it as one
  * within one cron sweep, cutting a genuinely airing, already-paid-for show
- * short. The caller (route.ts's own `created && !claimedUpfront` branch)
- * must fail the start and release the slot rather than let that happen, and
- * can only do that if this throws instead of swallowing.
+ * short. The caller (route.ts) must fail the start and release the slot
+ * rather than let that happen, and can only do that if this throws instead of
+ * swallowing.
  */
-export async function markSessionClaimed(sessionId: string): Promise<void> {
-  await prisma.showSession.update({ where: { id: sessionId }, data: { claimed: true } });
+export async function markSessionClaimed(sessionId: string): Promise<boolean> {
+  const { count } = await prisma.showSession.updateMany({
+    where: { id: sessionId, claimed: false },
+    data: { claimed: true },
+  });
+  return count > 0;
 }
 
 /**

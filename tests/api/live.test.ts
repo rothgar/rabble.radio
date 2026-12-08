@@ -1150,11 +1150,14 @@ describe('POST /api/spaces/[id]/live', () => {
     });
     expect(res.status).toBe(403);
     expect(await res.json()).toMatchObject({ error: 'weekly_show_limit' });
-    // Only this request's own earlier write (isLive=true, before the
-    // re-check) ever happened -- the refusal writes nothing.
-    expect(mockSetSpaceLive).toHaveBeenCalledTimes(1);
-    expect(mockSetSpaceLive).toHaveBeenCalledWith('sp1', true);
-    expect(mockGetOpenSession).toHaveBeenCalledTimes(2);
+    // The claim is now checked BEFORE isLive is ever written (issue #772):
+    // a refused claim must not flip isLive in either direction, so this
+    // request never calls setSpaceLive at all (the old code wrote isLive
+    // true first and only discovered the refusal afterwards).
+    expect(mockSetSpaceLive).not.toHaveBeenCalled();
+    // The claim is refused on the first getOpenSession hint, so the
+    // post-write re-check (the second read) is never reached.
+    expect(mockGetOpenSession).toHaveBeenCalledTimes(1);
     expect(mockPublishLiveStatus).not.toHaveBeenCalled();
   });
 

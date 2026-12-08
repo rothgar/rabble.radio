@@ -17,14 +17,17 @@
 // issue #482) is kept in sync the same way syncSubscription keeps Stripe's
 // rows in sync: write the *current* state keyed by (provider, externalId —
 // here the App Store's `originalTransactionId`, stable across renewals and
-// in-group upgrades/downgrades). Only a `revoked` row is truly final here:
-// Apple reuses the same `originalTransactionId` across a lapse-and-resubscribe,
-// so an `expired` row can be revived by a later resubscribe (unlike Stripe,
-// where a resubscribe mints a *new* subscription id and `expired` stays
-// terminal). And no older event may ever overwrite a newer one. Apple's own
-// `signedDate` carries millisecond precision (unlike Stripe's whole-second
-// `event.created`), so there's no same-second tie to break here (issue #563
-// doesn't apply).
+// in-group upgrades/downgrades). Apple reuses the same `originalTransactionId`
+// across a lapse-and-resubscribe, so an `expired` (or even `revoked`) row can
+// be revived by a *later* resubscribe — unlike Stripe, where a resubscribe
+// mints a *new* subscription id and `expired` stays terminal. What may move a
+// row on is ordered by the transaction's own `transactionId` (Apple mints a
+// new, higher one per renewal/resubscribe): a later transaction can revive a
+// row, but a replay of the revoking transaction or a late refund of an earlier
+// period cannot (issue #784). No older event may ever overwrite a newer one.
+// Apple's own `signedDate` carries millisecond precision (unlike Stripe's
+// whole-second `event.created`), so there's no same-second tie to break here
+// (issue #563 doesn't apply).
 //
 // A client-submitted transaction JWS alone carries no renewal info (whether
 // auto-renew is on, billing retry, grace period) — src/lib/app-store-api.ts's
@@ -392,6 +395,12 @@ function isUniqueConstraintError(err: unknown): boolean {
 export interface SyncAppStoreSubscriptionInput {
   did: string;
   originalTransactionId: string;
+  /** The App Store `transactionId` of the transaction this event describes.
+   *  Apple mints a new, higher `transactionId` for every renewal/resubscribe
+   *  under one `originalTransactionId`, so it orders a row's events: only a
+   *  transaction with an id >= the row's current one may move it on (issue
+   *  #784). A replayed or late event for an *earlier* transaction is dropped. */
+  transactionId: string;
   plan: Plan;
   status: AppStoreSubscriptionStatus;
   currentPeriodEnd: Date | null;
@@ -403,6 +412,39 @@ export interface SyncAppStoreSubscriptionInput {
   eventAt: Date;
 }
 
+/** How many times a single sync may re-read and retry after a concurrent
+ * write changes the row out from under it (see the optimistic-concurrency
+ * note on syncAppStoreSubscription). */
+const SYNC_MAX_ATTEMPTS = 3;
+
+/**
+ * Whether an incoming event may move a row that currently reflects
+ * `existing`. Two independent guards, both of which must pass:
+ *
+ *  1. **Transaction ordering** — Apple mints a new, higher `transactionId`
+ *     for every renewal/resubscribe under one `originalTransactionId`, so the
+ *     row's `lastTransactionId` is its newest transaction so far. Only a
+ *     transaction with an id >= that may move the row on. This is what lets a
+ *     later resubscribe revive a `revoked` row while a replayed revocation of
+ *     the *same* transaction, or a late refund of an *earlier* period, can't
+ *     clobber a newer state (issue #784). Rows written before
+ *     `lastTransactionId` existed have none recorded, so we fall back to the
+ *     time ordering alone for them.
+ *  2. **Time ordering** — even for the same-or-newer transaction, the event
+ *     must not be older than what the row already reflects, so a late or
+ *     redelivered event can't rewind the row.
+ */
+function shouldApplyEvent(
+  existing: { lastEventAt: Date | null; lastTransactionId: string | null },
+  eventAt: Date,
+  transactionId: string
+): boolean {
+  if (existing.lastTransactionId !== null) {
+    if (BigInt(transactionId) < BigInt(existing.lastTransactionId)) return false;
+  }
+  return existing.lastEventAt === null || eventAt.getTime() >= existing.lastEventAt.getTime();
+}
+
 /**
  * Write the shared `Subscription` table from App Store state — its
  * *current* state, not a delta, exactly like
@@ -412,44 +454,78 @@ export interface SyncAppStoreSubscriptionInput {
  * the same across renewals and across an upgrade/downgrade within the one
  * Plus/Pro subscription group, so those are a plain update, not a new row.
  *
- * Only a `revoked` row is truly final and is never written again. An
- * `expired` row is *not* final: Apple reuses the same `originalTransactionId`
- * when someone resubscribes in the same subscription group after a lapse, so
- * a later, newer event must be able to move an `expired` row back to
- * `active` (otherwise a lapsed-then-resubscribed customer is stuck on Free).
- * The `lastEventAt` ordering guard applies to *every* event — terminal or
- * not — so a stale (older) event can never overwrite a newer one, including a
- * late/replayed `expired`/`revoked` notification clobbering a newer `active`
- * row. Same guarded, single-statement `updateMany` (falling back to `create`,
- * retried on a unique-constraint race) as Stripe's, since D1 has no
- * transactions (issue #534).
+ * A row is only ever moved on by a transaction whose id is >= the one it
+ * currently reflects (see shouldApplyEvent), so a `revoked` row can be revived
+ * by a later resubscribe but never by a replay of the very transaction that
+ * revoked it, and a late refund of an earlier period can't clobber a newer
+ * paid period (issue #784).
+ *
+ * D1 has no transactions (issue #534), so instead of one guarded
+ * single-statement `updateMany` we read-then-write with optimistic
+ * concurrency: read the row's `lastEventAt`/`lastTransactionId`, decide, then
+ * `updateMany` guarded on those exact values. A concurrent writer that lands
+ * in between changes them, the update matches zero rows, and we re-read and
+ * re-decide (bounded by SYNC_MAX_ATTEMPTS).
  */
 export async function syncAppStoreSubscription(input: SyncAppStoreSubscriptionInput): Promise<void> {
-  const { did, originalTransactionId, plan, status, currentPeriodEnd, cancelAtPeriodEnd, eventAt } = input;
-  const data = { did, plan, status, currentPeriodEnd, cancelAtPeriodEnd, lastEventAt: eventAt };
-  const guardedWhere = {
-    provider: 'app_store',
-    externalId: originalTransactionId,
-    // Only a `revoked` row is final; an `expired` row can still be revived by
-    // a later resubscribe, so it must stay updatable.
-    status: { notIn: ['revoked'] },
-    // The ordering guard applies to every event, terminal or not, so a stale
-    // (older) event can never overwrite a newer one.
-    OR: [{ lastEventAt: null }, { lastEventAt: { lte: eventAt } }],
+  const { did, originalTransactionId, transactionId, plan, status, currentPeriodEnd, cancelAtPeriodEnd, eventAt } =
+    input;
+  const data = {
+    did,
+    plan,
+    status,
+    currentPeriodEnd,
+    cancelAtPeriodEnd,
+    lastEventAt: eventAt,
+    lastTransactionId: transactionId,
   };
 
-  const applied = await prisma.subscription.updateMany({ where: guardedWhere, data });
-  if (applied.count === 0) {
-    try {
-      await prisma.subscription.create({ data: { ...data, provider: 'app_store', externalId: originalTransactionId } });
-    } catch (err) {
-      if (!isUniqueConstraintError(err)) throw err;
-      const retried = await prisma.subscription.updateMany({ where: guardedWhere, data });
-      if (retried.count === 0) {
-        logger.warn('app_store.sync.ignored_stale_or_terminal_event', { originalTransactionId, eventAt });
+  for (let attempt = 0; attempt < SYNC_MAX_ATTEMPTS; attempt++) {
+    const existing = await prisma.subscription.findFirst({
+      where: { provider: 'app_store', externalId: originalTransactionId },
+      select: { lastEventAt: true, lastTransactionId: true },
+    });
+
+    if (!existing) {
+      try {
+        await prisma.subscription.create({
+          data: { ...data, provider: 'app_store', externalId: originalTransactionId },
+        });
+        return;
+      } catch (err) {
+        // Lost a create race to a concurrent first write: the row now exists,
+        // so loop back and let the update path apply this event to it.
+        if (!isUniqueConstraintError(err)) throw err;
+        continue;
       }
     }
+
+    if (!shouldApplyEvent(existing, eventAt, transactionId)) {
+      logger.info('app_store.sync.ignored_stale_event', {
+        originalTransactionId,
+        transactionId,
+        eventAt,
+        currentTransactionId: existing.lastTransactionId,
+      });
+      return;
+    }
+
+    // Optimistic-concurrency guard: only write if the row is still exactly as
+    // we read it. A concurrent writer that changed either field makes this
+    // match zero rows, so we re-read and re-decide instead of clobbering it.
+    const applied = await prisma.subscription.updateMany({
+      where: {
+        provider: 'app_store',
+        externalId: originalTransactionId,
+        lastEventAt: existing.lastEventAt,
+        lastTransactionId: existing.lastTransactionId,
+      },
+      data,
+    });
+    if (applied.count > 0) return;
   }
+
+  logger.warn('app_store.sync.gave_up_after_retries', { originalTransactionId, transactionId, eventAt });
 }
 
 /**

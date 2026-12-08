@@ -135,6 +135,7 @@ describe('POST /api/subscriptions/app-store/verify', () => {
     expect(m.syncAppStoreSubscription).toHaveBeenCalledWith({
       did: 'did:plc:alice',
       originalTransactionId: 'otx_1',
+      transactionId: TRANSACTION.transactionId,
       plan: 'plus',
       status: DERIVED.status,
       currentPeriodEnd: DERIVED.currentPeriodEnd,

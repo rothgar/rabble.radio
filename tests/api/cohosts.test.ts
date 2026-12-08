@@ -265,6 +265,24 @@ describe('GET /api/spaces/[id]/cohosts', () => {
     const res = await GET(new NextRequest('http://localhost/x'), params('sp1'));
     expect(res.status).toBe(200);
   });
+
+  it('returns 404 to a blocked co-host, even though they are an accepted co-host', async () => {
+    m.getCurrentUser.mockResolvedValue({
+      did: COHOST.did,
+      handle: COHOST.handle,
+      displayName: null,
+      locale: 'en',
+    });
+    m.resolveSpace.mockResolvedValue(makeSpace({ audience: 'invited' }));
+    // An accepted co-host who has since been blocked: the block must win over
+    // the co-host exemption, so the roster is not revealed (guards the
+    // isBlocked check in canAccessSpaceOrHost, issue #797).
+    m.isShowHost.mockResolvedValue(true);
+    m.isBlocked.mockResolvedValue(true);
+    const { GET } = await import('@/app/api/spaces/[id]/cohosts/route');
+    const res = await GET(new NextRequest('http://localhost/x'), params('sp1'));
+    expect(res.status).toBe(404);
+  });
 });
 
 describe('POST /api/spaces/[id]/cohosts', () => {

@@ -58,6 +58,7 @@ import {
   leaveCoHost,
   tidyExpiredCoHostInvites,
   getPendingCoHostInvites,
+  withCoHosts,
 } from '@/lib/cohosts';
 
 const NOW = new Date('2026-06-01T12:00:00Z');
@@ -305,6 +306,49 @@ describe('roster readers', () => {
     const map = await listCoHostsForSpaces(['a', 'b']);
     expect(map.get('a')).toHaveLength(2);
     expect(map.get('b')).toHaveLength(1);
+  });
+});
+
+describe('withCoHosts (issue #754)', () => {
+  it('maps accepted co-host rows to a client view and keeps the space fields', async () => {
+    m.findMany.mockResolvedValue([
+      row(),
+      row({ did: 'did:plc:second', handle: 'second.bsky.social' }),
+    ]);
+    const result = await withCoHosts({ id: 'sp1', title: 'My show' }, 'sp1');
+    expect(result.coHosts).toEqual([
+      { did: 'did:plc:co', handle: 'co.bsky.social', displayName: null, avatarUrl: null, planBadge: null },
+      {
+        did: 'did:plc:second',
+        handle: 'second.bsky.social',
+        displayName: null,
+        avatarUrl: null,
+        planBadge: null,
+      },
+    ]);
+    // The original space fields survive alongside the attached coHosts.
+    expect(result.id).toBe('sp1');
+    expect(result.title).toBe('My show');
+  });
+
+  it('defaults a missing handle to an empty string', async () => {
+    m.findMany.mockResolvedValue([row({ handle: null })]);
+    const result = await withCoHosts({ id: 'sp1' }, 'sp1');
+    expect(result.coHosts).toEqual([
+      { did: 'did:plc:co', handle: '', displayName: null, avatarUrl: null, planBadge: null },
+    ]);
+  });
+
+  it('returns an empty list when there are no accepted co-hosts', async () => {
+    m.findMany.mockResolvedValue([]);
+    const result = await withCoHosts({ id: 'sp1' }, 'sp1');
+    expect(result.coHosts).toEqual([]);
+  });
+
+  it('swallows a lookup failure and returns an empty list rather than throwing', async () => {
+    m.findMany.mockRejectedValue(new Error('db down'));
+    const result = await withCoHosts({ id: 'sp1' }, 'sp1');
+    expect(result.coHosts).toEqual([]);
   });
 });
 

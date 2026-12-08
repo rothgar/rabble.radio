@@ -955,6 +955,26 @@ to edge.
   let a foreign session be ridden along on for free; the id + claimed check
   closes it.) A lost mark is a benign race, not an error: never a 500.
 
+## src/app/api/spaces/[id]/live/route.ts (every refusal path after a co-host charge must release it)
+
+- `mayHostAiring` (`src/lib/cohosts.ts`) charges the co-host's weekly slot
+  the moment a start is even *considered* (it calls
+  `claimCoHostWeeklySlot` as soon as an open session exists), well before the
+  route has decided the start will actually go through. So `mayHostAiring`
+  must hand back the id of the row it charged (`MayHostResult.slotId`), and
+  the route must release it (`releaseCoHostWeeklySlot(slotId)`) on **every**
+  refusal path that ends the request after the charge without the show
+  airing. Issue #775's first draft released the slot on the owner-claim
+  refusal but not on `host_ineligible` or the restricted-audience refusal —
+  the co-host was charged for a show that never went on air. This is the
+  same mistake class as #682/#774 (owner's slot charged then not released),
+  now on the co-host's slot. When you add a new early-return refusal in this
+  route that runs *after* `mayHostAiring`, release `coHostSlotId` on it too —
+  the invariant is "any request that charged a co-host and ends without the
+  show airing must give the charge back", not "the specific refusals we
+  remember today". A new refusal path that forgets this leaves a co-host
+  billed for a show that never aired.
+
 ## src/components/SiteHeader.tsx and src/components/NocturneShell.tsx (brand link touch target)
 
 - A fix that adds `min-h-touch` to a tappable element without `min-w-touch`

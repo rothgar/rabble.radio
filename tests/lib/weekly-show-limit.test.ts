@@ -237,15 +237,18 @@ describe('claimCoHostWeeklySlot', () => {
     expect(claim.slotId).toEqual(expect.any(String));
   });
 
-  it('returns no slot id on an idempotent re-join (already charged, nothing inserted)', async () => {
+  it('returns the pre-existing row id on an idempotent re-join (already charged, nothing inserted) (issue #775)', async () => {
     mockShowLimitsFor.mockResolvedValueOnce({ maxShowsPerWeek: 3 });
     mockExecuteRaw.mockResolvedValueOnce(0); // no fresh row: already charged
     mockFindFirst.mockResolvedValueOnce({ id: 'air-existing' });
     const claim = await claimCoHostWeeklySlot('did:plc:a', 'sp1', NOW);
     expect(claim.charged).toBe(true);
     expect(claim.overLimit).toBe(false);
-    // This call inserted nothing, so it must not hand back a row to release.
-    expect(claim.slotId).toBeUndefined();
+    // The row was charged earlier in the same request (e.g. by mayHostAiring),
+    // so this call inserts nothing but must still hand back the pre-existing
+    // row's id: the route needs it to release the slot if the start is later
+    // refused (issue #775).
+    expect(claim.slotId).toBe('air-existing');
   });
 
   it('returns no slot id and overLimit when the co-host is out of allowance', async () => {

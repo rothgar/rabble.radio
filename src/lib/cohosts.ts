@@ -103,6 +103,24 @@ export async function isShowHost(
 }
 
 /**
+ * The outcome of {@link mayHostAiring}.
+ */
+export interface MayHostResult {
+  /** Whether the caller may host this airing. */
+  allowed: boolean;
+  /**
+   * The `ShowAiring` row this call charged the co-host for, when it charged
+   * one (an accepted co-host with an open session to charge against).
+   * `undefined` for the owner, for a co-host with no open session to charge
+   * against, and on any refusal. A caller that later refuses the host for
+   * any reason (eligibility, audience, a failed start, …) must release this
+   * with {@link releaseCoHostWeeklySlot} so the co-host is not charged for a
+   * show that never aired (issue #775).
+   */
+  slotId?: string;
+}
+
+/**
  * Whether `did` may host THIS airing of the show (issue #682 security
  * follow-up). This is the single server-side decision the join route,
  * `requireHost` (src/lib/stage.ts) and the live route all share, so a
@@ -117,23 +135,28 @@ export async function isShowHost(
  * accepted co-host is admitted and the charge is taken at go-live instead —
  * which is also where a co-host whose claim fails is demoted (the live
  * route). A co-host who is out of allowance is refused, not merely logged.
+ *
+ * When this call charges a co-host it also reports the `ShowAiring` row it
+ * wrote (`slotId`, issue #775) so a caller that later refuses the host can
+ * release that exact charge instead of leaving the co-host billed for a show
+ * that never aired.
  */
 export async function mayHostAiring(
   space: { id: string; hostId: string },
   did: string
-): Promise<boolean> {
-  if (did === space.hostId) return true;
-  if (!(await isAcceptedCoHost(space.id, did))) return false;
+): Promise<MayHostResult> {
+  if (did === space.hostId) return { allowed: true };
+  if (!(await isAcceptedCoHost(space.id, did))) return { allowed: false };
   const session = await getOpenSession(space.id);
-  if (!session) return true;
+  if (!session) return { allowed: true };
   try {
     const claim = await claimCoHostWeeklySlot(did, space.id, session.startedAt);
-    return claim.charged;
+    return { allowed: claim.charged, slotId: claim.slotId };
   } catch {
     // A claim that errors must not grant host rights: fail closed (issue
     // #682 audit). The co-host is treated as out of allowance rather than
     // being granted a free host token on a transient write failure.
-    return false;
+    return { allowed: false };
   }
 }
 

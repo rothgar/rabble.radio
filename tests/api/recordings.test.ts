@@ -40,6 +40,14 @@ vi.mock('@/lib/stage', async () => {
 vi.mock('@/lib/plans', () => ({
   limitsFor: m.limitsFor,
   PLAN_DISPLAY_NAMES: { free: 'Free', plus: 'Plus', pro: 'Pro', admin: 'Admin' },
+  // show-limits.ts reads PLAN_LIMITS.free.* at module load (via the
+  // cohosts -> weekly-show-limit chain), so the mock must supply it.
+  PLAN_LIMITS: {
+    free: { maxListeners: 100, maxStageSize: 3, maxShowMinutes: 75, maxShowsPerWeek: 3, maxListenSecondsPerWeek: 14400, canRecord: false, hasPodcastFeed: false },
+    plus: { maxListeners: 250, maxStageSize: 6, maxShowMinutes: 120, maxShowsPerWeek: 10, maxListenSecondsPerWeek: null, canRecord: true, hasPodcastFeed: false },
+    pro: { maxListeners: null, maxStageSize: 6, maxShowMinutes: null, maxShowsPerWeek: null, maxListenSecondsPerWeek: null, canRecord: true, hasPodcastFeed: true },
+    admin: { maxListeners: null, maxStageSize: null, maxShowMinutes: null, maxShowsPerWeek: null, maxListenSecondsPerWeek: null, canRecord: true, hasPodcastFeed: true },
+  },
 }));
 vi.mock('@/lib/logger', () => ({
   logger: { info: vi.fn(), warn: vi.fn(), error: vi.fn(), debug: vi.fn() },

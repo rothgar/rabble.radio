@@ -87,7 +87,7 @@ import {
   setSessionLiveStatusDid,
   startShowSession,
 } from '@/lib/metrics';
-import { isAcceptedCoHost, isShowHost } from '@/lib/cohosts';
+import { isShowHost, listAcceptedCoHosts, mayHostAiring } from '@/lib/cohosts';
 import { pushHostFollowersOnAir, pushRemindersOnAir, pushShowFollowersOnAir } from '@/lib/push';
 import { endLiveShow } from '@/lib/live';
 import { audienceModes, isRestrictedAudience, SPACE_AUDIENCE } from '@/lib/audience';
@@ -145,10 +145,13 @@ export async function POST(
   if (!resolved) {
     return jsonError(404, 'not_found', undefined, { ok: false });
   }
-  const { space, isHost } = resolved;
-  // A co-host may take a show on and off air too (issue #682): the owner or
-  // an accepted co-host may toggle live state.
-  const canHost = isHost || (await isAcceptedCoHost(space.id, user.did));
+  const { space } = resolved;
+  // A co-host may take a show on and off air too (issue #682). The same
+  // mayHostAiring predicate the join and stage routes use decides this
+  // (issue #682 audit): the owner always may; an accepted co-host may only
+  // while their weekly-allowance claim for this airing holds, so a co-host
+  // out of allowance is refused here rather than handed a free airing.
+  const canHost = await mayHostAiring(space, user.did);
   if (!canHost) {
     return jsonError(403, 'forbidden', 'Only the host can toggle live state.', { ok: false });
   }
@@ -577,28 +580,29 @@ export async function POST(
             })
           )
         );
+      }
 
-        // A co-hosted airing costs each co-host who is actually on stage a
-        // slot from their own weekly allowance (issue #682). Best-effort: a
-        // co-host whose claim fails (out of allowance) still hears the show
-        // but hosts without rights this airing; the show itself airs on the
-        // owner's claim above, so this never blocks the go-live.
-        //
-        // Same idempotent, per-airing claim the join route uses
-        // (claimCoHostWeeklySlot), so a co-host who is also joining/rejoining
-        // is charged at most once for this airing rather than once per path.
+      // Charge every accepted co-host for this airing (issue #682 audit).
+      // Charging all of them — not just those on stage — closes the
+      // self-triggered go-live bypass: a co-host who presses On air without
+      // taking a stage seat is still charged, and a co-host out of their
+      // weekly allowance is demoted (their claim fails, so mayHostAiring
+      // refuses them host rights for this airing). The show itself airs on
+      // the owner's claim above, so a co-host's failed claim never blocks
+      // the go-live. Same idempotent, per-airing claim the join route uses,
+      // so a co-host is charged at most once per airing.
+      //
+      // Best-effort: a failure to enumerate or charge the co-hosts must never
+      // fail the go-live itself (a show must not be kept off the air by a
+      // secondary accounting write); an affected co-host is simply charged on
+      // their next host action instead.
+      try {
+        const coHosts = await listAcceptedCoHosts(space.id);
         await Promise.all(
-          preShowSpeakers
-            .filter((identity) => identity !== space.hostId)
-            .map(async (identity) => {
-              if (!(await isAcceptedCoHost(space.id, identity))) return;
-              try {
-                await claimCoHostWeeklySlot(identity, space.id, startedAt);
-              } catch {
-                logger.warn('live.cohost_claim_failed', { spaceId: space.id, identity });
-              }
-            })
+          coHosts.map((coHost) => claimCoHostWeeklySlot(coHost.did, space.id, startedAt))
         );
+      } catch (err) {
+        logger.warn('live.cohost_claim_failed', { err, spaceId: space.id });
       }
 
       await broadcastRoomData(roomName, {

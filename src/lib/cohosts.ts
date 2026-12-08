@@ -22,6 +22,8 @@ import { sendPushToUser } from '@/lib/push';
 import { DEFAULT_LOCALE, type Locale } from '@/lib/locale';
 import { getUserLocales } from '@/lib/users';
 import { defaultPublicOrigin } from '@/lib/spaces';
+import { getOpenSession } from '@/lib/metrics';
+import { claimCoHostWeeklySlot } from '@/lib/weekly-show-limit';
 
 /** At most this many co-hosts per show (four hosts in total with the owner). */
 export const MAX_SHOW_COHOSTS = 3;
@@ -98,6 +100,41 @@ export async function isShowHost(
 ): Promise<boolean> {
   if (did === space.hostId) return true;
   return isAcceptedCoHost(space.id, did);
+}
+
+/**
+ * Whether `did` may host THIS airing of the show (issue #682 security
+ * follow-up). This is the single server-side decision the join route,
+ * `requireHost` (src/lib/stage.ts) and the live route all share, so a
+ * co-host's standing is decided in exactly one place instead of being
+ * re-derived — and inconsistently — at each gate.
+ *
+ * The owner may always host. An accepted co-host may host this airing only
+ * while they hold a valid charge for it: the claim is taken here,
+ * idempotently, so a co-host who is out of their weekly allowance is
+ * refused the moment the airing they want to host exists. While no airing is
+ * open yet (the pre-show hold) there is nothing to charge against, so an
+ * accepted co-host is admitted and the charge is taken at go-live instead —
+ * which is also where a co-host whose claim fails is demoted (the live
+ * route). A co-host who is out of allowance is refused, not merely logged.
+ */
+export async function mayHostAiring(
+  space: { id: string; hostId: string },
+  did: string
+): Promise<boolean> {
+  if (did === space.hostId) return true;
+  if (!(await isAcceptedCoHost(space.id, did))) return false;
+  const session = await getOpenSession(space.id);
+  if (!session) return true;
+  try {
+    const claim = await claimCoHostWeeklySlot(did, space.id, session.startedAt);
+    return claim.charged;
+  } catch {
+    // A claim that errors must not grant host rights: fail closed (issue
+    // #682 audit). The co-host is treated as out of allowance rather than
+    // being granted a free host token on a transient write failure.
+    return false;
+  }
 }
 
 export async function listCoHosts(spaceId: string): Promise<CoHostRow[]> {

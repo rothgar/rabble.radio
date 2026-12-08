@@ -49,9 +49,8 @@ import { createLogger, correlationIdFromRequest } from '@/lib/logger';
 import { anonymousListenerLimit, newAnonymousIdentity } from '@/lib/anonymous';
 import { getIceServers, type IceServer } from '@/lib/turn';
 import { getOpenSession, recordJoin } from '@/lib/metrics';
-import { isShowHost } from '@/lib/cohosts';
+import { isShowHost, mayHostAiring } from '@/lib/cohosts';
 import { showLimitsFor } from '@/lib/show-limits';
-import { claimCoHostWeeklySlot } from '@/lib/weekly-show-limit';
 import { BACKSTOP_GRACE_SECONDS, listenLimitStatusFor } from '@/lib/listen-limit';
 import { recordPlanLimitEvent } from '@/lib/plan-limit-events';
 import { badgeForPlan, resolvePlan, subscriptionPlanFor } from '@/lib/plans';
@@ -166,8 +165,11 @@ export async function POST(
     return jsonError(404, 'not_found');
   }
 
-  // A listener the host blocked from this show stays out.
-  if (!anonymous && (await isBlocked(space.id, user.did))) {
+  // A listener the host blocked from this show stays out. The owner is
+  // exempt: a block written against the owner (e.g. by a co-host, which the
+  // stage API now refuses but which a legacy row could still hold) must not
+  // lock the owner out of their own show (issue #682 audit).
+  if (!anonymous && user.did !== space.hostId && (await isBlocked(space.id, user.did))) {
     return jsonError(403, 'blocked', 'You have been removed from this show.');
   }
 
@@ -184,34 +186,30 @@ export async function POST(
     }
   }
 
-  // A co-host arriving while the show is already on air claims a slot from
-  // their own weekly allowance for this airing (issue #682). The claim is
-  // atomic and idempotent per airing (claimCoHostWeeklySlot): a reconnect or
-  // a second tab re-joining the same airing is a no-op, not a second charge,
-  // and a co-host out of allowance joins without host rights (flagged below).
+  // A co-host (issue #682) may host this airing only while they hold a valid
+  // charge for it. `mayHostAiring` is the single server-side predicate (also
+  // used by the stage API and the live route): it charges an accepted
+  // co-host idempotently for this airing and reports whether they may host.
+  // A co-host out of their weekly allowance is refused a host token here
+  // (flagged below) rather than handed one for free.
   let coHostOutOfShows = false;
-  if (isShowHostUser && user.did !== space.hostId && space.isLive) {
-    const openSession = await getOpenSession(space.id);
-    if (openSession) {
-      const claim = await claimCoHostWeeklySlot(user.did, space.id, openSession.startedAt).catch(
-        () => ({ charged: false, overLimit: true })
-      );
-      if (!claim.charged) coHostOutOfShows = true;
+  let role: SpaceRole;
+  if (isShowHostUser) {
+    if (await mayHostAiring(space, user.did)) {
+      role = 'host';
+    } else {
+      // An accepted co-host whose claim for this airing failed (out of their
+      // weekly allowance) joins without host rights this airing.
+      coHostOutOfShows = true;
+      role = (await isSpeaker(space.id, user.did)) ? 'speaker' : 'audience';
     }
+  } else {
+    // A speaker who reloads (or opens the room link again) must rejoin with
+    // publish rights: the room derives stage membership from the token's
+    // role, so an audience token here would leave them sitting in the
+    // audience while the roster still counts them on stage (issue #238).
+    role = !anonymous && (await isSpeaker(space.id, user.did)) ? 'speaker' : 'audience';
   }
-
-  // A speaker who reloads (or opens the room link again) must rejoin with
-  // publish rights: the room derives stage membership from the token's
-  // role, so an audience token here would leave them sitting in the
-  // audience while the roster still counts them on stage (issue #238). A
-  // co-host out of weekly allowance joins without host rights this airing
-  // (issue #682): a speaker, not a host.
-  const role: SpaceRole =
-    isShowHostUser && !coHostOutOfShows
-      ? 'host'
-      : !anonymous && (await isSpeaker(space.id, user.did))
-        ? 'speaker'
-        : 'audience';
   const roomName = roomNameForSpace(space.id);
   const limits = await showLimitsFor(space.hostId);
 

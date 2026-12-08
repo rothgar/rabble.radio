@@ -97,6 +97,16 @@ final class StoreKitPurchaseTests: XCTestCase {
         let transaction = try await guarded {
             try await self.session.buyProduct(identifier: "radio.rabble.plus.monthly", options: [.appAccountToken(accountToken)])
         }
+        // Finish right after the purchase, before any further checks: a CI
+        // run (#483) found `Transaction.currentEntitlement(for:)` briefly
+        // not yet reflecting this same purchase, and an early-return XCTFail
+        // from that check used to skip this call entirely -- leaving an
+        // unfinished transaction in the session's queue, which is the likely
+        // reason the next test in this file (never seen to hang before)
+        // then hung for the full 2-minute executionTimeAllowance. Call
+        // finish() unconditionally first so a failing assertion below can
+        // never again leave the session in that state for the next test.
+        await transaction.finish()
 
         XCTAssertEqual(transaction.productID, "radio.rabble.plus.monthly")
         XCTAssertEqual(transaction.appAccountToken, accountToken)
@@ -107,13 +117,21 @@ final class StoreKitPurchaseTests: XCTestCase {
         // state lookup rather than a purchase, to keep this test's original
         // coverage that the transaction StoreKit holds is genuinely signed,
         // not just a transaction struct this file constructed its own
-        // expectations around.
-        guard let verification = await Transaction.currentEntitlement(for: "radio.rabble.plus.monthly"),
-              case .verified = verification else {
+        // expectations around. Poll: the entitlement can take a moment to
+        // become visible after `buyProduct` returns (the CI run above saw
+        // this fail on the very first read, in 0.298s -- far too fast to be
+        // the hang, consistent with a short propagation delay rather than
+        // the entitlement never arriving).
+        var verification: VerificationResult<Transaction>?
+        for _ in 0..<10 {
+            verification = await Transaction.currentEntitlement(for: "radio.rabble.plus.monthly")
+            if case .verified = verification { break }
+            try await Task.sleep(nanoseconds: 500_000_000)
+        }
+        guard case .verified = verification else {
             return XCTFail("expected a verified current entitlement for radio.rabble.plus.monthly")
         }
-        XCTAssertFalse(verification.jwsRepresentation.isEmpty)
-        await transaction.finish()
+        XCTAssertFalse(verification!.jwsRepresentation.isEmpty)
     }
 
     func testUpgradingToProReplacesThePlusEntitlement() async throws {

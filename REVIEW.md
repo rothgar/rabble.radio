@@ -2859,3 +2859,29 @@ to edge.
   with those options present should expect this same risk and prefer
   `buyProduct` unless the production code path itself is what's under
   test.
+- That `buyProduct` fix introduced a different bug, caught by the next CI
+  run (clean, fast failures this time -- not hangs, so easy to read
+  straight from the job log): `Transaction.currentEntitlement(for:)`
+  returned nothing on its first read, 0.298s after the purchase returned
+  -- too fast to be a hang, consistent with a short propagation delay
+  between `buyProduct` completing and the local entitlement store
+  reflecting it (the same category of delay the earlier
+  `Transaction.currentEntitlements` note, four notes up, hit for a
+  *revocation*; this is the same thing for a *new* entitlement).
+  Fixed by polling (10 attempts, 0.5s apart), same pattern as that
+  earlier fix.
+  The second, more consequential bug: the test's own `guard ... else {
+  return XCTFail(...) }` on that entitlement check returned before ever
+  calling `transaction.finish()` on the already-successful purchase --
+  and the *next* test in the file, `testUpgradingToProReplacesThePlusEntitlement`
+  (never seen to hang in any run before this one), then hung for the
+  full 2-minute watchdog. An unfinished transaction left in the session's
+  queue by one test reaching for an early return is the likely reason
+  the next test's own purchase then wedged. Fixed by moving
+  `transaction.finish()` to immediately after the purchase succeeds,
+  unconditionally, before any assertion that could return early --
+  finishing a transaction doesn't invalidate reading its entitlement
+  afterward, so this doesn't lose any coverage. Any early return between
+  a successful purchase and that test's last line is now a path this
+  file cannot take without finishing the transaction first; keep it that
+  way in any test added here.

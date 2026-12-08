@@ -44,10 +44,17 @@ vi.mock('@/lib/session', () => ({ getCurrentUser: mockGetCurrentUser }));
 vi.mock('@/lib/stage', () => ({
   isBlocked: mockIsBlocked,
   listActiveSpeakers: vi.fn(async () => []),
+  getPendingInvite: vi.fn(async () => null),
 }));
 vi.mock('@/lib/audience', () => ({
   canJoinRestrictedSpace: mockCanJoin,
   isRestrictedAudience: (audience: string) => audience !== 'public',
+  SPACE_AUDIENCE: {
+    PUBLIC: 'public',
+    FOLLOWERS: 'followers',
+    FOLLOWING: 'following',
+    INVITED: 'invited',
+  },
 }));
 vi.mock('@/lib/reminders', () => ({
   hasReminder: vi.fn(async () => false),
@@ -86,8 +93,33 @@ vi.mock('@/lib/space-extras', () => ({
 vi.mock('@/lib/host-follows', () => ({
   getFollowedHostDids: vi.fn(async () => new Set<string>()),
 }));
+vi.mock('@/lib/reaction-buffer', () => ({
+  bufferReaction: vi.fn(async () => 0),
+}));
+vi.mock('@/lib/share-buffer', () => ({
+  bufferShare: vi.fn(async () => 0),
+}));
+vi.mock('@/lib/livekit', () => ({
+  broadcastRoomData: vi.fn(async () => {}),
+  roomNameForSpace: vi.fn(() => 'room'),
+  getLiveKitClient: vi.fn(() => ({})),
+}));
+vi.mock('@/lib/db', () => ({
+  prisma: {
+    user: { findUnique: vi.fn(async () => null) },
+    space: { delete: vi.fn(async () => ({})) },
+  },
+}));
+vi.mock('@/lib/cohosts', () => ({
+  withCoHosts: vi.fn(async (space: unknown) => space),
+  isShowHost: vi.fn(async () => false),
+  getPendingCoHostInvites: vi.fn(async () => []),
+}));
 vi.mock('@/lib/plans', () => ({
   planBadgesFor: vi.fn(async () => new Map()),
+  planFor: vi.fn(async () => ({ plan: 'free' })),
+  limitsFor: vi.fn(async () => ({ canRecord: false })),
+  PLAN_DISPLAY_NAMES: { free: 'Free', plus: 'Plus', pro: 'Pro', admin: 'Admin' },
   // show-limits.ts reads PLAN_LIMITS.free.* at module load (via the
   // cohosts -> weekly-show-limit chain), so the mock must supply it.
   PLAN_LIMITS: {
@@ -100,6 +132,10 @@ vi.mock('@/lib/plans', () => ({
 
 import { POST as postRemind } from '@/app/api/spaces/[id]/remind/route';
 import { POST as postFollow } from '@/app/api/spaces/[id]/follow/route';
+import { GET as getSpaceById } from '@/app/api/spaces/[id]/route';
+import { POST as postReactions } from '@/app/api/spaces/[id]/reactions/route';
+import { POST as postShares } from '@/app/api/spaces/[id]/shares/route';
+import { GET as getStage } from '@/app/api/spaces/[id]/stage/route';
 import { GET as getRecording, POST as postRecording } from '@/app/api/spaces/[id]/recording/route';
 import { POST as postReport } from '@/app/api/reports/route';
 import { GET as getMeShows } from '@/app/api/me/shows/route';
@@ -299,5 +335,105 @@ describe('existence oracles left for viewers who fail the access gate (#758)', (
     const hidden =
       !entry || (entry.space.title === undefined && entry.space.isLive === undefined);
     expect(hidden, 'an inaccessible show must not expose its title or on-air state').toBe(true);
+  });
+});
+
+describe('gated and missing shows cost the caller the same D1 round trips (#790)', () => {
+  // A response-time existence oracle: a gated show must not cost the caller
+  // more D1 round trips than a missing one, or the response time itself
+  // confirms the show exists (issue #790).
+  const d1Queries = () =>
+    mockGetSpaceById.mock.calls.length +
+    mockGetSpaceBySlug.mock.calls.length +
+    mockIsBlocked.mock.calls.length +
+    mockCanJoin.mock.calls.length;
+
+  it('gated and missing shows cost the same number of D1 queries (timing oracle)', async () => {
+    // A gated show must not cost the caller more D1 round trips than a
+    // missing one, or the response time itself confirms the show exists.
+    // A missing show: the two lookups and nothing else.
+    const missing = await postRemind(
+      jsonRequest('POST', 'http://x/api/spaces/nope/remind', { on: true }),
+      params('nope')
+    );
+    expect(missing.status).toBe(404);
+    const missingQueries = d1Queries();
+
+    // A gated show must cost the caller the same number of round trips.
+    vi.clearAllMocks();
+    mockGetSpaceById.mockResolvedValue(makeSpace({ audience: 'invited' }));
+    mockCanJoin.mockResolvedValue(false);
+    const gated = await postRemind(
+      jsonRequest('POST', 'http://x/api/spaces/sp1/remind', { on: true }),
+      params('sp1')
+    );
+    expect(gated.status).toBe(404);
+    const gatedQueries = d1Queries();
+
+    expect(gatedQueries).toBe(missingQueries);
+  });
+
+  it('gated and missing shows cost the same number of D1 queries on follow', async () => {
+    const missing = await postFollow(
+      jsonRequest('POST', 'http://x/api/spaces/nope/follow', { on: true }),
+      params('nope')
+    );
+    expect(missing.status).toBe(404);
+    const missingQueries = d1Queries();
+
+    vi.clearAllMocks();
+    mockGetSpaceById.mockResolvedValue(makeSpace({ audience: 'invited' }));
+    mockCanJoin.mockResolvedValue(false);
+    const gated = await postFollow(
+      jsonRequest('POST', 'http://x/api/spaces/sp1/follow', { on: true }),
+      params('sp1')
+    );
+    expect(gated.status).toBe(404);
+    expect(d1Queries()).toBe(missingQueries);
+  });
+
+  it('a blocked viewer pays the same D1 cost for a gated and a missing show', async () => {
+    // A blocked viewer's gate is cheaper (the block check short-circuits the
+    // audience gate); a missing show must cost them the same.
+    mockIsBlocked.mockResolvedValue(true);
+
+    const missing = await postRemind(
+      jsonRequest('POST', 'http://x/api/spaces/nope/remind', { on: true }),
+      params('nope')
+    );
+    expect(missing.status).toBe(404);
+    const missingQueries = d1Queries();
+
+    vi.clearAllMocks();
+    mockIsBlocked.mockResolvedValue(true);
+    mockGetSpaceById.mockResolvedValue(makeSpace({ audience: 'invited' }));
+    const gated = await postRemind(
+      jsonRequest('POST', 'http://x/api/spaces/sp1/remind', { on: true }),
+      params('sp1')
+    );
+    expect(gated.status).toBe(404);
+    expect(d1Queries()).toBe(missingQueries);
+  });
+
+  it.each([
+    ['GET /api/spaces/[id]', (id: string) =>
+      getSpaceById(jsonRequest('GET', `http://x/api/spaces/${id}`), params(id))],
+    ['POST /api/spaces/[id]/reactions', (id: string) =>
+      postReactions(jsonRequest('POST', `http://x/api/spaces/${id}/reactions`), params(id))],
+    ['POST /api/spaces/[id]/shares', (id: string) =>
+      postShares(jsonRequest('POST', `http://x/api/spaces/${id}/shares`), params(id))],
+    ['GET /api/spaces/[id]/stage', (id: string) =>
+      getStage(jsonRequest('GET', `http://x/api/spaces/${id}/stage`), params(id))],
+  ])('gated and missing shows cost the same on %s', async (_label, call) => {
+    const missing = await call('nope');
+    expect(missing.status).toBe(404);
+    const missingQueries = d1Queries();
+
+    vi.clearAllMocks();
+    mockGetSpaceById.mockResolvedValue(makeSpace({ audience: 'invited' }));
+    mockCanJoin.mockResolvedValue(false);
+    const gated = await call('sp1');
+    expect(gated.status).toBe(404);
+    expect(d1Queries()).toBe(missingQueries);
   });
 });

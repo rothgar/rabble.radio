@@ -23,7 +23,6 @@ import { NextResponse, type NextRequest } from 'next/server';
 import {
   defaultPublicOrigin,
   originFromRequest,
-  resolveSpace,
   resolveSpaceForUser,
   setCalendarEvent,
   SPACE_STATUS,
@@ -43,7 +42,7 @@ import {
 import { broadcastRoomData, getLiveKitClient, roomNameForSpace } from '@/lib/livekit';
 import { isAnonymousIdentity } from '@/lib/anonymous';
 import { kickFromSpace } from '@/lib/stage';
-import { canAccessSpace } from '@/lib/space-access';
+import { resolveGatedSpace } from '@/lib/space-access';
 import { normalizeTags } from '@/lib/tags';
 import { isValidMood } from '@/lib/music';
 import {
@@ -83,26 +82,22 @@ export async function GET(
     return jsonError(404, 'not_found');
   }
 
-  const space = await resolveSpace(id);
-  if (!space) {
-    return jsonError(404, 'not_found');
-  }
-
-  const origin = originFromRequest(request);
   let viewer: { did: string; handle: string } | null = null;
   try {
     viewer = (await getCurrentUser()) ?? null;
   } catch {
     viewer = null;
   }
-  const isHost = viewer?.did === space.hostId;
   // A restricted show stays unreadable to anyone who isn't its host and
   // doesn't clear the audience gate, and a listener the host blocked is
-  // refused even on a public show (issue #687, #722). This is the same shared
-  // gate every id/slug route answers 404 with (src/lib/space-access.ts).
-  if (!(await canAccessSpace(space, viewer?.did ?? null))) {
+  // refused even on a public show (issue #687, #722). The gate is applied at
+  // a cost that does not reveal whether the show exists (issue #790).
+  const { space, allowed } = await resolveGatedSpace(id, viewer?.did ?? null);
+  if (!space || !allowed) {
     return jsonError(404, 'not_found');
   }
+  const origin = originFromRequest(request);
+  const isHost = viewer?.did === space.hostId;
   const inviteDids =
     isHost && audienceHasMode(space.audience, SPACE_AUDIENCE.INVITED)
       ? await listShowInvites(space.id)

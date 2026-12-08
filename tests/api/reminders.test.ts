@@ -33,7 +33,13 @@ vi.mock('@/lib/host-follows', () => ({ takeDueHostFollows: m.takeDueHostFollows 
 vi.mock('@/lib/show-follows', () => ({ takeDueShowFollows: m.takeDueShowFollows }));
 // These tests exercise the reminder endpoints; the access gate defaults to
 // "allowed" and individual tests override it to model a block/restriction.
-vi.mock('@/lib/space-access', () => ({ canAccessSpace: m.canAccessSpace }));
+vi.mock('@/lib/space-access', () => ({
+  canAccessSpace: m.canAccessSpace,
+  resolveGatedSpace: async (id: string, did: string | null) => {
+    const space = (await m.getSpaceById(id)) ?? (await m.getSpaceBySlug(id));
+    return { space, allowed: space ? await m.canAccessSpace(space, did) : false };
+  },
+}));
 vi.mock('@/lib/db', () => ({ prisma: { space: { findMany: m.spaceFindMany } } }));
 
 import { GET as remindGet, POST as remindPost } from '@/app/api/spaces/[id]/remind/route';

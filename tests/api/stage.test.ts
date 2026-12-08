@@ -77,7 +77,13 @@ vi.mock('@/lib/stage', () => ({
 // These tests exercise the stage actions, not the audience/block gate, so the
 // shared access check is assumed to pass (the gate itself is pinned by
 // tests/api/viewer-gate-routes.test.ts and tests/security/viewer-gate.test.ts).
-vi.mock('@/lib/space-access', () => ({ canAccessSpace: async () => true }));
+vi.mock('@/lib/space-access', () => ({
+  canAccessSpace: async () => true,
+  resolveGatedSpace: async (id: string) => {
+    const space = await mockGetSpaceById(id);
+    return { space, allowed: space !== null };
+  },
+}));
 
 const HOST = {
   did: 'did:plc:host123',

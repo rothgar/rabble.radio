@@ -57,6 +57,12 @@ vi.mock('@/lib/audience', () => ({
   isValidDidString: m.isValidDidString,
   isRestrictedAudience: (audience: string) => audience !== 'public',
   canJoinRestrictedSpace: m.canJoinRestrictedSpace,
+  SPACE_AUDIENCE: {
+    PUBLIC: 'public',
+    FOLLOWERS: 'followers',
+    FOLLOWING: 'following',
+    INVITED: 'invited',
+  },
 }));
 vi.mock('@/lib/stage', () => ({ isBlocked: m.isBlocked }));
 vi.mock('@/lib/logger', () => ({

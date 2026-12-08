@@ -8,8 +8,7 @@
 // src/lib/metrics.ts.
 
 import { NextResponse, type NextRequest } from 'next/server';
-import { resolveSpace } from '@/lib/spaces';
-import { canAccessSpace } from '@/lib/space-access';
+import { resolveGatedSpace } from '@/lib/space-access';
 import { getCurrentUser } from '@/lib/session';
 import { jsonError, requireUser } from '@/lib/api';
 import { hasLiked, likeShow, unlikeShow } from '@/lib/metrics';
@@ -22,12 +21,11 @@ type Params = { params: Promise<{ id: string }> };
 
 export async function GET(_request: NextRequest, context: Params): Promise<NextResponse> {
   const { id } = await context.params;
-  const space = id ? await resolveSpace(id) : null;
-  if (!space) {
-    return jsonError(404, 'not_found');
-  }
   const user = await getCurrentUser();
-  if (!(await canAccessSpace(space, user?.did ?? null))) {
+  const { space, allowed } = id
+    ? await resolveGatedSpace(id, user?.did ?? null)
+    : { space: null, allowed: false };
+  if (!space || !allowed) {
     return jsonError(404, 'not_found');
   }
   const liked = user ? await hasLiked(space.id, user.did) : false;
@@ -43,11 +41,10 @@ async function mutate(
   const user = await requireUser();
   if (user instanceof NextResponse) return user;
   const { id } = await context.params;
-  const space = id ? await resolveSpace(id) : null;
-  if (!space) {
-    return jsonError(404, 'not_found');
-  }
-  if (!(await canAccessSpace(space, user.did))) {
+  const { space, allowed } = id
+    ? await resolveGatedSpace(id, user.did)
+    : { space: null, allowed: false };
+  if (!space || !allowed) {
     return jsonError(404, 'not_found');
   }
   try {

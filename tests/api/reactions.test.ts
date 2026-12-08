@@ -52,7 +52,13 @@ vi.mock('@/lib/spaces', () => ({
 }));
 
 // These tests exercise the reaction endpoint, not the audience/block gate.
-vi.mock('@/lib/space-access', () => ({ canAccessSpace: async () => true }));
+vi.mock('@/lib/space-access', () => ({
+  canAccessSpace: async () => true,
+  resolveGatedSpace: async (id: string) => {
+    const space = (await mockGetSpaceById(id)) ?? (await mockGetSpaceBySlug(id));
+    return { space, allowed: space !== null };
+  },
+}));
 
 import { POST } from '@/app/api/spaces/[id]/reactions/route';
 

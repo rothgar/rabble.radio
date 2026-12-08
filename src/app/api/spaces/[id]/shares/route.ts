@@ -26,8 +26,7 @@
 //   or an error envelope on failure.
 
 import { NextResponse, type NextRequest } from 'next/server';
-import { resolveSpace } from '@/lib/spaces';
-import { canAccessSpace } from '@/lib/space-access';
+import { resolveGatedSpace } from '@/lib/space-access';
 import { jsonError } from '@/lib/api';
 import { bufferShare } from '@/lib/share-buffer';
 import { getCurrentUser } from '@/lib/session';
@@ -55,22 +54,19 @@ export async function POST(
     return jsonError(404, 'not_found');
   }
 
-  const space = await resolveSpace(id);
-  if (!space) {
-    return jsonError(404, 'not_found');
-  }
-
   // A restricted show stays unreadable (and its share count un-inflatable) to
   // anyone who isn't its host and doesn't clear the audience gate, and a
   // listener the host blocked is refused even on a public show (issue #722) —
-  // the same shared gate every id/slug route answers 404 with.
+  // the same shared gate every id/slug route answers 404 with, applied at a
+  // cost that does not reveal whether the show exists (issue #790).
   let viewer: { did: string } | null = null;
   try {
     viewer = (await getCurrentUser()) ?? null;
   } catch {
     viewer = null;
   }
-  if (!(await canAccessSpace(space, viewer?.did ?? null))) {
+  const { space, allowed } = await resolveGatedSpace(id, viewer?.did ?? null);
+  if (!space || !allowed) {
     return jsonError(404, 'not_found');
   }
 

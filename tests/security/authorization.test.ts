@@ -119,7 +119,13 @@ vi.mock('@/lib/stage', () => ({
 // These stage tests assert the host-only *action* guard (the StageError the
 // service throws), not the audience/block gate, so the shared access check is
 // assumed to pass.
-vi.mock('@/lib/space-access', () => ({ canAccessSpace: async () => true }));
+vi.mock('@/lib/space-access', () => ({
+  canAccessSpace: async () => true,
+  resolveGatedSpace: async (id: string) => {
+    const space = (await mockGetSpaceById(id)) ?? (await mockGetSpaceBySlug(id));
+    return { space, allowed: space !== null };
+  },
+}));
 
 vi.mock('@/lib/auth', () => ({
   getOAuthClient: () => ({

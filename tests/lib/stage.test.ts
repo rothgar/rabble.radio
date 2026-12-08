@@ -1800,13 +1800,17 @@ describe('co-host security audit (issue #682 audit)', () => {
     it('lets the owner host unconditionally', async () => {
       const { mayHostAiring } = await import('@/lib/cohosts');
       fakeDb.reset();
-      await expect(mayHostAiring(space, 'did:plc:host123')).resolves.toBe(true);
+      await expect(mayHostAiring(space, 'did:plc:host123')).resolves.toMatchObject({
+        allowed: true,
+      });
     });
 
     it('refuses a non-co-host', async () => {
       const { mayHostAiring } = await import('@/lib/cohosts');
       fakeDb.reset();
-      await expect(mayHostAiring(space, 'did:plc:stranger')).resolves.toBe(false);
+      await expect(mayHostAiring(space, 'did:plc:stranger')).resolves.toMatchObject({
+        allowed: false,
+      });
     });
 
     it('lets an accepted co-host host while no airing is open (no charge yet)', async () => {
@@ -1814,7 +1818,9 @@ describe('co-host security audit (issue #682 audit)', () => {
       fakeDb.reset();
       await seedCoHost('did:plc:cohost1');
       // No open session (default): admitted without taking a charge.
-      await expect(mayHostAiring(space, 'did:plc:cohost1')).resolves.toBe(true);
+      await expect(mayHostAiring(space, 'did:plc:cohost1')).resolves.toMatchObject({
+        allowed: true,
+      });
       expect(mockClaimCoHostWeeklySlot).not.toHaveBeenCalled();
     });
 
@@ -1825,7 +1831,9 @@ describe('co-host security audit (issue #682 audit)', () => {
       mockGetOpenSession.mockResolvedValueOnce({ startedAt: new Date() });
       mockClaimCoHostWeeklySlot.mockResolvedValueOnce({ charged: true, overLimit: false });
 
-      await expect(mayHostAiring(space, 'did:plc:cohost1')).resolves.toBe(true);
+      await expect(mayHostAiring(space, 'did:plc:cohost1')).resolves.toMatchObject({
+        allowed: true,
+      });
     });
 
     it('refuses an accepted co-host whose claim for the open airing fails', async () => {
@@ -1835,7 +1843,9 @@ describe('co-host security audit (issue #682 audit)', () => {
       mockGetOpenSession.mockResolvedValueOnce({ startedAt: new Date() });
       mockClaimCoHostWeeklySlot.mockResolvedValueOnce({ charged: false, overLimit: true });
 
-      await expect(mayHostAiring(space, 'did:plc:cohost1')).resolves.toBe(false);
+      await expect(mayHostAiring(space, 'did:plc:cohost1')).resolves.toMatchObject({
+        allowed: false,
+      });
     });
   });
 });

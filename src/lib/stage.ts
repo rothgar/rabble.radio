@@ -263,7 +263,7 @@ async function requireHost(
   verb: string
 ): Promise<Awaited<ReturnType<typeof resolveSpace>>> {
   const space = await resolveSpace(spaceId);
-  if (!(await mayHostAiring(space, hostDid))) {
+  if (!(await mayHostAiring(space, hostDid)).allowed) {
     throw new StageError('forbidden', 403, `Only the show host can ${verb}.`);
   }
   return space;

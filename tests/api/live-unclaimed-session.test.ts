@@ -107,7 +107,7 @@ vi.mock('@/lib/weekly-show-limit', () => ({
 }));
 
 vi.mock('@/lib/cohosts', () => ({
-  mayHostAiring: vi.fn(async () => true),
+  mayHostAiring: vi.fn(async () => ({ allowed: true })),
   listAcceptedCoHosts: vi.fn(async () => []),
   isShowHost: vi.fn(async () => true),
   // #773 wraps every live response in withCoHosts(...); mirror the real helper

@@ -154,9 +154,20 @@ export async function POST(
   // while their weekly-allowance claim for this airing holds, so a co-host
   // out of allowance is refused here rather than handed a free airing.
   const canHost = await mayHostAiring(space, user.did);
-  if (!canHost) {
+  if (!canHost.allowed) {
     return jsonError(403, 'forbidden', 'Only the host can toggle live state.', { ok: false });
   }
+  // mayHostAiring may have already charged an accepted co-host for an open
+  // session (issue #682). Capture that slot id now so any refusal below —
+  // eligibility, the audience gate, the owner's claim, a publish failure —
+  // can release it, rather than leaving the co-host billed for a show that
+  // never aired (issue #775).
+  //
+  // Only track the slot for release when THIS request created the charge
+  // (fresh). On an idempotent re-join the row pre-existed, charged by an
+  // earlier request, and releasing it here would refund a charge that must
+  // stand — letting a co-host defeat their weekly cap (issue #775 follow-up).
+  let coHostSlotId: string | undefined = canHost.fresh ? canHost.slotId : undefined;
 
   // The response's `space` reflects the request's own origin (fine: it's
   // only shown back to this browser), but anything written to Bluesky or a
@@ -224,6 +235,9 @@ export async function POST(
       // lookup failure with no cache to fall back on doesn't block it.
       const eligibility = await checkHostEligibility(user, { failOpen: true });
       if (!eligibility.eligible) {
+        // The show will not air, so refund a co-host mayHostAiring charged
+        // (issue #775) before refusing.
+        if (coHostSlotId) await releaseCoHostWeeklySlot(coHostSlotId);
         return jsonError(
           403,
           'host_ineligible',
@@ -243,6 +257,9 @@ export async function POST(
       // directly, with no reopen or PATCH call at all, so the plan gate
       // (checked on create/reopen/PATCH) has to be checked here too.
       if (isRestrictedAudience(space.audience) && !(await canUsePaidFeatures(user))) {
+        // The show will not air, so refund a co-host mayHostAiring charged
+        // (issue #775) before refusing.
+        if (coHostSlotId) await releaseCoHostWeeklySlot(coHostSlotId);
         return jsonError(403, PLAN_REQUIRED, PAID_FEATURE_MESSAGES.audience, { ok: false });
       }
 
@@ -269,6 +286,9 @@ export async function POST(
         // count taken before either wrote its row.
         const claim = await claimWeeklyShowSlot(space.hostId, space.id);
         if (!claim.claimed) {
+          // The show will not air, so refund a co-host mayHostAiring charged
+          // (issue #775) before refusing.
+          if (coHostSlotId) await releaseCoHostWeeklySlot(coHostSlotId);
           const usage = await weeklyShowUsage(space.hostId);
           return jsonError(403, 'weekly_show_limit', weeklyShowLimitMessage(usage), {
             ok: false,
@@ -358,6 +378,9 @@ export async function POST(
         }
         if (!claim.claimed) {
           if (openSession) await discardShowSession(openSession.id);
+          // The show will not air, so refund a co-host mayHostAiring charged
+          // (issue #775) before refusing.
+          if (coHostSlotId) await releaseCoHostWeeklySlot(coHostSlotId);
           const usage = await weeklyShowUsage(space.hostId);
           return jsonError(403, 'weekly_show_limit', weeklyShowLimitMessage(usage), {
             ok: false,
@@ -383,7 +406,16 @@ export async function POST(
             // unclaimed, which must stay charged, or the next sweep ends it
             // as an orphan for free.
             const discarded = await discardShowSession(openSession.id);
-            if (discarded) await releaseWeeklyShowSlot(claim.id);
+            if (discarded) {
+              await releaseWeeklyShowSlot(claim.id);
+              // The show never aired (its session is gone), so the co-host
+              // must not be charged for it either (issue #775) — the same
+              // "release on every failed start" rule as the other refusal
+              // paths. Guarded on `discarded` for the same reason the owner's
+              // slot is: a discard that failed leaves a session that may still
+              // be airing, which must stay charged.
+              if (coHostSlotId) await releaseCoHostWeeklySlot(coHostSlotId);
+            }
             throw err;
           }
           if (!won) {
@@ -418,9 +450,11 @@ export async function POST(
               // deleted). In both cases we must NOT ride along: riding on a
               // foreign session would go live for free with no ShowAiring row
               // of our own. Fail the start rather than set `isLive` true over
-              // a session we don't own. Keep the slot (do not release it):
-              // releasing here could race a re-claim and leave a live show
-              // uncharged.
+              // a session we don't own. Keep the owner's slot (do not release
+              // it): releasing it here could race a re-claim and leave a live
+              // show uncharged. The co-host's slot is a separate row and is
+              // released — the show is not airing for them either (issue #775).
+              if (coHostSlotId) await releaseCoHostWeeklySlot(coHostSlotId);
               return jsonError(
                 409,
                 'session_conflict',
@@ -437,12 +471,13 @@ export async function POST(
       // refuse with weekly_show_limit if their weekly allowance is exhausted,
       // rather than letting an out-of-allowance co-host take the show on air
       // and only discovering it afterwards. The owner's own claim is the
-      // claimWeeklyShowSlot above; this is the co-host's equivalent. The slot
-      // is released again if the start fails below (atproto publish failure).
-      // Only a fresh insert has an id to release later; an idempotent re-join
-      // (already charged) inserted nothing this call, so there is nothing to
-      // release for it.
-      let coHostSlotId: string | undefined;
+      // claimWeeklyShowSlot above; this is the co-host's equivalent. This is
+      // an idempotent re-join of the charge mayHostAiring may already have
+      // taken (issue #775): it re-derives the same slot id, and is tracked
+      // for release only when this request created the charge (fresh) — a
+      // re-joined row belongs to the request that created it. The slot is
+      // released again if the start fails below (atproto publish failure) or
+      // the owner's own claim is refused.
       if (user.did !== space.hostId) {
         const coHostClaim = await claimCoHostWeeklySlot(
           user.did,
@@ -460,6 +495,10 @@ export async function POST(
           } else if (ownerSlotId) {
             await releaseWeeklyShowSlot(ownerSlotId);
           }
+          // The show will not air, so refund the co-host's own slot too
+          // (issue #775): a co-host mayHostAiring charged earlier must not be
+          // left charged for a show that never aired.
+          if (coHostSlotId) await releaseCoHostWeeklySlot(coHostSlotId);
           const usage = await weeklyShowUsage(user.did);
           return jsonError(403, 'weekly_show_limit', weeklyShowLimitMessage(usage), {
             ok: false,
@@ -468,7 +507,12 @@ export async function POST(
             resetsAt: usage.resetsAt,
           });
         }
-        coHostSlotId = coHostClaim.slotId;
+        // Only track the slot for release when THIS request created the
+        // charge (a fresh insert). On an idempotent re-join the row
+        // pre-existed, charged by an earlier request, so it must not be
+        // released here — that would refund a charge that must stand
+        // (issue #775 follow-up).
+        if (coHostClaim.fresh) coHostSlotId = coHostClaim.slotId;
       }
 
       // If we are converging on an unclaimed session we did not create (an
@@ -481,6 +525,11 @@ export async function POST(
       if (!created && openSession && !openSession.claimed && !claimedUpfront) {
         const claim = await claimWeeklyShowSlot(space.hostId, space.id);
         if (!claim.claimed) {
+          // The owner is out of allowance, so the show must not air. Release
+          // the co-host's slot too (issue #775): the show never aired, so the
+          // co-host must not be charged for it — mirroring the publish-failure
+          // rollback below.
+          if (coHostSlotId) await releaseCoHostWeeklySlot(coHostSlotId);
           const usage = await weeklyShowUsage(space.hostId);
           return jsonError(403, 'weekly_show_limit', weeklyShowLimitMessage(usage), {
             ok: false,
@@ -550,7 +599,11 @@ export async function POST(
               // paid, audible show off the duration-cap and listen-limit
               // sweeps. `endOverlongShows` (src/lib/live.ts) is what cleans
               // up a Space left `isLive=true` with nothing open; this
-              // request's job is only to refuse.
+              // request's job is only to refuse. The show never aired, so the
+              // co-host must not be charged for it either (issue #775) —
+              // release their slot the same way the publish-failure branch
+              // does.
+              if (coHostSlotId) await releaseCoHostWeeklySlot(coHostSlotId);
               const usage = await weeklyShowUsage(space.hostId);
               return jsonError(403, 'weekly_show_limit', weeklyShowLimitMessage(usage), {
                 ok: false,
@@ -600,7 +653,15 @@ export async function POST(
                 won = await markSessionClaimed(openSession.id);
               } catch (err) {
                 const discarded = await discardShowSession(openSession.id);
-                if (discarded && ownerSlotId) await releaseWeeklyShowSlot(ownerSlotId);
+                if (discarded) {
+                  if (ownerSlotId) await releaseWeeklyShowSlot(ownerSlotId);
+                  // The show never aired (its session is gone), so the co-host
+                  // must not be charged for it either (issue #775) — the same
+                  // "release on every failed start" rule as the other refusal
+                  // paths. Guarded on `discarded` for the same reason the
+                  // owner's slot is (see the created-branch catch above).
+                  if (coHostSlotId) await releaseCoHostWeeklySlot(coHostSlotId);
+                }
                 throw err;
               }
               if (!won) {

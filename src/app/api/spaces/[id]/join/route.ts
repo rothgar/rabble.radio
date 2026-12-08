@@ -195,7 +195,7 @@ export async function POST(
   let coHostOutOfShows = false;
   let role: SpaceRole;
   if (isShowHostUser) {
-    if (await mayHostAiring(space, user.did)) {
+    if ((await mayHostAiring(space, user.did)).allowed) {
       role = 'host';
     } else {
       // An accepted co-host whose claim for this airing failed (out of their

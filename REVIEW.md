@@ -2618,3 +2618,18 @@ to edge.
   must treat a `'link'` row as at least as untrusted as the others (text,
   never HTML; validate before `href`), and should not assume `'link'` rows
   carry the same interaction signal the other three reasons do.
+
+## src/lib/plan-limit-events.ts (recordPlanLimitEvent's dedupe key is client-influenced, but not exploitably so)
+
+- `recordPlanLimitEvent`'s in-process dedupe (issue #735) keys on
+  `kind:subjectDid:spaceId`, and for `'listen'` `subjectDid` is the caller's
+  own identity, which for an anonymous listener is a client-set
+  `rabble_anon_id` cookie (`anon:<uuid>`) — a value the caller can rotate at
+  will. That does not let a flood of refusals bypass the dedupe: rotating the
+  cookie mints a fresh identity with no listen history of its own, so the
+  `'listen'` refusal (which only fires once that identity's weekly quota is
+  already exhausted) never triggers for it in the first place. `'listener_cap'`
+  is keyed on the host's DID, not the caller's, so it isn't reachable by
+  rotating anything client-side either. Don't "fix" the dedupe key to use a
+  server-derived identity instead without first checking this reasoning still
+  holds for whatever new kind or call site prompted the change.

@@ -575,9 +575,14 @@ export async function POST(
       // was never promised entry. The "followers"/"following" modes still
       // get it — plausibly still want to know (owner's call, issue #331 —
       // left open, non-blocking) — including when OR'd with "invited".
+      // The gate is isRestrictedAudience, not `modes.length === 0`:
+      // audienceModes() also returns [] for an audience value this build
+      // does not recognise (a newer build's mode, or a rollback reading an
+      // older row — issue #740), and that must fail closed, not read as
+      // "public" (issue #743).
       const modes = audienceModes(space.audience);
       if (
-        modes.length === 0 ||
+        !isRestrictedAudience(space.audience) ||
         modes.includes(SPACE_AUDIENCE.FOLLOWERS) ||
         modes.includes(SPACE_AUDIENCE.FOLLOWING)
       ) {

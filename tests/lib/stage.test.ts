@@ -229,6 +229,9 @@ function makeSpace(overrides: Record<string, unknown> = {}) {
     title: 'My room',
     description: null,
     hostId: 'did:plc:host123',
+    // The Space.audience column is NOT NULL with a "public" default; carry
+    // it so audience-gated code under test sees a realistic row.
+    audience: 'public',
     isLive: false,
     createdAt: new Date('2025-01-02T00:00:00Z'),
     updatedAt: new Date('2025-01-02T00:00:00Z'),
@@ -564,6 +567,47 @@ describe('acceptStageInvite', () => {
       },
       'https://rabble.rodeo'
     );
+  });
+
+  it('does not push to the speaker\'s followers when the show is restricted (issue #743)', async () => {
+    const stage = await import('@/lib/stage');
+    fakeDb.reset();
+    mockGetSpaceById.mockImplementation(async (id: string) =>
+      makeSpace({ id, isLive: true, audience: 'invited' })
+    );
+    await seedPendingInvite();
+
+    await stage.acceptStageInvite({
+      spaceId: 'sp1',
+      userDid: 'did:plc:listener',
+      handle: 'listener.bsky.social',
+      profileDisplayName: 'Listener',
+      origin: 'https://rabble.rodeo',
+    });
+
+    expect(mockPushHostFollowersOnAir).not.toHaveBeenCalled();
+  });
+
+  it('does not push to the speaker\'s followers when the audience is unrecognised (issue #743)', async () => {
+    const stage = await import('@/lib/stage');
+    fakeDb.reset();
+    // A mode a newer build wrote that this one does not recognise: the
+    // audience is neither "public" nor a recognised restricted set, so the
+    // push must fail closed rather than read it as "public".
+    mockGetSpaceById.mockImplementation(async (id: string) =>
+      makeSpace({ id, isLive: true, audience: 'public,streaming' })
+    );
+    await seedPendingInvite();
+
+    await stage.acceptStageInvite({
+      spaceId: 'sp1',
+      userDid: 'did:plc:listener',
+      handle: 'listener.bsky.social',
+      profileDisplayName: 'Listener',
+      origin: 'https://rabble.rodeo',
+    });
+
+    expect(mockPushHostFollowersOnAir).not.toHaveBeenCalled();
   });
 
   it('does not push when the guest accepts before the show is live (pre-show hold)', async () => {

@@ -28,6 +28,7 @@ import {
   toPublicHost,
 } from '@/lib/spaces';
 import { recordLeave, recordStageChange } from '@/lib/metrics';
+import { isRestrictedAudience } from '@/lib/audience';
 import { pushHostFollowersOnAir } from '@/lib/push';
 import { prisma } from '@/lib/db';
 import { limitsFor, planBadgeFor } from '@/lib/plans';
@@ -209,6 +210,8 @@ async function resolveSpace(spaceId: string): Promise<{
   roomName: string;
   /** True while the show is on air; audience tokens may subscribe only then. */
   isLive: boolean;
+  /** The show's audience ("public" or a restricted mode set). */
+  audience: string;
 }> {
   let space = await getSpaceById(spaceId);
   if (!space) {
@@ -227,6 +230,7 @@ async function resolveSpace(spaceId: string): Promise<{
     title: space.title,
     roomName: roomNameForSpace(space.id),
     isLive: space.isLive === true,
+    audience: space.audience,
   };
 }
 
@@ -526,8 +530,16 @@ export async function acceptStageInvite(
   // on-air at all, not only when they're that show's Space.hostId. Gated on
   // isLive: a guest can accept an invite during the pre-show hold, before
   // the host has gone live, and followers should not be told someone is
-  // on-air until the room actually is.
-  if (input.handle && input.origin && space.isLive) {
+  // on-air until the room actually is. Also gated on the show's audience
+  // (issue #743): a restricted show's title and link must not be pushed to
+  // the speaker's followers, who were never promised entry — the same
+  // fail-closed rule as the host's own on-air push in the live route.
+  if (
+    input.handle &&
+    input.origin &&
+    space.isLive &&
+    !isRestrictedAudience(space.audience)
+  ) {
     await pushHostFollowersOnAir(
       {
         id: space.id,

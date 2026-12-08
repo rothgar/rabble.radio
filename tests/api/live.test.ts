@@ -840,6 +840,31 @@ describe('POST /api/spaces/[id]/live', () => {
     expect(mockPushRemindersOnAir).toHaveBeenCalled();
   });
 
+  it('start: an audience value this build does not recognise pushes to no one (issue #743)', async () => {
+    mockGetCurrentUser.mockResolvedValueOnce({
+      did: 'did:plc:host123',
+      handle: 'alice.bsky.social',
+    });
+    // A mode a newer build wrote that this one does not recognise (the
+    // rollback/next-mode case from issue #740): audienceModes() reads it as
+    // "no modes", which the route must not treat as "public".
+    mockResolveSpaceForUser.mockResolvedValueOnce({
+      space: makeSpace({ isLive: false, audience: 'public,streaming' }),
+      isHost: true,
+    });
+    mockSetSpaceLive.mockResolvedValueOnce(
+      makeSpace({ isLive: true, audience: 'public,streaming' })
+    );
+
+    const { POST } = await import('@/app/api/spaces/[id]/live/route');
+    const res = await POST(makeRequest({ action: 'start' }), {
+      params: Promise.resolve({ id: 'sp1' }),
+    });
+    expect(res.status).toBe(200);
+    expect(mockPushHostFollowersOnAir).not.toHaveBeenCalled();
+    expect(mockPushShowFollowersOnAir).not.toHaveBeenCalled();
+  });
+
   it('start: refuses with 403 plan_required for a restricted show whose host has no paid plan (issue #515)', async () => {
     mockGetCurrentUser.mockResolvedValueOnce({
       did: 'did:plc:host123',

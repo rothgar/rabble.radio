@@ -2684,3 +2684,16 @@ to edge.
   `spaces/[id]`, `shares`, `recordings/[id]/audio`) already guard this way.
   Check any new caller keeps the same guard — the failure mode is a
   silently-inaccessible public show, not an error.
+- The same ambiguity bites any code that reads `audienceModes(audience)`
+  directly: it returns `[]` for BOTH `"public"` and any value this build
+  does not recognise (a newer build's mode, or a rollback reading an older
+  row — issue #740). So an empty result is ambiguous — "public" *or*
+  "restricted-but-unrecognised" — and must never be read as "public" on its
+  own. Gate on `isRestrictedAudience(audience)` (true for anything other
+  than the literal `"public"`) before treating an empty `audienceModes`
+  result as public. The on-air follower push in
+  `src/app/api/spaces/[id]/live/route.ts` and the speaker push in
+  `acceptStageInvite` (`src/lib/stage.ts`) both used to key off the empty
+  modes / no check at all and treated an unrecognised restricted audience as
+  public, leaking the show's title and link to followers (issue #743); both
+  now gate on `isRestrictedAudience` first.

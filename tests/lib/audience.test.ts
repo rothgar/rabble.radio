@@ -145,31 +145,31 @@ describe('canJoinRestrictedSpace', () => {
   });
 
   it('"invited": lets in a viewer on the allowlist', async () => {
-    m.findUnique.mockResolvedValue({ spaceId: 'sp1' });
+    m.findMany.mockResolvedValue([{ did: 'did:plc:viewer' }]);
     const invited = { ...space, audience: SPACE_AUDIENCE.INVITED };
     expect(await canJoinRestrictedSpace(invited, 'did:plc:viewer')).toBe(true);
-    expect(m.findUnique).toHaveBeenCalledWith({
-      where: { spaceId_did: { spaceId: 'sp1', did: 'did:plc:viewer' } },
-      select: { spaceId: true },
+    expect(m.findMany).toHaveBeenCalledWith({
+      where: { spaceId: 'sp1' },
+      select: { did: true },
     });
   });
 
   it('"invited": refuses a viewer not on the allowlist', async () => {
-    m.findUnique.mockResolvedValue(null);
+    m.findMany.mockResolvedValue([]);
     const invited = { ...space, audience: SPACE_AUDIENCE.INVITED };
     expect(await canJoinRestrictedSpace(invited, 'did:plc:viewer')).toBe(false);
   });
 
   it('a multi-select combo (issue #675) lets in a viewer who clears any one of the OR\'d modes', async () => {
     m.getFollowedDids.mockResolvedValue(new Set());
-    m.findUnique.mockResolvedValue({ spaceId: 'sp1' });
+    m.findMany.mockResolvedValue([{ did: 'did:plc:viewer' }]);
     const combo = { ...space, audience: 'followers,invited' };
     expect(await canJoinRestrictedSpace(combo, 'did:plc:viewer')).toBe(true);
   });
 
   it('a multi-select combo refuses a viewer who clears none of the OR\'d modes', async () => {
     m.getFollowedDids.mockResolvedValue(new Set());
-    m.findUnique.mockResolvedValue(null);
+    m.findMany.mockResolvedValue([]);
     const combo = { ...space, audience: 'followers,following,invited' };
     expect(await canJoinRestrictedSpace(combo, 'did:plc:viewer')).toBe(false);
   });

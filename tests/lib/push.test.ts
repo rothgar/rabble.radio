@@ -24,6 +24,7 @@ const m = vi.hoisted(() => ({
   userFindMany: vi.fn(),
   stageBlockFindMany: vi.fn(),
   showInviteFindUnique: vi.fn(),
+  showInviteFindMany: vi.fn(),
   resetHostFollowNotifications: vi.fn(async () => undefined),
   resetShowFollowNotifications: vi.fn(async () => undefined),
   getPresentIdentities: vi.fn(async () => new Map()),
@@ -55,7 +56,7 @@ vi.mock('@/lib/db', () => ({
     showFollow: { findMany: m.showFollowFindMany, updateMany: m.showFollowUpdateMany },
     user: { findMany: m.userFindMany },
     stageBlock: { findMany: m.stageBlockFindMany },
-    showInvite: { findUnique: m.showInviteFindUnique },
+    showInvite: { findUnique: m.showInviteFindUnique, findMany: m.showInviteFindMany },
   },
 }));
 vi.mock('@/lib/host-follows', () => ({ resetHostFollowNotifications: m.resetHostFollowNotifications }));
@@ -98,6 +99,7 @@ beforeEach(() => {
   // tests opt in to a block or an invite (issue #722's send-time re-check).
   m.stageBlockFindMany.mockResolvedValue([]);
   m.showInviteFindUnique.mockResolvedValue(null);
+  m.showInviteFindMany.mockResolvedValue([]);
   // No stored locale by default: every recipient falls back to English
   // (src/lib/locale.ts's DEFAULT_LOCALE), matching this file's plain-English
   // assertions. Tests of the Japanese path (issue #500) set this per-test.

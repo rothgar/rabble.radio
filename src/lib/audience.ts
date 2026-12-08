@@ -124,12 +124,81 @@ export async function setShowInvites(
   }
 }
 
-async function isInvited(spaceId: string, did: string): Promise<boolean> {
-  const row = await prisma.showInvite.findUnique({
-    where: { spaceId_did: { spaceId, did } },
-    select: { spaceId: true },
-  });
-  return row !== null;
+/**
+ * How many per-viewer follow lookups a fan-out may have in flight at once
+ * (issue #756). "followers" mode is inherently one getFollowedDids per
+ * viewer, so a 150-reminder fan-out used to serialise 150 of them — each on
+ * its own FOLLOWS_BUDGET_MS network budget — inside the awaited go-live
+ * request. Capping the concurrency bounds that worst case to
+ * ceil(N / FANOUT_FOLLOW_CHECK_CONCURRENCY) budgets instead of N.
+ */
+const FANOUT_FOLLOW_CHECK_CONCURRENCY = 8;
+
+/**
+ * Batched form of {@link canJoinRestrictedSpace} for fan-outs (issue
+ * #756): decides the same gate for many viewers at once so a go-live
+ * fan-out can batch its reads instead of doing one round-trip per
+ * recipient inside the awaited request:
+ *
+ * - "invited" is one `findMany` over the show's invite list, not one
+ *   `findUnique` per recipient;
+ * - "following" is one `getFollowedDids(hostId)` shared by every viewer,
+ *   not one per recipient;
+ * - "followers" is inherently per-viewer (each viewer's own follow list),
+ *   but the lookups run with capped concurrency instead of one awaited
+ *   call after another.
+ *
+ * A viewer is admitted when they clear ANY of the show's OR'd modes.
+ * Fails closed like canJoinRestrictedSpace: an audience naming no mode this
+ * build recognises (issue #740) admits nobody.
+ */
+export async function canJoinRestrictedSpaceBatched(
+  space: { id: string; hostId: string; audience: string },
+  viewerDids: string[]
+): Promise<Set<string>> {
+  const admitted = new Set<string>();
+  if (viewerDids.length === 0) return admitted;
+  const modes = audienceModes(space.audience);
+  if (modes.length === 0) {
+    logger.warn('audience.unrecognized_mode', { spaceId: space.id, audience: space.audience });
+    return admitted;
+  }
+  // Reads shared by every viewer, hoisted out of the per-viewer loop: the
+  // host's follow list is one fetch no matter how many viewers are checked,
+  // and the invite allowlist is one query, not one point lookup a viewer.
+  const hostFollows = modes.includes(SPACE_AUDIENCE.FOLLOWING)
+    ? await getFollowedDids(space.hostId)
+    : null;
+  const invited = modes.includes(SPACE_AUDIENCE.INVITED)
+    ? new Set(
+        (
+          await prisma.showInvite.findMany({
+            where: { spaceId: space.id },
+            select: { did: true },
+          })
+        ).map((row) => row.did)
+      )
+    : null;
+  const checkFollowers = modes.includes(SPACE_AUDIENCE.FOLLOWERS);
+  for (const batch of chunk(viewerDids, FANOUT_FOLLOW_CHECK_CONCURRENCY)) {
+    await Promise.all(
+      batch.map(async (did) => {
+        if (checkFollowers) {
+          const followed = await getFollowedDids(did);
+          if (followed.has(space.hostId)) {
+            admitted.add(did);
+            return;
+          }
+        }
+        if (hostFollows?.has(did)) {
+          admitted.add(did);
+          return;
+        }
+        if (invited?.has(did)) admitted.add(did);
+      })
+    );
+  }
+  return admitted;
 }
 
 /**
@@ -148,20 +217,6 @@ export async function canJoinRestrictedSpace(
   space: { id: string; hostId: string; audience: string },
   viewerDid: string
 ): Promise<boolean> {
-  const modes = audienceModes(space.audience);
-  if (modes.includes(SPACE_AUDIENCE.FOLLOWERS)) {
-    const followed = await getFollowedDids(viewerDid);
-    if (followed.has(space.hostId)) return true;
-  }
-  if (modes.includes(SPACE_AUDIENCE.FOLLOWING)) {
-    const hostFollows = await getFollowedDids(space.hostId);
-    if (hostFollows.has(viewerDid)) return true;
-  }
-  if (modes.includes(SPACE_AUDIENCE.INVITED) && (await isInvited(space.id, viewerDid))) {
-    return true;
-  }
-  if (modes.length === 0) {
-    logger.warn('audience.unrecognized_mode', { spaceId: space.id, audience: space.audience });
-  }
-  return false;
+  const admitted = await canJoinRestrictedSpaceBatched(space, [viewerDid]);
+  return admitted.has(viewerDid);
 }

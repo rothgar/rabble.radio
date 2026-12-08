@@ -27,15 +27,35 @@ export interface DidDocumentLike {
 export const HANDLE_INVALID = 'handle.invalid';
 
 /**
- * The resolver's own authoritative "no such handle" answer (HTTP 400 from
- * `com.atproto.identity.resolveHandle`) — a completed negative answer, not a
- * failed check. Callers that cache resolutions must tell this apart from a
- * network error, timeout or 5xx (issue #731).
+ * The resolver's own authoritative "no such handle" answer (HTTP 400 with
+ * `error: "HandleNotFound"` from `com.atproto.identity.resolveHandle`) — a
+ * completed negative answer, not a failed check. Callers that cache
+ * resolutions may rely on this as an authoritative miss, but must tell it
+ * apart from a {@link HandleLookupError} (a 400 that is *not* a confirmed
+ * "no such handle") and from a network error, timeout or 5xx (issues #731,
+ * #741).
  */
 export class HandleNotFoundError extends Error {
   constructor(handle: string) {
     super(`No such handle: ${handle}`);
     this.name = 'HandleNotFoundError';
+  }
+}
+
+/**
+ * The resolver answered HTTP 400 but *not* with an authoritative
+ * "no such handle". For a custom-domain handle the resolver performs its own
+ * DNS / `.well-known` lookup and returns the same 400 (an `InvalidRequest`)
+ * whether the handle genuinely does not exist or the resolver's *own* upstream
+ * lookup failed (issue #741). Callers must treat this as "unable to check
+ * right now", not as a confirmed "no such handle" — unlike
+ * {@link HandleNotFoundError}, it must not be cached as an authoritative
+ * negative for the full resolution window.
+ */
+export class HandleLookupError extends Error {
+  constructor(handle: string, detail?: string) {
+    super(`Could not resolve handle: ${handle}${detail ? ` (${detail})` : ''}`);
+    this.name = 'HandleLookupError';
   }
 }
 
@@ -63,7 +83,22 @@ export async function resolveHandleToDid(
   url.searchParams.set('handle', handle);
   const res = await f(url, { signal: options.signal, redirect: 'manual' });
   if (res.status === 400) {
-    throw new HandleNotFoundError(handle);
+    // A 400 is only an authoritative "no such handle" when the resolver says
+    // so explicitly (error: "HandleNotFound", as it does for *.bsky.social
+    // handles). For a custom-domain handle the resolver does its own
+    // DNS/.well-known lookup and returns the *same* 400 (an "InvalidRequest")
+    // when *that* lookup fails — which is an inability to check, not a
+    // confirmed negative (issue #741). Only "HandleNotFound" is authoritative.
+    let body: { error?: string } = {};
+    try {
+      body = (await res.json()) as { error?: string };
+    } catch {
+      // Non-JSON / unreadable body: not an authoritative "no such handle".
+    }
+    if (body.error === 'HandleNotFound') {
+      throw new HandleNotFoundError(handle);
+    }
+    throw new HandleLookupError(handle, body.error);
   }
   if (res.status !== 200) {
     throw new Error(`Could not resolve handle ${handle} (HTTP ${res.status})`);

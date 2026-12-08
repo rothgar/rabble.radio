@@ -14,6 +14,7 @@ const {
   mockResolveDidDocument,
   mockHandleFromDidDocument,
   MockHandleNotFoundError,
+  MockHandleLookupError,
 } = vi.hoisted(() => ({
   mockSpaceFindMany: vi.fn(),
   mockUserFindUnique: vi.fn(),
@@ -26,6 +27,12 @@ const {
     constructor(handle: string) {
       super(`No such handle: ${handle}`);
       this.name = 'HandleNotFoundError';
+    }
+  },
+  MockHandleLookupError: class extends Error {
+    constructor(handle: string, detail?: string) {
+      super(`Could not resolve handle: ${handle}${detail ? ` (${detail})` : ''}`);
+      this.name = 'HandleLookupError';
     }
   },
 }));
@@ -48,6 +55,7 @@ vi.mock('@/lib/atproto-runtime', () => ({
   resolveDidDocument: mockResolveDidDocument,
   handleFromDidDocument: mockHandleFromDidDocument,
   HandleNotFoundError: MockHandleNotFoundError,
+  HandleLookupError: MockHandleLookupError,
 }));
 
 import {

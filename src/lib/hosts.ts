@@ -13,6 +13,7 @@ import { planBadgesFor, type PlanBadge } from '@/lib/plans';
 import { logger } from '@/lib/logger';
 import {
   HandleNotFoundError,
+  HandleLookupError,
   handleFromDidDocument,
   resolveDidDocument,
   resolveHandleToDid,
@@ -181,11 +182,17 @@ async function currentHandleFor(did: string, quality: ResolutionQuality): Promis
       'hosts.current_handle_timeout'
     );
   } catch {
-    // Reaching here means the check itself failed — a thrown network error
-    // or the timeout above — not that it completed and came back negative;
-    // see `ResolutionQuality` below for why that distinction matters to the
-    // cache.
-    quality.degraded = true;
+    // A thrown network error or the timeout above lands here, but so can a
+    // *completed* `HandleLookupError` (issue #741) — the forward check above
+    // resolves the DID document's own claimed handle, which can itself be an
+    // unresolvable custom domain. Either way this function's job is to
+    // confirm the claim, not to resolve the original identifier, so any
+    // failure here — settled 400 included — is treated the same as a failed
+    // check: `null`, uncached. `RESOLUTION_NEGATIVE_TTL_MS` only ever applies
+    // to the identifier's own top-level resolution
+    // (`resolveHostByIdentifierUncached`'s own catch, below); see
+    // `ResolutionQuality` for why that distinction matters to the cache.
+    quality.ttlMs = null;
     return null;
   }
 }
@@ -222,6 +229,13 @@ const IDENTITY_RESOLUTION_TIMEOUT_MS = 5_000;
 // case is two of those back to back, plus D1 round-trips, not one.
 const RESOLUTION_AWAIT_TIMEOUT_MS = 2 * IDENTITY_RESOLUTION_TIMEOUT_MS + 2_000;
 const RESOLUTION_CACHE_TTL_MS = 5 * 60 * 1000;
+// A "no such handle" that is *not* the resolver's authoritative
+// `HandleNotFound` answer — e.g. a 400 `InvalidRequest` where the resolver's
+// own upstream lookup of a custom-domain handle failed (issue #741) — is a
+// "can't confirm right now", not a confirmed negative. Cache it, but only
+// briefly, so a resolver that recovers is picked up quickly instead of being
+// masked for the full window.
+const RESOLUTION_NEGATIVE_TTL_MS = 30 * 1000;
 // A crawler or a loop over /hosts/<random> is exactly the abuse this cache
 // also has to survive: each distinct identifier is its own cache key, so
 // without a cap the cache itself would grow without bound. Capped size over
@@ -326,14 +340,19 @@ type CachedResolution = {
   settled: boolean;
 };
 let resolutionCache = new Map<string, CachedResolution>();
-// Mutated by `currentHandleFor` and the top-level handle resolution below:
-// set once a step inside a resolution threw or timed out, so the caller that
-// registered it knows the answer it got — true or null alike — rests on an
-// incomplete check, not a confirmed one ("an inability to check is never
-// treated as confirmation", `currentHandleFor`'s own rule above). A result
-// produced from one of these should not be cached as if it were authoritative
-// for the next five minutes (also caught by the security audit on #711).
-type ResolutionQuality = { degraded: boolean };
+// How long the settled result of a resolution may be cached, in ms. Starts at
+// the full window and is only ever *lowered* as a step turns out to be less
+// authoritative than assumed:
+//   - `RESOLUTION_CACHE_TTL_MS`  — a confirmed answer (or the resolver's own
+//                                  authoritative "no such handle");
+//   - `RESOLUTION_NEGATIVE_TTL_MS` — a 400 that is *not* an authoritative
+//     "no such handle" (issue #741): cache it, but only briefly;
+//   - `null` — the check itself failed (a network error, timeout or 5xx), so
+//     the answer rests on an inability to check rather than a completed
+//     check, and must not be cached at all (also caught by the security
+//     audit on #711). "An inability to check is never treated as
+//     confirmation."
+type ResolutionQuality = { ttlMs: number | null };
 
 // Test-only: reset the module-level cache so unit tests don't leak a
 // resolution across cases that reuse the same identifier. Not exported via
@@ -388,7 +407,7 @@ export function resolveHostByIdentifier(
     const oldestKey = resolutionCache.keys().next().value;
     if (oldestKey !== undefined) resolutionCache.delete(oldestKey);
   }
-  const quality: ResolutionQuality = { degraded: false };
+  const quality: ResolutionQuality = { ttlMs: RESOLUTION_CACHE_TTL_MS };
   const promise = resolveHostByIdentifierUncached(trimmed, quality);
   const entry: CachedResolution = {
     promise,
@@ -400,14 +419,23 @@ export function resolveHostByIdentifier(
   promise.then(
     () => {
       entry.settled = true;
-      // A degraded result (some step threw or timed out) is a guess, not a
-      // confirmed answer — caching it for the full window would keep
-      // serving that guess long after the transient failure that produced
-      // it has passed (security audit, issue #711). Only evict if the cache
+      // Reconcile the entry's expiry with how authoritative the settled
+      // result actually turned out to be. Only touch the entry if the cache
       // still points at this exact promise, never a newer registration.
-      if (quality.degraded && resolutionCache.get(trimmed)?.promise === promise) {
+      if (resolutionCache.get(trimmed)?.promise !== promise) return;
+      if (quality.ttlMs === null) {
+        // The check itself failed (a network error, timeout or 5xx): the
+        // answer rests on an inability to check, not a completed check, so
+        // it must not be served to a later caller at all (security audit,
+        // issue #711).
         resolutionCache.delete(trimmed);
+      } else if (quality.ttlMs < RESOLUTION_CACHE_TTL_MS) {
+        // A non-authoritative negative (issue #741): keep it, but only for
+        // the shorter window the resolution earned, not the full one.
+        resolutionCache.get(trimmed)!.expiresAt = Date.now() + quality.ttlMs;
       }
+      // The full-TTL case needs no change: `expiresAt` was already set to
+      // `now + RESOLUTION_CACHE_TTL_MS` when the entry was created.
     },
     () => {
       entry.settled = true;
@@ -441,11 +469,24 @@ async function resolveHostByIdentifierUncached(
       'hosts.handle_resolution_timeout'
     );
   } catch (error) {
-    // The resolver's own authoritative "no such handle" (HTTP 400) is a
-    // completed negative answer, not a failed check — it alone is safe to
-    // cache for the window. Anything else here (a network error, a timeout)
-    // is the inability to check, and must still degrade (issue #731).
-    if (!(error instanceof HandleNotFoundError)) quality.degraded = true;
+    // Three very different failures land here, and they earn different
+    // windows (issue #731, #741):
+    //  - `HandleNotFoundError` is the resolver's own authoritative "no such
+    //    handle" (a 400 `HandleNotFound`): a completed negative answer, safe
+    //    to cache for the full window, so `ttlMs` is left at the full TTL.
+    //  - `HandleLookupError` is a 400 that is *not* an authoritative "no
+    //    such handle" (e.g. the resolver's own DNS/.well-known lookup of a
+    //    custom-domain handle failed): a "can't confirm right now", cached
+    //    only briefly.
+    //  - Anything else (a network error, a timeout, a 5xx) is an inability
+    //    to check at all, so the result must not be cached at all.
+    if (error instanceof HandleNotFoundError) {
+      // authoritative negative: keep the full window
+    } else if (error instanceof HandleLookupError) {
+      quality.ttlMs = RESOLUTION_NEGATIVE_TTL_MS;
+    } else {
+      quality.ttlMs = null;
+    }
     liveDid = null;
   }
 

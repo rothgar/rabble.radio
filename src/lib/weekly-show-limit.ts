@@ -27,6 +27,7 @@
 
 import { prisma, toSqliteIso } from '@/lib/db';
 import { showLimitsFor } from '@/lib/show-limits';
+import { recordPlanLimitEvent } from '@/lib/plan-limit-events';
 import { logger } from '@/lib/logger';
 
 const WEEK_MS = 7 * 24 * 60 * 60 * 1000;
@@ -123,7 +124,12 @@ export async function claimWeeklyShowSlot(
       WHERE "hostDid" = ${hostDid} AND "startedAt" >= ${toSqliteIso(windowStart)}
     ) < ${limits.maxShowsPerWeek}
   `;
-  return inserted > 0 ? { claimed: true, id } : { claimed: false };
+  if (inserted > 0) return { claimed: true, id };
+  // Record the refusal (issue #727) after the claim has already failed, so
+  // a slow or failed write here never costs a host a slot they'd otherwise
+  // have gotten.
+  await recordPlanLimitEvent({ kind: 'weekly_show', subjectDid: hostDid, plan: limits.plan, spaceId, now });
+  return { claimed: false };
 }
 
 /**

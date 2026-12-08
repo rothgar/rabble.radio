@@ -57,6 +57,7 @@ const {
       overLimit: false,
       overBySeconds: 0,
       resetsAt: null,
+      plan: 'free',
     })
   ),
 }));
@@ -230,6 +231,7 @@ describe('POST /api/livekit/webhook', () => {
       overLimit: true,
       overBySeconds: 1,
       resetsAt: null,
+      plan: 'free',
     });
     mockReceive.mockResolvedValueOnce({
       event: 'participant_joined',
@@ -251,6 +253,7 @@ describe('POST /api/livekit/webhook', () => {
       overLimit: true,
       overBySeconds: 1,
       resetsAt: null,
+      plan: 'free',
     });
     mockRemoveParticipant.mockResolvedValueOnce(false);
     mockReceive.mockResolvedValueOnce({

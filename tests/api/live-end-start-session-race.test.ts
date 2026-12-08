@@ -82,7 +82,13 @@ const {
 // mocked @/lib/metrics and @/lib/spaces leaves below.
 vi.mock('@/lib/db', () => ({
   prisma: {
-    space: { findMany: mockSpaceFindMany },
+    space: {
+      findMany: mockSpaceFindMany,
+      // endLiveShow's wasLive read (issue #727): reflects live state at
+      // call time, the same way the @/lib/metrics mock's getLiveSession
+      // does below.
+      findUnique: vi.fn(async () => ({ isLive: state.isLive })),
+    },
     // endLiveShow's stage cleanup (issue #549): clearStageForSpace's
     // `DELETE ... RETURNING` finds nothing to revoke in this fixture.
     $queryRaw: vi.fn(async () => []),

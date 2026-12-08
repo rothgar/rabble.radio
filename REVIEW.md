@@ -2256,6 +2256,19 @@ to edge.
   future caller of `endLiveShow` should default to omitting `hostInitiated`
   and only set it `true` with a clear argument for why that caller is
   equally privileged to the host's own request.
+- `endLiveShow` has no guard against being called twice for the same
+  already-ended show: the host's own client retrying its "end" past the
+  first success, or `endOverlongShows`' sweep landing within the same tick
+  as that client's own countdown, both reach it with no isLive check in
+  between (found in review, issue #727, before any caller recorded
+  anything keyed off "this call actually ended a live show"). A caller that
+  records something once per end -- the `show_length` plan-limit event is
+  the first -- must read `Space.isLive` before `setSpaceLive` flips it and
+  skip recording when it was already false, the way `endLiveShow` itself
+  does for that event; a future caller adding its own once-per-end side
+  effect here needs the same read, not just reuse of this one's result for
+  something that isn't actually "did I just end the show, not re-close an
+  already-ended one".
 
 ## src/lib/metrics.ts (getOpenSession vs. getLiveSession: isLive must never gate a reuse decision)
 

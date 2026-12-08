@@ -14,8 +14,10 @@ const {
   mockCompleteRecording,
   mockFailRecording,
   mockSpaceFindMany,
+  mockSpaceFindUnique,
   mockShowLimitsFor,
   mockClearStageForSpace,
+  mockRecordPlanLimitEvent,
 } = vi.hoisted(() => ({
   mockSetSpaceLive: vi.fn(),
   mockEndShowSession: vi.fn(async () => undefined),
@@ -28,19 +30,27 @@ const {
   mockCompleteRecording: vi.fn(async () => true),
   mockFailRecording: vi.fn(async () => undefined),
   mockSpaceFindMany: vi.fn(async (): Promise<{ id: string; hostId: string }[]> => []),
-  mockShowLimitsFor: vi.fn(async (): Promise<{ maxListeners: number | null; maxShowMinutes: number | null }> => ({
-    maxListeners: 100,
-    maxShowMinutes: 75,
-  })),
+  mockSpaceFindUnique: vi.fn(async (): Promise<{ isLive: boolean } | null> => ({ isLive: true })),
+  mockShowLimitsFor: vi.fn(
+    async (): Promise<{ maxListeners: number | null; maxShowMinutes: number | null; plan: string }> => ({
+      maxListeners: 100,
+      maxShowMinutes: 75,
+      plan: 'free',
+    })
+  ),
   mockClearStageForSpace: vi.fn(async () => undefined),
+  mockRecordPlanLimitEvent: vi.fn(async () => undefined),
 }));
 
-vi.mock('@/lib/db', () => ({ prisma: { space: { findMany: mockSpaceFindMany } } }));
+vi.mock('@/lib/db', () => ({
+  prisma: { space: { findMany: mockSpaceFindMany, findUnique: mockSpaceFindUnique } },
+}));
 vi.mock('@/lib/spaces', () => ({ setSpaceLive: mockSetSpaceLive }));
 vi.mock('@/lib/stage', () => ({ clearStageForSpace: mockClearStageForSpace }));
 vi.mock('@/lib/metrics', () => ({ endShowSession: mockEndShowSession, getOpenSession: mockGetOpenSession }));
 vi.mock('@/lib/atproto', () => ({ deleteLiveStatus: mockDeleteLiveStatus }));
 vi.mock('@/lib/show-limits', () => ({ showLimitsFor: mockShowLimitsFor }));
+vi.mock('@/lib/plan-limit-events', () => ({ recordPlanLimitEvent: mockRecordPlanLimitEvent }));
 vi.mock('@/lib/livekit', () => ({
   roomNameForSpace: (id: string) => `space-${id}`,
   setAudienceSubscriptions: mockSetAudienceSubscriptions,
@@ -60,7 +70,7 @@ beforeEach(() => {
   mockSetSpaceLive.mockResolvedValue({ id: 'sp1', isLive: false, liveGeneration: 3 });
   mockDeleteLiveStatus.mockResolvedValue({ ok: true });
   mockFindActiveRecordingForSpace.mockResolvedValue(null);
-  mockShowLimitsFor.mockResolvedValue({ maxListeners: 100, maxShowMinutes: 75 });
+  mockShowLimitsFor.mockResolvedValue({ maxListeners: 100, maxShowMinutes: 75, plan: 'free' });
 });
 
 describe('endLiveShow', () => {
@@ -133,6 +143,35 @@ describe('endLiveShow', () => {
     });
   });
 
+  it('records a show_length plan-limit event (issue #727) only for a duration_limit end', async () => {
+    await endLiveShow('sp1', { did: 'did:plc:host' }, 'duration_limit');
+    expect(mockRecordPlanLimitEvent).toHaveBeenCalledWith({
+      kind: 'show_length',
+      subjectDid: 'did:plc:host',
+      plan: 'free',
+      spaceId: 'sp1',
+    });
+
+    mockRecordPlanLimitEvent.mockClear();
+    await endLiveShow('sp1', { did: 'did:plc:host' });
+    expect(mockRecordPlanLimitEvent).not.toHaveBeenCalled();
+  });
+
+  it('never double-records show_length for a second duration_limit end of the same already-ended show (review, issue #727)', async () => {
+    // A retry of the host's own "end" past the first success, or the sweep
+    // landing within the same tick, reaches this with no isLive check of
+    // its own -- only the wasLive read before setSpaceLive flips it tells
+    // the two calls apart.
+    mockSpaceFindUnique.mockResolvedValueOnce({ isLive: true });
+    await endLiveShow('sp1', { did: 'did:plc:host' }, 'duration_limit');
+    expect(mockRecordPlanLimitEvent).toHaveBeenCalledTimes(1);
+
+    mockRecordPlanLimitEvent.mockClear();
+    mockSpaceFindUnique.mockResolvedValueOnce({ isLive: false });
+    await endLiveShow('sp1', { did: 'did:plc:host' }, 'duration_limit');
+    expect(mockRecordPlanLimitEvent).not.toHaveBeenCalled();
+  });
+
   it('guards its close against a concurrent start only when told this is the host\'s own direct end (issue #557 security follow-up)', async () => {
     await endLiveShow('sp1', { did: 'did:plc:host' }, undefined, { hostInitiated: true });
     expect(mockEndShowSession).toHaveBeenCalledWith({
@@ -187,7 +226,7 @@ describe('endOverlongShows (issue #476)', () => {
   it('never ends an unlimited host (a platform admin) whose session is still properly open', async () => {
     mockSpaceFindMany.mockResolvedValueOnce([{ id: 'sp1', hostId: 'did:plc:admin' }]);
     mockGetOpenSession.mockResolvedValueOnce({ startedAt: new Date('2026-12-04T12:00:00Z'), claimed: true });
-    mockShowLimitsFor.mockResolvedValueOnce({ maxListeners: null, maxShowMinutes: null });
+    mockShowLimitsFor.mockResolvedValueOnce({ maxListeners: null, maxShowMinutes: null, plan: 'admin' });
     const ended = await endOverlongShows(new Date('2026-12-04T23:59:00Z'));
     expect(ended).toBe(0);
     expect(mockSetSpaceLive).not.toHaveBeenCalled();

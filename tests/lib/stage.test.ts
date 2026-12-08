@@ -18,6 +18,7 @@ const {
   mockLimitsFor,
   mockListenLimitStatusFor,
   mockPlanBadgeFor,
+  mockRecordPlanLimitEvent,
 } = vi.hoisted(() => ({
   mockGetLiveKitClient: vi.fn(),
   mockGenerateToken: vi.fn(),
@@ -28,7 +29,7 @@ const {
   mockGetSpaceBySlug: vi.fn(),
   mockClaimHostSpace: vi.fn(),
   mockPushHostFollowersOnAir: vi.fn(async () => ({ users: 0, delivered: 0 })),
-  mockLimitsFor: vi.fn(async () => ({ maxStageSize: null as number | null })),
+  mockLimitsFor: vi.fn(async () => ({ maxStageSize: null as number | null, plan: 'free' as string })),
   mockListenLimitStatusFor: vi.fn(async () => ({
     limitSeconds: null as number | null,
     secondsUsed: 0,
@@ -38,6 +39,7 @@ const {
     resetsAt: null as Date | null,
   })),
   mockPlanBadgeFor: vi.fn(async () => 'producer' as 'dj' | 'producer' | null),
+  mockRecordPlanLimitEvent: vi.fn(async () => undefined),
 }));
 
 vi.mock('@/lib/metrics', () => ({
@@ -60,6 +62,10 @@ vi.mock('@/lib/plans', () => ({
 vi.mock('@/lib/listen-limit', () => ({
   BACKSTOP_GRACE_SECONDS: 5 * 60,
   listenLimitStatusFor: mockListenLimitStatusFor,
+}));
+
+vi.mock('@/lib/plan-limit-events', () => ({
+  recordPlanLimitEvent: mockRecordPlanLimitEvent,
 }));
 
 // In-memory stand-in for the D1 tables that hold stage state.
@@ -250,7 +256,7 @@ beforeEach(() => {
   mockGetSpaceById.mockImplementation(async (id: string) => makeSpace({ id }));
   mockGetSpaceBySlug.mockResolvedValue(null);
   // No stage cap unless a test says otherwise (issue #485).
-  mockLimitsFor.mockResolvedValue({ maxStageSize: null });
+  mockLimitsFor.mockResolvedValue({ maxStageSize: null, plan: 'free' });
   // Unlimited weekly listen allowance unless a test says otherwise (issue #580).
   mockListenLimitStatusFor.mockResolvedValue({
     limitSeconds: null,
@@ -355,10 +361,10 @@ describe('inviteToStage', () => {
 });
 
 describe('inviteToStage stage size cap (issue #485)', () => {
-  it('refuses with 409 stage_full once the host, speakers and pending invites reach the limit', async () => {
+  it('refuses with 409 stage_full once the host, speakers and pending invites reach the limit, and records it (issue #727)', async () => {
     const stage = await import('@/lib/stage');
     fakeDb.reset();
-    mockLimitsFor.mockResolvedValue({ maxStageSize: 3 });
+    mockLimitsFor.mockResolvedValue({ maxStageSize: 3, plan: 'free' });
     // Host (1) + two speakers already on stage (2) = 3, the Free cap.
     await seedSpeaker('did:plc:speaker1');
     await seedSpeaker('did:plc:speaker2');
@@ -372,12 +378,18 @@ describe('inviteToStage stage size cap (issue #485)', () => {
     ).rejects.toMatchObject({ code: 'stage_full', status: 409, extra: { limit: 3 } });
     expect(await stage.getPendingInvite('sp1', 'did:plc:listener')).toBeNull();
     expect(mockBroadcastRoomData).not.toHaveBeenCalled();
+    expect(mockRecordPlanLimitEvent).toHaveBeenCalledWith({
+      kind: 'stage_cap',
+      subjectDid: 'did:plc:host123',
+      plan: 'free',
+      spaceId: 'sp1',
+    });
   });
 
-  it('counts pending invites toward the cap, not just active speakers', async () => {
+  it('counts pending invites toward the cap, not just active speakers, and records exactly one refusal (issue #727)', async () => {
     const stage = await import('@/lib/stage');
     fakeDb.reset();
-    mockLimitsFor.mockResolvedValue({ maxStageSize: 2 });
+    mockLimitsFor.mockResolvedValue({ maxStageSize: 2, plan: 'free' });
     // Host (1) + one pending invite (1) = 2, the cap — a second invite is refused.
     await seedPendingInvite({ targetIdentity: 'did:plc:other' });
 
@@ -388,12 +400,22 @@ describe('inviteToStage stage size cap (issue #485)', () => {
         targetIdentity: 'did:plc:listener',
       })
     ).rejects.toMatchObject({ code: 'stage_full', status: 409 });
+    // Only one of the early occupancy check and the atomic insert's own
+    // count can fire per call -- whichever catches it first stops the
+    // function there -- so exactly one event is recorded, not two.
+    expect(mockRecordPlanLimitEvent).toHaveBeenCalledTimes(1);
+    expect(mockRecordPlanLimitEvent).toHaveBeenCalledWith({
+      kind: 'stage_cap',
+      subjectDid: 'did:plc:host123',
+      plan: 'free',
+      spaceId: 'sp1',
+    });
   });
 
   it('allows an invite below the cap', async () => {
     const stage = await import('@/lib/stage');
     fakeDb.reset();
-    mockLimitsFor.mockResolvedValue({ maxStageSize: 3 });
+    mockLimitsFor.mockResolvedValue({ maxStageSize: 3, plan: 'free' });
     await seedSpeaker('did:plc:speaker1');
 
     const result = await stage.inviteToStage({
@@ -407,7 +429,7 @@ describe('inviteToStage stage size cap (issue #485)', () => {
   it('re-invites an identity that already has a pending invite without recounting it against the cap', async () => {
     const stage = await import('@/lib/stage');
     fakeDb.reset();
-    mockLimitsFor.mockResolvedValue({ maxStageSize: 1 });
+    mockLimitsFor.mockResolvedValue({ maxStageSize: 1, plan: 'free' });
     await seedPendingInvite({ targetIdentity: 'did:plc:listener' });
 
     const result = await stage.inviteToStage({
@@ -421,7 +443,7 @@ describe('inviteToStage stage size cap (issue #485)', () => {
   it('never refuses when the plan has no stage cap (an admin host)', async () => {
     const stage = await import('@/lib/stage');
     fakeDb.reset();
-    mockLimitsFor.mockResolvedValue({ maxStageSize: null });
+    mockLimitsFor.mockResolvedValue({ maxStageSize: null, plan: 'free' });
     await seedSpeaker('did:plc:speaker1');
     await seedSpeaker('did:plc:speaker2');
     await seedSpeaker('did:plc:speaker3');
@@ -437,7 +459,7 @@ describe('inviteToStage stage size cap (issue #485)', () => {
   it('never overfills the cap when invites to different targets truly race (security audit, issue #485)', async () => {
     const stage = await import('@/lib/stage');
     fakeDb.reset();
-    mockLimitsFor.mockResolvedValue({ maxStageSize: 3 });
+    mockLimitsFor.mockResolvedValue({ maxStageSize: 3, plan: 'free' });
     const targets = ['did:plc:a', 'did:plc:b', 'did:plc:c', 'did:plc:d', 'did:plc:e'];
 
     const results = await Promise.allSettled(
@@ -460,7 +482,7 @@ describe('inviteToStage stage size cap (issue #485)', () => {
   it('two concurrent invites to the same target never report a spurious stage_full (review finding, issue #485)', async () => {
     const stage = await import('@/lib/stage');
     fakeDb.reset();
-    mockLimitsFor.mockResolvedValue({ maxStageSize: 2 });
+    mockLimitsFor.mockResolvedValue({ maxStageSize: 2, plan: 'free' });
 
     const results = await Promise.allSettled([
       stage.inviteToStage({ spaceId: 'sp1', hostDid: 'did:plc:host123', targetIdentity: 'did:plc:listener' }),
@@ -617,10 +639,10 @@ describe('acceptStageInvite', () => {
 });
 
 describe('acceptStageInvite stage size cap (issue #485)', () => {
-  it('refuses stage_full and clears the invite when the stage filled up while it was pending (simultaneous-accept race)', async () => {
+  it('refuses stage_full and clears the invite when the stage filled up while it was pending (simultaneous-accept race), and records it (issue #727)', async () => {
     const stage = await import('@/lib/stage');
     fakeDb.reset();
-    mockLimitsFor.mockResolvedValue({ maxStageSize: 2 });
+    mockLimitsFor.mockResolvedValue({ maxStageSize: 2, plan: 'free' });
     await seedPendingInvite();
     // The stage already holds the host (1) plus one speaker (1) = the
     // cap — the other invite someone else just accepted a moment ago.
@@ -636,12 +658,18 @@ describe('acceptStageInvite stage size cap (issue #485)', () => {
     expect(await stage.listActiveSpeakers('sp1')).not.toContain('did:plc:listener');
     // The invite is cleared either way, so it doesn't linger.
     expect(await stage.getPendingInvite('sp1', 'did:plc:listener')).toBeNull();
+    expect(mockRecordPlanLimitEvent).toHaveBeenCalledWith({
+      kind: 'stage_cap',
+      subjectDid: 'did:plc:host123',
+      plan: 'free',
+      spaceId: 'sp1',
+    });
   });
 
   it('does not count other pending invites toward its own re-check, only who is actually on stage', async () => {
     const stage = await import('@/lib/stage');
     fakeDb.reset();
-    mockLimitsFor.mockResolvedValue({ maxStageSize: 3 });
+    mockLimitsFor.mockResolvedValue({ maxStageSize: 3, plan: 'free' });
     await seedPendingInvite();
     // Two more pending invites besides this one — none of them occupy a
     // stage slot yet, so they must not block this accept.
@@ -655,7 +683,7 @@ describe('acceptStageInvite stage size cap (issue #485)', () => {
   it('accepts normally below the cap', async () => {
     const stage = await import('@/lib/stage');
     fakeDb.reset();
-    mockLimitsFor.mockResolvedValue({ maxStageSize: 3 });
+    mockLimitsFor.mockResolvedValue({ maxStageSize: 3, plan: 'free' });
     await seedPendingInvite();
 
     const result = await stage.acceptStageInvite({ spaceId: 'sp1', userDid: 'did:plc:listener' });
@@ -666,7 +694,7 @@ describe('acceptStageInvite stage size cap (issue #485)', () => {
   it('never overfills the cap when accepts truly race (security audit, issue #485): exactly cap-1 of N concurrent accepts win', async () => {
     const stage = await import('@/lib/stage');
     fakeDb.reset();
-    mockLimitsFor.mockResolvedValue({ maxStageSize: 3 });
+    mockLimitsFor.mockResolvedValue({ maxStageSize: 3, plan: 'free' });
     const targets = ['did:plc:a', 'did:plc:b', 'did:plc:c', 'did:plc:d', 'did:plc:e'];
     for (const targetIdentity of targets) {
       await seedPendingInvite({ targetIdentity });
@@ -690,7 +718,7 @@ describe('acceptStageInvite stage size cap (issue #485)', () => {
   it('two concurrent accepts of the same invite never report a spurious stage_full (review finding, issue #485)', async () => {
     const stage = await import('@/lib/stage');
     fakeDb.reset();
-    mockLimitsFor.mockResolvedValue({ maxStageSize: 2 });
+    mockLimitsFor.mockResolvedValue({ maxStageSize: 2, plan: 'free' });
     await seedPendingInvite();
 
     const results = await Promise.allSettled([

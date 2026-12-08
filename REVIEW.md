@@ -1710,11 +1710,21 @@ to edge.
   dispatched ungated, so a signed-in viewer posting `{action:'invite'}` to a
   restricted show got `403 forbidden` (show exists) where a nonexistent id
   gives `404 not_found` — the same existence oracle #761 closed on the GET.
-  The fix gates only the owner-only actions (`invite`, `remove`) with
-  `canAccessSpace`; the self-service actions (`accept`/`decline`/`leave`) must
-  stay ungated because the invitee of a restricted show may not clear the
-  audience gate. Any future route that gains an audience/block gate on its
-  read path needs the same sweep of its write verbs.
+  The fix gates the POST top-level: right after `resolveSpace`, a caller who
+  fails `canAccessSpace` AND holds no `ShowHost` row gets the same bare 404
+  as a missing show, so a gated show is indistinguishable from a missing one
+  (issue #787). Callers with a row (pending, accepted or declined) carry on,
+  because the invitee of a restricted show may not clear the audience gate
+  and must still be able to answer their own invite; the owner-only actions
+  (`invite`, `remove`) additionally require `canAccessSpace` inside their own
+  cases. Any future route that gains an audience/block gate on its read path
+  needs the same sweep of its write verbs.
+- The default fixture user in `tests/api/cohosts.test.ts` is the show's
+  OWNER, and `canAccessSpace` short-circuits true for the host
+  (`viewerDid === space.hostId`), so a test that intends to exercise the
+  access gate must use a non-owner caller — otherwise the gate branch is
+  silently unexercised and the test still goes green (issue #787's review,
+  finding `t1`).
 - The GET's gate must let a *show host* through, not just the owner: an
   accepted co-host of a restricted show who does not clear the audience gate
   must still see the roster this route exists for (issue #761's review,
@@ -3076,5 +3086,5 @@ to edge.
   show exists. When adding or editing any gated POST route under
   `src/app/api/spaces/[id]/`, keep `readJson` ahead of `resolveSpace` — and
   check the ordering there, not just in the two routes this note names.
-  `POST .../cohosts` still resolves before reading the body and is tracked
-  under issue #778, not yet fixed.
+  `POST .../cohosts` now reads the body before resolving the space as well
+  (issue #787), so it no longer lags this rule.

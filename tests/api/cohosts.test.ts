@@ -12,6 +12,7 @@
 
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 import { NextRequest } from 'next/server';
+import type { CoHostRow } from '@/lib/cohosts';
 
 const m = vi.hoisted(() => ({
   getCurrentUser: vi.fn(),
@@ -21,6 +22,7 @@ const m = vi.hoisted(() => ({
   removeCoHost: vi.fn(),
   leaveCoHost: vi.fn(),
   listCoHosts: vi.fn(),
+  getCoHostRow: vi.fn<() => Promise<CoHostRow | null>>(async () => null),
   canUsePaidFeatures: vi.fn(async () => true),
   isValidDidString: (v: unknown) => typeof v === 'string' && v.startsWith('did:'),
   canJoinRestrictedSpace: vi.fn(async () => false),
@@ -45,6 +47,7 @@ vi.mock('@/lib/cohosts', () => ({
   removeCoHost: m.removeCoHost,
   leaveCoHost: m.leaveCoHost,
   listCoHosts: m.listCoHosts,
+  getCoHostRow: m.getCoHostRow,
 }));
 vi.mock('@/lib/spaces', () => ({ resolveSpace: m.resolveSpace }));
 vi.mock('@/lib/session', () => ({ getCurrentUser: m.getCurrentUser }));
@@ -468,5 +471,114 @@ describe('POST /api/spaces/[id]/cohosts', () => {
     expect(res.status).toBe(500);
     const body = await res.json();
     expect(body.error).toBe('cohost_failed');
+  });
+});
+
+describe('existence oracle: a gated show must not be distinguishable from a missing one (#787)', () => {
+  it('answers the same 404 body to accept/decline/leave as a missing show', async () => {
+    const { CoHostError } = await import('@/lib/cohosts');
+    const { POST } = await import('@/app/api/spaces/[id]/cohosts/route');
+
+    // A missing show: 404 with no message field.
+    m.resolveSpace.mockResolvedValue(null);
+    const missing = await POST(postRequest({ action: 'accept' }), params('nope'));
+    expect(missing.status).toBe(404);
+    const missingBody = await missing.json();
+
+    // The owner of a restricted show, with no invite row of their own (the
+    // owner is never a row): the 404 body must be indistinguishable from
+    // the missing show's.
+    m.resolveSpace.mockResolvedValue(makeSpace({ audience: 'invited' }));
+    m.canJoinRestrictedSpace.mockResolvedValue(false);
+    m.respondToCoHostInvite.mockRejectedValue(
+      new CoHostError('not_found', 404, 'No co-host invitation found.')
+    );
+    m.leaveCoHost.mockRejectedValue(
+      new CoHostError('not_found', 404, 'No such co-host.')
+    );
+    for (const action of ['accept', 'decline', 'leave'] as const) {
+      const gated = await POST(postRequest({ action }), params('sp1'));
+      expect(gated.status, `action ${action}: status`).toBe(404);
+      expect(await gated.json(), `action ${action}: body`).toEqual(missingBody);
+    }
+  });
+
+  it('answers the same body to an empty or malformed body as a missing show', async () => {
+    const { POST } = await import('@/app/api/spaces/[id]/cohosts/route');
+
+    // The missing show's answers for an empty and a malformed body.
+    m.resolveSpace.mockResolvedValue(null);
+    const missingEmpty = await POST(postRequest({}), params('nope'));
+    const missingRaw = await POST(
+      new NextRequest('http://localhost/api/spaces/nope/cohosts', {
+        method: 'POST',
+        headers: { 'content-type': 'application/json' },
+        body: 'not json',
+      }),
+      params('nope')
+    );
+
+    // The same requests against a restricted show must be byte-for-byte
+    // indistinguishable.
+    m.resolveSpace.mockResolvedValue(makeSpace({ audience: 'invited' }));
+    const gatedEmpty = await POST(postRequest({}), params('sp1'));
+    const gatedRaw = await POST(
+      new NextRequest('http://localhost/api/spaces/sp1/cohosts', {
+        method: 'POST',
+        headers: { 'content-type': 'application/json' },
+        body: 'not json',
+      }),
+      params('sp1')
+    );
+
+    expect(gatedEmpty.status).toBe(missingEmpty.status);
+    expect(await gatedEmpty.json()).toEqual(await missingEmpty.json());
+    expect(gatedRaw.status).toBe(missingRaw.status);
+    expect(await gatedRaw.json()).toEqual(await missingRaw.json());
+  });
+
+  it('answers a stranger without a co-host row the same bare 404 as a missing show', async () => {
+    const { POST } = await import('@/app/api/spaces/[id]/cohosts/route');
+
+    // A missing show: 404 with no message field.
+    m.resolveSpace.mockResolvedValue(null);
+    const missing = await POST(postRequest({ action: 'accept' }), params('nope'));
+    expect(missing.status).toBe(404);
+    const missingBody = await missing.json();
+
+    // A restricted show the stranger cannot access, with no co-host row:
+    // the top-level gate must answer the same bare 404 without ever
+    // reaching the invite flow.
+    m.getCurrentUser.mockResolvedValue({
+      did: 'did:plc:stranger',
+      handle: 'stranger.bsky.social',
+      displayName: null,
+      locale: 'en',
+    });
+    m.resolveSpace.mockResolvedValue(makeSpace({ audience: 'invited' }));
+    m.canJoinRestrictedSpace.mockResolvedValue(false);
+    m.getCoHostRow.mockResolvedValue(null);
+    const gated = await POST(postRequest({ action: 'accept' }), params('sp1'));
+    expect(gated.status).toBe(404);
+    expect(await gated.json()).toEqual(missingBody);
+    expect(m.getCoHostRow).toHaveBeenCalledWith('sp1', 'did:plc:stranger');
+    expect(m.respondToCoHostInvite).not.toHaveBeenCalled();
+  });
+
+  it('lets a stranger who holds a co-host row answer their invite on a restricted show', async () => {
+    const { POST } = await import('@/app/api/spaces/[id]/cohosts/route');
+    m.getCurrentUser.mockResolvedValue({
+      did: 'did:plc:invitee',
+      handle: 'invitee.bsky.social',
+      displayName: null,
+      locale: 'en',
+    });
+    m.resolveSpace.mockResolvedValue(makeSpace({ audience: 'invited' }));
+    m.canJoinRestrictedSpace.mockResolvedValue(false);
+    m.getCoHostRow.mockResolvedValue(coHostRow({ status: 'pending' }));
+    m.respondToCoHostInvite.mockResolvedValue(coHostRow({ status: 'accepted' }));
+    const res = await POST(postRequest({ action: 'accept' }), params('sp1'));
+    expect(res.status).toBe(200);
+    expect(m.respondToCoHostInvite).toHaveBeenCalledWith('sp1', 'did:plc:invitee', 'accepted');
   });
 });

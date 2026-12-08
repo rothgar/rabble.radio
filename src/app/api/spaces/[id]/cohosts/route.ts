@@ -22,6 +22,7 @@
 import { NextResponse, type NextRequest } from 'next/server';
 import {
   CoHostError,
+  getCoHostRow,
   inviteCoHost,
   leaveCoHost,
   listCoHosts,
@@ -106,6 +107,8 @@ interface CoHostsBody {
   handle?: unknown;
 }
 
+const COHOST_ACTIONS = ['invite', 'accept', 'decline', 'remove', 'leave'] as const;
+
 export async function POST(
   request: NextRequest,
   context: { params: Promise<{ id: string }> }
@@ -116,13 +119,34 @@ export async function POST(
   const { id } = await context.params;
   if (!id) return jsonError(404, 'not_found');
 
-  const space = await resolveSpace(id);
-  if (!space) return jsonError(404, 'not_found');
-
+  // Validate the body before touching the space so a malformed, empty or
+  // unknown-action body is answered identically whether or not the show
+  // exists: the request body must never be an existence oracle (#787).
   const body = await readJson<CoHostsBody>(request);
   if (body instanceof NextResponse) return body;
 
   const action = typeof body.action === 'string' ? body.action : '';
+  if (!(COHOST_ACTIONS as readonly string[]).includes(action)) {
+    return jsonError(
+      400,
+      'validation_error',
+      "action must be one of 'invite', 'accept', 'decline', 'remove', or 'leave'."
+    );
+  }
+
+  const space = await resolveSpace(id);
+  if (!space) return jsonError(404, 'not_found');
+
+  // A caller who fails the access gate and holds no co-host row gets the same
+  // bare 404 as a missing show, so a gated show is indistinguishable from a
+  // missing one (#787). Callers with a row (pending, accepted or declined)
+  // carry on, so an invitee who cannot clear the audience gate can still
+  // answer their invite.
+  if (!(await canAccessSpace(space, user.did))) {
+    const row = await getCoHostRow(space.id, user.did);
+    if (!row) return jsonError(404, 'not_found');
+  }
+
   const isOwner = user.did === space.hostId;
 
   try {
@@ -192,6 +216,9 @@ export async function POST(
     );
   } catch (err) {
     if (err instanceof CoHostError) {
+      // A missing invite/co-host row must be indistinguishable from a missing
+      // show (#787): answer the bare 404, never the row-specific message.
+      if (err.code === 'not_found') return jsonError(404, 'not_found');
       return jsonError(err.status, err.code, err.message);
     }
     logger.error('cohosts.action_failed', { err, spaceId: space.id, action });

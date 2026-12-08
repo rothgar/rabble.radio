@@ -109,6 +109,16 @@ vi.mock('@/lib/cohosts', () => ({
   isShowHost: vi.fn(async () => true),
 }));
 
+// The route decorates its success response with plan badges via
+// `withPlanBadges`, which pulls in `@/lib/space-extras` -> `@/lib/stage` ->
+// `@/lib/cohosts`. This test only exercises the slot-claiming control flow, so
+// keep `withPlanBadges` a passthrough: it stops the test from dragging in that
+// whole chain (and its incomplete `cohosts` mock surface) and keeps the test
+// focused on the claim/charge logic it is actually asserting on.
+vi.mock('@/lib/space-extras', () => ({
+  withPlanBadges: (space: unknown) => Promise.resolve(space),
+}));
+
 vi.mock('@/lib/spaces', () => ({
   originFromRequest: (request: Request) => new URL(request.url).origin,
   defaultPublicOrigin: () => 'https://rabble.invalid',

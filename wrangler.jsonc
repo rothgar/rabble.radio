@@ -63,7 +63,18 @@
     // secret key and both webhook secrets are still STRIPE_SECRET_KEY /
     // STRIPE_WEBHOOK_SECRET / STRIPE_SUBSCRIPTIONS_WEBHOOK_SECRET above.
     "STRIPE_PRICE_PLUS": "price_1Uj0y7DSUo3ShbTDhF1aZGnb",
-    "STRIPE_PRICE_PRO": "price_1Uj0yhDSUo3ShbTDazUFmuqi"
+    "STRIPE_PRICE_PRO": "price_1Uj0yhDSUo3ShbTDazUFmuqi",
+    // App Store Connect subscription product ids (issue #483). The
+    // APPLE_IAP_* and APPLE_BUNDLE_ID secrets are still set with
+    // `wrangler secret put` (docs/DEPLOY.md).
+    "APPLE_PRODUCT_PLUS": "radio.rabble.plus.monthly",
+    "APPLE_PRODUCT_PRO": "radio.rabble.pro.monthly",
+    // Dids let through with a Sandbox App Store transaction even on this
+    // (production) deployment -- Apple's own App Review, which tests the
+    // live production build signed into a Sandbox tester account (issue
+    // #483, security audit). Empty by default: nothing changes until the
+    // owner adds one.
+    "APPLE_SANDBOX_REVIEW_DIDS": ""
     // Cloudflare Web Analytics is off until the owner creates the site
     // (Account Home → Web Analytics → Add a site) and adds
     // "NEXT_PUBLIC_CF_BEACON_TOKEN" here with the beacon token it prints.
@@ -113,7 +124,14 @@
         // Stripe Checkout subscription prices (issue #482), live mode; see
         // the top-level vars.
         "STRIPE_PRICE_PLUS": "price_1Uj0oFDSUo3ShbTDIwH7K3JA",
-        "STRIPE_PRICE_PRO": "price_1Uj0oSDSUo3ShbTDUFGpdL2P"
+        "STRIPE_PRICE_PRO": "price_1Uj0oSDSUo3ShbTDUFGpdL2P",
+        // App Store Connect subscription product ids (issue #483); see
+        // the top-level vars.
+        "APPLE_PRODUCT_PLUS": "radio.rabble.plus.monthly",
+        "APPLE_PRODUCT_PRO": "radio.rabble.pro.monthly",
+        // App Review's Sandbox-tester allowlist (issue #483, security
+        // audit); see the top-level vars. Empty until the owner needs it.
+        "APPLE_SANDBOX_REVIEW_DIDS": ""
         // Add "NEXT_PUBLIC_CF_BEACON_TOKEN" here once a production Web
         // Analytics site exists for rabble.radio; see the top-level vars.
       }

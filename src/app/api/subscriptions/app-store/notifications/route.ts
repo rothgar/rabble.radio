@@ -1,0 +1,125 @@
+// src/app/api/subscriptions/app-store/notifications/route.ts
+//
+// POST /api/subscriptions/app-store/notifications
+//
+// Apple's App Store Server Notifications V2 (issue #483): keeps the shared
+// Subscription table in sync the way src/app/api/subscriptions/webhook
+// keeps it in sync for Stripe. The body is `{ signedPayload }`, a JWS
+// whose own certificate chain is the authentication — unlike Stripe there
+// is no separate signing secret or header to check
+// (src/lib/app-store.ts#verifyAppleSignedPayload does the chain
+// verification). `data.signedTransactionInfo` and `data.signedRenewalInfo`
+// are themselves JWS strings, verified and decoded the same way.
+//
+// Every notification type (renewal, expiry, refund, grace period, revoke,
+// upgrade/downgrade) is handled identically: derive the *current* state
+// from the decoded transaction/renewal payloads
+// (src/lib/app-store.ts#deriveAppStoreStatus) and write it, never reacting
+// to the notification type itself — the same "current state, not a delta"
+// discipline src/lib/subscriptions.ts#syncSubscription applies to Stripe's
+// events. A redelivered notification (Apple retries until it gets a 2xx)
+// upserts the same row again, a no-op past the first delivery.
+//
+// This endpoint is otherwise unauthenticated (its JWS chain is the only
+// check), so it additionally has to confirm a verified notification is
+// actually about this app and an environment this deployment accepts —
+// assertAppStoreAttribution, checked against the envelope's own
+// data.bundleId/data.environment rather than the inner transaction's
+// copies, once the did has resolved (security audit, issue #483). A
+// mismatch is logged and ignored (200, not retried), the same as the
+// existing unknown-product/no-did cases below.
+
+import { NextResponse, type NextRequest } from 'next/server';
+import { createLogger, correlationIdFromRequest } from '@/lib/logger';
+import {
+  verifyAppleSignedPayload,
+  planForAppStoreProductId,
+  deriveAppStoreStatus,
+  syncAppStoreSubscription,
+  resolveAppStoreDid,
+  assertAppStoreAttribution,
+  AppStoreVerificationError,
+  type AppStoreNotificationPayload,
+  type AppStoreTransactionPayload,
+  type AppStoreRenewalInfoPayload,
+} from '@/lib/app-store';
+
+export const dynamic = 'force-dynamic';
+export const runtime = 'nodejs';
+
+export async function POST(request: NextRequest): Promise<NextResponse> {
+  const log = createLogger({ correlationId: correlationIdFromRequest(request) });
+
+  let body: { signedPayload?: unknown };
+  try {
+    body = await request.json();
+  } catch {
+    return NextResponse.json({ error: 'invalid_json' }, { status: 400 });
+  }
+  if (typeof body.signedPayload !== 'string' || body.signedPayload.length === 0) {
+    return NextResponse.json({ error: 'validation_error' }, { status: 400 });
+  }
+
+  let notification: AppStoreNotificationPayload;
+  try {
+    notification = await verifyAppleSignedPayload<AppStoreNotificationPayload>(body.signedPayload);
+  } catch (err) {
+    if (err instanceof AppStoreVerificationError) {
+      log.warn('subscriptions.app_store.notifications.rejected', { err: err.message });
+      return NextResponse.json({ error: 'invalid_signature' }, { status: 401 });
+    }
+    throw err;
+  }
+
+  const transaction = await verifyAppleSignedPayload<AppStoreTransactionPayload>(notification.data.signedTransactionInfo);
+  const renewal = notification.data.signedRenewalInfo
+    ? await verifyAppleSignedPayload<AppStoreRenewalInfoPayload>(notification.data.signedRenewalInfo)
+    : null;
+
+  const plan = planForAppStoreProductId(transaction.productId);
+  if (!plan) {
+    log.warn('subscriptions.app_store.notifications.unknown_product', { productId: transaction.productId });
+    return NextResponse.json({ ok: true, ignored: 'unknown_product' }, { status: 200 });
+  }
+
+  const did = await resolveAppStoreDid(transaction.originalTransactionId, transaction.appAccountToken ?? null);
+  if (!did) {
+    log.warn('subscriptions.app_store.notifications.no_did', {
+      originalTransactionId: transaction.originalTransactionId,
+    });
+    return NextResponse.json({ ok: true, ignored: 'no_did' }, { status: 200 });
+  }
+
+  try {
+    assertAppStoreAttribution({ bundleId: notification.data.bundleId, environment: notification.data.environment }, did);
+  } catch (err) {
+    if (err instanceof AppStoreVerificationError) {
+      log.warn('subscriptions.app_store.notifications.rejected_attribution', {
+        err: err.message,
+        originalTransactionId: transaction.originalTransactionId,
+      });
+      return NextResponse.json({ ok: true, ignored: 'attribution_mismatch' }, { status: 200 });
+    }
+    throw err;
+  }
+
+  const { status, currentPeriodEnd, cancelAtPeriodEnd } = deriveAppStoreStatus(transaction, renewal);
+  await syncAppStoreSubscription({
+    did,
+    originalTransactionId: transaction.originalTransactionId,
+    plan,
+    status,
+    currentPeriodEnd,
+    cancelAtPeriodEnd,
+    // The envelope's own signedDate, not "now" — mirrors Stripe's webhook
+    // using the event's own `created` (src/lib/subscriptions.ts#syncSubscription).
+    eventAt: new Date(notification.signedDate),
+  });
+
+  log.info('subscriptions.app_store.notifications.synced', {
+    originalTransactionId: transaction.originalTransactionId,
+    notificationType: notification.notificationType,
+    subtype: notification.subtype,
+  });
+  return NextResponse.json({ ok: true }, { status: 200 });
+}

@@ -2730,3 +2730,218 @@ to edge.
   the characters the current test fixtures happen to contain — the fixtures
   here are all `did:plc:`, which is exactly why the dot case slipped
   through review.
+## src/lib/subscriptions.ts (activePlanWhere must grant the plan across a provider's own non-Stripe active statuses)
+
+- `ACTIVE_SUBSCRIPTION_STATUSES` and `SUBSCRIPTION_GRACE_MS` were written
+  for Stripe's vocabulary and webhook-delay assumptions alone (issue #482).
+  Issue #483 added the App Store provider's own statuses
+  (`deriveAppStoreStatus` in `src/lib/app-store.ts`: `billing_retry`,
+  `grace_period`, on top of `active`/`expired`/`revoked`) and, at first,
+  wrote them to the same `Subscription` table without touching
+  `activePlanWhere` at all -- so a real, still-live App Store subscriber in
+  a billing retry or grace period read as having no active plan, dropped
+  straight to Free. Adding a provider's own status to the `Subscription`
+  table is only half the work; `activePlanWhere` (the one place every
+  provider's "is this row still active" check runs through) has to grant it
+  too, or the write is inert.
+- The two App Store statuses needed different treatment, not just adding
+  both to `ACTIVE_SUBSCRIPTION_STATUSES`: `grace_period`'s `currentPeriodEnd`
+  is already the grace window's own boundary (set by `deriveAppStoreStatus`
+  itself), so it fits the existing 3-day `SUBSCRIPTION_GRACE_MS` branch
+  fine. `billing_retry`'s `currentPeriodEnd` is the subscription's last
+  *paid* period end -- already in the past once a retry is under way -- so
+  the 3-day Stripe-webhook-delay allowance cut it off far too early against
+  Apple's own up-to-60-day retry window. It needed its own, longer branch
+  (`APP_STORE_BILLING_RETRY_GRACE_MS`), not a shared one. When a future
+  provider (Google Play, issue #482's "in their own issues") adds its own
+  active-but-not-current-period statuses, check each one's `currentPeriodEnd`
+  semantics against the branch it would join, rather than assuming every
+  provider's grace window is Stripe's 3 days.
+
+## src/lib/app-store.ts (a verified Apple signature alone doesn't prove the transaction is ours)
+
+- `verifyAppleSignedPayload` proves Apple signed a JWS; it does not prove
+  Apple signed it *for this app*. The first version of issue #483's App
+  Store routes (`verify`/`notifications`) read `productId` off the decoded
+  transaction and granted a plan whenever it matched
+  `APPLE_PRODUCT_PLUS`/`APPLE_PRODUCT_PRO`, with no check at all on which
+  app or environment the transaction came from (security audit). Exploit:
+  any other app that happens to declare a product id string equal to ours
+  grants Pro/Plus here too, and a free Sandbox purchase works just as well
+  as a real one. Fixed by `assertAppStoreAttribution`, called in both
+  routes before anything else runs: `bundleId` must equal `APPLE_BUNDLE_ID`
+  (fails closed when that secret is unset — don't relax this to "warn and
+  continue"), and `environment` must be `Production` outside an allowlisted
+  App Review/Sandbox-tester did on `rabble.radio`. A route that adds a new
+  way to grant a plan from a client-submitted or Apple-pushed payload needs
+  this same check before it trusts `productId`.
+- Once `verify/route.ts`'s App Store Server API lookup was configured
+  (`appStoreServerApiEnabled`), a failed lookup used to fall back to
+  trusting the client's own transaction alone — the same fallback used
+  when the API isn't configured *at all* yet, but silently reused for a
+  configured API's transient failure too. That fallback defeats the point
+  of calling the authoritative source in the first place: a failed lookup
+  now rejects (503) once the API is configured, and only the "not
+  configured yet" path still falls back to the bare transaction.
+- `verifyAppleSignedPayload`'s chain check used to build to any certificate
+  under Apple Root CA G3, which signs several Apple CAs for unrelated
+  purposes (WWDR, Apple Application Integration CA), not only the one that
+  issues App Store receipt-signing certificates — and never checked
+  `CA:true` on the intermediate. A certificate issued by any of those,
+  however it was obtained, would also verify as a Apple-signed App Store
+  payload. Fixed by requiring exactly three `x5c` certificates (Apple's own
+  chain always carries leaf, intermediate and root together, rather than a
+  typical TLS chain's separately-fetched root), the intermediate's
+  `CA:true`, and both of Apple's marker OIDs (`1.2.840.113635.100.6.2.1` on
+  the intermediate, `1.2.840.113635.100.6.11.1` on the leaf) — the same
+  checks Apple's own `app-store-server-library` makes. A future change to
+  this function that touches the chain-building step should keep all of
+  these, not just the `buildToAnchor` call: `X509ChainBuilder` itself does
+  not check CA constraints, usage or OIDs (its own doc comment says so).
+
+## ios/RabbleTests/StoreKitPurchaseTests.swift (purchase() hangs with no Transaction.updates listener running)
+
+- Issue #483's first version of this file hung the iOS CI job for 75+
+  minutes, three times running, surviving two unrelated fixes (switching
+  `SKTestSession` construction off `configurationFileNamed:`, and wrapping
+  setUp/tearDown in the same timeout guard as the test bodies) because
+  neither was the actual cause. Pulled from the CI run's own uploaded log
+  once it finally completed (cancelled by GitHub's own 6h job timeout): the
+  suite hung inside `plus.purchase(options:)` right after StoreKit's own
+  runtime warning, "Making a purchase without listening for transaction
+  updates risks missing successful purchases." Calling `purchase()` with
+  nothing consuming `Transaction.updates` can leave its verification result
+  never resolving in this simulator environment -- and can apparently wedge
+  the whole process badly enough that even an independent 20s
+  `Task.sleep`-based timeout guard around the same call never fires either,
+  which is why that first fix's timeout wrapper never caught it. Fixed by
+  starting a `Transaction.updates`-consuming `Task` in `setUp()`, mirroring
+  what `PlansView.swift`'s `startTransactionListener()` already does before
+  a real user can tap Subscribe. Any future StoreKit 2 test (here or in a
+  fresh target) that calls `purchase()` directly needs this same listener
+  running first, not just a local timeout backstop -- the backstop alone is
+  not sufficient once the underlying call itself can wedge the process.
+- The `Transaction.updates` fix above did not end the hangs: a fourth
+  occurrence happened after it, on the same job step. Added
+  `executionTimeAllowance = 90` in `setUp()` plus `-test-timeouts-enabled
+  YES` on both `xcodebuild` test invocations in
+  `ios/scripts/run-ui-tests.sh`, so a future hang here (whatever its cause)
+  fails this one test in 90s with a real XCTest timeout failure/stack
+  instead of silently costing the whole CI job up to its 6h limit. This is a
+  diagnostic backstop, not a fix for whatever is still wedging the call --
+  read the next timeout failure's log for the real cause before assuming
+  this is resolved. `-test-timeouts-enabled YES` is not scoped to this one
+  test: it gives *every* test in the scheme XCTest's own 600s (10 min)
+  default allowance unless that test sets its own `executionTimeAllowance`
+  (confirmed against xcodebuild's own docs, not just this file's comment).
+  Checked against `ios/RabbleUITests`' existing waits before adding this --
+  none stack anywhere near 600s -- but a future UI test with a long wait
+  chain needs to account for this, or set its own higher allowance.
+- The watchdog above worked on its first real run (CI run 47664572868):
+  instead of hanging for hours, the suite failed in ~24 minutes total, with
+  xcodebuild's own crash-retry re-running just the killed test and
+  producing a clean, readable `XCTAssertEqual` failure instead of nothing.
+  That failure was real, but unrelated to the earlier hang: right after
+  upgrading Plus to Pro, `testUpgradingToProReplacesThePlusEntitlement`'s
+  `Transaction.currentEntitlements` still listed Plus. First guess was an
+  async-revocation race in `SKTestSession` and the fix was a poll loop
+  (10 attempts, 0.5s apart) instead of one read -- wrong: a second CI run
+  with the poll in place failed with the *exact same* result after
+  exhausting all 10 attempts, which rules out a race (a poll would have
+  caught a merely-slow revocation) and means the entitlement was never
+  going to change no matter how long this waited. The actual cause was
+  `Rabble.storekit`'s `groupNumber`: Plus had `1` and Pro had `2`, i.e. Plus
+  ranked as the *higher* tier of the pair. StoreKit treats a move to a
+  *lower* `groupNumber` as an upgrade (replaces the entitlement
+  immediately) and a move to a *higher* one as a downgrade (takes effect
+  only at the next renewal) -- so buying Pro while Plus was active was,
+  from StoreKit's point of view, a downgrade, and correctly left Plus
+  entitled until a renewal that a test session never reaches. Fixed by
+  swapping the two: Pro is `groupNumber` 1, Plus is `groupNumber` 2,
+  matching that Pro is the higher tier. The poll loop stays (harmless,
+  and still a reasonable guard against a genuine short revocation delay)
+  but was not itself the fix. Any future subscription tier added to this
+  group must get a `groupNumber` ranking its actual price/feature tier,
+  not just a sequential id -- the group's ranking is itself the upgrade/
+  downgrade decision, not a cosmetic ordering.
+- With `groupNumber` fixed, the next CI run still failed (exit 65), but
+  the job log's `filtered()` output -- all the CI job log shows -- hid
+  why: it only shows lines matching `Test Suite|error|==>`, not an
+  individual `Test Case ... exceeded execution time allowance` line. Had
+  to download the run's `ui-tests.xcresult`/`ui-tests.log` artifact
+  directly (`gh api .../actions/artifacts/<id>/zip`) to read the raw,
+  unfiltered xcodebuild output. That showed
+  `testPurchaseYieldsAVerifiedTransactionWithTheAccountToken` -- the exact
+  same test that caused this file's original 75-minute hang -- still
+  hanging, now killed at the 2-minute `executionTimeAllowance` watchdog
+  instead. `guarded`'s own 20s backstop never fired, same as before: this
+  call wedges deeply enough to stop Swift concurrency's executor from
+  running the timeout race, confirming the lesson two notes up still
+  holds. xcodebuild's own crash-recovery resumed the suite in a fresh
+  process afterward (running only the one test that hadn't executed yet,
+  not a retry of the one that hung) and that test passed -- but the whole
+  `xcodebuild` invocation still reports `TEST EXECUTE FAILED`/exit 65
+  whenever any crash/restart happened, regardless of what the resumed
+  tests do. A genuinely fixed suite must never hit that watchdog at all,
+  not just survive it.
+  The one thing distinguishing this test from the other two, which have
+  never hung: it's the only one passing `options: [.appAccountToken(_:)]`
+  to `purchase()`. That path apparently needs a confirmation-UI scene
+  that a headless CI simulator never provides and the test session's
+  `disableDialogs` doesn't suppress, and can wedge indefinitely waiting
+  for it. Fixed by driving this one purchase through
+  `SKTestSession.buyProduct(identifier:options:)` instead of
+  `Product.purchase(options:)` -- it drives the same local `.storekit`
+  purchase directly against the test session and returns a `Transaction`
+  directly (no `VerificationResult` unwrap needed), skipping StoreKit's
+  confirmation-UI path entirely. Any future test in this file that needs
+  `Product.purchase(options:)` specifically (to exercise the production
+  purchase path some caller actually uses) rather than just a transaction
+  with those options present should expect this same risk and prefer
+  `buyProduct` unless the production code path itself is what's under
+  test.
+- That `buyProduct` fix introduced a different bug, caught by the next CI
+  run (clean, fast failures this time -- not hangs, so easy to read
+  straight from the job log): `Transaction.currentEntitlement(for:)`
+  returned nothing on its first read, 0.298s after the purchase returned
+  -- too fast to be a hang, consistent with a short propagation delay
+  between `buyProduct` completing and the local entitlement store
+  reflecting it (the same category of delay the earlier
+  `Transaction.currentEntitlements` note, four notes up, hit for a
+  *revocation*; this is the same thing for a *new* entitlement).
+  Fixed by polling (10 attempts, 0.5s apart), same pattern as that
+  earlier fix.
+  The second, more consequential bug: the test's own `guard ... else {
+  return XCTFail(...) }` on that entitlement check returned before ever
+  calling `transaction.finish()` on the already-successful purchase --
+  and the *next* test in the file, `testUpgradingToProReplacesThePlusEntitlement`
+  (never seen to hang in any run before this one), then hung for the
+  full 2-minute watchdog. An unfinished transaction left in the session's
+  queue by one test reaching for an early return is the likely reason
+  the next test's own purchase then wedged. Fixed by moving
+  `transaction.finish()` to immediately after the purchase succeeds,
+  unconditionally, before any assertion that could return early --
+  finishing a transaction doesn't invalidate reading its entitlement
+  afterward, so this doesn't lose any coverage. Any early return between
+  a successful purchase and that test's last line is now a path this
+  file cannot take without finishing the transaction first; keep it that
+  way in any test added here.
+- That "dangling unfinished transaction" theory for why
+  `testUpgradingToProReplacesThePlusEntitlement` hung was wrong, disproven
+  by the very next CI run: with the finish-ordering bug fixed, the
+  account-token test passed cleanly (2.223s) and `testUpgradingToProReplacesThePlusEntitlement`
+  *still* hung for the full 2-minute watchdog -- immediately after a clean
+  predecessor, nothing left dangling. That test has never used
+  `appAccountToken`, which rules out the option entirely: `Product.purchase()`
+  itself is the flaky element under this headless CI simulator, not
+  anything specific to the account-token path or to a prior test's
+  leftover state. Fixed the same way as the account-token test: both of
+  this test's `purchase()` calls now go through
+  `SKTestSession.buyProduct(identifier:options:)` instead. Every direct
+  purchase call in this file now goes through `buyProduct`, not
+  `Product.purchase()` -- if a future test in this file needs to exercise
+  `Product.purchase()` itself (because it's testing the production
+  purchase path some caller actually uses, not just a resulting
+  transaction), expect it to need the same `executionTimeAllowance`/retry
+  treatment this file already carries, since nothing here found a way to
+  make `purchase()` itself reliable on this simulator.

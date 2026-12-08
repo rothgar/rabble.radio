@@ -256,6 +256,26 @@ final class RabbleAPI {
         _ = try await raw(path: "/api/admin/users", method: "POST", json: body)
     }
 
+    /// Plan limits, display names and the viewer's current plan (issue
+    /// #483's Plans screen). Works signed out too.
+    func subscriptionStatus() async throws -> SubscriptionStatusResponse {
+        try await request(SubscriptionStatusResponse.self, path: "/api/subscriptions/status")
+    }
+
+    /// A fresh UUID to set as a StoreKit 2 purchase's `appAccountToken`
+    /// (issue #483), so the server can map the transaction it later
+    /// verifies back to this signed-in account.
+    func appStoreAccountToken() async throws -> String {
+        try await request(AppStoreAccountTokenResponse.self, path: "/api/subscriptions/app-store/token", method: "POST", json: [:]).token
+    }
+
+    /// Send a StoreKit 2 transaction's signed JWS representation after a
+    /// purchase or restore, so the server can verify it and update the
+    /// shared plan.
+    func verifyAppStoreTransaction(signedTransaction: String) async throws {
+        _ = try await raw(path: "/api/subscriptions/app-store/verify", method: "POST", json: ["signedTransaction": signedTransaction])
+    }
+
     /// Absolute URL for a server-relative path such as a replay's audio.
     func absolute(_ path: String) -> URL {
         if path.hasPrefix("http"), let url = URL(string: path) { return url }

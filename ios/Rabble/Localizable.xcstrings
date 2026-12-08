@@ -3421,6 +3421,50 @@
           }
         }
       }
+    },
+    "Block %@?": {
+      "extractionState": "manual",
+      "localizations": {
+        "ja": {
+          "stringUnit": {
+            "state": "needs_review",
+            "value": "%@をブロックしますか？"
+          }
+        }
+      }
+    },
+    "Choose where to block them.": {
+      "extractionState": "manual",
+      "localizations": {
+        "ja": {
+          "stringUnit": {
+            "state": "needs_review",
+            "value": "ブロックする範囲を選んでください。"
+          }
+        }
+      }
+    },
+    "Block from this show only": {
+      "extractionState": "manual",
+      "localizations": {
+        "ja": {
+          "stringUnit": {
+            "state": "needs_review",
+            "value": "この番組のみブロック"
+          }
+        }
+      }
+    },
+    "Block on all AT apps": {
+      "extractionState": "manual",
+      "localizations": {
+        "ja": {
+          "stringUnit": {
+            "state": "needs_review",
+            "value": "全ATアプリでブロック"
+          }
+        }
+      }
     }
   },
   "version": "1.0"

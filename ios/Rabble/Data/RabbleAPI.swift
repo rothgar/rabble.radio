@@ -153,6 +153,16 @@ final class RabbleAPI {
         _ = try await request(StageActionResponse.self, path: "/api/spaces/\(showId)/stage", method: "POST", json: ["action": "invite", "targetIdentity": identity])
     }
 
+    /// Host only: block a listener (issue #750). `scope` is `"show"` (block
+    /// them from this show only) or `"network"` (also block them on Bluesky /
+    /// all AT apps, by writing an `app.bsky.graph.block` record server-side).
+    /// Mirrors the web host's block dialog (issue #748); the server validates
+    /// the scope and kicks the listener from the room.
+    func block(showId: String, identity: String, scope: String) async throws {
+        _ = try await request(StageActionResponse.self, path: "/api/spaces/\(showId)/stage", method: "POST",
+                              json: ["action": "block", "targetIdentity": identity, "scope": scope])
+    }
+
     /// Record a reaction; the server counts it and broadcasts it to the room with our profile.
     func react(showId: String, emoji: String) async throws {
         _ = try await raw(path: "/api/spaces/\(showId)/reactions", method: "POST", json: ["emoji": emoji])

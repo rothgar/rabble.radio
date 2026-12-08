@@ -33,6 +33,11 @@ export async function POST(
 ): Promise<NextResponse> {
   const user = await requireUser();
   if (user instanceof NextResponse) return user;
+  // Read the body before resolving the show (#783): whether the body is
+  // consumed must not depend on whether the show exists, or a stalled body
+  // would confirm the show's existence. Mirrors POST /api/reports.
+  const body = await readJson<{ on?: unknown }>(request, 'Body must be JSON.');
+  if (body instanceof NextResponse) return body;
   const { id } = await context.params;
   const space = id ? await resolveSpace(id) : null;
   if (!space) return jsonError(404, 'not_found');
@@ -44,14 +49,11 @@ export async function POST(
     // allowed even for a viewer the host has since blocked (issue #722) —
     // but the answer is the same 404 as a missing show, never a 200 that
     // would confirm the show exists (issue #758).
-    const body = await readJson<{ on?: unknown }>(request, 'Body must be JSON.');
-    if (body && !(body instanceof NextResponse) && body.on === false) {
+    if (body && body.on === false) {
       await setReminder(space.id, user.did, false).catch(() => {});
     }
     return jsonError(404, 'not_found');
   }
-  const body = await readJson<{ on?: unknown }>(request, 'Body must be JSON.');
-  if (body instanceof NextResponse) return body;
   // A JSON body of `null` parses to null: treat it as any other non-object
   // body (400) rather than throwing on `body.on` (which would 500 and, for a
   // gated viewer, leak the show's existence via the status code).

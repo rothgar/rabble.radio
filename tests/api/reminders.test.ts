@@ -186,4 +186,17 @@ describe('GET /api/me/reminders', () => {
     const res = await meReminders(new NextRequest('http://localhost/api/me/reminders?due=1'));
     expect(await res.json()).toEqual({ due: [{ spaceId: 'sp2', title: 'Open show' }] });
   });
+
+  it('withholds a reminder the viewer can no longer access (issue #722)', async () => {
+    // The plain (non-due) list is the same leak surface as the due poll: a
+    // viewer the host has since blocked, or whose show's audience was
+    // tightened, must not see that show's title/live status.
+    m.listReminders.mockResolvedValue([
+      { spaceId: 'sp1', title: 'Open show' },
+      { spaceId: 'sp3', title: 'Restricted show' },
+    ]);
+    m.canAccessSpace.mockImplementation(async (space: { id: string }) => space.id !== 'sp3');
+    const res = await meReminders(new NextRequest('http://localhost/api/me/reminders'));
+    expect(await res.json()).toEqual({ reminders: [{ spaceId: 'sp1', title: 'Open show' }] });
+  });
 });

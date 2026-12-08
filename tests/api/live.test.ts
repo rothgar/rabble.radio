@@ -801,9 +801,53 @@ describe('POST /api/spaces/[id]/live', () => {
     const body = await res.json();
     expect(body.ok).toBe(false);
     expect(body.error).toBe('live_failed');
-    // The show demonstrably never aired, so the co-host must not be left
-    // charged for it.
+    // The show demonstrably never aired, so neither slot may be left charged
+    // for it: the co-host's…
     expect(mockReleaseCoHostWeeklySlot).toHaveBeenCalledWith('co-air-777');
+    // …and the owner's, claimed up front for the same never-aired show
+    // (issue #777 leaks both slots on the same 500).
+    expect(mockReleaseWeeklyShowSlot).toHaveBeenCalledWith('air-1');
+  });
+
+  it('start: keeps the co-host slot when a 500 fails an already-airing show (issue #777)', async () => {
+    // The show is already on air (a claimed live session exists), so a co-host
+    // pressing start is charged for an airing that is demonstrably live.
+    mockGetCurrentUser.mockResolvedValueOnce({
+      did: 'did:plc:cohost',
+      handle: 'co.bsky.social',
+    });
+    mockResolveSpaceForUser.mockResolvedValueOnce({
+      space: makeSpace({ isLive: true }),
+      isHost: true,
+    });
+    // The co-host is freshly charged for this airing…
+    mockMayHostAiring.mockResolvedValueOnce({
+      allowed: true,
+      fresh: true,
+      slotId: 'co-live-777',
+    });
+    // …and the show is demonstrably airing (a claimed live session exists).
+    mockGetLiveSession.mockResolvedValueOnce({
+      id: 'sess-live',
+      claimed: true,
+      startedAt: new Date(),
+    });
+    // A DB error in the fast path (after the liveness check) 500s the request.
+    vi.mocked(mockShowLimitsFor).mockRejectedValueOnce(
+      new Error('D1 transient failure')
+    );
+
+    const { POST } = await import('@/app/api/spaces/[id]/live/route');
+    const res = await POST(makeRequest({ action: 'start' }), {
+      params: Promise.resolve({ id: 'sp1' }),
+    });
+    expect(res.status).toBe(500);
+    const body = await res.json();
+    expect(body.ok).toBe(false);
+    expect(body.error).toBe('live_failed');
+    // The show IS airing (a claimed live session was confirmed), so the
+    // co-host's charge must stand — a 500 here must NOT refund it.
+    expect(mockReleaseCoHostWeeklySlot).not.toHaveBeenCalled();
   });
 
   it('start: releases the owner slot claimed in the re-confirm branch when the publish fails (issue #682 audit)', async () => {

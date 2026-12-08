@@ -169,12 +169,14 @@ export async function POST(
   // stand — letting a co-host defeat their weekly cap (issue #775 follow-up).
   let coHostSlotId: string | undefined = canHost.fresh ? canHost.slotId : undefined;
 
-  // Whether the show demonstrably aired, i.e. the atproto "going live" banner
-  // was published successfully (issue #777). Set only once `publishLiveStatus`
-  // has returned ok. A 500 thrown before that point means the show demonstrably
-  // never aired, so any slot this request claimed must be released in the catch
-  // below; a 500 thrown after it (push, recording, audience open) must NOT
-  // release, because the show did air and the charge must stand.
+  // Whether the show demonstrably aired (issue #777): either the atproto
+  // "going live" banner was published successfully (the fresh-start path), or
+  // we confirmed an already-airing claimed live session (the "already on air"
+  // fast path below). A 500 thrown before that point means the show
+  // demonstrably never aired, so any slot this request claimed must be
+  // released in the catch below; a 500 thrown after it (push, recording,
+  // audience open) must NOT release, because the show did air and the charge
+  // must stand.
   let aired = false;
   // True once the route has made a FINAL decision about the slots for this
   // request, so the 500 catch below must not second-guess it (issue #777).
@@ -233,6 +235,11 @@ export async function POST(
       if (space.isLive) {
         const liveSession = await getLiveSession(space.id);
         if (liveSession?.claimed) {
+          // The show is demonstrably airing (a claimed live session exists), so
+          // a 500 from here on (e.g. showLimitsFor) must NOT refund the
+          // co-host's slot — the show is on air and the charge stands
+          // (issue #777).
+          aired = true;
           // Limits resolve from the owner, not the acting co-host (issue #682).
           const limits = await showLimitsFor(space.hostId);
           const endsAt =

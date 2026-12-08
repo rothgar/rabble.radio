@@ -8,6 +8,8 @@
 //   - Non-host users cannot POST /api/spaces/:id/live (403).
 //   - Non-host users cannot invoke host-only stage actions (403).
 //   - OAuth callback with mismatched state returns 400.
+//   - canJoinRestrictedSpace fails closed on an unrecognised audience value
+//     (issue #740).
 
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 import { NextRequest } from 'next/server';
@@ -31,6 +33,7 @@ const {
   mockGetProfile,
   mockAuthorize,
   mockCallback,
+  mockGetFollowedDids,
 } = vi.hoisted(() => ({
   mockGetCurrentUser: vi.fn(),
   mockResolveSpaceForUser: vi.fn(),
@@ -46,6 +49,7 @@ const {
   mockGetProfile: vi.fn(),
   mockAuthorize: vi.fn(),
   mockCallback: vi.fn(),
+  mockGetFollowedDids: vi.fn(),
 }));
 
 // This file's routes are all imported dynamically inside each test, so
@@ -54,7 +58,10 @@ const {
 const prisma = prismaStub({
   user: ['upsert'],
   profileCountCache: ['findUnique', 'upsert'],
+  showInvite: ['findUnique'],
 });
+
+vi.mock('@/lib/follows', () => ({ getFollowedDids: mockGetFollowedDids }));
 
 // @/lib/session uses cookies() + iron-session, which are mocked below. Mock
 // getCurrentUser (which the auth helper inspects) but preserve the real
@@ -428,6 +435,29 @@ describe('A moderator never reaches isAdmin\'s other powers (issue #459)', () =>
       expect(res.status).toBe(404);
     } finally {
       process.env.MODERATOR_DIDS = prevMod;
+    }
+  });
+});
+
+// ---------------------------------------------------------------------------
+// canJoinRestrictedSpace fails closed on an unrecognised audience (issue #740)
+// ---------------------------------------------------------------------------
+//
+// A non-"public" audience that names no mode this build recognises (a value
+// a newer version wrote, or a future mode, read by an older version during a
+// rollback) must refuse every non-host viewer, not admit them.
+
+describe('canJoinRestrictedSpace — fails closed on an unrecognised audience value (issue #740)', () => {
+  it('refuses a stranger when the stored audience names no recognised mode', async () => {
+    mockGetFollowedDids.mockResolvedValue(new Set());
+    prisma.showInvite.findUnique.mockResolvedValue(null);
+    const { canJoinRestrictedSpace } = await import('@/lib/audience');
+    for (const audience of ['garbage', 'vip', '']) {
+      const space = { id: 'sp1', hostId: 'did:plc:host', audience };
+      expect(
+        await canJoinRestrictedSpace(space, 'did:plc:viewer'),
+        `audience "${audience}" should refuse a stranger`
+      ).toBe(false);
     }
   });
 });

@@ -16,6 +16,7 @@
 import { prisma } from '@/lib/db';
 import { getFollowedDids } from '@/lib/follows';
 import { BIND_CHUNK_SIZE, chunk } from '@/lib/bind-limit';
+import { logger } from '@/lib/logger';
 import type { ShowInviteEntry } from '@/types';
 
 /** Each ShowInvite row binds 3 params (spaceId, did, handle); stay under
@@ -137,6 +138,11 @@ async function isInvited(spaceId: string, did: string): Promise<boolean> {
  * decides the non-host case — the join route checks `space.hostId ===
  * viewerDid` itself, the same as the blocked-listener gate. Never call this
  * for a "public" show; there is nothing to check.
+ *
+ * Fails closed: a stored `audience` that names no mode this build recognises
+ * (a value a newer version wrote, or a future mode read by an older one
+ * during a rollback, issue #740) refuses the viewer rather than treating
+ * "nothing recognised" as "no restriction".
  */
 export async function canJoinRestrictedSpace(
   space: { id: string; hostId: string; audience: string },
@@ -154,5 +160,8 @@ export async function canJoinRestrictedSpace(
   if (modes.includes(SPACE_AUDIENCE.INVITED) && (await isInvited(space.id, viewerDid))) {
     return true;
   }
-  return modes.length === 0;
+  if (modes.length === 0) {
+    logger.warn('audience.unrecognized_mode', { spaceId: space.id, audience: space.audience });
+  }
+  return false;
 }

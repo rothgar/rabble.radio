@@ -2648,3 +2648,17 @@ to edge.
   #737 to bring both apps in line. Check both apps whenever this file's
   selection model changes again, the same way issue #698 (`RoomSidebar.tsx`
   note, above) tracks it for who-can-join's creation-time editing.
+
+## src/lib/audience.ts (canJoinRestrictedSpace fails closed on an unrecognised mode)
+
+- Issue #740 changed `canJoinRestrictedSpace`'s fallback from `return
+  modes.length === 0` (admitted everyone when the stored `audience` matched
+  no recognised mode) to always `return false`. That makes a new invariant
+  load-bearing: every caller must gate the call on `isRestrictedAudience(space.audience)`
+  first, never invoking it for a `"public"` show — a public show has empty
+  `modes` too, so an unguarded caller would now have `canJoinRestrictedSpace`
+  refuse every non-host viewer of a public show instead of admitting them.
+  All five current callers (the join route, `GET`/`PATCH` on
+  `spaces/[id]`, `shares`, `recordings/[id]/audio`) already guard this way.
+  Check any new caller keeps the same guard — the failure mode is a
+  silently-inaccessible public show, not an error.

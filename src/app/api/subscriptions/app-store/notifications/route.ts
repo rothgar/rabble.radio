@@ -71,11 +71,12 @@ export async function POST(request: NextRequest): Promise<NextResponse> {
     throw err;
   }
 
-  // Some notification types (e.g. RENEWAL_EXTENSION) carry no `data` payload —
-  // there is nothing to sync, so acknowledge and move on rather than 500ing
-  // (which would make Apple retry it for days).
+  // Some notification types (e.g. RENEWAL_EXTENSION) carry no `data` payload,
+  // and a `data` envelope may carry renewal info without a transaction — in
+  // either case there is nothing to sync, so acknowledge and move on rather
+  // than 500ing (which would make Apple retry it for days).
   const data = notification.data;
-  if (!data) {
+  if (!data?.signedTransactionInfo) {
     log.info('subscriptions.app_store.notifications.ignored_no_data', {
       notificationType: notification.notificationType,
     });

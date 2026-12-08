@@ -248,6 +248,22 @@ describe('POST /api/subscriptions/app-store/notifications', () => {
     expect(m.syncAppStoreSubscription).not.toHaveBeenCalled();
   });
 
+  it('200s and ignores an envelope whose data has no signedTransactionInfo (renewal-info-only)', async () => {
+    m.verifyAppleSignedPayload.mockImplementation(async () => ({
+      notificationType: 'DID_RENEW',
+      notificationUUID: 'uuid-1',
+      signedDate: SIGNED_DATE,
+      data: {
+        bundleId: 'radio.rabble.ios',
+        environment: 'Production' as const,
+        signedRenewalInfo: 'sri',
+      },
+    }));
+    const res = await POST(post({ signedPayload: 'payload' }));
+    expect(res.status).toBe(200);
+    expect(m.syncAppStoreSubscription).not.toHaveBeenCalled();
+  });
+
   it('4xxs (not 500) when the inner signedTransactionInfo fails verification', async () => {
     m.verifyAppleSignedPayload.mockImplementation(async (jws: string) => {
       if (jws === 'payload') return notification();

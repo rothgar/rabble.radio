@@ -17,11 +17,14 @@
 // issue #482) is kept in sync the same way syncSubscription keeps Stripe's
 // rows in sync: write the *current* state keyed by (provider, externalId —
 // here the App Store's `originalTransactionId`, stable across renewals and
-// in-group upgrades/downgrades), never let a terminal status
-// ("expired"/"revoked") be overwritten, and never let an older event
-// overwrite a newer one. Apple's own `signedDate` carries millisecond
-// precision (unlike Stripe's whole-second `event.created`), so there's no
-// same-second tie to break here (issue #563 doesn't apply).
+// in-group upgrades/downgrades). Only a `revoked` row is truly final here:
+// Apple reuses the same `originalTransactionId` across a lapse-and-resubscribe,
+// so an `expired` row can be revived by a later resubscribe (unlike Stripe,
+// where a resubscribe mints a *new* subscription id and `expired` stays
+// terminal). And no older event may ever overwrite a newer one. Apple's own
+// `signedDate` carries millisecond precision (unlike Stripe's whole-second
+// `event.created`), so there's no same-second tie to break here (issue #563
+// doesn't apply).
 //
 // A client-submitted transaction JWS alone carries no renewal info (whether
 // auto-renew is on, billing retry, grace period) — src/lib/app-store-api.ts's
@@ -237,16 +240,22 @@ export interface AppStoreNotificationPayload {
      * checks for this route. */
     bundleId: string;
     environment: 'Sandbox' | 'Production';
-    signedTransactionInfo: string;
+    // Optional in Apple's NotificationData: a renewal-info-only envelope
+    // carries no transaction to sync, so the route treats its absence like a
+    // data-less envelope (200, ignored) rather than failing to verify it.
+    signedTransactionInfo?: string;
     signedRenewalInfo?: string;
   };
 }
 
 /** The plan a subscription row resolves to; one row per `Subscription.status`
  * this provider ever writes (prisma/schema.prisma's own doc comment on that
- * field lists the same set). Once a row reaches "expired" or "revoked"
- * nothing ever moves it out again (mirrors
- * src/lib/subscriptions.ts#TERMINAL_SUBSCRIPTION_STATUSES). */
+ * field lists the same set). Unlike Stripe (src/lib/subscriptions.ts#
+ * TERMINAL_SUBSCRIPTION_STATUSES), where a resubscribe mints a *new*
+ * subscription id so `expired` stays terminal, Apple reuses the same
+ * `originalTransactionId` across a lapse-and-resubscribe: here only `revoked`
+ * is truly final, and an `expired` row can still be revived by a later
+ * resubscribe. */
 export type AppStoreSubscriptionStatus = 'active' | 'billing_retry' | 'grace_period' | 'expired' | 'revoked';
 
 function appStoreProductEnvVar(plan: Plan): string | null {

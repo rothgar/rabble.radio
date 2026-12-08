@@ -155,3 +155,33 @@ describe('resolveHostByIdentifier does not let a dead resolution poison the cach
     expect(spy.mock.calls.length).toBeGreaterThan(0);
   });
 });
+
+describe('resolveHostByIdentifier caches an authoritative "no such handle" (issue #731)', () => {
+  it('caches the resolver\'s "no such handle" (HTTP 400) so repeat views make no further calls', async () => {
+    let calls = 0;
+    vi.spyOn(globalThis, 'fetch').mockImplementation((input) => {
+      calls += 1;
+      const url = String(input);
+      if (url.includes('com.atproto.identity.resolveHandle')) {
+        // The resolver's authoritative "no such handle" answer.
+        return Promise.resolve(
+          new Response('{"error":"unable to resolve handle"}', {
+            status: 400,
+            headers: { 'content-type': 'application/json' },
+          })
+        );
+      }
+      return Promise.resolve(new Response('{}', { status: 404 }));
+    });
+
+    const first = await resolveHostByIdentifier('nobody.example.com');
+    expect(first).toBeNull();
+    const callsAfterFirst = calls;
+    expect(callsAfterFirst).toBeGreaterThan(0);
+
+    // A repeat view inside the cache window must not hit the resolver again.
+    const second = await resolveHostByIdentifier('nobody.example.com');
+    expect(second).toBeNull();
+    expect(calls).toBe(callsAfterFirst);
+  });
+});

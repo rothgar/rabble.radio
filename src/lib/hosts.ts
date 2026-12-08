@@ -12,6 +12,7 @@ import { SPACE_AUDIENCE } from '@/lib/audience';
 import { planBadgesFor, type PlanBadge } from '@/lib/plans';
 import { logger } from '@/lib/logger';
 import {
+  HandleNotFoundError,
   handleFromDidDocument,
   resolveDidDocument,
   resolveHandleToDid,
@@ -374,8 +375,12 @@ async function resolveHostByIdentifierUncached(
       IDENTITY_RESOLUTION_TIMEOUT_MS,
       'hosts.handle_resolution_timeout'
     );
-  } catch {
-    quality.degraded = true;
+  } catch (error) {
+    // The resolver's own authoritative "no such handle" (HTTP 400) is a
+    // completed negative answer, not a failed check — it alone is safe to
+    // cache for the window. Anything else here (a network error, a timeout)
+    // is the inability to check, and must still degrade (issue #731).
+    if (!(error instanceof HandleNotFoundError)) quality.degraded = true;
     liveDid = null;
   }
 

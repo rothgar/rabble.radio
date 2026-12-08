@@ -796,6 +796,27 @@ describe('POST /api/spaces/[id]/live', () => {
     expect(mockPushShowFollowersOnAir).toHaveBeenCalled();
   });
 
+  it('start: a "followers,invited" combo (issue #675) still pushes to followers since followers is OR\'d in', async () => {
+    mockGetCurrentUser.mockResolvedValueOnce({
+      did: 'did:plc:host123',
+      handle: 'alice.bsky.social',
+    });
+    mockResolveSpaceForUser.mockResolvedValueOnce({
+      space: makeSpace({ isLive: false, audience: 'followers,invited' }),
+      isHost: true,
+    });
+    mockSetSpaceLive.mockResolvedValueOnce(makeSpace({ isLive: true, audience: 'followers,invited' }));
+
+    const { POST } = await import('@/app/api/spaces/[id]/live/route');
+    const res = await POST(makeRequest({ action: 'start' }), {
+      params: Promise.resolve({ id: 'sp1' }),
+    });
+    expect(res.status).toBe(200);
+    expect(mockPublishLiveStatus).not.toHaveBeenCalled();
+    expect(mockPushHostFollowersOnAir).toHaveBeenCalled();
+    expect(mockPushShowFollowersOnAir).toHaveBeenCalled();
+  });
+
   it('start: an "invited" show skips the public go-live post and the followers/show-followers push', async () => {
     mockGetCurrentUser.mockResolvedValueOnce({
       did: 'did:plc:host123',

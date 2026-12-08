@@ -2633,3 +2633,18 @@ to edge.
   rotating anything client-side either. Don't "fix" the dedupe key to use a
   server-derived identity instead without first checking this reasoning still
   holds for whatever new kind or call site prompted the change.
+
+## src/components/AudiencePicker.tsx (who-can-join is a shared flow)
+
+- Issue #675 turned "Who can join" from a single-select, 4-way radio choice
+  into a multi-select: any OR'd combination of "Your followers"/"People you
+  follow"/"People you invite", stored as a comma-joined, canonically
+  ordered set on `Space.audience` (`src/lib/audience.ts`). Android's
+  `ui/AudiencePicker.kt` and iOS's `Views/AudiencePicker.swift` still
+  implement the old single-select choice — for a combo like
+  `"followers,invited"` neither app shows any option selected, the invite
+  editor stays hidden (both key it on `audience == "invited"` exactly), and
+  picking one option would silently drop every other mode. Filed as issue
+  #737 to bring both apps in line. Check both apps whenever this file's
+  selection model changes again, the same way issue #698 (`RoomSidebar.tsx`
+  note, above) tracks it for who-can-join's creation-time editing.

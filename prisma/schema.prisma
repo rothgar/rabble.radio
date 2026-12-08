@@ -157,14 +157,17 @@ model Space {
   /// watcher's retry limit, `announcedAt` is stamped anyway so a broken
   /// credential cannot keep retrying forever.
   announceAttempts Int @default(0)
-  /// Who may join this show's room (issue #331): "public" (default, anyone),
-  /// "followers" (only people who follow the host on Bluesky), "following"
-  /// (only people the host follows) or "invited" (only the DIDs named in
-  /// ShowInvite). Checked at join time
-  /// (src/lib/audience.ts#canJoinRestrictedSpace); anonymous listeners are
-  /// never admitted to a non-"public" show. A non-"public" show is also kept
-  /// out of search, the show list and the public leaderboards
-  /// (visibleSpacesWhere in src/lib/spaces.ts) and cannot be scheduled.
+  /// Who may join this show's room (issue #331, multi-select issue #675):
+  /// "public" (default, anyone) or a comma-joined, OR'd set of "followers"
+  /// (people who follow the host on Bluesky), "following" (people the host
+  /// follows) and "invited" (the DIDs named in ShowInvite), e.g.
+  /// "followers,invited" admits a viewer who clears either gate. Stored in
+  /// that canonical order (src/lib/audience.ts#normalizeAudience). Checked
+  /// at join time (src/lib/audience.ts#canJoinRestrictedSpace); anonymous
+  /// listeners are never admitted to a non-"public" show. A non-"public"
+  /// show is also kept out of search, the show list and the public
+  /// leaderboards (visibleSpacesWhere in src/lib/spaces.ts) and cannot be
+  /// scheduled.
   audience       String    @default("public")
   createdAt      DateTime  @default(now())
   updatedAt      DateTime  @updatedAt

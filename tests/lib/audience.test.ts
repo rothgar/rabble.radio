@@ -26,11 +26,15 @@ vi.mock('@/lib/db', () => ({
 vi.mock('@/lib/follows', () => ({ getFollowedDids: m.getFollowedDids }));
 
 import {
+  audienceHasMode,
+  audienceModes,
   canJoinRestrictedSpace,
+  encodeAudienceModes,
   isRestrictedAudience,
   isValidAudience,
   isValidDidString,
   listShowInvites,
+  normalizeAudience,
   setShowInvites,
   SPACE_AUDIENCE,
 } from '@/lib/audience';
@@ -40,13 +44,26 @@ beforeEach(() => {
 });
 
 describe('isValidAudience', () => {
-  it('accepts exactly the four known values', () => {
+  it('accepts the four single-mode values', () => {
     expect(isValidAudience('public')).toBe(true);
     expect(isValidAudience('followers')).toBe(true);
     expect(isValidAudience('following')).toBe(true);
     expect(isValidAudience('invited')).toBe(true);
     expect(isValidAudience('unlisted')).toBe(false);
     expect(isValidAudience(42)).toBe(false);
+  });
+
+  it('accepts a comma-joined, OR\'d combination of modes (issue #675)', () => {
+    expect(isValidAudience('followers,invited')).toBe(true);
+    expect(isValidAudience('followers,following,invited')).toBe(true);
+    expect(isValidAudience('invited,followers')).toBe(true);
+  });
+
+  it('rejects a repeated mode, an unknown mode, or "public" mixed with a mode', () => {
+    expect(isValidAudience('followers,followers')).toBe(false);
+    expect(isValidAudience('followers,unlisted')).toBe(false);
+    expect(isValidAudience('public,followers')).toBe(false);
+    expect(isValidAudience('')).toBe(false);
   });
 });
 
@@ -56,6 +73,33 @@ describe('isRestrictedAudience', () => {
     expect(isRestrictedAudience('followers')).toBe(true);
     expect(isRestrictedAudience('following')).toBe(true);
     expect(isRestrictedAudience('invited')).toBe(true);
+    expect(isRestrictedAudience('followers,invited')).toBe(true);
+  });
+});
+
+describe('audienceModes / encodeAudienceModes / normalizeAudience / audienceHasMode', () => {
+  it('parses "public" as an empty set and a combo into canonical order', () => {
+    expect(audienceModes('public')).toEqual([]);
+    expect(audienceModes('invited')).toEqual(['invited']);
+    expect(audienceModes('invited,followers')).toEqual(['followers', 'invited']);
+  });
+
+  it('encodes a set of modes in canonical order, de-duplicated, "public" for empty', () => {
+    expect(encodeAudienceModes([])).toBe('public');
+    expect(encodeAudienceModes(['invited'])).toBe('invited');
+    expect(encodeAudienceModes(['invited', 'followers', 'invited'])).toBe('followers,invited');
+  });
+
+  it('normalizes whatever order/duplicates a caller sent into the canonical form', () => {
+    expect(normalizeAudience('invited,followers')).toBe('followers,invited');
+    expect(normalizeAudience('public')).toBe('public');
+    expect(normalizeAudience('following')).toBe('following');
+  });
+
+  it('reports whether a mode is among the OR\'d set', () => {
+    expect(audienceHasMode('followers,invited', SPACE_AUDIENCE.INVITED)).toBe(true);
+    expect(audienceHasMode('followers,invited', SPACE_AUDIENCE.FOLLOWING)).toBe(false);
+    expect(audienceHasMode('public', SPACE_AUDIENCE.INVITED)).toBe(false);
   });
 });
 
@@ -114,6 +158,20 @@ describe('canJoinRestrictedSpace', () => {
     m.findUnique.mockResolvedValue(null);
     const invited = { ...space, audience: SPACE_AUDIENCE.INVITED };
     expect(await canJoinRestrictedSpace(invited, 'did:plc:viewer')).toBe(false);
+  });
+
+  it('a multi-select combo (issue #675) lets in a viewer who clears any one of the OR\'d modes', async () => {
+    m.getFollowedDids.mockResolvedValue(new Set());
+    m.findUnique.mockResolvedValue({ spaceId: 'sp1' });
+    const combo = { ...space, audience: 'followers,invited' };
+    expect(await canJoinRestrictedSpace(combo, 'did:plc:viewer')).toBe(true);
+  });
+
+  it('a multi-select combo refuses a viewer who clears none of the OR\'d modes', async () => {
+    m.getFollowedDids.mockResolvedValue(new Set());
+    m.findUnique.mockResolvedValue(null);
+    const combo = { ...space, audience: 'followers,following,invited' };
+    expect(await canJoinRestrictedSpace(combo, 'did:plc:viewer')).toBe(false);
   });
 });
 

@@ -11,11 +11,13 @@
 import { useCallback, useState, type ReactElement } from 'react';
 import { useTranslations } from 'next-intl';
 import { AudiencePicker, type AudienceInvitee } from '@/components/AudiencePicker';
+import { audienceHasMode, SPACE_AUDIENCE } from '@/lib/audience';
 import type { PublicSpace } from '@/types';
 
 export interface ShowAudienceFormProps {
   spaceId: string;
-  /** "public" (default), "followers", "following" or "invited". */
+  /** "public" (default) or a comma-joined, OR'd set of "followers",
+   *  "following" and "invited" (issue #675). */
   audience?: string;
   /** The named allowlist, for an "invited" show. */
   inviteDids?: AudienceInvitee[];
@@ -54,7 +56,7 @@ export function ShowAudienceForm({
       setError(null);
       setSavedNote(false);
       const body: { audience: string; inviteDids?: AudienceInvitee[] } = { audience: next.audience };
-      if (next.audience === 'invited') {
+      if (audienceHasMode(next.audience, SPACE_AUDIENCE.INVITED)) {
         body.inviteDids = next.invitees.map((i) => ({ did: i.did, handle: i.handle }));
       }
       try {

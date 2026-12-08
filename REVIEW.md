@@ -2968,3 +2968,21 @@ to edge.
   transaction), expect it to need the same `executionTimeAllowance`/retry
   treatment this file already carries, since nothing here found a way to
   make `purchase()` itself reliable on this simulator.
+
+## src/lib/cohosts.ts (co-host invite anti-spam invariant)
+
+- The anti-spam guarantee in `inviteCoHost` (issue #762) only covers
+  re-invites of an *existing* `ShowHost` row: a still-pending invite is left
+  untouched, a declined one may only be re-offered after
+  `COHOST_REINVITE_COOLDOWN_MS`, and no re-invite of an existing row ever
+  re-pushes. It does **not** cover the remove-then-reinvite path:
+  `removeCoHost` deletes the row outright, so the next `inviteCoHost` sees no
+  row, takes the fresh-invitee path (`notify = true`), and pushes again — an
+  owner can loop remove→invite to push-spam a decliner, bypassing both the
+  cooldown and the no-re-notify rule. Closing that gap needs the cooldown
+  evidence to survive removal (a persistent per-`(spaceId, did)`
+  last-decline/last-notify timestamp, or `removeCoHost` soft-declining rather
+  than deleting declined rows); today it does not. Check any change to
+  `removeCoHost` or the create-path push against this gap, and re-check this
+  invariant against `removeCoHost` — not just `inviteCoHost` — whenever the
+  anti-spam behaviour is touched.

@@ -11,6 +11,13 @@
 // the row back to pending with a fresh clock; re-inviting an accepted
 // co-host is a no-op.
 //
+// Anti-spam (issue #762): a re-invite of an existing row never re-notifies.
+// A still-pending invite is left untouched, a declined invite may only be
+// re-offered once COHOST_REINVITE_COOLDOWN_MS has passed since the decline,
+// and even then no push is sent. This bounds re-invites of an existing row
+// only — removing a co-host and inviting them fresh is a separate path (see
+// the REVIEW.md note on this file).
+//
 // At most MAX_SHOW_COHOSTS co-hosts per show, so at most four hosts in
 // total (the owner plus three), the same four PublicSpace.onStageHosts
 // already renders.
@@ -29,6 +36,11 @@ import { claimCoHostWeeklySlot } from '@/lib/weekly-show-limit';
 export const MAX_SHOW_COHOSTS = 3;
 /** A pending invite older than this is treated as expired on read. */
 export const COHOST_INVITE_TTL_MS = 14 * 24 * 60 * 60 * 1000;
+/**
+ * How long a decline cools down re-invites of the same person for this show
+ * (issue #762): a re-invite inside this window is refused outright.
+ */
+export const COHOST_REINVITE_COOLDOWN_MS = 24 * 60 * 60 * 1000;
 
 export type CoHostStatus = 'pending' | 'accepted' | 'declined';
 
@@ -212,10 +224,16 @@ export async function listCoHostsForSpaces(
 }
 
 /**
- * Invite (or re-invite) a co-host. A pending or declined invite is flipped
- * back to pending with a fresh clock; an accepted co-host is returned as-is;
- * a new invitee is added within the MAX_SHOW_COHOSTS cap. Best-effort push
- * notification to the invitee.
+ * Invite (or re-invite) a co-host. A new invitee is added within the
+ * MAX_SHOW_COHOSTS cap and gets a best-effort push notification; an accepted
+ * co-host is returned as-is.
+ *
+ * Re-invites never re-notify (issue #762): a still-pending invite is left
+ * untouched, a lapsed one is revived with a fresh clock, and a declined one
+ * may only be re-offered once COHOST_REINVITE_COOLDOWN_MS has passed since
+ * the decline — and even then no push is sent. This bounds re-invites of an
+ * existing row; a fresh invite after a removal is a separate path (see the
+ * REVIEW.md note on this file).
  */
 export async function inviteCoHost(opts: {
   spaceId: string;
@@ -236,6 +254,7 @@ export async function inviteCoHost(opts: {
   });
   if (existing?.status === 'accepted') return existing;
 
+  let notify = false;
   if (!existing) {
     const active = await prisma.showHost.count({
       where: { spaceId, status: { in: ['pending', 'accepted'] } },
@@ -250,9 +269,29 @@ export async function inviteCoHost(opts: {
     await prisma.showHost.create({
       data: { spaceId, did, handle, status: 'pending', invitedBy, createdAt: now },
     });
+    notify = true;
+  } else if (existing.status === 'pending') {
+    // A live pending invite is left untouched; a lapsed one is revived with
+    // a fresh clock. Neither re-notifies (issue #762).
+    if (isCoHostInviteExpired(existing, now)) {
+      await prisma.showHost.update({
+        where: { spaceId_did: { spaceId, did } },
+        data: { status: 'pending', handle, invitedBy, createdAt: now, respondedAt: null },
+      });
+    }
   } else {
-    // Re-invite: a pending or declined invite becomes pending again with a
-    // fresh clock (issue #682).
+    // Declined: the decline cools down re-invites (issue #762). respondedAt
+    // holds the decline time; fall back to createdAt for older rows.
+    const declinedAt = existing.respondedAt ?? existing.createdAt;
+    if (now.getTime() - declinedAt.getTime() < COHOST_REINVITE_COOLDOWN_MS) {
+      throw new CoHostError(
+        'reinvite_cooldown',
+        429,
+        'This person recently declined an invitation; you can invite them again later.'
+      );
+    }
+    // Past the cooldown the invite may be re-offered, but a decliner is
+    // never re-notified (issue #762).
     await prisma.showHost.update({
       where: { spaceId_did: { spaceId, did } },
       data: { status: 'pending', handle, invitedBy, createdAt: now, respondedAt: null },
@@ -266,7 +305,7 @@ export async function inviteCoHost(opts: {
   await prisma.stageBlock.deleteMany({ where: { spaceId, identity: did } });
 
   await tidyExpiredCoHostInvites(spaceId, now);
-  await notifyCoHostInvited(spaceId, did);
+  if (notify) await notifyCoHostInvited(spaceId, did);
   return (await prisma.showHost.findUnique({
     where: { spaceId_did: { spaceId, did } },
     select: ROW_SELECT,

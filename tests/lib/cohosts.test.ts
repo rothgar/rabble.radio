@@ -195,6 +195,96 @@ describe('inviteCoHost', () => {
     expect(m.update).toHaveBeenCalledTimes(1);
   });
 
+  it('sends at most one push when a pending invitee is re-invited (issue #762)', async () => {
+    // First invite: a new invitee (findUnique -> null, then the row exists).
+    // Second invite: the row is already pending.
+    m.findUnique
+      .mockResolvedValueOnce(null) // first invite: no row yet
+      .mockResolvedValue(row({ status: 'pending' })); // afterwards: pending row
+    m.count.mockResolvedValue(0);
+    m.create.mockResolvedValue(row({ status: 'pending' }));
+    m.update.mockResolvedValue(row({ status: 'pending' }));
+
+    await inviteCoHost({ spaceId: 'sp1', did: 'did:plc:co', invitedBy: 'did:plc:host', now: NOW });
+    await inviteCoHost({ spaceId: 'sp1', did: 'did:plc:co', invitedBy: 'did:plc:host', now: NOW });
+
+    // The invitee was told once; a re-invite of a pending invite must not
+    // push again, or an owner could push-spam the invitee at will.
+    expect(m.sendPushToUser).toHaveBeenCalledTimes(1);
+  });
+
+  it('does not push again when re-inviting someone who just declined (issue #762)', async () => {
+    // The invitee declined a moment ago (respondedAt = now = NOW).
+    m.findUnique.mockResolvedValue(
+      row({ status: 'declined', respondedAt: NOW, createdAt: NOW })
+    );
+    m.update.mockResolvedValue(row({ status: 'pending' }));
+
+    // A re-invite straight after a decline is refused (cooldown), so no push.
+    await expect(
+      inviteCoHost({ spaceId: 'sp1', did: 'did:plc:co', invitedBy: 'did:plc:host', now: NOW })
+    ).rejects.toMatchObject({ code: 'reinvite_cooldown', status: 429 });
+    expect(m.sendPushToUser).not.toHaveBeenCalled();
+  });
+
+  it('refuses a re-invite inside the decline cooldown (issue #762)', async () => {
+    // Declined one hour before NOW.
+    m.findUnique.mockResolvedValue(
+      row({ status: 'declined', respondedAt: new Date(NOW.getTime() - 3600_000), createdAt: NOW })
+    );
+    await expect(
+      inviteCoHost({ spaceId: 'sp1', did: 'did:plc:co', invitedBy: 'did:plc:host', now: NOW })
+    ).rejects.toMatchObject({ code: 'reinvite_cooldown', status: 429 });
+    expect(m.update).not.toHaveBeenCalled();
+    expect(m.sendPushToUser).not.toHaveBeenCalled();
+  });
+
+  it('re-invites a decliner once the cooldown has passed, without a push (issue #762)', async () => {
+    const later = new Date(NOW.getTime() + 25 * 60 * 60 * 1000); // > 24h after the decline
+    m.findUnique
+      .mockResolvedValueOnce(row({ status: 'declined', respondedAt: NOW, createdAt: NOW }))
+      .mockResolvedValue(row({ status: 'pending' }));
+    m.update.mockResolvedValue(row({ status: 'pending' }));
+    const res = await inviteCoHost({
+      spaceId: 'sp1',
+      did: 'did:plc:co',
+      invitedBy: 'did:plc:host',
+      now: later,
+    });
+    expect(res.status).toBe('pending');
+    expect(m.update).toHaveBeenCalledTimes(1);
+    expect(m.sendPushToUser).not.toHaveBeenCalled();
+  });
+
+  it('leaves a live pending invite untouched and silent on re-invite (issue #762)', async () => {
+    m.findUnique.mockResolvedValue(row({ status: 'pending' }));
+    const res = await inviteCoHost({
+      spaceId: 'sp1',
+      did: 'did:plc:co',
+      invitedBy: 'did:plc:host',
+      now: NOW,
+    });
+    expect(res.status).toBe('pending');
+    expect(m.update).not.toHaveBeenCalled();
+    expect(m.sendPushToUser).not.toHaveBeenCalled();
+  });
+
+  it('revives a lapsed pending invite with a fresh clock but no push (issue #762)', async () => {
+    m.findUnique
+      .mockResolvedValueOnce(row({ status: 'pending', createdAt: STALE }))
+      .mockResolvedValue(row({ status: 'pending' }));
+    m.update.mockResolvedValue(row({ status: 'pending' }));
+    const res = await inviteCoHost({
+      spaceId: 'sp1',
+      did: 'did:plc:co',
+      invitedBy: 'did:plc:host',
+      now: NOW,
+    });
+    expect(res.status).toBe('pending');
+    expect(m.update).toHaveBeenCalledTimes(1);
+    expect(m.sendPushToUser).not.toHaveBeenCalled();
+  });
+
   it('clears any prior in-show block for the invitee (issue #682 audit)', async () => {
     m.findUnique.mockResolvedValueOnce(null).mockResolvedValue(row({ status: 'pending' }));
     m.count.mockResolvedValue(0);

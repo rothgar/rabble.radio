@@ -520,7 +520,13 @@ describe('syncAppStoreSubscription', () => {
     fakeRow = null;
     mockFindFirstSubscription.mockImplementation(() =>
       Promise.resolve(
-        fakeRow ? { lastEventAt: fakeRow.lastEventAt, lastTransactionId: fakeRow.lastTransactionId } : null
+        fakeRow
+          ? {
+              lastEventAt: fakeRow.lastEventAt,
+              lastTransactionId: fakeRow.lastTransactionId,
+              status: fakeRow.status,
+            }
+          : null
       )
     );
     mockUpdateManySubscription.mockImplementation(
@@ -546,6 +552,7 @@ describe('syncAppStoreSubscription', () => {
     currentPeriodEnd: new Date('2026-02-01T00:00:00Z'),
     cancelAtPeriodEnd: false,
     eventAt: new Date('2026-01-01T00:00:00Z'),
+    authoritative: true,
     ...overrides,
   });
 
@@ -609,11 +616,20 @@ describe('syncAppStoreSubscription', () => {
   });
 
   it('refund then resubscribe: a later event revives a revoked row with the same originalTransactionId', async () => {
-    await syncAppStoreSubscription(input({ status: 'active', eventAt: new Date('2026-01-01T00:00:00Z') }));
-    await syncAppStoreSubscription(input({ status: 'revoked', eventAt: new Date('2026-01-02T00:00:00Z') }));
+    await syncAppStoreSubscription(
+      input({ status: 'active', transactionId: '1000', eventAt: new Date('2026-01-01T00:00:00Z') })
+    );
+    await syncAppStoreSubscription(
+      input({ status: 'revoked', transactionId: '1000', eventAt: new Date('2026-01-02T00:00:00Z') })
+    );
     expect(fakeRow?.status).toBe('revoked');
-    await syncAppStoreSubscription(input({ status: 'active', eventAt: new Date('2026-02-01T00:00:00Z') }));
+    // A resubscribe mints a new, higher transactionId — that strictly-greater id
+    // is what revives the revoked row (issue #792).
+    await syncAppStoreSubscription(
+      input({ status: 'active', transactionId: '2000', eventAt: new Date('2026-02-01T00:00:00Z') })
+    );
     expect(fakeRow?.status).toBe('active');
+    expect(fakeRow?.lastTransactionId).toBe('2000');
   });
 
   it('resubscribe: a newer transaction (higher id) revives a revoked row and is recorded as the current one', async () => {
@@ -694,5 +710,85 @@ describe('syncAppStoreSubscription', () => {
     );
     expect(fakeRow?.status).toBe('active');
     expect(fakeRow?.lastTransactionId).toBe('2000');
+  });
+
+  it('a NULL-lastTransactionId revoked row is not revived by a client-submitted (non-authoritative) transaction', async () => {
+    // A row revoked before the lastTransactionId column existed: no recorded id.
+    fakeRow = {
+      status: 'revoked',
+      plan: 'plus',
+      lastEventAt: new Date('2025-01-01T00:00:00Z'),
+      lastTransactionId: null,
+    };
+    // A freshly re-signed, earlier, non-refunded transaction (later signedDate)
+    // must not turn the revoked row active again on its own.
+    await syncAppStoreSubscription(
+      input({
+        status: 'active',
+        transactionId: '9999',
+        eventAt: new Date('2026-01-01T00:00:00Z'),
+        authoritative: false,
+      })
+    );
+    expect(fakeRow?.status).toBe('revoked');
+    expect(fakeRow?.lastTransactionId).toBeNull();
+  });
+
+  it('a NULL-lastTransactionId revoked row IS revived by an authoritative (App Store Server API) event', async () => {
+    fakeRow = {
+      status: 'revoked',
+      plan: 'plus',
+      lastEventAt: new Date('2025-01-01T00:00:00Z'),
+      lastTransactionId: null,
+    };
+    await syncAppStoreSubscription(
+      input({
+        status: 'active',
+        transactionId: '5000',
+        eventAt: new Date('2026-01-01T00:00:00Z'),
+        authoritative: true,
+      })
+    );
+    expect(fakeRow?.status).toBe('active');
+    expect(fakeRow?.lastTransactionId).toBe('5000');
+  });
+
+  it('an equal-id non-revoked event does not leave a revoked row', async () => {
+    await syncAppStoreSubscription(
+      input({ status: 'active', transactionId: '1000', eventAt: new Date('2026-01-01T00:00:00Z') })
+    );
+    await syncAppStoreSubscription(
+      input({ status: 'revoked', transactionId: '1000', eventAt: new Date('2026-01-02T00:00:00Z') })
+    );
+    expect(fakeRow?.status).toBe('revoked');
+    // An ACTIVE event for the very transaction that revoked the row (equal id)
+    // must not revive it — only a strictly greater id may leave `revoked`.
+    await syncAppStoreSubscription(
+      input({ status: 'active', transactionId: '1000', eventAt: new Date('2026-01-03T00:00:00Z') })
+    );
+    expect(fakeRow?.status).toBe('revoked');
+  });
+
+  it('retry exhaustion rejects (throws) so the caller can surface a 5xx', async () => {
+    fakeRow = {
+      status: 'active',
+      plan: 'plus',
+      lastEventAt: new Date('2026-01-01T00:00:00Z'),
+      lastTransactionId: '1000',
+    };
+    // Every optimistic write loses the race to a concurrent writer.
+    mockUpdateManySubscription.mockImplementation(() => Promise.resolve({ count: 0 }));
+    await expect(
+      syncAppStoreSubscription(input({ transactionId: '2000', eventAt: new Date('2026-02-01T00:00:00Z') }))
+    ).rejects.toThrow(/gave_up_after_retries/);
+  });
+
+  it('a non-numeric transactionId is refused before any read or write', async () => {
+    await expect(syncAppStoreSubscription(input({ transactionId: 'not-a-number' }))).rejects.toThrow(
+      /decimal string/
+    );
+    expect(mockFindFirstSubscription).not.toHaveBeenCalled();
+    expect(mockCreateSubscription).not.toHaveBeenCalled();
+    expect(mockUpdateManySubscription).not.toHaveBeenCalled();
   });
 });

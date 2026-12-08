@@ -129,6 +129,9 @@ describe('POST /api/subscriptions/app-store/notifications', () => {
       currentPeriodEnd: DERIVED.currentPeriodEnd,
       cancelAtPeriodEnd: DERIVED.cancelAtPeriodEnd,
       eventAt: new Date(SIGNED_DATE),
+      // A Server Notification always comes from Apple's own servers, so it is
+      // authoritative (issue #792).
+      authoritative: true,
     });
   });
 

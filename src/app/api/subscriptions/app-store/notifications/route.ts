@@ -138,18 +138,36 @@ export async function POST(request: NextRequest): Promise<NextResponse> {
     renewal,
     new Date(notification.signedDate)
   );
-  await syncAppStoreSubscription({
-    did,
-    originalTransactionId: transaction.originalTransactionId,
-    transactionId: transaction.transactionId,
-    plan,
-    status,
-    currentPeriodEnd,
-    cancelAtPeriodEnd,
-    // The envelope's own signedDate, not "now" — mirrors Stripe's webhook
-    // using the event's own `created` (src/lib/subscriptions.ts#syncSubscription).
-    eventAt: new Date(notification.signedDate),
-  });
+  try {
+    await syncAppStoreSubscription({
+      did,
+      originalTransactionId: transaction.originalTransactionId,
+      transactionId: transaction.transactionId,
+      plan,
+      status,
+      currentPeriodEnd,
+      cancelAtPeriodEnd,
+      // The envelope's own signedDate, not "now" — mirrors Stripe's webhook
+      // using the event's own `created` (src/lib/subscriptions.ts#syncSubscription).
+      eventAt: new Date(notification.signedDate),
+      // A Server Notification always comes from Apple's own servers, so it is
+      // authoritative and may revive a revoked row (issue #792).
+      authoritative: true,
+    });
+  } catch (err) {
+    if (err instanceof AppStoreVerificationError) {
+      // A malformed (e.g. non-numeric) transactionId: a 4xx so Apple does not
+      // keep redelivering a payload that will never become valid.
+      log.warn('subscriptions.app_store.notifications.invalid_transaction', { err: err.message });
+      return NextResponse.json({ error: 'invalid_transaction' }, { status: 400 });
+    }
+    // Retry exhaustion or another sync failure: a 5xx makes Apple redeliver
+    // (issue #792).
+    log.error('subscriptions.app_store.notifications.sync_failed', {
+      err: err instanceof Error ? err.message : String(err),
+    });
+    return NextResponse.json({ error: 'sync_failed' }, { status: 500 });
+  }
 
   log.info('subscriptions.app_store.notifications.synced', {
     originalTransactionId: transaction.originalTransactionId,

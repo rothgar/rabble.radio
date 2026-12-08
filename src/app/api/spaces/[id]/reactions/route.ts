@@ -22,6 +22,7 @@
 
 import { NextResponse, type NextRequest } from 'next/server';
 import { resolveSpace } from '@/lib/spaces';
+import { canAccessSpace } from '@/lib/space-access';
 import { jsonError, requireUser } from '@/lib/api';
 import { bufferReaction } from '@/lib/reaction-buffer';
 import { broadcastRoomData, roomNameForSpace } from '@/lib/livekit';
@@ -57,6 +58,9 @@ export async function POST(
 
   const space = await resolveSpace(id);
   if (!space) {
+    return jsonError(404, 'not_found');
+  }
+  if (!(await canAccessSpace(space, user.did))) {
     return jsonError(404, 'not_found');
   }
 

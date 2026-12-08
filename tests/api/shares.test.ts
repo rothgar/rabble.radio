@@ -36,6 +36,12 @@ vi.mock('@/lib/spaces', () => ({
   resolveSpace: async (id: string) => (await mockGetSpaceById(id)) ?? (await mockGetSpaceBySlug(id)),
 }));
 
+// The shared access gate (src/lib/space-access.ts) consults the stage-block
+// table before the audience check; none of these viewers are blocked.
+vi.mock('@/lib/db', () => ({
+  prisma: { stageBlock: { findUnique: vi.fn(async () => null) } },
+}));
+
 import { POST } from '@/app/api/spaces/[id]/shares/route';
 
 beforeEach(() => {

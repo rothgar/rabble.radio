@@ -13,6 +13,8 @@ const m = vi.hoisted(() => ({
   takeDueReminders: vi.fn(),
   takeDueHostFollows: vi.fn(),
   takeDueShowFollows: vi.fn(),
+  spaceFindMany: vi.fn(),
+  canAccessSpace: vi.fn(),
 }));
 
 vi.mock('@/lib/session', () => ({ getCurrentUser: m.getCurrentUser }));
@@ -29,6 +31,10 @@ vi.mock('@/lib/reminders', () => ({
 }));
 vi.mock('@/lib/host-follows', () => ({ takeDueHostFollows: m.takeDueHostFollows }));
 vi.mock('@/lib/show-follows', () => ({ takeDueShowFollows: m.takeDueShowFollows }));
+// These tests exercise the reminder endpoints; the access gate defaults to
+// "allowed" and individual tests override it to model a block/restriction.
+vi.mock('@/lib/space-access', () => ({ canAccessSpace: m.canAccessSpace }));
+vi.mock('@/lib/db', () => ({ prisma: { space: { findMany: m.spaceFindMany } } }));
 
 import { GET as remindGet, POST as remindPost } from '@/app/api/spaces/[id]/remind/route';
 import { GET as meReminders } from '@/app/api/me/reminders/route';
@@ -42,6 +48,12 @@ beforeEach(() => {
   m.getSpaceById.mockResolvedValue({ id: 'sp1' });
   m.takeDueHostFollows.mockResolvedValue([]);
   m.takeDueShowFollows.mockResolvedValue([]);
+  // The due-poll access filter (issue #722) looks each due space up; echo the
+  // requested ids back so the access check can be exercised per-test.
+  m.spaceFindMany.mockImplementation(async ({ where }: { where: { id: { in: string[] } } }) =>
+    where.id.in.map((id) => ({ id, hostId: 'did:plc:host', audience: 'public' }))
+  );
+  m.canAccessSpace.mockResolvedValue(true);
 });
 
 function post(body: unknown): NextRequest {
@@ -80,6 +92,18 @@ describe('/api/spaces/[id]/remind', () => {
     expect(res.status).toBe(200);
     expect(await res.json()).toEqual({ reminded: true });
     expect(m.setReminder).toHaveBeenCalledWith('sp1', USER.did, true);
+  });
+
+  it('lets a blocked viewer clear their own reminder but not set a new one (issue #722)', async () => {
+    // A viewer the host has blocked can no longer access the show, so setting a
+    // reminder is refused (404) — but turning one OFF only deletes their own
+    // row and stays allowed, so they are never stranded with a stuck toggle.
+    m.canAccessSpace.mockResolvedValue(false);
+    const off = await remindPost(post({ on: false }), ctx);
+    expect(off.status).toBe(200);
+    expect(m.setReminder).toHaveBeenCalledWith('sp1', USER.did, false);
+    const on = await remindPost(post({ on: true }), ctx);
+    expect(on.status).toBe(404);
   });
 });
 
@@ -149,5 +173,30 @@ describe('GET /api/me/reminders', () => {
         { spaceId: 'sp4', title: 'Show follow' },
       ],
     });
+  });
+
+  it('withholds a due show the viewer can no longer access (issue #722)', async () => {
+    // A blocked/uninvited viewer must not learn that a show they can no longer
+    // access is on air, even though a due reminder/follow row for it exists.
+    m.takeDueReminders.mockResolvedValue([
+      { spaceId: 'sp2', title: 'Open show' },
+      { spaceId: 'sp3', title: 'Restricted show' },
+    ]);
+    m.canAccessSpace.mockImplementation(async (space: { id: string }) => space.id !== 'sp3');
+    const res = await meReminders(new NextRequest('http://localhost/api/me/reminders?due=1'));
+    expect(await res.json()).toEqual({ due: [{ spaceId: 'sp2', title: 'Open show' }] });
+  });
+
+  it('withholds a reminder the viewer can no longer access (issue #722)', async () => {
+    // The plain (non-due) list is the same leak surface as the due poll: a
+    // viewer the host has since blocked, or whose show's audience was
+    // tightened, must not see that show's title/live status.
+    m.listReminders.mockResolvedValue([
+      { spaceId: 'sp1', title: 'Open show' },
+      { spaceId: 'sp3', title: 'Restricted show' },
+    ]);
+    m.canAccessSpace.mockImplementation(async (space: { id: string }) => space.id !== 'sp3');
+    const res = await meReminders(new NextRequest('http://localhost/api/me/reminders'));
+    expect(await res.json()).toEqual({ reminders: [{ spaceId: 'sp1', title: 'Open show' }] });
   });
 });

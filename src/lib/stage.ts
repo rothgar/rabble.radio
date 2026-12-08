@@ -544,6 +544,7 @@ export async function acceptStageInvite(
       {
         id: space.id,
         title: space.title,
+        audience: space.audience,
         host: { did: input.userDid, handle: input.handle, displayName: input.profileDisplayName },
       },
       input.origin

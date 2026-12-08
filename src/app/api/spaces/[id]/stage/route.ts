@@ -45,6 +45,7 @@ import {
   StageError,
 } from '@/lib/stage';
 import { defaultPublicOrigin, resolveSpace } from '@/lib/spaces';
+import { canAccessSpace } from '@/lib/space-access';
 import { jsonError, readJson, requireUser, type CurrentUser } from '@/lib/api';
 import { logger } from '@/lib/logger';
 
@@ -88,6 +89,9 @@ export async function GET(
   }
   const space = await resolveSpace(id);
   if (!space) {
+    return jsonError(404, 'not_found');
+  }
+  if (!(await canAccessSpace(space, user.did))) {
     return jsonError(404, 'not_found');
   }
   const [invite, speakers] = await Promise.all([
@@ -206,6 +210,14 @@ export async function POST(
 
   const { id } = await context.params;
   if (!id) {
+    return jsonError(404, 'not_found');
+  }
+
+  const space = await resolveSpace(id);
+  if (!space) {
+    return jsonError(404, 'not_found');
+  }
+  if (!(await canAccessSpace(space, user.did))) {
     return jsonError(404, 'not_found');
   }
 

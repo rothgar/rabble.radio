@@ -683,6 +683,7 @@ describe('POST /api/spaces', () => {
       {
         id: 'sp_sched',
         title: 'Later',
+        audience: 'public',
         scheduledAt: scheduled,
         host: { id: 'u1', did: 'did:plc:host123', handle: 'alice.bsky.social', displayName: 'Alice', avatarUrl: null },
       },

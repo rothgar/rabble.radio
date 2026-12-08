@@ -576,6 +576,7 @@ describe('acceptStageInvite', () => {
       {
         id: 'sp1',
         title: 'My room',
+        audience: 'public',
         host: { did: 'did:plc:listener', handle: 'listener.bsky.social', displayName: 'Listener' },
       },
       'https://rabble.rodeo'

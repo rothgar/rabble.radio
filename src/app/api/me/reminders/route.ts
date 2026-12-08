@@ -10,6 +10,8 @@ import { requireUser } from '@/lib/api';
 import { listReminders, takeDueReminders, type DueReminder } from '@/lib/reminders';
 import { takeDueHostFollows } from '@/lib/host-follows';
 import { takeDueShowFollows } from '@/lib/show-follows';
+import { canAccessSpace } from '@/lib/space-access';
+import { prisma } from '@/lib/db';
 import { logger } from '@/lib/logger';
 
 export const dynamic = 'force-dynamic';
@@ -23,6 +25,32 @@ export const runtime = 'nodejs';
 // runtime's hang-cancellation.
 const DUE_POLL_TIMEOUT_MS = 10_000;
 const TIMED_OUT = Symbol('due-poll-timeout');
+
+/**
+ * Keep only the items whose space the viewer can still access (issue #722): the
+ * host may have blocked them, or the show's audience may have been tightened,
+ * since the reminder/follow was set. Fail closed — an item is dropped if its
+ * space is gone or access can't be confirmed. Shared by the due-poll and the
+ * plain reminder list so both apply the same gate.
+ */
+async function filterAccessibleBySpace<T extends { spaceId: string }>(
+  items: T[],
+  did: string
+): Promise<T[]> {
+  if (items.length === 0) return items;
+  const spaceIds = [...new Set(items.map((i) => i.spaceId))];
+  const spaces = await prisma.space.findMany({
+    where: { id: { in: spaceIds } },
+    select: { id: true, hostId: true, audience: true },
+  });
+  const spaceById = new Map(spaces.map((s) => [s.id, s]));
+  const accessible: T[] = [];
+  for (const item of items) {
+    const space = spaceById.get(item.spaceId);
+    if (space && (await canAccessSpace(space, did))) accessible.push(item);
+  }
+  return accessible;
+}
 
 export async function GET(request: NextRequest): Promise<NextResponse> {
   const user = await requireUser();
@@ -69,7 +97,14 @@ export async function GET(request: NextRequest): Promise<NextResponse> {
       seen.add(item.spaceId);
       return true;
     });
-    return NextResponse.json({ due }, { status: 200 });
+    // A viewer must not learn that a show they can no longer access is on air
+    // (issue #722): the host may have blocked them, or the show's audience may
+    // have been tightened, since the reminder/follow was set. The rows were
+    // already marked notified by the take* calls above, so an item we drop here
+    // is consumed silently rather than re-surfacing on a later poll.
+    const accessible = await filterAccessibleBySpace(due, user.did);
+    return NextResponse.json({ due: accessible }, { status: 200 });
   }
-  return NextResponse.json({ reminders: await listReminders(user.did) }, { status: 200 });
+  const reminders = await filterAccessibleBySpace(await listReminders(user.did), user.did);
+  return NextResponse.json({ reminders }, { status: 200 });
 }

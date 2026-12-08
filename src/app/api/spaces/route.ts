@@ -466,7 +466,7 @@ export async function POST(request: NextRequest): Promise<NextResponse> {
     // calendar (issue #240); best-effort, same tolerance as the calendar
     // publish above.
     await pushHostFollowersOnScheduled(
-      { id: space.id, title: space.title, scheduledAt, host: space.host },
+      { id: space.id, title: space.title, audience: space.audience, scheduledAt, host: space.host },
       origin
     );
   }

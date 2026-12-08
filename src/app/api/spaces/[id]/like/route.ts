@@ -9,6 +9,7 @@
 
 import { NextResponse, type NextRequest } from 'next/server';
 import { resolveSpace } from '@/lib/spaces';
+import { canAccessSpace } from '@/lib/space-access';
 import { getCurrentUser } from '@/lib/session';
 import { jsonError, requireUser } from '@/lib/api';
 import { hasLiked, likeShow, unlikeShow } from '@/lib/metrics';
@@ -26,6 +27,9 @@ export async function GET(_request: NextRequest, context: Params): Promise<NextR
     return jsonError(404, 'not_found');
   }
   const user = await getCurrentUser();
+  if (!(await canAccessSpace(space, user?.did ?? null))) {
+    return jsonError(404, 'not_found');
+  }
   const liked = user ? await hasLiked(space.id, user.did) : false;
   return NextResponse.json({ likeCount: space.likeCount, liked }, { status: 200 });
 }
@@ -41,6 +45,9 @@ async function mutate(
   const { id } = await context.params;
   const space = id ? await resolveSpace(id) : null;
   if (!space) {
+    return jsonError(404, 'not_found');
+  }
+  if (!(await canAccessSpace(space, user.did))) {
     return jsonError(404, 'not_found');
   }
   try {

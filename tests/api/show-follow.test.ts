@@ -22,6 +22,9 @@ vi.mock('@/lib/show-follows', () => ({
   setShowFollow: m.setShowFollow,
 }));
 
+// These tests exercise the follow endpoint, not the audience/block gate.
+vi.mock('@/lib/space-access', () => ({ canAccessSpace: async () => true }));
+
 import { GET as followGet, POST as followPost } from '@/app/api/spaces/[id]/follow/route';
 
 const ctx = { params: Promise.resolve({ id: 'sp1' }) };

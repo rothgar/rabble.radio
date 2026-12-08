@@ -33,9 +33,18 @@ vi.mock('@/lib/metrics', () => ({
   unlikeShow: mockUnlikeShow,
   hasLiked: mockHasLiked,
 }));
-vi.mock('@/lib/db', () => ({ prisma: {} }));
+vi.mock('@/lib/db', () => ({
+  prisma: { stageBlock: { findUnique: vi.fn(async () => null) } },
+}));
 
-const space = { id: 'sp1', slug: 'my-show-abc', hostId: 'did:plc:host', likeCount: 3, tags: [] };
+const space = {
+  id: 'sp1',
+  slug: 'my-show-abc',
+  hostId: 'did:plc:host',
+  audience: 'public',
+  likeCount: 3,
+  tags: [],
+};
 const params = { params: Promise.resolve({ id: 'sp1' }) };
 const req = (method: string) => new NextRequest('http://localhost/api/spaces/sp1/like', { method });
 

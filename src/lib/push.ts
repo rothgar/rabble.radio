@@ -12,6 +12,7 @@ import { buildPushPayload, type PushSubscription as WirePushSubscription } from 
 import { getTranslations } from 'next-intl/server';
 import { prisma } from '@/lib/db';
 import { logger } from '@/lib/logger';
+import { canJoinRestrictedSpace, isRestrictedAudience } from '@/lib/audience';
 import { resetHostFollowNotifications } from '@/lib/host-follows';
 import { resetShowFollowNotifications } from '@/lib/show-follows';
 import { getPresentIdentities } from '@/lib/follows';
@@ -318,21 +319,61 @@ async function onAirTextByLocale(build: (t: Awaited<ReturnType<typeof getTransla
 }
 
 /**
+ * Narrow a fan-out's recipients to those who can still access the show
+ * (issue #722): a reminder or follow can predate the host blocking the
+ * listener or restricting the show, so re-check at send time. Mirrors the
+ * shared gate in src/lib/space-access.ts, inlined here (and reading
+ * `stageBlock` directly) to avoid a circular import with stage.ts, which
+ * imports push.ts.
+ */
+async function filterAccessibleRecipients(
+  space: { id: string; hostId: string; audience: string },
+  recipients: { did: string }[]
+): Promise<{ did: string }[]> {
+  const blockedRows = await prisma.stageBlock.findMany({
+    where: { spaceId: space.id },
+    select: { identity: true },
+  });
+  const blocked = new Set(blockedRows.map((b) => b.identity));
+  const eligible: { did: string }[] = [];
+  for (const r of recipients) {
+    if (r.did === space.hostId) {
+      eligible.push(r);
+      continue;
+    }
+    if (blocked.has(r.did)) continue;
+    if (isRestrictedAudience(space.audience) && !(await canJoinRestrictedSpace(space, r.did))) {
+      continue;
+    }
+    eligible.push(r);
+  }
+  return eligible;
+}
+
+/**
  * A show went on air: push to everyone with a reminder on it and mark those
  * reminders notified so the polling clients don't repeat the alert.
  * Best-effort; never throws.
  */
 export async function pushRemindersOnAir(
-  space: { id: string; title: string; host: { handle: string; displayName?: string | null } },
+  space: {
+    id: string;
+    title: string;
+    hostId: string;
+    audience: string;
+    host: { handle: string; displayName?: string | null };
+  },
   origin: string,
   env: Record<string, string | undefined> = process.env,
   fetchImpl: typeof fetch = fetch
 ): Promise<{ users: number; delivered: number }> {
   try {
-    const reminders = await prisma.showReminder.findMany({
+    const allReminders = await prisma.showReminder.findMany({
       where: { spaceId: space.id, notifiedAt: null },
       select: { did: true },
     });
+    if (allReminders.length === 0) return { users: 0, delivered: 0 };
+    const reminders = await filterAccessibleRecipients(space, allReminders);
     if (reminders.length === 0) return { users: 0, delivered: 0 };
     const hostName = space.host.displayName?.trim() || `@${space.host.handle}`;
     const url = `${origin}/show/${encodeURIComponent(space.id)}`;
@@ -398,7 +439,7 @@ export async function pushRemindersOnAir(
  * throws.
  */
 export async function pushHostFollowersOnAir(
-  space: { id: string; title: string; host: { did: string; handle: string; displayName?: string | null } },
+  space: { id: string; title: string; audience: string; host: { did: string; handle: string; displayName?: string | null } },
   origin: string,
   env: Record<string, string | undefined> = process.env,
   fetchImpl: typeof fetch = fetch
@@ -413,7 +454,15 @@ export async function pushHostFollowersOnAir(
     const present = new Set(
       (await getPresentIdentities([space.id])).get(space.id) ?? []
     );
-    const follows = allFollows.filter((f) => !present.has(f.did));
+    const presentFollows = allFollows.filter((f) => !present.has(f.did));
+    if (presentFollows.length === 0) return { users: 0, delivered: 0 };
+    // A host-follow can predate a block or an audience restriction (issue
+    // #722): drop recipients who can no longer access the show before
+    // notifying them, the same as the reminder/show-follower fan-outs.
+    const follows = await filterAccessibleRecipients(
+      { id: space.id, hostId: space.host.did, audience: space.audience },
+      presentFollows
+    );
     if (follows.length === 0) return { users: 0, delivered: 0 };
     const hostName = space.host.displayName?.trim() || `@${space.host.handle}`;
     const url = `${origin}/show/${encodeURIComponent(space.id)}`;
@@ -475,6 +524,7 @@ export async function pushHostFollowersOnScheduled(
   space: {
     id: string;
     title: string;
+    audience: string;
     scheduledAt: Date;
     host: { did: string; handle: string; displayName?: string | null };
   },
@@ -483,10 +533,17 @@ export async function pushHostFollowersOnScheduled(
   fetchImpl: typeof fetch = fetch
 ): Promise<{ users: number; delivered: number }> {
   try {
-    const follows = await prisma.hostFollow.findMany({
+    const allFollows = await prisma.hostFollow.findMany({
       where: { hostDid: space.host.did },
       select: { did: true },
     });
+    if (allFollows.length === 0) return { users: 0, delivered: 0 };
+    // A scheduled show's audience may already be restricted (issue #722):
+    // don't leak its title/link to followers who were never promised entry.
+    const follows = await filterAccessibleRecipients(
+      { id: space.id, hostId: space.host.did, audience: space.audience },
+      allFollows
+    );
     if (follows.length === 0) return { users: 0, delivered: 0 };
     const hostName = space.host.displayName?.trim() || `@${space.host.handle}`;
     // This formats once, server-side, into a payload shared by every
@@ -535,7 +592,13 @@ export async function pushHostFollowersOnScheduled(
  * fires again for this session. Best-effort; never throws.
  */
 export async function pushShowFollowersOnAir(
-  space: { id: string; title: string; host: { handle: string; displayName?: string | null } },
+  space: {
+    id: string;
+    title: string;
+    hostId: string;
+    audience: string;
+    host: { handle: string; displayName?: string | null };
+  },
   origin: string,
   env: Record<string, string | undefined> = process.env,
   fetchImpl: typeof fetch = fetch
@@ -550,7 +613,11 @@ export async function pushShowFollowersOnAir(
     const present = new Set(
       (await getPresentIdentities([space.id])).get(space.id) ?? []
     );
-    const follows = allFollows.filter((f) => !present.has(f.did));
+    const presentFollows = allFollows.filter((f) => !present.has(f.did));
+    if (presentFollows.length === 0) return { users: 0, delivered: 0 };
+    // A follow can predate a block or a restriction (issue #722): drop
+    // recipients who can no longer access the show before notifying them.
+    const follows = await filterAccessibleRecipients(space, presentFollows);
     if (follows.length === 0) return { users: 0, delivered: 0 };
     const hostName = space.host.displayName?.trim() || `@${space.host.handle}`;
     const url = `${origin}/show/${encodeURIComponent(space.id)}`;

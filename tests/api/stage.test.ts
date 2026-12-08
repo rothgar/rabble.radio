@@ -74,6 +74,11 @@ vi.mock('@/lib/stage', () => ({
   },
 }));
 
+// These tests exercise the stage actions, not the audience/block gate, so the
+// shared access check is assumed to pass (the gate itself is pinned by
+// tests/api/viewer-gate-routes.test.ts and tests/security/viewer-gate.test.ts).
+vi.mock('@/lib/space-access', () => ({ canAccessSpace: async () => true }));
+
 const HOST = {
   did: 'did:plc:host123',
   handle: 'alice.bsky.social',
@@ -85,6 +90,9 @@ const LISTENER = {
 
 beforeEach(() => {
   vi.clearAllMocks();
+  // A resolvable show by default so the POST actions reach the stage service;
+  // GET tests that need a specific show override this with mockResolvedValueOnce.
+  mockGetSpaceById.mockResolvedValue({ id: 'sp1', hostId: 'did:plc:host' });
   mockInviteToStage.mockResolvedValue({ ok: true });
   mockDeclineStageInvite.mockResolvedValue({ ok: true });
   mockAcceptStageInvite.mockResolvedValue({

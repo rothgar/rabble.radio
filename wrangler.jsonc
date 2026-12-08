@@ -69,6 +69,11 @@
     // `wrangler secret put` (docs/DEPLOY.md).
     "APPLE_PRODUCT_PLUS": "radio.rabble.plus.monthly",
     "APPLE_PRODUCT_PRO": "radio.rabble.pro.monthly",
+    // Opt this (development) deployment in to accepting Sandbox (free) App
+    // Store transactions. Deliberately NOT set on the production
+    // (rabble.radio) environment below, so a Sandbox purchase can never grant
+    // a plan there (issue #768).
+    "APPLE_ALLOW_SANDBOX": "true",
     // Dids let through with a Sandbox App Store transaction even on this
     // (production) deployment -- Apple's own App Review, which tests the
     // live production build signed into a Sandbox tester account (issue
@@ -129,6 +134,12 @@
         // the top-level vars.
         "APPLE_PRODUCT_PLUS": "radio.rabble.plus.monthly",
         "APPLE_PRODUCT_PRO": "radio.rabble.pro.monthly",
+        // Explicitly opt this (production) deployment OUT of Sandbox
+        // transactions. Wrangler does not merge top-level vars into an
+        // environment's vars, so this is redundant with simply omitting the
+        // key above -- but it makes the intent explicit and keeps production
+        // closed even if that behaviour ever changed (issue #768).
+        "APPLE_ALLOW_SANDBOX": "false",
         // App Review's Sandbox-tester allowlist (issue #483, security
         // audit); see the top-level vars. Empty until the owner needs it.
         "APPLE_SANDBOX_REVIEW_DIDS": ""

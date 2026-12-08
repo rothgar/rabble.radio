@@ -228,7 +228,9 @@ export interface AppStoreNotificationPayload {
   subtype?: string;
   notificationUUID: string;
   signedDate: number;
-  data: {
+  /** Absent on notification types that carry no transaction to sync (e.g.
+   * RENEWAL_EXTENSION) — the route answers 200 and ignores those. */
+  data?: {
     /** The app and environment this notification is about — part of the
      * same signed envelope as signedTransactionInfo, so these (not the
      * inner transaction's own copies) are what assertAppStoreAttribution
@@ -246,8 +248,6 @@ export interface AppStoreNotificationPayload {
  * nothing ever moves it out again (mirrors
  * src/lib/subscriptions.ts#TERMINAL_SUBSCRIPTION_STATUSES). */
 export type AppStoreSubscriptionStatus = 'active' | 'billing_retry' | 'grace_period' | 'expired' | 'revoked';
-
-const APP_STORE_TERMINAL_STATUSES = new Set<AppStoreSubscriptionStatus>(['expired', 'revoked']);
 
 function appStoreProductEnvVar(plan: Plan): string | null {
   if (plan === 'plus') return 'APPLE_PRODUCT_PLUS';
@@ -371,21 +371,31 @@ export interface SyncAppStoreSubscriptionInput {
  * `(provider: "app_store", externalId: originalTransactionId)`, which stays
  * the same across renewals and across an upgrade/downgrade within the one
  * Plus/Pro subscription group, so those are a plain update, not a new row.
- * A terminal row ("expired"/"revoked") is never written again, and an event
- * older than the row's own `lastEventAt` is dropped — same guarded,
- * single-statement `updateMany` (falling back to `create`, retried on a
- * unique-constraint race) as Stripe's, since D1 has no transactions
- * (issue #534).
+ *
+ * Only a `revoked` row is truly final and is never written again. An
+ * `expired` row is *not* final: Apple reuses the same `originalTransactionId`
+ * when someone resubscribes in the same subscription group after a lapse, so
+ * a later, newer event must be able to move an `expired` row back to
+ * `active` (otherwise a lapsed-then-resubscribed customer is stuck on Free).
+ * The `lastEventAt` ordering guard applies to *every* event — terminal or
+ * not — so a stale (older) event can never overwrite a newer one, including a
+ * late/replayed `expired`/`revoked` notification clobbering a newer `active`
+ * row. Same guarded, single-statement `updateMany` (falling back to `create`,
+ * retried on a unique-constraint race) as Stripe's, since D1 has no
+ * transactions (issue #534).
  */
 export async function syncAppStoreSubscription(input: SyncAppStoreSubscriptionInput): Promise<void> {
   const { did, originalTransactionId, plan, status, currentPeriodEnd, cancelAtPeriodEnd, eventAt } = input;
   const data = { did, plan, status, currentPeriodEnd, cancelAtPeriodEnd, lastEventAt: eventAt };
-  const isTerminalPayload = APP_STORE_TERMINAL_STATUSES.has(status);
   const guardedWhere = {
     provider: 'app_store',
     externalId: originalTransactionId,
-    status: { notIn: [...APP_STORE_TERMINAL_STATUSES] },
-    ...(isTerminalPayload ? {} : { OR: [{ lastEventAt: null }, { lastEventAt: { lte: eventAt } }] }),
+    // Only a `revoked` row is final; an `expired` row can still be revived by
+    // a later resubscribe, so it must stay updatable.
+    status: { notIn: ['revoked'] },
+    // The ordering guard applies to every event, terminal or not, so a stale
+    // (older) event can never overwrite a newer one.
+    OR: [{ lastEventAt: null }, { lastEventAt: { lte: eventAt } }],
   };
 
   const applied = await prisma.subscription.updateMany({ where: guardedWhere, data });

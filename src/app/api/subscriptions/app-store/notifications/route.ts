@@ -71,10 +71,36 @@ export async function POST(request: NextRequest): Promise<NextResponse> {
     throw err;
   }
 
-  const transaction = await verifyAppleSignedPayload<AppStoreTransactionPayload>(notification.data.signedTransactionInfo);
-  const renewal = notification.data.signedRenewalInfo
-    ? await verifyAppleSignedPayload<AppStoreRenewalInfoPayload>(notification.data.signedRenewalInfo)
-    : null;
+  // Some notification types (e.g. RENEWAL_EXTENSION) carry no `data` payload —
+  // there is nothing to sync, so acknowledge and move on rather than 500ing
+  // (which would make Apple retry it for days).
+  const data = notification.data;
+  if (!data) {
+    log.info('subscriptions.app_store.notifications.ignored_no_data', {
+      notificationType: notification.notificationType,
+    });
+    return NextResponse.json({ ok: true, ignored: 'no_data' }, { status: 200 });
+  }
+
+  let transaction: AppStoreTransactionPayload;
+  let renewal: AppStoreRenewalInfoPayload | null;
+  try {
+    transaction = await verifyAppleSignedPayload<AppStoreTransactionPayload>(data.signedTransactionInfo);
+    renewal = data.signedRenewalInfo
+      ? await verifyAppleSignedPayload<AppStoreRenewalInfoPayload>(data.signedRenewalInfo)
+      : null;
+  } catch (err) {
+    // An inner payload that fails verification is a 4xx (Apple stops
+    // retrying), not a 500 (which would make it retry for days).
+    if (err instanceof AppStoreVerificationError) {
+      log.warn('subscriptions.app_store.notifications.invalid_inner_payload', {
+        err: err.message,
+        notificationType: notification.notificationType,
+      });
+      return NextResponse.json({ error: 'invalid_inner_payload' }, { status: 400 });
+    }
+    throw err;
+  }
 
   const plan = planForAppStoreProductId(transaction.productId);
   if (!plan) {
@@ -91,7 +117,7 @@ export async function POST(request: NextRequest): Promise<NextResponse> {
   }
 
   try {
-    assertAppStoreAttribution({ bundleId: notification.data.bundleId, environment: notification.data.environment }, did);
+    assertAppStoreAttribution({ bundleId: data.bundleId, environment: data.environment }, did);
   } catch (err) {
     if (err instanceof AppStoreVerificationError) {
       log.warn('subscriptions.app_store.notifications.rejected_attribution', {
@@ -103,7 +129,14 @@ export async function POST(request: NextRequest): Promise<NextResponse> {
     throw err;
   }
 
-  const { status, currentPeriodEnd, cancelAtPeriodEnd } = deriveAppStoreStatus(transaction, renewal);
+  // Derive status relative to the event's own signedDate, not the delivery
+  // time: a late/replayed notification must reflect the period as it was when
+  // the event was signed, not as it is now (issue #766).
+  const { status, currentPeriodEnd, cancelAtPeriodEnd } = deriveAppStoreStatus(
+    transaction,
+    renewal,
+    new Date(notification.signedDate)
+  );
   await syncAppStoreSubscription({
     did,
     originalTransactionId: transaction.originalTransactionId,

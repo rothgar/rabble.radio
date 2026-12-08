@@ -152,6 +152,7 @@ export async function POST(request: NextRequest): Promise<NextResponse> {
     await syncAppStoreSubscription({
       did: user.did,
       originalTransactionId: entry.transaction.originalTransactionId,
+      transactionId: entry.transaction.transactionId,
       plan,
       status,
       currentPeriodEnd,

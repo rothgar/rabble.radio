@@ -552,7 +552,17 @@ model Subscription {
   /// never lets an older one overwrite a newer one, so a late/retried
   /// webhook can't resurrect a plan a newer event already moved on from
   /// (security review, issue #482).
-  lastEventAt       DateTime?
+  lastEventAt DateTime?
+  /// The App Store `transactionId` of the most recent event applied to this
+  /// row (src/lib/app-store.ts#syncAppStoreSubscription). Apple mints a new,
+  /// higher `transactionId` for every renewal/resubscribe under one
+  /// `originalTransactionId`, so this is the row's "current" transaction: when
+  /// the row is `revoked` it is the transaction that revoked it, and only a
+  /// transaction with an equal-or-greater id may move the row on. That is what
+  /// lets a later resubscribe revive a `revoked` row while a replayed or
+  /// late-arriving refund of an *earlier* period can't clobber a newer one
+  /// (issue #784). Null on rows written before this column existed.
+  lastTransactionId String?
   createdAt         DateTime  @default(now())
   updatedAt         DateTime  @updatedAt
 

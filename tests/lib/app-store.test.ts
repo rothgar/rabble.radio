@@ -499,35 +499,40 @@ describe('resolveAppStoreDid', () => {
 describe('syncAppStoreSubscription', () => {
   interface FakeRow {
     status: string;
+    plan: string;
     lastEventAt: Date | null;
-  }
-  interface GuardedWhere {
-    status: { notIn: string[] };
-    OR?: Array<{ lastEventAt: null } | { lastEventAt: { lte: Date } }>;
+    lastTransactionId: string | null;
+    [key: string]: unknown;
   }
   let fakeRow: FakeRow | null = null;
 
-  function matchesGuard(row: FakeRow | null, where: GuardedWhere): boolean {
-    if (!row) return false;
-    if (where.status.notIn.includes(row.status)) return false;
-    if (where.OR) {
-      return where.OR.some((clause) => {
-        if ('lastEventAt' in clause && clause.lastEventAt === null) return row.lastEventAt == null;
-        const lte = (clause as { lastEventAt: { lte: Date } }).lastEventAt?.lte;
-        return lte !== undefined && row.lastEventAt !== null && row.lastEventAt.getTime() <= lte.getTime();
-      });
-    }
-    return true;
+  // Mirrors the optimistic-concurrency write in syncAppStoreSubscription: the
+  // update only lands if the row is still exactly as it was when read (the
+  // where clause pins lastEventAt and lastTransactionId to the read values).
+  function whereMatches(where: { lastEventAt: Date | null; lastTransactionId: string | null }, row: FakeRow): boolean {
+    const eventAtMatches =
+      where.lastEventAt === null ? row.lastEventAt === null : row.lastEventAt?.getTime() === where.lastEventAt.getTime();
+    const txMatches = where.lastTransactionId === null ? row.lastTransactionId === null : row.lastTransactionId === where.lastTransactionId;
+    return eventAtMatches && txMatches;
   }
 
   beforeEach(() => {
     fakeRow = null;
-    mockUpdateManySubscription.mockImplementation((args: { where: GuardedWhere; data: FakeRow }) =>
-      Promise.resolve(matchesGuard(fakeRow, args.where) ? ((fakeRow = { ...args.data }), { count: 1 }) : { count: 0 })
+    mockFindFirstSubscription.mockImplementation(() =>
+      Promise.resolve(
+        fakeRow ? { lastEventAt: fakeRow.lastEventAt, lastTransactionId: fakeRow.lastTransactionId } : null
+      )
     );
-    mockCreateSubscription.mockImplementation((args: { data: FakeRow }) => {
+    mockUpdateManySubscription.mockImplementation(
+      ({ where, data }: { where: { lastEventAt: Date | null; lastTransactionId: string | null }; data: FakeRow }) => {
+        if (!fakeRow || !whereMatches(where, fakeRow)) return Promise.resolve({ count: 0 });
+        Object.assign(fakeRow, data);
+        return Promise.resolve({ count: 1 });
+      }
+    );
+    mockCreateSubscription.mockImplementation(({ data }: { data: FakeRow }) => {
       if (fakeRow) return Promise.reject(Object.assign(new Error('Unique constraint failed'), { code: 'P2002' }));
-      fakeRow = { ...args.data };
+      fakeRow = { ...data };
       return Promise.resolve(undefined);
     });
   });
@@ -535,6 +540,7 @@ describe('syncAppStoreSubscription', () => {
   const input = (overrides: Partial<SyncAppStoreSubscriptionInput> = {}) => ({
     did: 'did:plc:alice',
     originalTransactionId: 'otx_1',
+    transactionId: '1000',
     plan: 'plus' as const,
     status: 'active' as const,
     currentPeriodEnd: new Date('2026-02-01T00:00:00Z'),
@@ -600,5 +606,93 @@ describe('syncAppStoreSubscription', () => {
     expect(fakeRow?.status).toBe('expired');
     await syncAppStoreSubscription(input({ status: 'active', eventAt: new Date('2026-03-01T00:00:00Z') }));
     expect(fakeRow?.status).toBe('active');
+  });
+
+  it('refund then resubscribe: a later event revives a revoked row with the same originalTransactionId', async () => {
+    await syncAppStoreSubscription(input({ status: 'active', eventAt: new Date('2026-01-01T00:00:00Z') }));
+    await syncAppStoreSubscription(input({ status: 'revoked', eventAt: new Date('2026-01-02T00:00:00Z') }));
+    expect(fakeRow?.status).toBe('revoked');
+    await syncAppStoreSubscription(input({ status: 'active', eventAt: new Date('2026-02-01T00:00:00Z') }));
+    expect(fakeRow?.status).toBe('active');
+  });
+
+  it('resubscribe: a newer transaction (higher id) revives a revoked row and is recorded as the current one', async () => {
+    await syncAppStoreSubscription(
+      input({ status: 'active', transactionId: '1000', eventAt: new Date('2026-01-01T00:00:00Z') })
+    );
+    await syncAppStoreSubscription(
+      input({ status: 'revoked', transactionId: '1000', eventAt: new Date('2026-01-02T00:00:00Z') })
+    );
+    expect(fakeRow?.status).toBe('revoked');
+    await syncAppStoreSubscription(
+      input({ status: 'active', transactionId: '2000', eventAt: new Date('2026-02-01T00:00:00Z') })
+    );
+    expect(fakeRow?.status).toBe('active');
+    expect(fakeRow?.lastTransactionId).toBe('2000');
+  });
+
+  it('re-submitting the revoked transaction itself keeps the row revoked', async () => {
+    await syncAppStoreSubscription(
+      input({ status: 'active', transactionId: '1000', eventAt: new Date('2026-01-01T00:00:00Z') })
+    );
+    await syncAppStoreSubscription(
+      input({ status: 'revoked', transactionId: '1000', eventAt: new Date('2026-01-02T00:00:00Z') })
+    );
+    // A replay / re-signed copy of the very transaction that was revoked must
+    // not revive the row.
+    await syncAppStoreSubscription(
+      input({ status: 'revoked', transactionId: '1000', eventAt: new Date('2026-01-03T00:00:00Z') })
+    );
+    expect(fakeRow?.status).toBe('revoked');
+  });
+
+  it('a newer event for the same revoked transaction still lands as revoked', async () => {
+    await syncAppStoreSubscription(
+      input({ status: 'active', transactionId: '1000', eventAt: new Date('2026-01-01T00:00:00Z') })
+    );
+    await syncAppStoreSubscription(
+      input({ status: 'revoked', transactionId: '1000', eventAt: new Date('2026-01-02T00:00:00Z') })
+    );
+    await syncAppStoreSubscription(
+      input({ status: 'revoked', transactionId: '1000', eventAt: new Date('2026-01-05T00:00:00Z') })
+    );
+    expect(fakeRow?.status).toBe('revoked');
+  });
+
+  it('a refund of an earlier period does not end a later paid one', async () => {
+    // Period 1 (tx 1000) is active, then period 2 (tx 2000) is paid and active.
+    await syncAppStoreSubscription(
+      input({ status: 'active', transactionId: '1000', eventAt: new Date('2026-01-01T00:00:00Z') })
+    );
+    await syncAppStoreSubscription(
+      input({ status: 'active', transactionId: '2000', eventAt: new Date('2026-02-01T00:00:00Z') })
+    );
+    expect(fakeRow?.status).toBe('active');
+    // A refund of the EARLIER period (tx 1000) arrives late, after period 2.
+    await syncAppStoreSubscription(
+      input({ status: 'revoked', transactionId: '1000', eventAt: new Date('2026-03-01T00:00:00Z') })
+    );
+    // The later paid period (tx 2000) is untouched.
+    expect(fakeRow?.status).toBe('active');
+    expect(fakeRow?.lastTransactionId).toBe('2000');
+  });
+
+  it('a replay of a superseded (older) transaction cannot clobber a newer one', async () => {
+    await syncAppStoreSubscription(
+      input({ status: 'active', transactionId: '1000', eventAt: new Date('2026-01-01T00:00:00Z') })
+    );
+    await syncAppStoreSubscription(
+      input({ status: 'revoked', transactionId: '1000', eventAt: new Date('2026-01-02T00:00:00Z') })
+    );
+    await syncAppStoreSubscription(
+      input({ status: 'active', transactionId: '2000', eventAt: new Date('2026-02-01T00:00:00Z') })
+    );
+    expect(fakeRow?.status).toBe('active');
+    // A late/redelivered event for the superseded tx 1000 must not clobber tx 2000.
+    await syncAppStoreSubscription(
+      input({ status: 'revoked', transactionId: '1000', eventAt: new Date('2026-03-01T00:00:00Z') })
+    );
+    expect(fakeRow?.status).toBe('active');
+    expect(fakeRow?.lastTransactionId).toBe('2000');
   });
 });

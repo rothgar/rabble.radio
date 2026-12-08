@@ -24,7 +24,11 @@
 // row on is ordered by the transaction's own `transactionId` (Apple mints a
 // new, higher one per renewal/resubscribe): a later transaction can revive a
 // row, but a replay of the revoking transaction or a late refund of an earlier
-// period cannot (issue #784). No older event may ever overwrite a newer one.
+// period cannot (issue #784). A `revoked` row is only *left* by a strictly
+// greater `transactionId`, and one written before `lastTransactionId` existed
+// (no recorded id) is revived only by an authoritative source — the App Store
+// Server API or a Server Notification — never a client-submitted transaction
+// alone (issue #792). No older event may ever overwrite a newer one.
 // Apple's own `signedDate` carries millisecond precision (unlike Stripe's
 // whole-second `event.created`), so there's no same-second tie to break here
 // (issue #563 doesn't apply).
@@ -265,7 +269,12 @@ export interface AppStoreNotificationPayload {
  * subscription id so `expired` stays terminal, Apple reuses the same
  * `originalTransactionId` across a lapse-and-resubscribe: here only `revoked`
  * is truly final, and an `expired` row can still be revived by a later
- * resubscribe. */
+ * resubscribe. A `revoked` row is left only by a *strictly greater*
+ * `transactionId` (a replay of the revoking transaction cannot revive it), and
+ * a `revoked` row with no recorded `lastTransactionId` (written before that
+ * column existed) is revived only by an authoritative source — the App Store
+ * Server API or a Server Notification — never a client-submitted transaction
+ * alone (issue #792). */
 export type AppStoreSubscriptionStatus = 'active' | 'billing_retry' | 'grace_period' | 'expired' | 'revoked';
 
 function appStoreProductEnvVar(plan: Plan): string | null {
@@ -399,7 +408,9 @@ export interface SyncAppStoreSubscriptionInput {
    *  Apple mints a new, higher `transactionId` for every renewal/resubscribe
    *  under one `originalTransactionId`, so it orders a row's events: only a
    *  transaction with an id >= the row's current one may move it on (issue
-   *  #784). A replayed or late event for an *earlier* transaction is dropped. */
+   *  #784). A replayed or late event for an *earlier* transaction is dropped.
+   *  Must be a decimal string — anything else is rejected before any write
+   *  (issue #792). */
   transactionId: string;
   plan: Plan;
   status: AppStoreSubscriptionStatus;
@@ -410,6 +421,13 @@ export interface SyncAppStoreSubscriptionInput {
    * `eventCreatedAt`, so a late/retried delivery can't resurrect a plan a
    * newer one already moved past). */
   eventAt: Date;
+  /** Whether this event came from an authoritative source — the App Store
+   *  Server API or an App Store Server Notification (both delivered from
+   *  Apple's own servers) — as opposed to a client-submitted transaction.
+   *  Only an authoritative source may revive a `revoked` row that has no
+   *  recorded `lastTransactionId` (issue #792); a client-submitted
+   *  transaction alone never may. */
+  authoritative: boolean;
 }
 
 /** How many times a single sync may re-read and retry after a concurrent
@@ -419,29 +437,52 @@ const SYNC_MAX_ATTEMPTS = 3;
 
 /**
  * Whether an incoming event may move a row that currently reflects
- * `existing`. Two independent guards, both of which must pass:
+ * `existing`. Guards, all of which must pass:
  *
- *  1. **Transaction ordering** — Apple mints a new, higher `transactionId`
+ *  1. **Revoked rows are sticky.** A `revoked` row is only *left* by a
+ *     transaction with a *strictly greater* `transactionId`: re-submitting the
+ *     very transaction that revoked it (an equal id) must not revive it
+ *     (issue #792). A `revoked` row with no recorded `lastTransactionId`
+ *     (written before that column existed) can be revived only by an
+ *     *authoritative* source — the App Store Server API or a Server
+ *     Notification — never by a client-submitted transaction alone.
+ *  2. **Transaction ordering** — Apple mints a new, higher `transactionId`
  *     for every renewal/resubscribe under one `originalTransactionId`, so the
  *     row's `lastTransactionId` is its newest transaction so far. Only a
- *     transaction with an id >= that may move the row on. This is what lets a
- *     later resubscribe revive a `revoked` row while a replayed revocation of
- *     the *same* transaction, or a late refund of an *earlier* period, can't
- *     clobber a newer state (issue #784). Rows written before
- *     `lastTransactionId` existed have none recorded, so we fall back to the
- *     time ordering alone for them.
- *  2. **Time ordering** — even for the same-or-newer transaction, the event
+ *     transaction with an id >= that may move the row on. This is what keeps a
+ *     replayed revocation of the *same* transaction, or a late refund of an
+ *     *earlier* period, from clobbering a newer state (issue #784). Rows
+ *     written before `lastTransactionId` existed have none recorded, so for
+ *     them we fall back to the time ordering alone.
+ *  3. **Time ordering** — even for the same-or-newer transaction, the event
  *     must not be older than what the row already reflects, so a late or
  *     redelivered event can't rewind the row.
  */
 function shouldApplyEvent(
-  existing: { lastEventAt: Date | null; lastTransactionId: string | null },
+  existing: { lastEventAt: Date | null; lastTransactionId: string | null; status: string | null },
   eventAt: Date,
-  transactionId: string
+  transactionId: string,
+  authoritative: boolean
 ): boolean {
+  // A revoked row with no recorded transaction id (written before the
+  // lastTransactionId column existed) can only be revived by an authoritative
+  // source (App Store Server API / Server Notification), never by a
+  // client-submitted transaction alone (issue #792).
+  if (existing.status === 'revoked' && existing.lastTransactionId === null) {
+    if (!authoritative) return false;
+    return existing.lastEventAt === null || eventAt.getTime() >= existing.lastEventAt.getTime();
+  }
+
   if (existing.lastTransactionId !== null) {
     if (BigInt(transactionId) < BigInt(existing.lastTransactionId)) return false;
+    // A revoked row is only left by a transaction with a *strictly* greater
+    // id: a re-submission of the very transaction that revoked it (equal id)
+    // must not revive it (issue #792).
+    if (existing.status === 'revoked' && BigInt(transactionId) === BigInt(existing.lastTransactionId)) {
+      return false;
+    }
   }
+
   return existing.lastEventAt === null || eventAt.getTime() >= existing.lastEventAt.getTime();
 }
 
@@ -468,8 +509,27 @@ function shouldApplyEvent(
  * re-decide (bounded by SYNC_MAX_ATTEMPTS).
  */
 export async function syncAppStoreSubscription(input: SyncAppStoreSubscriptionInput): Promise<void> {
-  const { did, originalTransactionId, transactionId, plan, status, currentPeriodEnd, cancelAtPeriodEnd, eventAt } =
-    input;
+  const {
+    did,
+    originalTransactionId,
+    transactionId,
+    plan,
+    status,
+    currentPeriodEnd,
+    cancelAtPeriodEnd,
+    eventAt,
+    authoritative,
+  } = input;
+
+  // A non-numeric transactionId would poison the row: the first write stores
+  // it unchecked, and every later event for that row would then throw in
+  // shouldApplyEvent (issue #792). Reject it before any read or write.
+  if (!/^\d+$/.test(transactionId)) {
+    throw new AppStoreVerificationError(
+      `App Store transactionId must be a decimal string, got: ${JSON.stringify(transactionId)}`
+    );
+  }
+
   const data = {
     did,
     plan,
@@ -483,7 +543,7 @@ export async function syncAppStoreSubscription(input: SyncAppStoreSubscriptionIn
   for (let attempt = 0; attempt < SYNC_MAX_ATTEMPTS; attempt++) {
     const existing = await prisma.subscription.findFirst({
       where: { provider: 'app_store', externalId: originalTransactionId },
-      select: { lastEventAt: true, lastTransactionId: true },
+      select: { lastEventAt: true, lastTransactionId: true, status: true },
     });
 
     if (!existing) {
@@ -500,7 +560,7 @@ export async function syncAppStoreSubscription(input: SyncAppStoreSubscriptionIn
       }
     }
 
-    if (!shouldApplyEvent(existing, eventAt, transactionId)) {
+    if (!shouldApplyEvent(existing, eventAt, transactionId, authoritative)) {
       logger.info('app_store.sync.ignored_stale_event', {
         originalTransactionId,
         transactionId,
@@ -525,7 +585,14 @@ export async function syncAppStoreSubscription(input: SyncAppStoreSubscriptionIn
     if (applied.count > 0) return;
   }
 
+  // Exhausting the retries means a concurrent writer kept winning the race.
+  // Throw (rather than swallow) so the caller surfaces a 5xx: the
+  // notifications route then answers 5xx and Apple redelivers, and /verify
+  // reports failure instead of silently dropping the event (issue #792).
   logger.warn('app_store.sync.gave_up_after_retries', { originalTransactionId, transactionId, eventAt });
+  throw new Error(
+    `app_store.sync.gave_up_after_retries: ${SYNC_MAX_ATTEMPTS} attempts for originalTransactionId=${originalTransactionId} transactionId=${transactionId}`
+  );
 }
 
 /**

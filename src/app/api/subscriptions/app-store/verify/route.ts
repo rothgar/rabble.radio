@@ -149,16 +149,34 @@ export async function POST(request: NextRequest): Promise<NextResponse> {
       continue;
     }
     const { status, currentPeriodEnd, cancelAtPeriodEnd } = deriveAppStoreStatus(entry.transaction, entry.renewal);
-    await syncAppStoreSubscription({
-      did: user.did,
-      originalTransactionId: entry.transaction.originalTransactionId,
-      transactionId: entry.transaction.transactionId,
-      plan,
-      status,
-      currentPeriodEnd,
-      cancelAtPeriodEnd,
-      eventAt: new Date(entry.transaction.signedDate),
-    });
+    try {
+      await syncAppStoreSubscription({
+        did: user.did,
+        originalTransactionId: entry.transaction.originalTransactionId,
+        transactionId: entry.transaction.transactionId,
+        plan,
+        status,
+        currentPeriodEnd,
+        cancelAtPeriodEnd,
+        eventAt: new Date(entry.transaction.signedDate),
+        // Authoritative only when the entries came from the App Store Server
+        // API; when it isn't configured the entry is the client's own
+        // transaction, which may not revive a revoked row on its own
+        // (issue #792).
+        authoritative: appStoreServerApiEnabled(),
+      });
+    } catch (err) {
+      if (err instanceof AppStoreVerificationError) {
+        log.warn('subscriptions.app_store.verify.invalid_transaction', { err: err.message });
+        return jsonError(400, 'invalid_transaction', 'This transaction could not be processed.');
+      }
+      // Retry exhaustion or another sync failure: report failure (5xx) rather
+      // than silently dropping the event (issue #792).
+      log.error('subscriptions.app_store.verify.sync_failed', {
+        err: err instanceof Error ? err.message : String(err),
+      });
+      return jsonError(500, 'sync_failed', 'Could not sync this subscription right now. Please try again.');
+    }
   }
 
   return NextResponse.json({ ok: true }, { status: 200 });

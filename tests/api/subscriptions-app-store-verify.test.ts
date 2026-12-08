@@ -141,6 +141,9 @@ describe('POST /api/subscriptions/app-store/verify', () => {
       currentPeriodEnd: DERIVED.currentPeriodEnd,
       cancelAtPeriodEnd: DERIVED.cancelAtPeriodEnd,
       eventAt: new Date(TRANSACTION.signedDate),
+      // The App Store Server API is not configured here, so this is the
+      // client's own transaction, not an authoritative source (issue #792).
+      authoritative: false,
     });
   });
 

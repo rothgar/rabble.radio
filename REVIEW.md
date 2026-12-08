@@ -2885,3 +2885,22 @@ to edge.
   a successful purchase and that test's last line is now a path this
   file cannot take without finishing the transaction first; keep it that
   way in any test added here.
+- That "dangling unfinished transaction" theory for why
+  `testUpgradingToProReplacesThePlusEntitlement` hung was wrong, disproven
+  by the very next CI run: with the finish-ordering bug fixed, the
+  account-token test passed cleanly (2.223s) and `testUpgradingToProReplacesThePlusEntitlement`
+  *still* hung for the full 2-minute watchdog -- immediately after a clean
+  predecessor, nothing left dangling. That test has never used
+  `appAccountToken`, which rules out the option entirely: `Product.purchase()`
+  itself is the flaky element under this headless CI simulator, not
+  anything specific to the account-token path or to a prior test's
+  leftover state. Fixed the same way as the account-token test: both of
+  this test's `purchase()` calls now go through
+  `SKTestSession.buyProduct(identifier:options:)` instead. Every direct
+  purchase call in this file now goes through `buyProduct`, not
+  `Product.purchase()` -- if a future test in this file needs to exercise
+  `Product.purchase()` itself (because it's testing the production
+  purchase path some caller actually uses, not just a resulting
+  transaction), expect it to need the same `executionTimeAllowance`/retry
+  treatment this file already carries, since nothing here found a way to
+  make `purchase()` itself reliable on this simulator.

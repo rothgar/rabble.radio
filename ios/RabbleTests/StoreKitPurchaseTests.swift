@@ -136,25 +136,31 @@ final class StoreKitPurchaseTests: XCTestCase {
 
     func testUpgradingToProReplacesThePlusEntitlement() async throws {
         let products = try await guarded { try await Product.products(for: ["radio.rabble.plus.monthly", "radio.rabble.pro.monthly"]) }
-        guard let plus = products.first(where: { $0.id == "radio.rabble.plus.monthly" }),
-              let pro = products.first(where: { $0.id == "radio.rabble.pro.monthly" }) else {
+        guard products.contains(where: { $0.id == "radio.rabble.plus.monthly" }),
+              products.contains(where: { $0.id == "radio.rabble.pro.monthly" }) else {
             return XCTFail("products did not resolve")
         }
 
-        guard case .success(let plusVerification) = try await guarded({ try await plus.purchase() }),
-              case .verified(let plusTransaction) = plusVerification else {
-            return XCTFail("expected the Plus purchase to verify")
-        }
+        // `Product.purchase()` is the call in this file that has repeatedly
+        // hung under CI's headless simulator (#483) -- first confirmed on
+        // the account-token test and fixed there by switching to
+        // `SKTestSession.buyProduct(identifier:options:)`. This test then
+        // hung the same way on a later run even though it never passes an
+        // `appAccountToken` option, which rules out that option as the
+        // trigger: the flake is in `purchase()` itself, on this headless
+        // simulator, not anything option-specific. Same fix here. `finish()`
+        // runs immediately after each purchase, before the next one, for the
+        // same reason the account-token test does: an early return later in
+        // this test must never leave a purchase unfinished for the next
+        // test in the file to inherit.
+        let plusTransaction = try await guarded { try await self.session.buyProduct(identifier: "radio.rabble.plus.monthly", options: []) }
         await plusTransaction.finish()
 
-        guard case .success(let proVerification) = try await guarded({ try await pro.purchase() }),
-              case .verified(let proTransaction) = proVerification else {
-            return XCTFail("expected the Pro purchase to verify")
-        }
+        let proTransaction = try await guarded { try await self.session.buyProduct(identifier: "radio.rabble.pro.monthly", options: []) }
         await proTransaction.finish()
 
         // `Transaction.currentEntitlements` can briefly still list the
-        // superseded Plus entitlement right after `purchase()`/`finish()`
+        // superseded Plus entitlement right after `buyProduct()`/`finish()`
         // return for the upgrade (#483, CI run 47664572868): StoreKit's
         // local test store revokes the lower tier asynchronously, not
         // synchronously with the higher tier's purchase. Poll instead of

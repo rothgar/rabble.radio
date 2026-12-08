@@ -1,17 +1,20 @@
 // tests/security/existence-oracle.test.ts
 //
-// Repro for issue #758: a signed-in viewer who fails the access gate must not
-// be able to tell that a show exists. These routes still let a blocked or
-// uninvited viewer distinguish "show exists" from "show does not exist":
+// Regression tests for issue #758: a signed-in viewer who fails the access
+// gate must not be able to tell that a show exists. Each test below pins an
+// existence oracle that once let a blocked or uninvited viewer distinguish
+// "show exists" from "show does not exist", and asserts it stays closed:
 //
-//   - POST /api/spaces/[id]/remind and /follow answer 200 to { on: false }
-//     (and 400 to a non-boolean on) where a missing show answers 404
-//   - GET/POST /api/spaces/[id]/recording and POST /api/reports answer 403
-//     to a non-host where a missing show answers 404
-//   - GET /api/me/shows still returns the title and on-air state of shows
+//   - POST /api/spaces/[id]/remind and /follow must answer the same 404 as a
+//     missing show (not 200 to { on: false }), and must consume the request
+//     body identically whether or not the show exists (issue #783)
+//   - GET/POST /api/spaces/[id]/recording and POST /api/reports must answer
+//     404, not 403, to a non-host (a missing show answers 404)
+//   - GET /api/me/shows must not return the title or on-air state of shows
 //     the caller can no longer access
 
 import { describe, it, expect, vi, beforeEach } from 'vitest';
+import { NextRequest } from 'next/server';
 import { makeSpace } from '../helpers/factories';
 import { jsonRequest } from '../helpers/request';
 
@@ -148,6 +151,90 @@ describe('existence oracles left for viewers who fail the access gate (#758)', (
       params('sp1')
     );
     expect(existing.status).toBe(404);
+  });
+
+  it('remind and follow consume the body identically for a missing and a gated show (#783)', async () => {
+    // A missing show...
+    const missingRemindReq = jsonRequest('POST', 'http://x/api/spaces/nope/remind', { on: true });
+    const missingRemindJson = vi.spyOn(missingRemindReq, 'json');
+    const missingRemind = await postRemind(missingRemindReq, params('nope'));
+
+    // ...and a gated show must consume the body the same way, so a stalled
+    // body can never confirm the show exists.
+    mockGetSpaceById.mockResolvedValue(makeSpace());
+    mockIsBlocked.mockResolvedValue(true);
+    const gatedRemindReq = jsonRequest('POST', 'http://x/api/spaces/sp1/remind', { on: true });
+    const gatedRemindJson = vi.spyOn(gatedRemindReq, 'json');
+    const gatedRemind = await postRemind(gatedRemindReq, params('sp1'));
+
+    expect(missingRemindJson).toHaveBeenCalledTimes(1);
+    expect(gatedRemindJson).toHaveBeenCalledTimes(1);
+    expect(gatedRemind.status).toBe(missingRemind.status);
+    expect(await gatedRemind.text()).toBe(await missingRemind.text());
+
+    // ...and follow, the same way.
+    const missingFollowReq = jsonRequest('POST', 'http://x/api/spaces/nope/follow', { on: true });
+    const missingFollowJson = vi.spyOn(missingFollowReq, 'json');
+    const missingFollow = await postFollow(missingFollowReq, params('nope'));
+
+    const gatedFollowReq = jsonRequest('POST', 'http://x/api/spaces/sp1/follow', { on: true });
+    const gatedFollowJson = vi.spyOn(gatedFollowReq, 'json');
+    const gatedFollow = await postFollow(gatedFollowReq, params('sp1'));
+
+    expect(missingFollowJson).toHaveBeenCalledTimes(1);
+    expect(gatedFollowJson).toHaveBeenCalledTimes(1);
+    expect(gatedFollow.status).toBe(missingFollow.status);
+    expect(await gatedFollow.text()).toBe(await missingFollow.text());
+  });
+
+  it('remind and follow answer the same 400 to a missing and a gated show for an unparseable body (#783)', async () => {
+    // An unparseable body must be indistinguishable too: a missing show and a
+    // gated show both answer 400, so a malformed body can never confirm the
+    // show exists either. This pins the #758 invariant for the malformed-body
+    // path, which the well-formed-body test above does not cover.
+    const missingRemind = await postRemind(
+      new NextRequest('http://x/api/spaces/nope/remind', {
+        method: 'POST',
+        body: '{not valid json',
+        headers: { 'content-type': 'application/json' },
+      }),
+      params('nope')
+    );
+    expect(missingRemind.status).toBe(400);
+
+    mockGetSpaceById.mockResolvedValue(makeSpace());
+    mockIsBlocked.mockResolvedValue(true);
+    const gatedRemind = await postRemind(
+      new NextRequest('http://x/api/spaces/sp1/remind', {
+        method: 'POST',
+        body: '{not valid json',
+        headers: { 'content-type': 'application/json' },
+      }),
+      params('sp1')
+    );
+    expect(gatedRemind.status).toBe(missingRemind.status);
+    expect(await gatedRemind.text()).toBe(await missingRemind.text());
+
+    // ...and follow, the same way.
+    const missingFollow = await postFollow(
+      new NextRequest('http://x/api/spaces/nope/follow', {
+        method: 'POST',
+        body: '{not valid json',
+        headers: { 'content-type': 'application/json' },
+      }),
+      params('nope')
+    );
+    const gatedFollow = await postFollow(
+      new NextRequest('http://x/api/spaces/sp1/follow', {
+        method: 'POST',
+        body: '{not valid json',
+        headers: { 'content-type': 'application/json' },
+      }),
+      params('sp1')
+    );
+    expect(missingFollow.status).toBe(400);
+    expect(gatedFollow.status).toBe(missingFollow.status);
+    expect(await gatedFollow.text()).toBe(await missingFollow.text());
   });
 
   it('recording answers 404, not 403, to a non-host', async () => {

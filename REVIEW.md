@@ -3025,3 +3025,18 @@ to edge.
   `removeCoHost` or the create-path push against this gap, and re-check this
   invariant against `removeCoHost` — not just `inviteCoHost` — whenever the
   anti-spam behaviour is touched.
+
+## src/app/api/spaces/[id]/remind/route.ts and .../follow/route.ts (read the body before resolving the space)
+
+- A gated POST route that resolves the space *before* reading the request body
+  leaks existence through the body itself: a viewer who sends the headers with
+  a `Content-Length` but withholds the body can tell a restricted show exists
+  from the connection stalling while the server waits to read it, whereas a
+  missing show answers without consuming the body (issue #783). `remind` and
+  `follow` now `readJson` **before** `resolveSpace` (mirroring
+  `POST /api/reports`), so the body is consumed identically whether or not the
+  show exists. When adding or editing any gated POST route under
+  `src/app/api/spaces/[id]/`, keep `readJson` ahead of `resolveSpace` — and
+  check the ordering there, not just in the two routes this note names.
+  `POST .../cohosts` still resolves before reading the body and is tracked
+  under issue #778, not yet fixed.

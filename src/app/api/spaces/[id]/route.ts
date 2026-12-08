@@ -68,7 +68,7 @@ import {
 } from '@/lib/audience';
 import { canUsePaidFeatures, PAID_FEATURE_MESSAGES, PLAN_REQUIRED } from '@/lib/paid-features';
 import { limitsFor, PLAN_DISPLAY_NAMES } from '@/lib/plans';
-import { isShowHost } from '@/lib/cohosts';
+import { isShowHost, listAcceptedCoHosts } from '@/lib/cohosts';
 import { getLiveSession } from '@/lib/metrics';
 
 export const dynamic = 'force-dynamic';
@@ -111,6 +111,23 @@ export async function GET(
     [toPublicSpace(space, origin, { inviteDids })],
     viewer?.did ?? null
   );
+  // Attach the accepted co-hosts (issue #682/#754). This is the field the
+  // mobile apps read to recognise a co-host as a host off air (their
+  // "is this my show" check is the same predicate as the web's isShowHost:
+  // owner OR an accepted ShowHost row). Public info, safe for any viewer who
+  // can see the show; a lookup failure just leaves the list empty.
+  const coHosts = await listAcceptedCoHosts(space.id)
+    .then((rows) =>
+      rows.map((row) => ({
+        did: row.did,
+        handle: row.handle ?? '',
+        displayName: null,
+        avatarUrl: null,
+        planBadge: null,
+      }))
+    )
+    .catch(() => []);
+  const spaceView = { ...decorated, coHosts };
   // The studio's "Who can join" card locks its restricted options without
   // a paid plan; only the host ever sees that card, so only they get this.
   // hostCanRecord (issue #481) drives the "this show wasn't recorded,
@@ -126,11 +143,11 @@ export async function GET(
     // hard-codes "Plus"/"Pro" itself.
     const hostUpgradePlanNames = { plus: PLAN_DISPLAY_NAMES.plus, pro: PLAN_DISPLAY_NAMES.pro };
     return NextResponse.json(
-      { space: { ...decorated, hostPaidFeatures, hostCanRecord, hostUpgradePlanNames } },
+      { space: { ...spaceView, hostPaidFeatures, hostCanRecord, hostUpgradePlanNames } },
       { status: 200 }
     );
   }
-  return NextResponse.json({ space: decorated }, { status: 200 });
+  return NextResponse.json({ space: spaceView }, { status: 200 });
 }
 
 /**

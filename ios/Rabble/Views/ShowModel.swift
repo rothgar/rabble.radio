@@ -213,11 +213,13 @@ final class ShowModel: ObservableObject {
     }
 
     var isHost: Bool { room.connected?.isHost ?? false }
-    /// Hosting now, or the owner of this show looking at it from outside the room.
+    /// Hosting now, the owner of this show, or an accepted co-host looking at it
+    /// from outside the room (issue #754): the same predicate as the web's
+    /// isShowHost (owner OR an accepted ShowHost row).
     var isHostOfShow: Bool {
         if isHost { return true }
         guard let did = show?.host.did, let mine = me?.did else { return false }
-        return did == mine
+        return did == mine || (show?.coHosts.contains { $0.did == mine } ?? false)
     }
 
     func load(autoJoin: Bool) async {

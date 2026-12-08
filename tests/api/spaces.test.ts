@@ -43,6 +43,7 @@ const {
   mockUpdateSpace,
   mockLimitsFor,
   mockIsBlocked,
+  mockShowHostFindMany,
 } = vi.hoisted(() => ({
   mockCreateSpace: vi.fn(),
   mockGetSpaces: vi.fn(),
@@ -89,6 +90,7 @@ const {
   // Recording allowed by default: hostCanRecord (issue #481) has its own tests further down.
   mockLimitsFor: vi.fn(async () => ({ canRecord: true })),
   mockIsBlocked: vi.fn(async () => false),
+  mockShowHostFindMany: vi.fn<() => Promise<unknown[]>>(async () => []),
 }));
 
 vi.mock('@/lib/paid-features', () => ({
@@ -156,6 +158,9 @@ vi.mock('@/lib/db', () => ({
     },
     space: {
       count: mockSpaceCount,
+    },
+    showHost: {
+      findMany: mockShowHostFindMany,
     },
   },
 }));
@@ -1587,6 +1592,54 @@ describe('GET /api/spaces/[id]', () => {
       const body = await res.json();
       expect(body.space.hostCanRecord).toBeUndefined();
       expect(mockLimitsFor).not.toHaveBeenCalled();
+    });
+  });
+
+  describe('coHosts (issue #754)', () => {
+    it('attaches the accepted co-hosts so the apps can recognise a co-host off air', async () => {
+      mockGetCurrentUser.mockResolvedValueOnce({ did: 'did:plc:cohost1', handle: 'cohost1.bsky.social' });
+      mockGetSpaceById.mockResolvedValueOnce(makeSpaceRow());
+      mockShowHostFindMany.mockResolvedValueOnce([
+        {
+          spaceId: 'sp1',
+          did: 'did:plc:cohost1',
+          handle: 'cohost1.bsky.social',
+          status: 'accepted',
+          invitedBy: 'did:plc:host123',
+          createdAt: new Date('2025-01-01T00:00:00Z'),
+          respondedAt: new Date('2025-01-01T00:00:00Z'),
+        },
+      ]);
+
+      const { GET } = await import('@/app/api/spaces/[id]/route');
+      const res = await GET(new NextRequest('http://localhost/api/spaces/sp1'), {
+        params: Promise.resolve({ id: 'sp1' }),
+      });
+      const body = await res.json();
+      // The co-host is not the owner, yet the accepted co-hosts are still
+      // attached so a mobile client can recognise them as a host off air.
+      expect(body.space.coHosts).toEqual([
+        {
+          did: 'did:plc:cohost1',
+          handle: 'cohost1.bsky.social',
+          displayName: null,
+          avatarUrl: null,
+          planBadge: null,
+        },
+      ]);
+    });
+
+    it('returns an empty list when the show has no accepted co-hosts', async () => {
+      mockGetCurrentUser.mockResolvedValueOnce({ did: 'did:plc:someone-else', handle: 'bob.bsky.social' });
+      mockGetSpaceById.mockResolvedValueOnce(makeSpaceRow());
+      mockShowHostFindMany.mockResolvedValueOnce([]);
+
+      const { GET } = await import('@/app/api/spaces/[id]/route');
+      const res = await GET(new NextRequest('http://localhost/api/spaces/sp1'), {
+        params: Promise.resolve({ id: 'sp1' }),
+      });
+      const body = await res.json();
+      expect(body.space.coHosts).toEqual([]);
     });
   });
 });

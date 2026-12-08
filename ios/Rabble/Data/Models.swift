@@ -221,6 +221,8 @@ struct Show: Codable, Identifiable, Hashable {
     var showFollowed: Bool = false
     /// Signed-in viewers: people they follow who are in the room right now.
     var followedInRoom: [PublicHost] = []
+    /// Accepted co-hosts (issue #682/#754); the owner is `host`, not listed here.
+    var coHosts: [PublicHost] = []
     /// Pre-show music mood id (see Music), nil for silence.
     var musicMood: String?
     /// Host only: whether music sits on stage or has been moved to "Listening" while live. Ignored off air.
@@ -246,7 +248,7 @@ struct Show: Codable, Identifiable, Hashable {
         case listenerCount, speakerCount, reactionCount, likeCount, sessionCount, totalListeners
         case hostsCount, audienceCount, shareCount
         case tags, createdAt, updatedAt, lastLiveAt, host, shareableUrl, replay, reminded, hostFollowed, hostSubscribed
-        case isNamedShow, showFollowed, followedInRoom, musicMood, musicOnStage
+        case isNamedShow, showFollowed, followedInRoom, coHosts, musicMood, musicOnStage
         case audience, inviteDids, hostPaidFeatures, recordings
     }
 
@@ -282,6 +284,7 @@ struct Show: Codable, Identifiable, Hashable {
         isNamedShow = c.opt(.isNamedShow, false)
         showFollowed = c.opt(.showFollowed, false)
         followedInRoom = c.opt(.followedInRoom, [])
+        coHosts = c.opt(.coHosts, [])
         musicMood = c.optional(.musicMood)
         musicOnStage = c.opt(.musicOnStage, true)
         audience = c.opt(.audience, "public")

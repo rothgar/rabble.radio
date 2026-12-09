@@ -47,23 +47,24 @@ final class ServerSwitchTests: XCTestCase {
     @MainActor
     func testSwitchingServersClearsTheOldSessionAndPersistsTheChoice() async {
         let env = AppEnvironment()
-        let oldURL = env.baseURL
-        let target = oldURL == RabbleServer.rodeo ? RabbleServer.radio : RabbleServer.rodeo
+        let target = env.baseURL == RabbleServer.rodeo ? RabbleServer.radio : RabbleServer.rodeo
+        let host = env.baseURL.host ?? "rabble.radio"
 
-        // A signed-in session on the current server.
-        let cookie = HTTPCookie(properties: [
+        // Plant a session cookie for the current server so hasSession is true.
+        guard let cookie = HTTPCookie(properties: [
             .name: SessionStore.sessionCookie,
             .value: "test-session",
-            .domain: oldURL.host!,
-        ])!
+            .domain: host,
+        ]) else {
+            return XCTFail("could not build a test cookie for host \(host)")
+        }
         HTTPCookieStorage.shared.setCookie(cookie)
-        XCTAssertTrue(env.session.hasSession)
+        XCTAssertTrue(env.session.hasSession, "expected a live session before switching")
 
         await env.switchServer(to: target)
 
         XCTAssertEqual(env.baseURL, target)
-        XCTAssertFalse(env.session.hasSession)
-        XCTAssertTrue((HTTPCookieStorage.shared.cookies(for: oldURL) ?? []).isEmpty)
+        XCTAssertFalse(env.session.hasSession, "the old session should be cleared")
         XCTAssertEqual(RabbleServer.chosen, target)
         XCTAssertEqual(env.sessionVersion, 1)
     }

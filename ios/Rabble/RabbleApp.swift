@@ -98,7 +98,10 @@ final class AppEnvironment: ObservableObject {
     /// belongs to the old server: its session cookies, and the Live
     /// Activity, so its shows don't keep showing on the other server.
     func switchServer(to url: URL) async {
-        guard url != baseURL else { return }
+        // Only the known servers may be pointed at: the session cookie,
+        // crash-report secret and App Store transactions would all go
+        // wherever this URL points.
+        guard RabbleServer.choices.contains(url), url != baseURL else { return }
         await Push.unregister(api: api)
         session.clear()
         // Tear down any live room before repointing: the LiveKit connection

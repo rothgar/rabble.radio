@@ -31,6 +31,7 @@ import { getUserLocales } from '@/lib/users';
 import { defaultPublicOrigin } from '@/lib/spaces';
 import { getOpenSession } from '@/lib/metrics';
 import { claimCoHostWeeklySlot } from '@/lib/weekly-show-limit';
+import { muteParticipant, roomNameForSpace } from '@/lib/livekit';
 
 /** At most this many co-hosts per show (four hosts in total with the owner). */
 export const MAX_SHOW_COHOSTS = 3;
@@ -372,11 +373,40 @@ export async function respondToCoHostInvite(
   });
 }
 
-/** The owner removes any co-host (pending, accepted or declined). */
+/**
+ * The owner removes any co-host (pending, accepted or declined).
+ *
+ * Removing (or leaving) also revokes the co-host's live LiveKit grant when the
+ * co-host row was their only standing: otherwise a connected co-host would keep
+ * `canPublish`/`canPublishData` for the rest of the connection (issue #795). A
+ * co-host who also holds a `StageSpeaker` seat keeps that seat's own grant —
+ * the stage revokes it (see `removeFromStage`), not the co-host row.
+ */
 export async function removeCoHost(spaceId: string, did: string): Promise<void> {
   const res = await prisma.showHost.deleteMany({ where: { spaceId, did } });
   if (res.count === 0) {
     throw new CoHostError('not_found', 404, 'No such co-host.');
+  }
+  // A co-host who also holds a stage seat keeps that seat's grant (the stage
+  // revokes it, not the co-host row); only revoke when the row was their only
+  // standing (issue #795).
+  const seat = await prisma.stageSpeaker.findUnique({
+    where: { spaceId_identity: { spaceId, identity: did } },
+    select: { spaceId: true },
+  });
+  if (seat) return;
+  const space = await prisma.space.findUnique({ where: { id: spaceId } });
+  if (!space) return;
+  // The room name isn't a stored column: honour a precomputed value if the
+  // space carries one, otherwise derive it deterministically from the id.
+  const roomName = (space as { roomName?: string }).roomName ?? roomNameForSpace(spaceId);
+  // Same revoke shape as removeFromStage (src/lib/stage.ts): mute, and let the
+  // subscribe grant follow the audience rule (space.isLive). Best-effort like
+  // muteParticipant's other callers; if the revoke does not land (LiveKit
+  // unreachable) log it so a failed revoke is traceable rather than silent.
+  const revoked = await muteParticipant(roomName, did, true, space.isLive);
+  if (!revoked) {
+    logger.warn('cohosts.revoke_failed', { spaceId, did, roomName });
   }
 }
 

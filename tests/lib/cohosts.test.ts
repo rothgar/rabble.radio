@@ -15,6 +15,8 @@ const m = vi.hoisted(() => ({
   deleteMany: vi.fn(),
   stageBlockDeleteMany: vi.fn(),
   spaceFindUnique: vi.fn(),
+  stageSpeakerFindUnique: vi.fn(),
+  muteParticipant: vi.fn(async () => true),
   sendPushToUser: vi.fn(async () => undefined),
   getUserLocales: vi.fn(async () => new Map()),
   getTranslations: vi.fn(async () => (k: string) => k),
@@ -31,8 +33,13 @@ vi.mock('@/lib/db', () => ({
       deleteMany: m.deleteMany,
     },
     stageBlock: { deleteMany: m.stageBlockDeleteMany },
+    stageSpeaker: { findUnique: m.stageSpeakerFindUnique },
     space: { findUnique: m.spaceFindUnique },
   },
+}));
+vi.mock('@/lib/livekit', () => ({
+  muteParticipant: m.muteParticipant,
+  roomNameForSpace: (id: string) => `space-${id}`,
 }));
 vi.mock('@/lib/push', () => ({ sendPushToUser: m.sendPushToUser }));
 vi.mock('@/lib/users', () => ({ getUserLocales: m.getUserLocales }));

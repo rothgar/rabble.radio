@@ -2,7 +2,7 @@
 //
 // POST /api/subscriptions/app-store/notifications
 //
-// Apple's App Store Server Notifications V2 (issue #483): keeps the shared
+// Apple's App Store Server Notifications V2: keeps the shared
 // Subscription table in sync the way src/app/api/subscriptions/webhook
 // keeps it in sync for Stripe. The body is `{ signedPayload }`, a JWS
 // whose own certificate chain is the authentication — unlike Stripe there
@@ -25,8 +25,8 @@
 // actually about this app and an environment this deployment accepts —
 // assertAppStoreAttribution, checked against the envelope's own
 // data.bundleId/data.environment rather than the inner transaction's
-// copies, once the did has resolved (security audit, issue #483). A
-// mismatch is logged and ignored (200, not retried), the same as the
+// copies, once the did has resolved. A mismatch is logged and ignored
+// (200, not retried), the same as the
 // existing unknown-product/no-did cases below.
 
 import { NextResponse, type NextRequest } from 'next/server';
@@ -132,7 +132,7 @@ export async function POST(request: NextRequest): Promise<NextResponse> {
 
   // Derive status relative to the event's own signedDate, not the delivery
   // time: a late/replayed notification must reflect the period as it was when
-  // the event was signed, not as it is now (issue #766).
+  // the event was signed, not as it is now.
   const { status, currentPeriodEnd, cancelAtPeriodEnd } = deriveAppStoreStatus(
     transaction,
     renewal,
@@ -151,7 +151,7 @@ export async function POST(request: NextRequest): Promise<NextResponse> {
       // using the event's own `created` (src/lib/subscriptions.ts#syncSubscription).
       eventAt: new Date(notification.signedDate),
       // A Server Notification always comes from Apple's own servers, so it is
-      // authoritative and may revive a revoked row (issue #792).
+      // authoritative and may revive a revoked row.
       authoritative: true,
     });
   } catch (err) {
@@ -161,8 +161,7 @@ export async function POST(request: NextRequest): Promise<NextResponse> {
       log.warn('subscriptions.app_store.notifications.invalid_transaction', { err: err.message });
       return NextResponse.json({ error: 'invalid_transaction' }, { status: 400 });
     }
-    // Retry exhaustion or another sync failure: a 5xx makes Apple redeliver
-    // (issue #792).
+    // Retry exhaustion or another sync failure: a 5xx makes Apple redeliver.
     log.error('subscriptions.app_store.notifications.sync_failed', {
       err: err instanceof Error ? err.message : String(err),
     });

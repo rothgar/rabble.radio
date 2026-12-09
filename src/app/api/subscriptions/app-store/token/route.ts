@@ -3,7 +3,7 @@
 // POST /api/subscriptions/app-store/token -> { token }
 //
 // Issues a fresh UUID for the iOS app to set as a StoreKit 2 purchase's
-// `appAccountToken` (issue #483), so the verify and notifications routes
+// `appAccountToken`, so the verify and notifications routes
 // (src/lib/app-store.ts#resolveAppStoreDid) can map Apple's signed
 // payloads — which carry the token but never a did — back to this
 // signed-in user. Insert-only

@@ -2,7 +2,7 @@
 //
 // POST /api/subscriptions/checkout
 //   body { plan: "plus" | "pro" } -> { url } | { updated: true, plan }
-// Starts (or changes) a paid plan (issue #482). A signed-in user with no
+// Starts (or changes) a paid plan. A signed-in user with no
 // active Stripe subscription gets a Checkout session url to redirect to;
 // one already subscribed has their existing subscription's price changed
 // in place, prorated, and reflected locally right away — no second
@@ -58,8 +58,7 @@ export async function POST(request: NextRequest): Promise<NextResponse> {
       // A "past_due" row still grants its current plan (Stripe's own
       // retry schedule may yet recover it) but can't change plan in place
       // until that's resolved — otherwise its unpaid balance would ride
-      // along onto a higher-priced plan for free (security review, issue
-      // #482).
+      // along onto a higher-priced plan for free.
       if (activeSub.status !== 'active' && activeSub.status !== 'trialing') {
         return jsonError(
           409,
@@ -70,7 +69,7 @@ export async function POST(request: NextRequest): Promise<NextResponse> {
       // Stamped before the Stripe call, not after: the request can take
       // long enough to cross a second boundary, and a stamp taken after
       // would claim to be newer than a webhook event Stripe actually
-      // committed later but in the second the request started in (#574).
+      // committed later but in the second the request started in.
       const syncedAt = new Date();
       const updated = await changeSubscriptionPlan(activeSub.externalId, plan);
       await syncSubscription(updated, syncedAt);
@@ -93,7 +92,7 @@ export async function POST(request: NextRequest): Promise<NextResponse> {
     // An upgrade's immediate charge (changeSubscriptionPlan,
     // payment_behavior: 'error_if_incomplete') failing throws a StripeError
     // rather than changing the plan — surface it as a clean 402 instead of
-    // a 500 (security review, issue #482).
+    // a 500.
     if (isStripeApiError(err)) {
       return jsonError(402, 'payment_required', 'The charge for this change could not be completed.');
     }

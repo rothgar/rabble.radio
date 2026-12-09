@@ -4,7 +4,7 @@
 //   body { signedTransaction: <JWS> } -> { ok: true }
 //
 // After a StoreKit 2 purchase or restore, the iOS app sends the signed
-// transaction here (issue #483). Verified against Apple's certificate
+// transaction here. Verified against Apple's certificate
 // chain (src/lib/app-store.ts#verifyAppleSignedPayload); a transaction
 // alone carries no renewal info (auto-renew, billing retry, grace period),
 // so this re-fetches the authoritative state for the whole subscription
@@ -21,16 +21,16 @@
 // appAccountToken this user was issued
 // (POST /api/subscriptions/app-store/token) — anything else is rejected,
 // so a captured or replayed transaction can't attribute someone else's
-// purchase to this session (security review, issue #483).
+// purchase to this session.
 //
 // App/environment attribution: a verified JWS only proves Apple signed it
 // for *some* app — assertAppStoreAttribution additionally checks it's
 // *this* app's bundle id and an environment this deployment accepts,
 // before anything else runs, so a transaction from a different app (or a
 // Sandbox purchase replayed against production) can't be laundered into a
-// real plan just because its productId string matches ours (security
-// audit, issue #483). Once the App Store Server API is configured, a
-// failed status lookup rejects the request rather than falling back to
+// real plan just because its productId string matches ours. Once the App
+// Store Server API is configured, a failed status lookup rejects the
+// request rather than falling back to
 // trusting the client's own transaction alone — that fallback is only for
 // when the API isn't configured yet at all.
 
@@ -64,8 +64,7 @@ interface AuthoritativeEntry {
  * configured at all yet, the client transaction alone (no renewal info).
  * Once it is configured, a failed lookup throws rather than falling back:
  * silently trusting the client's own transaction whenever the
- * authoritative source can't be reached defeats the point of having it
- * (security audit, issue #483). */
+ * authoritative source can't be reached defeats the point of having it. */
 async function resolveAuthoritativeEntries(
   transaction: AppStoreTransactionPayload
 ): Promise<AuthoritativeEntry[]> {
@@ -161,8 +160,7 @@ export async function POST(request: NextRequest): Promise<NextResponse> {
         eventAt: new Date(entry.transaction.signedDate),
         // Authoritative only when the entries came from the App Store Server
         // API; when it isn't configured the entry is the client's own
-        // transaction, which may not revive a revoked row on its own
-        // (issue #792).
+        // transaction, which may not revive a revoked row on its own.
         authoritative: appStoreServerApiEnabled(),
       });
     } catch (err) {
@@ -171,7 +169,7 @@ export async function POST(request: NextRequest): Promise<NextResponse> {
         return jsonError(400, 'invalid_transaction', 'This transaction could not be processed.');
       }
       // Retry exhaustion or another sync failure: report failure (5xx) rather
-      // than silently dropping the event (issue #792).
+      // than silently dropping the event.
       log.error('subscriptions.app_store.verify.sync_failed', {
         err: err instanceof Error ? err.message : String(err),
       });

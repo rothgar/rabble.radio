@@ -43,6 +43,7 @@ class MainActivity : ComponentActivity() {
         pendingShowId.value = intent?.getStringExtra(Reminders.EXTRA_SHOW_ID)
         val app = application as RabbleApp
         ThemePreference.load(this)
+        val debugAbout = BuildConfig.DEBUG && intent?.getBooleanExtra("dbg_about", false) == true
         setContent {
             val dark = rabblePalette().isDark
             // enableEdgeToEdge draws behind transparent bars; only the icon contrast needs to follow the palette.
@@ -52,7 +53,7 @@ class MainActivity : ComponentActivity() {
                     isAppearanceLightNavigationBars = !dark
                 }
             }
-            RabbleTheme { RabbleNav(app, pendingShowId) }
+            RabbleTheme { RabbleNav(app, pendingShowId, debugAbout) }
         }
     }
 
@@ -78,7 +79,11 @@ object Routes {
 }
 
 @Composable
-fun RabbleNav(app: RabbleApp, pendingShowId: androidx.compose.runtime.MutableState<String?>) {
+fun RabbleNav(
+    app: RabbleApp,
+    pendingShowId: androidx.compose.runtime.MutableState<String?>,
+    debugAbout: Boolean = false,
+) {
     val nav = rememberNavController()
     // Bumped after login/logout so screens re-check the session.
     var sessionVersion by remember { mutableStateOf(0) }
@@ -92,7 +97,7 @@ fun RabbleNav(app: RabbleApp, pendingShowId: androidx.compose.runtime.MutableSta
         }
     }
 
-    NavHost(navController = nav, startDestination = Routes.HOME) {
+    NavHost(navController = nav, startDestination = if (debugAbout) Routes.ABOUT else Routes.HOME) {
         composable(Routes.HOME) {
             HomeScreen(
                 api = app.api,
@@ -126,7 +131,7 @@ fun RabbleNav(app: RabbleApp, pendingShowId: androidx.compose.runtime.MutableSta
                 onLogout = {
                     // Read before clear(): deregister() dispatches to a background coroutine,
                     // and clear()'s synchronous cookie wipe would otherwise win that race.
-                    PushRegistration.deregister(app, app.session.cookieHeader())
+                    PushRegistration.deregister(app.api, app.session.cookieHeader())
                     app.session.clear()
                     sessionVersion++
                     nav.popBackStack(Routes.HOME, inclusive = false)
@@ -138,7 +143,19 @@ fun RabbleNav(app: RabbleApp, pendingShowId: androidx.compose.runtime.MutableSta
             AdminScreen(api = app.api, onBack = { nav.popBackStack() })
         }
         composable(Routes.ABOUT) {
-            AboutScreen(onBack = { nav.popBackStack() })
+            AboutScreen(
+                onBack = { nav.popBackStack() },
+                activeServer = app.baseUrl,
+                onServerSelected = { url ->
+                    app.switchServer(url)
+                    // Every screen in the back stack holds the old server's
+                    // data, so reset to a fresh home instead of popping one step.
+                    sessionVersion++
+                    nav.navigate(Routes.HOME) {
+                        popUpTo(0) { inclusive = true }
+                    }
+                },
+            )
         }
         composable(Routes.STATION) { entry ->
             val tag = URLDecoder.decode(entry.arguments?.getString("tag") ?: "", "UTF-8")

@@ -147,6 +147,8 @@
     <string name="about">このアプリについて</string>
     <string name="about_version">バージョン %1$s</string>
     <string name="about_support_kofi">Ko-fiでRabbleをサポート</string>
+    <string name="server_picker_title">サーバー</string>
+    <string name="server_current">現在のサーバー</string>
     <string name="show_back_to_room">ルームに戻る</string>
     <string name="show_page">番組ページ</string>
     <string name="show_ended_pill">終了</string>

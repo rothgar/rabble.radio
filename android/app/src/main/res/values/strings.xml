@@ -147,6 +147,8 @@
     <string name="about">About</string>
     <string name="about_version">Version %1$s</string>
     <string name="about_support_kofi">Support Rabble on Ko-fi</string>
+    <string name="server_picker_title">Server</string>
+    <string name="server_current">Current server</string>
     <string name="show_back_to_room">Back to the room</string>
     <string name="show_page">Show page</string>
     <string name="show_ended_pill">Ended</string>

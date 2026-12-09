@@ -716,16 +716,22 @@ describe('acceptStageInvite', () => {
     await seedPendingInvite();
 
     // Hold acceptStageInvite between the seat insert and the mic grant so
-    // the host's remove can land in between (the interleaving of #553).
+    // the host's remove can land in between (the interleaving of #553). The
+    // seat is now written by a conditional $executeRaw (issue #833), so park
+    // right after that statement instead of the old upsert.
     let releaseAccept: () => void;
     const gated = new Promise<void>((resolve) => (releaseAccept = resolve));
-    const realUpsert = fakeDb.prisma.stageSpeaker.upsert.bind(fakeDb.prisma.stageSpeaker);
-    fakeDb.prisma.stageSpeaker.upsert = async (
-      args: Parameters<typeof realUpsert>[0]
+    const realExecuteRaw = fakeDb.prisma.$executeRaw.bind(fakeDb.prisma);
+    fakeDb.prisma.$executeRaw = async (
+      strings: TemplateStringsArray,
+      ...values: unknown[]
     ) => {
-      const row = await realUpsert(args);
-      await gated; // the seat row is in; the grant has not run yet
-      return row;
+      const result = await realExecuteRaw(strings, ...values);
+      if (strings.join('?').includes('INTO "StageSpeaker"')) {
+        // the seat row is in; the grant has not run yet
+        await gated;
+      }
+      return result;
     };
 
     const accepting = stage.acceptStageInvite({ spaceId: 'sp1', userDid: 'did:plc:listener' });

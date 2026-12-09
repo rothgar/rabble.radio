@@ -141,8 +141,13 @@
         // closed even if that behaviour ever changed (issue #768).
         "APPLE_ALLOW_SANDBOX": "false",
         // App Review's Sandbox-tester allowlist (issue #483, security
-        // audit); see the top-level vars. Empty until the owner needs it.
-        "APPLE_SANDBOX_REVIEW_DIDS": ""
+        // audit): the DIDs allowed to make a Sandbox (free) purchase on
+        // rabble.radio. Set to Apple's App Review account (issue #684) and
+        // the owner's two TestFlight accounts (already in ADMIN_DIDS) so
+        // App Review and TestFlight purchase tests can buy a subscription
+        // in the live production build. APPLE_ALLOW_SANDBOX stays "false",
+        // so only these DIDs get a plan from a Sandbox purchase.
+        "APPLE_SANDBOX_REVIEW_DIDS": "did:plc:pyv6nj42ei4z6xm4o3utq7mh,did:plc:p7uix7mresfq4nfzxp3klgfa,did:plc:pu72ebuazc53cwafmuhll5t3"
         // Add "NEXT_PUBLIC_CF_BEACON_TOKEN" here once a production Web
         // Analytics site exists for rabble.radio; see the top-level vars.
       }

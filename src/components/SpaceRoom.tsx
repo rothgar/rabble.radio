@@ -1118,8 +1118,7 @@ function Inner({
   // on-air state the way the mobile apps' studio box does
   // (DESIGN.md Elevation & Depth) — live at 2px while on air, the ordinary
   // 1.5px card outline off air. The on-air toggle itself stays in the
-  // sticky BottomControlBar (design section 5); only the outline
-  // moves here.
+  // sticky BottomControlBar; only the outline moves here.
   const onStageSection = (
     <section
       className={[

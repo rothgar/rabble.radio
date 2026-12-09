@@ -186,6 +186,7 @@ vi.mock('@/lib/spaces', () => ({
   defaultPublicOrigin: () => 'https://rabble.invalid',
   resolveSpaceForUser: mockResolveSpaceForUser,
   setSpaceLive: mockSetSpaceLive,
+  clearLiveIfNoOpenSession: vi.fn(async () => true),
   toPublicSpace: mockToPublicSpace,
   getSpaceById: mockGetSpaceById,
 }));

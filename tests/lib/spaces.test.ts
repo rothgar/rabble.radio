@@ -75,6 +75,7 @@ import {
   buildSpaceSlug,
   claimHost,
   ClaimHostError,
+  clearLiveIfNoOpenSession,
   createSpace,
   defaultShowTitle,
   findDefaultHostedSpace,
@@ -96,6 +97,7 @@ import {
   toPublicHost,
   toPublicSpace,
   SPACE_STATUS,
+  ACTIVE_SPACE_TTL_MS,
   EMPTY_SPACE_TTL_MS,
   SYSTEM_HOST_SPACE_TTL_MS,
   UNREADABLE_SPACE_TTL_MS,
@@ -733,6 +735,81 @@ describe('setSpaceLive', () => {
 
     const args = mockSpaceUpdate.mock.calls[0][0];
     expect(args.data.expiresAt).toBeNull();
+  });
+});
+
+describe('clearLiveIfNoOpenSession', () => {
+  const NOW = new Date('2025-01-02T00:00:00Z');
+
+  beforeEach(() => {
+    vi.useFakeTimers();
+    vi.setSystemTime(NOW);
+  });
+
+  afterEach(() => {
+    vi.useRealTimers();
+  });
+
+  it('clears a live, session-less Space with a single conditional UPDATE', async () => {
+    // A normally-hosted space, so the normal (not system-host) TTL applies.
+    mockSpaceFindUnique.mockResolvedValueOnce({ hostId: HOST_DID });
+    mockSpaceUpdateMany.mockResolvedValueOnce({ count: 1 });
+
+    const cleared = await clearLiveIfNoOpenSession('sp1');
+
+    // The WHERE clause is the whole point of the fix (#776): it must match
+    // only a row that is still live AND has no open session, so it can never
+    // touch a Space a host's End is already closing (isLive already false) or
+    // one that still has an open session. That is what lets it bump
+    // liveGeneration only when it actually flips the row.
+    expect(mockSpaceUpdateMany).toHaveBeenCalledWith({
+      where: {
+        id: 'sp1',
+        isLive: true,
+        sessions: { none: { endedAt: null } },
+      },
+      data: {
+        isLive: false,
+        status: SPACE_STATUS.ACTIVE,
+        expiresAt: new Date(NOW.getTime() + ACTIVE_SPACE_TTL_MS),
+        emptySince: NOW,
+        liveGeneration: { increment: 1 },
+      },
+    });
+    // It reports success only when a row was actually cleared.
+    expect(cleared).toBe(true);
+  });
+
+  it('is a no-op (returns false, bumps nothing) when the conditional matches no row', async () => {
+    // isLive already false, or an open session still exists: the WHERE clause
+    // above matches nothing, so count is 0 and nothing — including
+    // liveGeneration — is touched. That is the whole point of #776: a rider's
+    // clear must not bump the generation and cancel a host's in-flight End.
+    mockSpaceFindUnique.mockResolvedValueOnce({ hostId: HOST_DID });
+    mockSpaceUpdateMany.mockResolvedValueOnce({ count: 0 });
+
+    const cleared = await clearLiveIfNoOpenSession('sp1');
+
+    expect(cleared).toBe(false);
+    // Still the guarded conditional write, never an unconditional one.
+    expect(mockSpaceUpdateMany).toHaveBeenCalledWith(
+      expect.objectContaining({
+        where: expect.objectContaining({
+          isLive: true,
+          sessions: { none: { endedAt: null } },
+        }),
+      })
+    );
+  });
+
+  it('uses the system-host TTL for a hostless placeholder', async () => {
+    mockSpaceFindUnique.mockResolvedValueOnce({ hostId: SYSTEM_HOST_DID });
+    mockSpaceUpdateMany.mockResolvedValueOnce({ count: 1 });
+
+    await clearLiveIfNoOpenSession('sp1');
+
+    const args = mockSpaceUpdateMany.mock.calls[0][0];
+    expect(args.data.expiresAt).toEqual(new Date(NOW.getTime() + SYSTEM_HOST_SPACE_TTL_MS));
   });
 });
 

@@ -54,6 +54,7 @@
 
 import { NextResponse, type NextRequest } from 'next/server';
 import {
+  clearLiveIfNoOpenSession,
   defaultPublicOrigin,
   getSpaceById,
   originFromRequest,
@@ -844,6 +845,28 @@ export async function POST(
       const stillOnAir = freshSession?.id === openSession?.id;
       if (!stillOnAir) {
         logger.warn('live.start.ended_during_publish', { spaceId: space.id });
+        // A start that converged on a session it does not pay for (a "rider",
+        // issue #776) must not leave the Space live once that session is gone:
+        // with no live session at all there is nothing backing `isLive`, so
+        // clear it rather than leave the Space "live" with no open session and
+        // no ShowAiring row behind it. Only a rider (ownerSlotId undefined —
+        // it converged on a session it does not pay for) performs this clear;
+        // the session owner's slot is still charged, so its isLive write is
+        // left to the normal end/rollback path. A *different* live session (a
+        // racing start) leaves `freshSession` non-null, so only a fully empty
+        // read clears the flag.
+        //
+        // The clear is a single conditional UPDATE (isLive=1 AND no open
+        // session), not a read-then-`setSpaceLive(false)`: an unconditional
+        // `setSpaceLive(false)` would bump `liveGeneration` even when a host's
+        // End has already flipped `isLive` false, and that stray bump makes the
+        // End's own generation-guarded close back off -- leaving a paid session
+        // open off air for a later start to reuse without a slot claim. The
+        // conditional form only touches the row (and bumps the generation) when
+        // it is genuinely this rider's to clear.
+        if (freshSession === null && ownerSlotId === undefined) {
+          await clearLiveIfNoOpenSession(space.id).catch(() => undefined);
+        }
         const current = (await getSpaceById(space.id)) ?? updated;
         return NextResponse.json(
           {

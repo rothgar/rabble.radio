@@ -51,9 +51,9 @@ struct RabbleApp: App {
 /// Shared services: base URL, session cookies, API client.
 @MainActor
 final class AppEnvironment: ObservableObject {
-    let baseURL: URL
-    let session: SessionStore
-    let api: RabbleAPI
+    private(set) var baseURL: URL
+    private(set) var session: SessionStore
+    private(set) var api: RabbleAPI
     /// Bumped after login/logout so views re-check the session.
     @Published var sessionVersion = 0
     /// Show id from a tapped reminder notification; consumed by HomeView.
@@ -72,8 +72,7 @@ final class AppEnvironment: ObservableObject {
     @Published var hostingShow: (id: String, title: String, lastOnStage: Bool, leave: () -> Void)?
 
     init() {
-        let configured = Bundle.main.object(forInfoDictionaryKey: "RabbleBaseURL") as? String
-        let url = URL(string: configured?.isEmpty == false ? configured! : "https://rabble.radio")!
+        let url = RabbleServer.active
         baseURL = url
         session = SessionStore(baseURL: url)
         api = RabbleAPI(baseURL: url, session: session)
@@ -85,6 +84,24 @@ final class AppEnvironment: ObservableObject {
             pendingShowId = args[i + 1]
             pendingAutoJoin = args.contains("-autoJoin")
         }
+    }
+
+    /// Point the app at another server (issue #570). Signs the user out of
+    /// the old one first — the push-token unregister is signed-in only, so
+    /// it runs before the session clears — then drops everything that
+    /// belongs to the old server: its session cookies, and the Live
+    /// Activity, so its shows don't keep showing on the other server.
+    func switchServer(to url: URL) async {
+        guard url != baseURL else { return }
+        await Push.unregister(api: api)
+        session.clear()
+        LiveActivityController.shared.end()
+        baseURL = url
+        session = SessionStore(baseURL: url)
+        api = RabbleAPI(baseURL: url, session: session)
+        Push.rebind(api: api, session: session)
+        RabbleServer.chosen = url
+        sessionVersion += 1
     }
 }
 

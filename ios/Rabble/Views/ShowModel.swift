@@ -264,6 +264,15 @@ final class ShowModel: ObservableObject {
         return signalIdentity == joinIdentity
     }
 
+    /// The role a person drops to once a confirmed `cohost_removed` clears
+    /// their host state. They keep the stage (and its mute/step-down
+    /// controls) as a `speaker` while they still hold a seat, and are
+    /// demoted to `audience` only once the seat is gone too. Pure, so it is
+    /// `nonisolated` and unit-testable.
+    nonisolated static func roleAfterCohostRemoval(stillHoldsSeat: Bool) -> String {
+        stillHoldsSeat ? "speaker" : "audience"
+    }
+
     func load(autoJoin: Bool) async {
         signedIn = env.session.hasSession
         async let profile: Me? = env.session.hasSession ? (try? await env.api.me()) : nil
@@ -998,8 +1007,13 @@ final class ShowModel: ObservableObject {
                 let stillHost = fresh.host.did == myIdentity
                     || fresh.coHosts.contains { $0.did == myIdentity }
                 guard !stillHost else { return }
+                // A kept seat (owner-granted, still on the server's stage) means
+                // we stay a speaker, not a demoted audience member. Ask the
+                // server authoritatively rather than trusting the capped
+                // on-stage list in the show payload.
+                let stillHoldsSeat = (try? await self.env.api.stageStatus(showId: self.showId))?.onStage ?? false
                 self.update {
-                    $0.join.role = "audience"
+                    $0.join.role = ShowModel.roleAfterCohostRemoval(stillHoldsSeat: stillHoldsSeat)
                     $0.removedAsCoHost = true
                 }
             }

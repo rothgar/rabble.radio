@@ -167,6 +167,15 @@ internal fun isStillHostOf(show: Show, identity: String): Boolean =
     show.host.did == identity || show.coHosts.any { it.did == identity }
 
 /**
+ * The role a person drops to once a confirmed `cohost_removed` clears their
+ * host state. They keep the stage (and its mute/step-down controls) as a
+ * `speaker` when they still hold a seat, and are demoted to `audience` only
+ * when the seat is gone too.
+ */
+internal fun roleAfterCohostRemoval(stillHoldsSeat: Boolean): String =
+    if (stillHoldsSeat) "speaker" else "audience"
+
+/**
  * Whether a `cohost_removed` signal is worth acting on at all. It must come
  * from the server (a null sender), name us, and we must currently be a host —
  * the owner, an accepted co-host in the roster, or hosting in the room. A
@@ -860,8 +869,20 @@ class RoomHolder(private val app: RabbleApp) {
             // Only apply if we're still on the show this signal was for, so a
             // slow refetch can't demote a different room we've since joined.
             if (!isStillHostOf(fresh, identity) && currentShowId == showId) {
+                // A kept seat (owner-granted, still on the server's stage) means
+                // we stay a speaker, not a demoted audience member. Ask the
+                // server authoritatively rather than trusting the capped
+                // on-stage list in the show payload.
+                val stillHoldsSeat = try {
+                    app.api.stageStatus(showId).onStage
+                } catch (e: Exception) {
+                    false
+                }
                 updateConnected {
-                    it.copy(join = it.join.copy(role = "audience"), removedAsCoHost = true)
+                    it.copy(
+                        join = it.join.copy(role = roleAfterCohostRemoval(stillHoldsSeat)),
+                        removedAsCoHost = true,
+                    )
                 }
             }
         }

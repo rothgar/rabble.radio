@@ -135,6 +135,16 @@ final class ShowModelHostTests: XCTestCase {
         ))
     }
 
+    // MARK: - role after a confirmed removal
+
+    func testASeatedFormerCoHostStaysASpeakerAfterRemoval() {
+        XCTAssertEqual(ShowModel.roleAfterCohostRemoval(stillHoldsSeat: true), "speaker")
+    }
+
+    func testARemovedCoHostWithoutASeatIsDemotedToAudience() {
+        XCTAssertEqual(ShowModel.roleAfterCohostRemoval(stillHoldsSeat: false), "audience")
+    }
+
     func testTheOwnerStillCountsWhenAlsoListedAsACoHost() {
         XCTAssertTrue(ShowModel.isHostOfShow(
             hosting: false,

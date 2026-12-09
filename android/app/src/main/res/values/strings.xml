@@ -286,7 +286,7 @@
     <string name="show_playback_position_desc">Playback position</string>
     <string name="show_recorded_at">Recorded %1$s</string>
 
-    <!-- Create-show form (issue #506) -->
+    <!-- Create-show form -->
     <string name="create_title">Start a show</string>
     <string name="create_title_label">Title</string>
     <string name="create_title_optional">(optional)</string>
@@ -308,7 +308,7 @@
     <string name="create_submit_schedule">Schedule</string>
     <string name="create_submitting">Creating…</string>
 
-    <!-- Who can join (issues #331 / #506) -->
+    <!-- Who can join -->
     <string name="paid_tag">Paid</string>
     <string name="audience_who_can_join">Who can join</string>
     <string name="audience_select_any">Select any that apply</string>
@@ -326,7 +326,7 @@
     <string name="audience_invite_empty">Nobody invited yet — search for a handle above.</string>
     <string name="audience_invite_remove">Remove %1$s</string>
 
-    <!-- Weekly show allowance (issue #479/#517), matching the web's CreateSpaceForm copy -->
+    <!-- Weekly show allowance, matching the web's CreateSpaceForm copy -->
     <string name="weekly_show_limit_message">You\'ve aired %1$d shows this week, the most your plan allows.</string>
     <string name="weekly_show_limit_next_slot">Your next slot opens %1$s.</string>
     <plurals name="weekly_shows_left">

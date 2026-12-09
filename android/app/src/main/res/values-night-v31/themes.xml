@@ -1,5 +1,5 @@
 <!-- API 31+ (Android 12) dark-appearance override: values-night/themes.xml's
-     style plus the animated splash icon (issue #352), same reasoning as
+     style plus the animated splash icon, same reasoning as
      values-v31/themes.xml: a same-named style fully replaces the base one
      at this qualifier, so every item from values-night/themes.xml is
      repeated here. -->

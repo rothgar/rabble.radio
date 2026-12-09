@@ -1,6 +1,6 @@
 <!-- The splash screen's animated icon (Android 12+, android:windowSplashScreenAnimatedIcon
      in values-v31/themes.xml): the monogram playing `signal-out` once on
-     launch, issue #352. References @drawable/ic_splash_monogram, which
+     launch. References @drawable/ic_splash_monogram, which
      Android resolves to the drawable-night variant automatically in dark
      appearance, so this one drawable covers both. -->
 <animated-vector xmlns:android="http://schemas.android.com/apk/res/android"

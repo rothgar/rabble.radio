@@ -59,6 +59,31 @@ export class HandleLookupError extends Error {
   }
 }
 
+/**
+ * True when `err` — or anything in its `cause` chain — is a
+ * {@link HandleNotFoundError}, i.e. the resolver's authoritative "no such
+ * handle" answer: a visitor-supplied handle that does not exist, which is a
+ * client mistake rather than a fault of ours. The OAuth client wraps our
+ * resolver's throw in its own `OAuthResolverError`, so the
+ * `HandleNotFoundError` usually sits one link down the `cause` chain rather
+ * than at the top; we walk the whole chain. We also match on `name` so the
+ * check survives a bundler or realm boundary that breaks `instanceof` but
+ * keeps the class name.
+ */
+export function isHandleNotFoundError(err: unknown): boolean {
+  let cur: unknown = err;
+  const seen = new Set<unknown>();
+  while (cur && typeof cur === 'object' && !seen.has(cur)) {
+    seen.add(cur);
+    const e = cur as { name?: unknown; cause?: unknown };
+    if (e instanceof HandleNotFoundError || e.name === 'HandleNotFoundError') {
+      return true;
+    }
+    cur = e.cause;
+  }
+  return false;
+}
+
 /** `redirect: "error"` emulation for runtimes that only know follow/manual. */
 export const workerFetch: typeof fetch = async (input, init) => {
   const wantsError =

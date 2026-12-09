@@ -389,9 +389,8 @@ export async function respondToCoHostInvite(
 async function revokeCoHostMic(spaceId: string, did: string): Promise<void> {
   const space = await prisma.space.findUnique({ where: { id: spaceId } });
   if (!space) return;
-  // The room name isn't a stored column: honour a precomputed value if the
-  // space carries one, otherwise derive it deterministically from the id.
-  const roomName = (space as { roomName?: string }).roomName ?? roomNameForSpace(spaceId);
+  // The room name isn't a stored column; derive it deterministically from the id.
+  const roomName = roomNameForSpace(spaceId);
   // Same revoke shape as removeFromStage (src/lib/stage.ts): mute, and let the
   // subscribe grant follow the audience rule (space.isLive).
   const revoked = await muteParticipant(roomName, did, true, space.isLive);

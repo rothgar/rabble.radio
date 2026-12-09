@@ -1,8 +1,8 @@
 // Exercises the PRODUCTION path of the revoke in src/lib/cohosts.ts#removeCoHost:
 // a real Space row has no `roomName` column, so the room name is derived via
-// roomNameForSpace(spaceId). The companion file cohosts-remove-revoke.test.ts
-// (the triage-provided spec) seeds a precomputed roomName on the space; this
-// file pins the fallback that every real removeCoHost call actually takes.
+// roomNameForSpace(spaceId). This file pins that derived path with a realistic
+// Space row, including the 502 logging; the companion file
+// cohosts-remove-revoke.test.ts covers the revoke's signal and error shapes.
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
 const m = vi.hoisted(() => ({

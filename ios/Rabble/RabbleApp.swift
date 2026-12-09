@@ -70,6 +70,12 @@ final class AppEnvironment: ObservableObject {
     /// longer on top), so `Navigator.confirmShowSwitch` calls this instead
     /// of relying on view lifecycle to swap the room.
     @Published var hostingShow: (id: String, title: String, lastOnStage: Bool, leave: () -> Void)?
+    /// The room the app is currently in, if any — host or listener. Set by
+    /// the active `ShowModel` on connect and overwritten by the next room;
+    /// a stale pointer is harmless because `leave()` is a no-op on an idle
+    /// room. `switchServer` tears it down so a live room doesn't keep
+    /// talking to the server it was joined on (issue #570).
+    var activeRoom: (id: String, leave: () -> Void)?
 
     init() {
         let url = RabbleServer.active
@@ -95,7 +101,21 @@ final class AppEnvironment: ObservableObject {
         guard url != baseURL else { return }
         await Push.unregister(api: api)
         session.clear()
+        // Tear down any live room before repointing: the LiveKit connection
+        // is independent of the session cookie and would otherwise keep
+        // talking to the old server (issue #570).
+        activeRoom?.leave()
+        activeRoom = nil
+        // A show id queued from a tapped reminder belongs to the old server.
+        pendingShowId = nil
         LiveActivityController.shared.end()
+        // Drop queued "on air" notifications for the old server's shows.
+        let center = UNUserNotificationCenter.current()
+        let stale = await center.pendingNotificationRequests()
+            .requests
+            .filter { $0.identifier.hasPrefix("reminder-") }
+            .map(\.identifier)
+        await center.removePendingNotificationRequests(withIdentifiers: stale)
         baseURL = url
         session = SessionStore(baseURL: url)
         api = RabbleAPI(baseURL: url, session: session)

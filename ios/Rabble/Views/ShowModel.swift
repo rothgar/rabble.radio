@@ -744,6 +744,10 @@ final class ShowModel: ObservableObject {
     /// NavigationStack, just no longer on top), so without it confirming
     /// "Join" would leave both rooms connected instead of swapping.
     private func syncHostingShow() {
+        // Track the active room (host or listener) so a server switch can
+        // tear it down (issue #570). Overwritten by the next room; a stale
+        // pointer is harmless because `leave()` is a no-op on an idle room.
+        env.activeRoom = (showId, { [weak self] in self?.leave() })
         guard let connected = room.connected, connected.isHost else {
             clearHostingShowIfMine()
             return

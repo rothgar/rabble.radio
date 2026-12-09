@@ -62,6 +62,10 @@ struct AboutView: View {
         .accessibilityElement()
         .accessibilityLabel(versionAccessibilityLabel)
         .accessibilityAddTraits(.isButton)
+        .accessibilityIdentifier("server-switch-trigger")
+        // VoiceOver activation reveals the picker in one step rather than
+        // asking for seven taps (issue #570).
+        .accessibilityAction { revealServerPicker() }
     }
 
     private var versionAccessibilityLabel: String {
@@ -77,6 +81,7 @@ struct AboutView: View {
             }
         }
         .pickerStyle(.segmented)
+        .accessibilityIdentifier("server-picker")
     }
 
     private var serverSelection: Binding<URL> {
@@ -97,8 +102,17 @@ struct AboutView: View {
         tapCount += 1
         lastTap = now
         if tapCount >= 7 {
-            showServerPicker = true
             tapCount = 0
+            revealServerPicker()
         }
+    }
+
+    /// Reveals the hidden server picker and tells assistive tech it appeared
+    /// (issue #570). Reached by seven quick taps, or a single VoiceOver
+    /// activation of the version row.
+    private func revealServerPicker() {
+        guard !showServerPicker else { return }
+        showServerPicker = true
+        UIAccessibility.post(notification: .layoutChanged, argument: "Server picker shown")
     }
 }

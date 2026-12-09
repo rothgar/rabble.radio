@@ -436,6 +436,10 @@ export async function inviteToStage(
       // otherwise a capped show could seat more people than its plan allows
       // once co-hosts are on stage.
       const coHostCount = (await listAcceptedCoHosts(space.id)).length;
+      // The insert is also conditioned, in the same statement, on the caller
+      // still being the owner or an accepted co-host (issue #844): a co-host
+      // removed mid-flight must not be able to leave an invite behind for
+      // themselves, so the write is refused once their row is gone.
       const inserted = await prisma.$executeRaw`
         INSERT OR IGNORE INTO "StageInvite" ("spaceId", "targetIdentity", "hostDid", "roomName")
         SELECT ${space.id}, ${input.targetIdentity}, ${input.hostDid}, ${space.roomName}
@@ -443,8 +447,25 @@ export async function inviteToStage(
           (SELECT COUNT(*) FROM "StageSpeaker" WHERE "spaceId" = ${space.id}) +
           (SELECT COUNT(*) FROM "StageInvite" WHERE "spaceId" = ${space.id})
         ) < ${limits.maxStageSize - 1 - coHostCount}
+        AND (
+          ${input.hostDid} = (SELECT "hostId" FROM "Space" WHERE "id" = ${space.id})
+          OR EXISTS (SELECT 1 FROM "ShowHost" WHERE "spaceId" = ${space.id} AND "did" = ${input.hostDid} AND "status" = 'accepted')
+        )
       `;
       if (inserted === 0 && !(await getPendingInvite(space.id, input.targetIdentity))) {
+        // No row was written and no invite pre-existed: either the caller lost
+        // host rights mid-flight (e.g. was removed as a co-host) or the stage
+        // is at capacity. Distinguish the two so the caller gets the right error.
+        const stillHost =
+          input.hostDid === space.hostId ||
+          (await isAcceptedCoHost(space.id, input.hostDid));
+        if (!stillHost) {
+          throw new StageError(
+            'forbidden',
+            403,
+            'You no longer have permission to invite to this stage.'
+          );
+        }
         await recordPlanLimitEvent({
           kind: 'stage_cap',
           subjectDid: space.hostId,
@@ -454,14 +475,24 @@ export async function inviteToStage(
         throw stageFullError(limits.maxStageSize);
       }
     } else {
-      await prisma.stageInvite.create({
-        data: {
-          spaceId: space.id,
-          targetIdentity: input.targetIdentity,
-          hostDid: input.hostDid,
-          roomName: space.roomName,
-        },
-      });
+      // No cap to enforce, but the invite is only written while the caller is
+      // still the owner or an accepted co-host (issue #844): a co-host removed
+      // mid-flight must not be able to leave an invite behind for themselves.
+      const inserted = await prisma.$executeRaw`
+        INSERT OR IGNORE INTO "StageInvite" ("spaceId", "targetIdentity", "hostDid", "roomName")
+        SELECT ${space.id}, ${input.targetIdentity}, ${input.hostDid}, ${space.roomName}
+        WHERE (
+          ${input.hostDid} = (SELECT "hostId" FROM "Space" WHERE "id" = ${space.id})
+          OR EXISTS (SELECT 1 FROM "ShowHost" WHERE "spaceId" = ${space.id} AND "did" = ${input.hostDid} AND "status" = 'accepted')
+        )
+      `;
+      if (inserted === 0 && !(await getPendingInvite(space.id, input.targetIdentity))) {
+        throw new StageError(
+          'forbidden',
+          403,
+          'You no longer have permission to invite to this stage.'
+        );
+      }
     }
   }
 

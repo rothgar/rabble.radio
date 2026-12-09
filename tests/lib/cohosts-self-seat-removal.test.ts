@@ -113,6 +113,37 @@ const fakeDb = vi.hoisted(() => {
           }
           return 1;
         }
+        if (sql.includes('INTO "StageInvite"')) {
+          // Mirror the statement's WHERE (issue #844): the invite is only
+          // written while the caller is still the owner or an accepted
+          // co-host. The first four bound values are always
+          // [spaceId, targetIdentity, hostDid, roomName].
+          const spaceId = values[0] as string;
+          const targetIdentity = values[1] as string;
+          const hostDid = values[2] as string;
+          const roomName = values[3] as string;
+          const spaceRow = tables.space.find((r) => r.id === spaceId);
+          const isOwner = spaceRow?.hostId === hostDid;
+          const isAcceptedCoHost = tables.showHost.some(
+            (r) => r.spaceId === spaceId && r.did === hostDid && r.status === 'accepted'
+          );
+          if (!isOwner && !isAcceptedCoHost) return 0;
+          if (
+            tables.stageInvite.some(
+              (r) => r.spaceId === spaceId && r.targetIdentity === targetIdentity
+            )
+          ) {
+            return 0; // OR IGNORE: a concurrent invite already wrote this row
+          }
+          tables.stageInvite.push({
+            spaceId,
+            targetIdentity,
+            hostDid,
+            roomName,
+            createdAt: new Date(),
+          });
+          return 1;
+        }
         throw new Error(`unexpected $executeRaw in this test: ${sql}`);
       },
       $queryRaw: async () => {
@@ -229,7 +260,7 @@ describe('a co-host who seats themselves is fully removed by the owner (#818)', 
     fakeDb.prisma.showHost.create({
       data: { spaceId: SPACE_ID, did: COHOST, status: 'accepted' },
     });
-    fakeDb.prisma.space.create({ data: { id: SPACE_ID, isLive: IS_LIVE } });
+    fakeDb.prisma.space.create({ data: { id: SPACE_ID, isLive: IS_LIVE, hostId: OWNER } });
   });
 
   it('takes the seat and the mic when the owner removes a self-seated co-host', async () => {
@@ -317,5 +348,56 @@ describe('a co-host who seats themselves is fully removed by the owner (#818)', 
     // accepting a stale invite.
     const invites = await fakeDb.prisma.stageInvite.findMany({ where: {} });
     expect(invites).toHaveLength(0);
+  });
+
+  // #844: a self-invite that is still in flight when the co-host is removed
+  // must not be able to land an invite row after the removal has run. The
+  // invite insert is conditioned on the caller still being an accepted
+  // co-host, so once the row is gone the in-flight write is a no-op.
+  it.each([
+    ['removeCoHost (uncapped)', (id: string, did: string) => removeCoHost(id, did), null],
+    ['leaveCoHost (uncapped)', (id: string, did: string) => leaveCoHost(id, did), null],
+    ['removeCoHost (capped)', (id: string, did: string) => removeCoHost(id, did), 5],
+    ['leaveCoHost (capped)', (id: string, did: string) => leaveCoHost(id, did), 5],
+  ])('does not let an in-flight self-invite survive %s', async (_label, remove, maxStageSize) => {
+    // Hold the self-invite in flight at limitsFor (before the invite row is
+    // written) so the removal can land in between.
+    let releaseGate!: () => void;
+    const gate = new Promise<void>((resolve) => {
+      releaseGate = resolve;
+    });
+    let reachedGate!: () => void;
+    const reached = new Promise<void>((resolve) => {
+      reachedGate = resolve;
+    });
+    m.limitsFor.mockImplementation(async () => {
+      reachedGate();
+      await gate;
+      return { maxStageSize, plan: 'free' as const };
+    });
+
+    const invite = inviteToStage({
+      spaceId: SPACE_ID,
+      hostDid: COHOST,
+      targetIdentity: COHOST,
+    });
+    await reached; // parked in flight, before the invite row is written
+
+    // The co-host is removed (or leaves) while the self-invite is in flight.
+    await remove(SPACE_ID, COHOST);
+
+    // Let the in-flight invite finish; it must no longer be able to write.
+    releaseGate();
+    // The refusal must be a 403 (lost host rights), not a 409 (stage full) or
+    // an unexpected 500 — this pins the 403-vs-stage_full discrimination.
+    await expect(invite).rejects.toMatchObject({ code: 'forbidden', status: 403 });
+
+    // The former co-host is left with nothing to act on: no invite to accept,
+    // no seat row the webhook could restore from, and no publish grant (the
+    // last mic action is the removal's revoke, not a grant).
+    const invites = await fakeDb.prisma.stageInvite.findMany({ where: {} });
+    expect(invites.find((i) => i.targetIdentity === COHOST)).toBeUndefined();
+    expect(await isSpeaker(SPACE_ID, COHOST)).toBe(false);
+    expect(m.muteParticipant).toHaveBeenLastCalledWith(ROOM, COHOST, true, IS_LIVE);
   });
 });

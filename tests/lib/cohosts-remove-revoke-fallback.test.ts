@@ -13,6 +13,7 @@ const m = vi.hoisted(() => ({
   stageSpeakerDeleteMany: vi.fn(async () => ({ count: 0 })),
   stageInviteDeleteMany: vi.fn(async () => ({ count: 0 })),
   muteParticipant: vi.fn(async () => true),
+  isParticipantConnected: vi.fn(async () => true),
   roomNameForSpace: vi.fn((id: string) => `space-${id}`),
   broadcastRoomData: vi.fn(async () => true),
   warn: vi.fn(),
@@ -31,6 +32,7 @@ vi.mock('@/lib/db', () => ({
 }));
 vi.mock('@/lib/livekit', () => ({
   muteParticipant: m.muteParticipant,
+  isParticipantConnected: m.isParticipantConnected,
   roomNameForSpace: m.roomNameForSpace,
   broadcastRoomData: m.broadcastRoomData,
 }));
@@ -68,11 +70,15 @@ describe('removeCoHost derives the room name when the space has none (issue #795
     expect(m.warn).not.toHaveBeenCalled();
   });
 
-  it('still revokes (and logs) when the LiveKit call fails', async () => {
+  it('answers 502 and logs when the revoke fails while the co-host is still connected', async () => {
     m.spaceFindUnique.mockResolvedValue({ id: 'sp1', isLive: false, hostId: 'did:plc:host' });
     m.muteParticipant.mockResolvedValueOnce(false);
+    m.isParticipantConnected.mockResolvedValue(true);
 
-    await removeCoHost('sp1', 'did:plc:co');
+    await expect(removeCoHost('sp1', 'did:plc:co')).rejects.toMatchObject({
+      code: 'livekit_unavailable',
+      status: 502,
+    });
 
     // The revoke is still attempted against the derived room name...
     expect(m.muteParticipant).toHaveBeenCalledWith('space-sp1', 'did:plc:co', true, false);

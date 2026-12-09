@@ -31,7 +31,12 @@ import { getUserLocales } from '@/lib/users';
 import { defaultPublicOrigin } from '@/lib/spaces';
 import { getOpenSession } from '@/lib/metrics';
 import { claimCoHostWeeklySlot } from '@/lib/weekly-show-limit';
-import { broadcastRoomData, muteParticipant, roomNameForSpace } from '@/lib/livekit';
+import {
+  broadcastRoomData,
+  isParticipantConnected,
+  muteParticipant,
+  roomNameForSpace,
+} from '@/lib/livekit';
 
 /** At most this many co-hosts per show (four hosts in total with the owner). */
 export const MAX_SHOW_COHOSTS = 3;
@@ -374,11 +379,12 @@ export async function respondToCoHostInvite(
 }
 
 /**
- * Revoke a co-host's LiveKit publish grant (best-effort, like the other
- * `muteParticipant` callers). If the revoke does not land (LiveKit
- * unreachable) it is logged so a failed revoke is traceable rather than
- * silent. Also signals the co-host's own client to drop its host UI with a
- * `cohost_removed` data-channel signal.
+ * Revoke a co-host's LiveKit publish grant. If the revoke does not land while
+ * the co-host is still connected this throws 502 (like muteSpeaker in
+ * src/lib/stage.ts) so a retry reaches the revoke again; a failed revoke after
+ * the co-host has already left is logged and ignored. Also signals the
+ * co-host's own client to drop its host UI with a `cohost_removed`
+ * data-channel signal.
  */
 async function revokeCoHostMic(spaceId: string, did: string): Promise<void> {
   const space = await prisma.space.findUnique({ where: { id: spaceId } });
@@ -390,7 +396,18 @@ async function revokeCoHostMic(spaceId: string, did: string): Promise<void> {
   // subscribe grant follow the audience rule (space.isLive).
   const revoked = await muteParticipant(roomName, did, true, space.isLive);
   if (!revoked) {
-    logger.warn('cohosts.revoke_failed', { spaceId, did, roomName });
+    // A failed revoke only matters while the co-host is still connected: if
+    // they have already left there is nothing left to revoke. `null` (LiveKit
+    // unreachable) counts as still connected — fail closed.
+    const connected = await isParticipantConnected(roomName, did);
+    if (connected !== false) {
+      logger.warn('cohosts.revoke_failed', { spaceId, did, roomName });
+      throw new CoHostError(
+        'livekit_unavailable',
+        502,
+        'The removal could not be confirmed. Try again.'
+      );
+    }
   }
   // Tell the removed co-host's own client to drop its host UI: without this it
   // keeps rendering host controls and a live mic until it

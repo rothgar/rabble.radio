@@ -8,6 +8,7 @@ const m = vi.hoisted(() => ({
   stageSpeakerDeleteMany: vi.fn(async () => ({ count: 0 })),
   stageInviteDeleteMany: vi.fn(async () => ({ count: 0 })),
   muteParticipant: vi.fn(async () => true),
+  isParticipantConnected: vi.fn(async (): Promise<boolean | null> => true),
   broadcastRoomData: vi.fn(async () => true),
 }));
 
@@ -24,6 +25,7 @@ vi.mock('@/lib/db', () => ({
 }));
 vi.mock('@/lib/livekit', () => ({
   muteParticipant: m.muteParticipant,
+  isParticipantConnected: m.isParticipantConnected,
   broadcastRoomData: m.broadcastRoomData,
 }));
 vi.mock('@/lib/push', () => ({ sendPushToUser: vi.fn(async () => undefined) }));
@@ -120,6 +122,38 @@ describe('removing a co-host signals their own client (issue #814)', () => {
       { type: 'cohost_removed', spaceId: 'sp1', identity: 'did:plc:co' },
       ['did:plc:co']
     );
+  });
+
+  it('answers 502 when the revoke fails while the co-host is still connected', async () => {
+    m.stageSpeakerFindUnique.mockResolvedValue(null);
+    m.muteParticipant.mockResolvedValueOnce(false);
+    m.isParticipantConnected.mockResolvedValue(true);
+
+    await expect(removeCoHost('sp1', 'did:plc:co')).rejects.toMatchObject({
+      code: 'livekit_unavailable',
+      status: 502,
+    });
+  });
+
+  it('answers 502 when the revoke fails and LiveKit cannot be reached', async () => {
+    // null = LiveKit unreachable: fail closed and treat the co-host as
+    // still connected.
+    m.stageSpeakerFindUnique.mockResolvedValue(null);
+    m.muteParticipant.mockResolvedValueOnce(false);
+    m.isParticipantConnected.mockResolvedValue(null);
+
+    await expect(removeCoHost('sp1', 'did:plc:co')).rejects.toMatchObject({
+      code: 'livekit_unavailable',
+      status: 502,
+    });
+  });
+
+  it('does not fail when the revoke fails but the co-host has already left', async () => {
+    m.stageSpeakerFindUnique.mockResolvedValue(null);
+    m.muteParticipant.mockResolvedValueOnce(false);
+    m.isParticipantConnected.mockResolvedValue(false);
+
+    await expect(removeCoHost('sp1', 'did:plc:co')).resolves.toBeUndefined();
   });
 
   it('does not signal when a kept stage seat owns the removal signal', async () => {

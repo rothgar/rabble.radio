@@ -14,7 +14,7 @@ extension KeyedDecodingContainer {
     }
 }
 
-/// A paid plan's mark on a person's avatar (issue #585/#661): `dj` for Plus,
+/// A paid plan's mark on a person's avatar: `dj` for Plus,
 /// `producer` for Pro and for a platform admin. `optional(_:)`'s `try?`
 /// already narrows anything else off the wire — an unknown tier, a number,
 /// an object — to nil rather than failing the decode, same as the web's
@@ -30,9 +30,9 @@ struct PublicHost: Codable, Hashable, Identifiable {
     var displayName: String?
     var avatarUrl: String?
     /// True for the reserved system account that owns an unclaimed hostless
-    /// placeholder show (issue #265); any signed-in viewer can claim it.
+    /// placeholder show; any signed-in viewer can claim it.
     var isSystem: Bool = false
-    /// This person's avatar-ring mark (issue #585/#661), or nil for Pirate
+    /// This person's avatar-ring mark, or nil for Pirate
     /// and for an older server build that doesn't send it yet.
     var planBadge: PlanBadge?
     var id: String { did }
@@ -90,7 +90,7 @@ struct Replay: Codable, Hashable {
     }
 }
 
-/// One hosted show's recording, from GET /api/me/shows (issue #699): enough
+/// One hosted show's recording, from GET /api/me/shows: enough
 /// to list and delete it from the Me screen.
 struct HostedRecording: Codable, Identifiable, Hashable {
     let id: String
@@ -203,9 +203,9 @@ struct Show: Codable, Identifiable, Hashable {
     var tags: [String] = []
     var createdAt: String = ""
     var updatedAt: String = ""
-    /// When this show was last live, or nil if it never has been (issue #695: the host page's "Past shows" sort key, same as the web's PublicSpace).
+    /// When this show was last live, or nil if it never has been (the host page's "Past shows" sort key, same as the web's PublicSpace).
     var lastLiveAt: String?
-    // Not `let`: host_changed (issue #317) replaces it in place when someone
+    // Not `let`: host_changed replaces it in place when someone
     // claims a hostless placeholder show while we're already in the room.
     var host: PublicHost
     var shareableUrl: String = ""
@@ -221,13 +221,13 @@ struct Show: Codable, Identifiable, Hashable {
     var showFollowed: Bool = false
     /// Signed-in viewers: people they follow who are in the room right now.
     var followedInRoom: [PublicHost] = []
-    /// Accepted co-hosts (issue #682/#754); the owner is `host`, not listed here.
+    /// Accepted co-hosts; the owner is `host`, not listed here.
     var coHosts: [PublicHost] = []
     /// Pre-show music mood id (see Music), nil for silence.
     var musicMood: String?
     /// Host only: whether music sits on stage or has been moved to "Listening" while live. Ignored off air.
     var musicOnStage: Bool = true
-    /// Who may join (issue #331, multi-select #675): "public" (default) or a
+    /// Who may join: "public" (default) or a
     /// comma-joined, OR'd set of "followers", "following" and "invited"
     /// (see Audience.swift).
     var audience: String = "public"
@@ -237,7 +237,7 @@ struct Show: Codable, Identifiable, Hashable {
     /// audiences are unlocked (src/lib/paid-features.ts). Only GET
     /// /api/spaces/[id] carries it; other responses decode it as false.
     var hostPaidFeatures: Bool = false
-    /// Host only, from GET /api/me/shows: this show's recordings (issue #699).
+    /// Host only, from GET /api/me/shows: this show's recordings.
     var recordings: [HostedRecording] = []
 
     /// Worth surfacing in "For you": a followed host, or a follow in the room.
@@ -298,7 +298,7 @@ struct SpacesResponse: Decodable { var spaces: [Show] = [] }
 struct ShowEnvelope: Decodable { let space: Show }
 
 /// Mirror of the POST /api/spaces/[id]/live response. `endsAt`/`maxShowMinutes`
-/// (issue #476/#488) describe the duration cap when `action: "start"`; both
+/// describe the duration cap when `action: "start"`; both
 /// nil for `action: "end"` or an unlimited host.
 struct OnAirResponse: Decodable {
     let space: Show
@@ -361,7 +361,7 @@ struct MyShows: Decodable {
     }
 }
 
-/// A host's public profile, from GET /api/hosts/[did] (issue #695).
+/// A host's public profile, from GET /api/hosts/[did].
 struct HostProfile: Decodable, Hashable {
     let did: String
     let handle: String
@@ -407,8 +407,8 @@ struct HostEpisode: Decodable, Identifiable, Hashable {
     }
 }
 
-/// A host's own public page (issue #695, mirroring the web's
-/// `/hosts/<handle>`, #680): their profile, follow state, shows (bucketed
+/// A host's own public page (mirroring the web's
+/// `/hosts/<handle>`): their profile, follow state, shows (bucketed
 /// on-device into live/upcoming/past the same way the web page does),
 /// published episodes and the stations they've hosted in.
 struct HostPage: Decodable {
@@ -434,7 +434,7 @@ struct HostPage: Decodable {
     }
 }
 
-/// Whether the signed-in user may host (issue #475: at least 100 followers
+/// Whether the signed-in user may host (at least 100 followers
 /// and 20 follows on Bluesky, admins exempt). Optional on `Me`: an older
 /// server build, or a decode of a stale cached response, won't carry it.
 struct HostEligibility: Decodable, Hashable {
@@ -469,7 +469,7 @@ struct Me: Decodable, Hashable {
     var avatarUrl: String?
     /// Whether this DID is in the platform's ADMIN_DIDS allowlist.
     var isAdmin: Bool = false
-    /// Whether this DID is in the platform's MODERATOR_DIDS allowlist (issue #590).
+    /// Whether this DID is in the platform's MODERATOR_DIDS allowlist.
     var isModerator: Bool = false
     /// The listener's "shows I follow" podcast feed URL, for import into a podcatcher.
     var followingFeedUrl: String = ""
@@ -480,11 +480,11 @@ struct Me: Decodable, Hashable {
     /// tier (src/lib/paid-features.ts). The create screen reads this before a
     /// show exists, where GET /api/spaces/[id]'s hostPaidFeatures is unavailable.
     var paidFeatures: Bool = false
-    /// The viewer's weekly show allowance (issue #479/#518), read before a
+    /// The viewer's weekly show allowance, read before a
     /// show exists since there's no mobile equivalent of /stations/new to
     /// read it from otherwise.
     var weeklyShowUsage: WeeklyShowUsage = WeeklyShowUsage()
-    /// This person's own avatar-ring mark (issue #585/#661), or nil for Pirate.
+    /// This person's own avatar-ring mark, or nil for Pirate.
     var planBadge: PlanBadge?
 
     var label: String {
@@ -543,7 +543,7 @@ struct AdminUserRow: Decodable, Identifiable {
     var bannedAt: String?
     var banReason: String?
     /// False when the viewer is a moderator and this row is an admin or
-    /// another moderator (issue #590) — hides the kick/ban/unban buttons;
+    /// another moderator — hides the kick/ban/unban buttons;
     /// the route enforces the same rule independently.
     var canAct: Bool = true
     var id: String { did }
@@ -563,7 +563,7 @@ struct AdminUserRow: Decodable, Identifiable {
 }
 
 /// Mirror of the GET /api/admin/overview response. `overview` is null for a
-/// moderator (issue #590) — the platform counts stay admin-only, same as
+/// moderator — the platform counts stay admin-only, same as
 /// the web page withholding them from a moderator's render.
 struct AdminOverviewResponse: Decodable {
     let overview: AdminOverview?
@@ -615,25 +615,25 @@ struct JoinResponse: Decodable {
     /// Per-join STUN/TURN servers. Empty when the server offers no relay, in
     /// which case the LiveKit SDK uses the SFU's own list (LAN only).
     var iceServers: [IceServerInfo] = []
-    /// ISO string of when the duration cap (issue #476) will end this show,
+    /// ISO string of when the duration cap will end this show,
     /// or nil off air or unlimited. Drives the room's countdown.
     var endsAt: String?
     /// The cap behind `endsAt`, for the "reached its N-minute limit" message.
     var maxShowMinutes: Int?
-    /// Host only: how many people the host's plan allows on stage at once
-    /// (issue #485), or nil if uncapped (a platform admin). Drives the
-    /// Invite button's own disable at the cap (issue #526).
+    /// Host only: how many people the host's plan allows on stage at once,
+    /// or nil if uncapped (a platform admin). Drives the Invite button's
+    /// own disable at the cap.
     var maxStageSize: Int?
     /// Host only: the plan behind `maxStageSize`, for the Free-only upgrade hint.
     var hostPlan: String?
-    /// Seconds left before the caller's weekly listen limit (issue #480), or
+    /// Seconds left before the caller's weekly listen limit, or
     /// nil when their plan is unlimited or they are not audience (host or
     /// stage speaker, never checked). Drives the room's countdown and disconnect.
     var listenSecondsLeft: Int?
     /// ISO string of when some of this window's usage ages out, for the
     /// disconnect message; nil along with `listenSecondsLeft`.
     var listenLimitResetsAt: String?
-    /// The local joiner's own avatar-ring mark (issue #585/#661), or nil for
+    /// The local joiner's own avatar-ring mark, or nil for
     /// Pirate and for an anonymous listener (always nil).
     var planBadge: PlanBadge?
 
@@ -751,7 +751,7 @@ struct UserSummary: Decodable, Hashable {
     var displayName: String?
     var avatarUrl: String?
     /// This is the one path that resolves the stage, the audience, the
-    /// raised hands and the invite rows (issue #585/#661), so it is where
+    /// raised hands and the invite rows, so it is where
     /// the room gets its rings.
     var planBadge: PlanBadge?
 
@@ -786,8 +786,8 @@ struct RemindResponse: Decodable { var reminded: Bool? }
 struct FollowResponse: Decodable { var following: Bool? }
 struct DeviceRegistrationResponse: Decodable { var count: Int = 0 }
 
-/// One plan's display name, price and limits — GET /api/subscriptions/status
-/// (issue #483), so the limits table lives only on the server the way
+/// One plan's display name, price and limits — GET /api/subscriptions/status,
+/// so the limits table lives only on the server the way
 /// src/lib/plans.ts#PLAN_LIMITS does for the web's /plans page.
 /// `appStoreProductId` is the App Store Connect product id this plan's
 /// subscription is configured as; nil for Free, and for Plus/Pro until the
@@ -854,8 +854,7 @@ struct PlansByTier: Decodable {
 
 /// The signed-in viewer's resolved plan plus, for an active subscription,
 /// which store granted it — so a subscriber from Stripe or Google Play
-/// sees their plan and where to manage it, not a second purchase
-/// (issue #483).
+/// sees their plan and where to manage it, not a second purchase.
 struct CurrentSubscriptionInfo: Decodable {
     var plan: String = "free"
     var source: String = "free"

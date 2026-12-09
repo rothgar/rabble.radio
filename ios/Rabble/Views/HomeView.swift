@@ -46,7 +46,7 @@ struct HomeView: View {
                                 // 32pt, not the usual 24: planRingMinSize is the
                                 // floor for a legible ring, and the top bar is
                                 // one of the surfaces the plan ring is meant to
-                                // reach (issue #585/#661).
+                                // reach.
                                 Avatar(name: me.label, avatarUrl: me.avatarUrl, size: planRingMinSize, planBadge: me.planBadge)
                                 Text("@\(me.handle)").lineLimit(1)
                             }
@@ -209,7 +209,7 @@ struct HomeView: View {
     }
 
     private var startCard: some View {
-        // An ineligible signed-in user (issue #475: at least 100 followers and
+        // An ineligible signed-in user (at least 100 followers and
         // 20 follows on Bluesky) sees the requirement instead of the form —
         // same copy as web's /stations/new — rather than a form that fails on
         // submit. A missing hostEligibility (older server, stale cache) reads

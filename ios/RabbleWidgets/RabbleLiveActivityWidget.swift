@@ -4,7 +4,7 @@ import SwiftUI
 import WidgetKit
 
 /// The room's Dynamic Island and Lock Screen presence while Rabble is
-/// backgrounded (issue #285). Brand colours come from the shared
+/// backgrounded. Brand colours come from the shared
 /// RabbleColors; type is system (a widget extension does not carry the
 /// app's bundled Fraunces/Inter fonts, so it stays legible without them).
 struct RabbleLiveActivityWidget: Widget {

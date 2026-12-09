@@ -1,6 +1,6 @@
 import SwiftUI
 
-/// Who can join a show (issue #331, multi-select issue #675): "Everyone"
+/// Who can join a show (multi-select): "Everyone"
 /// (the exclusive default) or any OR'd combination of "Your followers",
 /// "People you follow" and "People you invite", plus a named allowlist for
 /// the "People you invite" option.
@@ -22,7 +22,7 @@ struct AudiencePicker: View {
     @State private var suggestions: [ActorSuggestion] = []
     @State private var lockedNote = false
 
-    /// The modes currently OR'd into the stored audience (issue #675);
+    /// The modes currently OR'd into the stored audience;
     /// empty means "public", which the "Everyone" option represents.
     private var selectedModes: [String] { Audience.selectedModes(in: audience) }
 

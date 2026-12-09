@@ -2,7 +2,7 @@ import Foundation
 import MediaPlayer
 
 /// Lock Screen / Control Center "Now Playing" media controls for the room
-/// ShowModel is connected to (issue #399). A live room has no pause, so the
+/// ShowModel is connected to. A live room has no pause, so the
 /// play/pause pair maps to mute/unmute instead: the mic while on stage, local
 /// playback otherwise (ShowModel.toggleNowPlaying). One room at a time, like
 /// LiveActivityController.

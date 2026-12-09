@@ -1,6 +1,6 @@
 import XCTest
 
-/// Every key in Localizable.xcstrings needs a Japanese entry (issue #499):
+/// Every key in Localizable.xcstrings needs a Japanese entry:
 /// one that's missing falls back silently to English, which a screenshot
 /// pass might not catch. Reads the catalog straight from disk rather than
 /// the built bundle, the same source Xcode itself edits.

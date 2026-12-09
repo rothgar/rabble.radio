@@ -1,12 +1,12 @@
 import XCTest
 @testable import Rabble
 
-/// The host-recognition predicate (issue #754): the same predicate as the web's
+/// The host-recognition predicate: the same predicate as the web's
 /// `isShowHost` (owner OR an accepted co-host) plus the live-room check. Kept
 /// as a pure function so it can be tested without a LiveKit room or a network.
 final class ShowModelHostTests: XCTestCase {
 
-    // MARK: - The two cases the co-host feature hinges on (issue #754)
+    // MARK: - The two cases the co-host feature hinges on
 
     func testAnAcceptedCoHostIsRecognisedAsAHost() {
         // Not the owner, not hosting in the room, but an accepted co-host.

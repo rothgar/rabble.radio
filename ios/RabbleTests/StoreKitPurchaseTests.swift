@@ -3,8 +3,8 @@ import StoreKitTest
 import XCTest
 @testable import Rabble
 
-/// StoreKit 2 mechanics behind the Plans screen's purchase flow (issue
-/// #483), driven directly against the local `Rabble.storekit` configuration
+/// StoreKit 2 mechanics behind the Plans screen's purchase flow, driven
+/// directly against the local `Rabble.storekit` configuration
 /// via `SKTestSession` — no App Store, sandbox tester or Bluesky sign-in
 /// needed, so this is the one piece of the purchase flow this repository
 /// can verify end-to-end in an automated run.
@@ -35,8 +35,8 @@ final class StoreKitPurchaseTests: XCTestCase {
         // `guarded`'s Task.sleep race, this one isn't Swift concurrency's own
         // executor racing itself, so it can still kill a test whose hang
         // wedges that executor badly enough that even `guarded`'s timeout
-        // task never gets scheduled to fire (#483, the fourth recurrence of
-        // this file's hang, after the Transaction.updates fix below).
+        // task never gets scheduled to fire (the fourth recurrence of this
+        // file's hang, after the Transaction.updates fix below).
         executionTimeAllowance = 90
         try await guarded {
             guard let url = Bundle(for: Self.self).url(forResource: "Rabble", withExtension: "storekit")
@@ -82,8 +82,8 @@ final class StoreKitPurchaseTests: XCTestCase {
 
     func testPurchaseYieldsAVerifiedTransactionWithTheAccountToken() async throws {
         // `Product.purchase(options:)` is the one call in this file that has
-        // repeatedly hung for ~2 minutes under CI's headless simulator (#483,
-        // confirmed from the raw ui-tests.log artifact across multiple runs,
+        // repeatedly hung for ~2 minutes under CI's headless simulator
+        // (confirmed from the raw ui-tests.log artifact across multiple runs,
         // every time on this exact test) even with a Transaction.updates
         // listener running and `guarded`'s own 20s backstop never firing --
         // consistent with it wedging on StoreKit's confirmation-UI path,
@@ -98,7 +98,7 @@ final class StoreKitPurchaseTests: XCTestCase {
             try await self.session.buyProduct(identifier: "radio.rabble.plus.monthly", options: [.appAccountToken(accountToken)])
         }
         // Finish right after the purchase, before any further checks: a CI
-        // run (#483) found `Transaction.currentEntitlement(for:)` briefly
+        // run found `Transaction.currentEntitlement(for:)` briefly
         // not yet reflecting this same purchase, and an early-return XCTFail
         // from that check used to skip this call entirely -- leaving an
         // unfinished transaction in the session's queue, which is the likely
@@ -142,7 +142,7 @@ final class StoreKitPurchaseTests: XCTestCase {
         }
 
         // `Product.purchase()` is the call in this file that has repeatedly
-        // hung under CI's headless simulator (#483) -- first confirmed on
+        // hung under CI's headless simulator -- first confirmed on
         // the account-token test and fixed there by switching to
         // `SKTestSession.buyProduct(identifier:options:)`. This test then
         // hung the same way on a later run even though it never passes an
@@ -161,7 +161,7 @@ final class StoreKitPurchaseTests: XCTestCase {
 
         // `Transaction.currentEntitlements` can briefly still list the
         // superseded Plus entitlement right after `buyProduct()`/`finish()`
-        // return for the upgrade (#483, CI run 47664572868): StoreKit's
+        // return for the upgrade (CI run 47664572868): StoreKit's
         // local test store revokes the lower tier asynchronously, not
         // synchronously with the higher tier's purchase. Poll instead of
         // reading once; a real regression here still fails, just after

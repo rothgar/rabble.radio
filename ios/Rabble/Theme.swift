@@ -268,10 +268,10 @@ struct PaidTag: View {
 }
 
 /// "N shows left this week" near the start-show action, or the web's
-/// at-the-limit message once there (issue #479/#518), shared by Home's "Go
+/// at-the-limit message once there, shared by Home's "Go
 /// live" card and the Show screen's on-air control. Renders nothing for an
 /// unlimited plan (`WeeklyShowUsage.limit` nil). At the limit, `onUpgrade`
-/// (when given) adds a link to the Plans screen (issue #483: a Plans
+/// (when given) adds a link to the Plans screen (a Plans
 /// screen reachable from the app's limit messages).
 struct WeeklyShowUsageNotice: View {
     let usage: WeeklyShowUsage
@@ -331,7 +331,7 @@ extension View {
     }
 }
 
-/// The paid-plan mark on a person's avatar (issue #585/#661): the `border`
+/// The paid-plan mark on a person's avatar: the `border`
 /// outline, then the tier's band, drawn immediately outside the avatar
 /// circle. Mirrors web's `PlanRing`/`--plan-ring-inset` (DESIGN.md, "The
 /// plan ring"), simplified for this platform: unlike the web ring,
@@ -362,7 +362,7 @@ struct Avatar: View {
     let avatarUrl: String?
     var size: CGFloat = 36
     var ring: Color?
-    /// This person's paid-plan mark (issue #585/#661), or nil for Pirate —
+    /// This person's paid-plan mark, or nil for Pirate —
     /// drawn from the model, never recomputed from a plan.
     var planBadge: PlanBadge? = nil
 
@@ -411,8 +411,8 @@ struct HostAvatar: View {
     }
 }
 
-/// [Avatar] doubling as a "follow this host" quick toggle (issue #246,
-/// mirroring the web avatar from #240): ring-highlighted while followed, tap
+/// [Avatar] doubling as a "follow this host" quick toggle
+/// (mirroring the web avatar): ring-highlighted while followed, tap
 /// posts through `RabbleAPI.followHost`. Falls back to a plain [Avatar]
 /// signed out, and grows to the 44pt touch target while interactive.
 struct HostAvatarButton: View {
@@ -442,7 +442,7 @@ struct HostAvatarButton: View {
 }
 
 /// The host's own avatar while they're on stage, standing in for the "Mute
-/// mic"/"Unmute mic" button (issue #617, mirroring Android's
+/// mic"/"Unmute mic" button (mirroring Android's
 /// `HostSelfMicAvatarButton`): tapping calls the same `onToggleMic`, and the
 /// muted state shows as the same 🔇 badge [MemberTile] uses for other
 /// on-stage members. Off stage there's nothing to toggle, so it falls back
@@ -589,7 +589,7 @@ struct FlowLayout: Layout {
 struct ShowCard: View {
     let show: Show
     var viewerDid: String? = nil
-    /// The host's own Rabble page (issue #695): set only where the card sits
+    /// The host's own Rabble page: set only where the card sits
     /// in a tappable list (station cards), so the handle gets its own tap
     /// target, `highPriorityGesture` winning the same way the avatar's
     /// follow toggle already does against the enclosing show-open button.
@@ -671,7 +671,7 @@ func formatWhen(_ iso: String) -> String {
     return f.string(from: date)
 }
 
-/// Parses an ISO-8601 instant (`endsAt`, issue #476/#488) to a `Date`, or nil for an absent, off-air or unlimited value.
+/// Parses an ISO-8601 instant (`endsAt`) to a `Date`, or nil for an absent, off-air or unlimited value.
 func parseISODate(_ iso: String?) -> Date? {
     guard let iso else { return nil }
     let parser = ISO8601DateFormatter()

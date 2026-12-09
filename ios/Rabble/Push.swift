@@ -2,8 +2,8 @@ import FirebaseCore
 import FirebaseMessaging
 import UIKit
 
-/// FCM push for reminders and followed hosts (issue #376), under the same
-/// `/api/push/device` registration web and Android (#375) use. Firebase
+/// FCM push for reminders and followed hosts, under the same
+/// `/api/push/device` registration web and Android use. Firebase
 /// stays entirely inert without `GoogleService-Info.plist` in the bundle —
 /// every box, contributor checkout and the XCUITest job (`ios-tests`) build
 /// without it, only the TestFlight job writes it (docs/DEPLOY.md) — so every

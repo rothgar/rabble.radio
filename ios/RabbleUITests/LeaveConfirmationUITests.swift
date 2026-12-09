@@ -8,16 +8,16 @@ import XCTest
 /// Waits on that identifier rather than `show-on-air-badge`: the badge can
 /// be true from the show's HTTP metadata alone, before the LiveKit room
 /// object is populated, while the reaction bar (and its leave button) only
-/// renders once the room has actually connected (#150).
+/// renders once the room has actually connected.
 final class LeaveConfirmationUITests: XCTestCase {
-    /// One instance, warm-up and real test alike (#432). #365 gave the
-    /// warm-up its retry loop and, with it, a fresh `XCUIApplication` per
-    /// attempt launched straight after the previous one was `terminate()`d.
+    /// One instance, warm-up and real test alike. The retry loop came with
+    /// a fresh `XCUIApplication` per attempt, launched straight after the
+    /// previous one was `terminate()`d.
     /// The runner then asks a process that is still coming up — or still
     /// being torn down — for its launch progress, which is exactly what
     /// "Failed to get launch progress … Timed out while requesting launch
     /// progress" reports, and it fails the test on the spot: no retry can
-    /// recover a launch that never started. #212's original symptom was a
+    /// recover a launch that never started. The original symptom was a
     /// slow launch, this one is a launch that never reports, so retrying the
     /// pass harder could not fix it.
     private let app = XCUIApplication()
@@ -29,9 +29,9 @@ final class LeaveConfirmationUITests: XCTestCase {
         // XCTest runs — it pays the first network round trip to the dev
         // server and to LiveKit that ShowRoomUITests, running after it,
         // doesn't. Pay that cost here, untimed and unasserted, instead of
-        // inside the real test's 20s connection budget below (#148).
+        // inside the real test's 20s connection budget below.
         // run-ui-tests.sh pays the app's own cold first launch before XCTest
-        // even starts (#432); what is left here is the room connection.
+        // even starts; what is left here is the room connection.
         //
         // Each attempt is a real connection attempt, and only the first pays
         // for a cold app launch, so a retry buys another attempt cheaply.
@@ -74,7 +74,7 @@ final class LeaveConfirmationUITests: XCTestCase {
         // This class's own theory applied to its own exit path: XCTest is not
         // known to bring the app down between suites, and RabbleUITests and
         // ShowRoomUITests each launch their own instance after this one. Leave
-        // nothing running behind (#432).
+        // nothing running behind.
         stopRoom()
         super.tearDown()
     }
@@ -82,7 +82,7 @@ final class LeaveConfirmationUITests: XCTestCase {
     /// Terminates first, and waits for that to have actually happened, so
     /// `launch()` only ever starts an app that is properly down. A launch
     /// against a running or half-dead process is the one that never reports
-    /// its launch progress (#432).
+    /// its launch progress.
     private func launchRoom() {
         stopRoom()
         app.launch()

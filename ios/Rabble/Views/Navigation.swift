@@ -19,8 +19,8 @@ final class Navigator: ObservableObject {
     @Published var path = NavigationPath()
     /// Set by `goToShow` when it is asked for a different show while
     /// hosting one, awaiting the host's answer to the "leave this show?"
-    /// alert (issue #440, mirroring `ActiveRoomProvider.join()`'s gate on
-    /// web and `RoomHolder.joinShow()` on Android, issue #418).
+    /// alert (mirroring `ActiveRoomProvider.join()`'s gate on web and
+    /// `RoomHolder.joinShow()` on Android).
     @Published var pendingShowSwitch: (hostingTitle: String, lastOnStage: Bool, targetId: String, targetTitle: String, autoJoin: Bool, leaveHosting: () -> Void)?
 
     func push(_ route: Route) { path.append(route) }

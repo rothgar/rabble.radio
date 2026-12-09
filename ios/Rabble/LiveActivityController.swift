@@ -2,7 +2,7 @@ import ActivityKit
 import Foundation
 
 /// Starts, updates and ends the Dynamic Island / Lock Screen Live Activity
-/// for the room ShowModel is connected to (issue #285). One activity at a
+/// for the room ShowModel is connected to. One activity at a
 /// time: a new show's `start` ends whatever the previous one left running.
 @MainActor
 final class LiveActivityController {

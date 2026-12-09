@@ -15,7 +15,7 @@ struct RoomMember: Identifiable, Hashable {
     let isLocal: Bool
     /// Listener asking to speak (LiveKit participant attribute `hand`).
     let handRaised: Bool
-    /// This person's avatar-ring mark (issue #585/#661), or nil for Pirate.
+    /// This person's avatar-ring mark, or nil for Pirate.
     var planBadge: PlanBadge? = nil
     var id: String { identity }
 }
@@ -25,7 +25,7 @@ func stageMembers(_ members: [RoomMember]) -> [RoomMember] {
     members.filter { $0.onStage && !$0.isHost }
 }
 
-/// The host's plan stage cap is reached (issue #485/#526): disables every
+/// The host's plan stage cap is reached: disables every
 /// Invite button (accepting a raised hand is the same action) and explains
 /// why, with an upgrade hint only when the host is on Free — Plus and Pro
 /// share the same cap. Mirrors `SpaceRoom.tsx`'s own `stageCap`: occupancy
@@ -52,15 +52,15 @@ let reactionFloatSeconds: Double = 3.2
 let reactions = ["👍", "❤️", "😂", "🎉", "👏"]
 private let stagePollSeconds: Double = 4
 
-/// Mirrors SpaceRoom.tsx's FALLBACK_MAX_SHOW_MINUTES: the duration cap
-/// (issue #476) a client that never learned the host's actual limit assumes
+/// Mirrors SpaceRoom.tsx's FALLBACK_MAX_SHOW_MINUTES: the duration cap a
+/// client that never learned the host's actual limit assumes
 /// for the "reached its N-minute limit" message, duplicated rather than
 /// fetched from the server since this fires from a locally-reasoned state
 /// change.
 private let fallbackMaxShowMinutes = 75
 
-/// What `limitReachedMinutes` becomes after an on-air transition (issue
-/// #476/#488): going back on air clears it; ending with `reason ==
+/// What `limitReachedMinutes` becomes after an on-air transition: going
+/// back on air clears it; ending with `reason ==
 /// "duration_limit"` sets it, falling back to the default cap if this
 /// client never learned the host's own; anything else leaves it alone.
 func nextLimitReachedMinutes(current: Int?, maxShowMinutes: Int?, nextOnAir: Bool, reason: String?) -> Int? {
@@ -75,7 +75,7 @@ struct ConnectedRoom {
     var anonymousListeners: Int = 0
     var micOn: Bool = false
     var onAir: Bool = false
-    /// Before its scheduled start time; flips false for good once the show goes live, since nothing reschedules one back (issue #464).
+    /// Before its scheduled start time; flips false for good once the show goes live, since nothing reschedules one back.
     var scheduled: Bool = false
     var stageBusy: Bool = false
     var notice: String?
@@ -85,29 +85,29 @@ struct ConnectedRoom {
     var handRaised: Bool = false
     /// Listeners the host has invited this session.
     var invited: Set<String> = []
-    /// A pending invite from the host awaiting our accept/decline (issue #247).
+    /// A pending invite from the host awaiting our accept/decline.
     var invitePending: Bool = false
-    /// Listener only: local playback muted via the lock screen (issue #399).
+    /// Listener only: local playback muted via the lock screen.
     var listenerMuted: Bool = false
-    /// When the duration cap (issue #476) will end this show, or nil off air or unlimited. Drives the room's countdown.
+    /// When the duration cap will end this show, or nil off air or unlimited. Drives the room's countdown.
     var endsAt: Date?
     /// The cap behind `endsAt`, for the "reached its N-minute limit" message.
     var maxShowMinutes: Int?
-    /// Set once this show just ended for hitting its duration cap (issue #488), cleared the moment it's back on air.
+    /// Set once this show just ended for hitting its duration cap, cleared the moment it's back on air.
     var limitReachedMinutes: Int?
-    /// Weekly listen limit (issue #480/#520) deadline for this client:
+    /// Weekly listen limit deadline for this client:
     /// `now + join.listenSecondsLeft`, fixed on the first connect and carried
     /// unchanged across every reconnect in the same room visit — a stage
     /// transition's `connect` reuses the original join's stale
     /// `listenSecondsLeft`, so recomputing from it on every call would also
     /// erase whatever audience time was already spent before going on stage,
-    /// not just the stage time (issue #520 review). Nil when unlimited,
+    /// not just the stage time. Nil when unlimited,
     /// host, or on stage.
     var listenLimitAt: Date?
     /// ISO string of when some of this window's usage ages out, for the
     /// disconnect message; nil along with `listenLimitAt`.
     var listenLimitResetsAt: String?
-    /// Set once the server told us we were removed as a co-host (issue #814).
+    /// Set once the server told us we were removed as a co-host.
     /// Overrides the (possibly stale) show's co-host list so the "you are a
     /// host" UI clears without a refetch.
     var removedAsCoHost: Bool = false
@@ -125,16 +125,16 @@ struct ConnectedRoom {
     /// No one else is left on stage in a show the LiveKit webhook would act
     /// on if we left — live, or off air (whether or not it ever aired): only
     /// a still-`scheduled` show is excluded, since the webhook never ends or
-    /// deletes one before its start time (issue #429, #462). Mirrors the
+    /// deletes one before its start time. Mirrors the
     /// web's own `lastOnStage` (`SpaceRoom.tsx`), which likewise drops the
     /// on-air gate and keeps only the `scheduled` one.
     var lastOnStage: Bool { !scheduled && onStage && members.filter { $0.onStage }.count <= 1 }
 
     /// Whether leaving now deletes `show` instead of leaving it open to come
     /// back to: it has never gone on air (no session yet, and not
-    /// `scheduled`, mirroring the LiveKit webhook's own delete condition from
-    /// issue #429) and no one else is left on stage — the webhook's own
-    /// `stageIsEmpty` (issue #468), not an empty room: a listener or
+    /// `scheduled`, mirroring the LiveKit webhook's own delete condition) and
+    /// no one else is left on stage — the webhook's own `stageIsEmpty`, not an
+    /// empty room: a listener or
     /// anonymous listener still present doesn't keep a never-aired show
     /// alive. Takes precedence over `lastOnStage`, which only applies to a
     /// show that is currently live.
@@ -151,7 +151,7 @@ enum RoomState {
     case joining
     case connected(ConnectedRoom)
     case failed(String)
-    /// Access to this show was revoked mid-session (issue #755): a 404 from an
+    /// Access to this show was revoked mid-session: a 404 from an
     /// access-gated endpoint (reactions, stage, remind, follow). Unlike
     /// `.failed` there is nothing to retry — the user is blocked or no longer
     /// invited, so the screen surfaces a terminal no-access state.
@@ -218,8 +218,8 @@ final class ShowModel: ObservableObject {
 
     var isHost: Bool { room.connected?.isHost ?? false }
     var isHostOfShow: Bool {
-        // Once the server tells us we were removed as a co-host (issue #814)
-        // we are no longer a host, even though a stale fetch may still list us.
+        // Once the server tells us we were removed as a co-host we are no
+        // longer a host, even though a stale fetch may still list us.
         if room.connected?.removedAsCoHost == true { return false }
         return ShowModel.isHostOfShow(
             hosting: isHost,
@@ -229,7 +229,7 @@ final class ShowModel: ObservableObject {
         )
     }
 
-    /// Whether a person hosts this show (issue #754): hosting in the room right
+    /// Whether a person hosts this show: hosting in the room right
     /// now, the show's owner, or an accepted co-host. Mirrors the web's
     /// isShowHost (owner OR an accepted ShowHost row) plus the live-room check.
     /// Pure, so it is `nonisolated` and can be unit-tested without a room, a
@@ -304,12 +304,12 @@ final class ShowModel: ObservableObject {
 
     private func connect(with join: JoinResponse, enableMic: Bool) async throws {
         try await lkRoom.connect(url: join.wsUrl, token: join.token, connectOptions: connectOptions(for: join))
-        // Hold the session open for the duration of the show (issue #399):
+        // Hold the session open for the duration of the show:
         // the LiveKit SDK configures the shared AVAudioSession on connect,
         // this just keeps it active rather than creating one.
         try? AVAudioSession.sharedInstance().setActive(true)
         var micOn = false
-        // A host who last left their mic off (saved preference, issue #449)
+        // A host who last left their mic off (saved preference)
         // stays muted here too: no permission prompt either, since nothing is
         // about to auto-enable.
         if enableMic, MicPreference.enabled, await micPermission() {
@@ -362,7 +362,7 @@ final class ShowModel: ObservableObject {
         Task {
             await r.disconnect()
             // Only after LiveKit's own teardown has actually run, matching
-            // handleDisconnect()'s ordering (issue #399).
+            // handleDisconnect()'s ordering.
             try? AVAudioSession.sharedInstance().setActive(false, options: .notifyOthersOnDeactivation)
         }
         room = .idle
@@ -373,7 +373,7 @@ final class ShowModel: ObservableObject {
     }
 
     /// Our access to this show was revoked (a 404 from an access-gated
-    /// endpoint, issue #755). Tear the session down and surface the no-access
+    /// endpoint). Tear the session down and surface the no-access
     /// state instead of treating it as a transient, retryable error. Idempotent.
     ///
     /// Only a *connected* session can be revoked mid-session, so a 404 while
@@ -396,7 +396,7 @@ final class ShowModel: ObservableObject {
     }
 
     /// Whether the server now refuses us access to this show (a 404 from an
-    /// access-gated endpoint, issue #755). A network failure or any other
+    /// access-gated endpoint). A network failure or any other
     /// error is not treated as a revocation — that is a normal disconnect.
     private func accessRevokedOnServer(_ showId: String) async -> Bool {
         do {
@@ -428,7 +428,7 @@ final class ShowModel: ObservableObject {
     }
 
     /// Listener only: mute or unmute what we hear from the room locally, for
-    /// the lock screen's play/pause pair (issue #399). Remote audio stays
+    /// the lock screen's play/pause pair. Remote audio stays
     /// subscribed, just disabled, so toggling back is instant.
     func toggleListenerAudio() {
         guard let current = room.connected, !current.onStage else { return }
@@ -441,7 +441,7 @@ final class ShowModel: ObservableObject {
         let publications = lkRoom.remoteParticipants.values.flatMap { $0.audioTracks.compactMap { $0 as? RemoteTrackPublication } }
         // One Task applying every publication in order, rather than one per
         // publication: keeps two calls (a toggle racing a new subscription)
-        // from landing out of order (issue #399).
+        // from landing out of order.
         Task {
             for publication in publications {
                 try? await publication.set(enabled: !muted)
@@ -451,13 +451,13 @@ final class ShowModel: ObservableObject {
 
     /// A remote audio track that subscribes after the listener already muted
     /// the room locally starts enabled; bring just that one in line, rather
-    /// than re-touching every track on every member-list refresh (issue #399).
+    /// than re-touching every track on every member-list refresh.
     fileprivate func applyListenerMuteState(to publication: RemoteTrackPublication) {
         guard publication.kind == .audio, let current = room.connected, !current.onStage, current.listenerMuted else { return }
         Task { try? await publication.set(enabled: false) }
     }
 
-    /// Lock screen / Control Center play-pause pair (issue #399): there is no
+    /// Lock screen / Control Center play-pause pair: there is no
     /// "pause" for a live room, so this maps to the mic while on stage, local
     /// playback otherwise.
     private func toggleNowPlaying() {
@@ -494,7 +494,7 @@ final class ShowModel: ObservableObject {
         }
     }
 
-    /// Host only: block a listener (issue #750). `scope` is `"show"` (this
+    /// Host only: block a listener. `scope` is `"show"` (this
     /// show only) or `"network"` (also block them on Bluesky / all AT apps).
     /// The server kicks the listener from the room, so they fall out of the
     /// member list on their own once the block lands — no local bookkeeping.
@@ -522,7 +522,7 @@ final class ShowModel: ObservableObject {
                     let role = result.role ?? "audience"
                     let goingOnStage = role != "audience"
                     // Accepting an invite joins muted; mic permission is asked for
-                    // only at the moment the speaker chooses to unmute (issue #238).
+                    // only at the moment the speaker chooses to unmute.
                     let autoEnableMic = goingOnStage && action != "accept"
                     var join = current.join
                     join.token = token
@@ -541,7 +541,7 @@ final class ShowModel: ObservableObject {
                     update { $0.stageBusy = false; $0.invitePending = false }
                 }
             } catch let error as APIError where error.status == 404 {
-                // Our access was revoked (issue #755); other errors are transient.
+                // Our access was revoked; other errors are transient.
                 accessRevoked()
             } catch {
                 reconnecting = false
@@ -552,7 +552,7 @@ final class ShowModel: ObservableObject {
 
     /// Host only. Flips the show on or off air; the server opens or closes
     /// the audience's audio. `reason` is `"duration_limit"` when this end is
-    /// the room's own countdown (issue #476/#488, `endShowForDurationLimit`)
+    /// the room's own countdown (`endShowForDurationLimit`)
     /// reaching zero, never a normal manual end.
     func setOnAir(_ onAir: Bool, reason: String? = nil) {
         guard room.connected != nil else { return }
@@ -579,14 +579,14 @@ final class ShowModel: ObservableObject {
         }
     }
 
-    /// Host only, while on air: the room's own countdown (issue #476/#488)
+    /// Host only, while on air: the room's own countdown
     /// just reached zero — end the show the same way the end-show control
     /// does, but tagged so everyone sees why.
     func endShowForDurationLimit() {
         setOnAir(false, reason: "duration_limit")
     }
 
-    /// Audience only: the room's own countdown (issue #480/#520) just
+    /// Audience only: the room's own countdown just
     /// reached zero — disconnect and show the same refusal a join would,
     /// with the reset time appended. Mirrors the web's
     /// handleListenLimitReached (SpaceRoom.tsx) leaving the room, then
@@ -612,7 +612,7 @@ final class ShowModel: ObservableObject {
         }
     }
 
-    /// Host only: move music on/off the stage while live, without changing the mood (issue #111).
+    /// Host only: move music on/off the stage while live, without changing the mood.
     func setMusicOnStage(_ onStage: Bool) {
         if musicStageBusy { return }
         musicStageBusy = true
@@ -650,7 +650,7 @@ final class ShowModel: ObservableObject {
                     Reminders.schedule()
                 }
             } catch let error as APIError where error.status == 404 {
-                // Our access was revoked (issue #755); other errors are transient.
+                // Our access was revoked; other errors are transient.
                 accessRevoked()
             } catch {
                 Diagnostics.event("remind_failed", error.localizedDescription)
@@ -692,7 +692,7 @@ final class ShowModel: ObservableObject {
                     Reminders.schedule()
                 }
             } catch let error as APIError where error.status == 404 {
-                // Our access was revoked (issue #755); other errors are transient.
+                // Our access was revoked; other errors are transient.
                 accessRevoked()
             } catch {
                 Diagnostics.event("show_follow_failed", error.localizedDescription)
@@ -701,7 +701,7 @@ final class ShowModel: ObservableObject {
         }
     }
 
-    /// Become the host of a hostless placeholder show (issue #265): posts
+    /// Become the host of a hostless placeholder show: posts
     /// the `claim` stage action, then re-runs the normal join flow, which
     /// now resolves the caller as the host (mirrors SpacePageClient.tsx's
     /// handleClaim).
@@ -730,7 +730,7 @@ final class ShowModel: ObservableObject {
             do {
                 try await env.api.react(showId: showId, emoji: emoji)
             } catch let error as APIError where error.status == 404 {
-                // Our access was revoked (issue #755); other errors are transient.
+                // Our access was revoked; other errors are transient.
                 accessRevoked()
             } catch {
                 // A transient error: ignore, as before.
@@ -756,14 +756,14 @@ final class ShowModel: ObservableObject {
 
     /// Keeps `env.hostingShow` current with whether this model is connected
     /// as host, so another show's `Navigator.goToShow` can ask before
-    /// swapping this one out from under it (issue #440). The `leave` closure
+    /// swapping this one out from under it. The `leave` closure
     /// is what `confirmShowSwitch` actually disconnects: a pushed show
     /// doesn't fire this model's own `onDisappear` (it stays in the
     /// NavigationStack, just no longer on top), so without it confirming
     /// "Join" would leave both rooms connected instead of swapping.
     private func syncHostingShow() {
         // Track the active room (host or listener) so a server switch can
-        // tear it down (issue #570). Overwritten by the next room; a stale
+        // tear it down. Overwritten by the next room; a stale
         // pointer is harmless because `leave()` is a no-op on an idle room.
         env.activeRoom = (showId, { [weak self] in self?.leave() })
         guard let connected = room.connected, connected.isHost else {
@@ -777,7 +777,7 @@ final class ShowModel: ObservableObject {
         if env.hostingShow?.id == showId { env.hostingShow = nil }
     }
 
-    /// The Lock Screen / Dynamic Island's view of the room (issue #285): the
+    /// The Lock Screen / Dynamic Island's view of the room: the
     /// speaker is whoever is on stage and talking, falling back to the host,
     /// then to whoever else is on stage.
     private func liveActivityContent(_ current: ConnectedRoom) -> RabbleActivityAttributes.ContentState {
@@ -794,7 +794,7 @@ final class ShowModel: ObservableObject {
         )
     }
 
-    /// The lock screen / Control Center Now Playing info (issue #399): same
+    /// The lock screen / Control Center Now Playing info: same
     /// speaker resolution as the Live Activity, with the mute state the
     /// play/pause pair reflects and toggles.
     private func nowPlayingInfo(_ current: ConnectedRoom) -> NowPlayingController.Info {
@@ -906,7 +906,7 @@ final class ShowModel: ObservableObject {
                         let status = try await self.env.api.stageStatus(showId: self.showId)
                         self.update { $0.onAir = status.onAir; $0.scheduled = $0.scheduled && !status.onAir; $0.invitePending = status.pendingInviteFrom != nil }
                     } catch let error as APIError where error.status == 404 {
-                        // Our access was revoked (issue #755): stop polling and
+                        // Our access was revoked: stop polling and
                         // surface the no-access state.
                         self.accessRevoked()
                         return
@@ -956,9 +956,9 @@ final class ShowModel: ObservableObject {
                 }
             }
         case "host_changed":
-            // Someone else claimed a hostless show (issue #265) while we were
+            // Someone else claimed a hostless show while we were
             // already in the room: redraw the host card and note it, instead
-            // of requiring a reload (issue #317). Unlike every other message
+            // of requiring a reload. Unlike every other message
             // here (cosmetic: a renamed title, a floated reaction), this one
             // feeds a DID a Follow button acts on — require it came from the
             // server's own broadcastRoomData, not a participant: both host
@@ -1017,7 +1017,7 @@ final class ShowModel: ObservableObject {
         if reconnecting { return }
         guard room.connected != nil else { return }
         // Tear the session down, then work out whether our access was revoked
-        // (a block or an audience change evicted us, issue #755) or this was a
+        // (a block or an audience change evicted us) or this was a
         // plain disconnect. A 404 on an access-gated endpoint tells us which.
         clearHostingShowIfMine()
         Diagnostics.clearRoom()
@@ -1037,7 +1037,7 @@ final class ShowModel: ObservableObject {
         }
     }
 
-    // MARK: Audio session (issue #399)
+    // MARK: Audio session
 
     /// Registered once for the model's lifetime; the handlers below no-op
     /// while no room is connected.
@@ -1053,7 +1053,7 @@ final class ShowModel: ObservableObject {
 
     /// A call (or another app) can take the audio session from under the
     /// room; reactivate it once that interruption ends so playback resumes
-    /// instead of staying silent (issue #399).
+    /// instead of staying silent.
     private func handleAudioInterruption(_ note: Notification) {
         guard room.connected != nil,
               let info = note.userInfo,

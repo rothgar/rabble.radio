@@ -1,8 +1,8 @@
 import SwiftUI
 
 /// What the mark last answered — the signal-arc motion vocabulary (the
-/// design on rabble.radio#352, applied to Android/iOS by #403, corrected on
-/// #438 so a mark at rest never shows the bare dot). Mirrors Android's
+/// design on rabble.radio, applied to Android/iOS, corrected so a mark at
+/// rest never shows the bare dot). Mirrors Android's
 /// `SignalMoment` (`ui/SignalMark.kt`); `.join` is the design's "signal-in"
 /// (`in` is a Swift keyword). All four rest at the full mark — the dot is
 /// only ever a mid-animation moment.
@@ -12,10 +12,10 @@ enum SignalMoment: Equatable {
 
 /// The arc progress the mark settles at for `moment` — always the full mark
 /// (1), never the bare dot (0): a bare dot is only ever a frame inside an
-/// animation in progress, not where one comes to rest (#438).
+/// animation in progress, not where one comes to rest.
 func signalArcRestingTarget(_ moment: SignalMoment) -> CGFloat { 1 }
 
-/// Durations, stagger and easing from the accepted design on rabble.radio#352; one keyframe shape, three uses.
+/// Durations, stagger and easing from the accepted design on rabble.radio; one keyframe shape, three uses.
 enum SignalMotionSpec {
     static let outDuration: Double = 0.52
     static let outInnerDelay: Double = 0
@@ -48,8 +48,8 @@ func signalArcAlpha(_ progress: CGFloat) -> Double { Double(min(max(progress, 0)
 /// `AnimatedMonogram`), since it needs an explicit repeat-with-gap, not a single tween.
 ///
 /// `previousMoment` is what the mark last answered, for `.out`/`.join`'s own one-shot spring: a real
-/// transition into one of those still starts from the dot (#352's "you are transmitting"/"you are
-/// tuned in") even though the mark now rests at the full mark in between (#438) — only a moment
+/// transition into one of those still starts from the dot ("you are transmitting"/"you are
+/// tuned in") even though the mark now rests at the full mark in between — only a moment
 /// actually changing into `.out`/`.join` counts; mounting straight into one (already live on page
 /// load) must not replay it, so callers pass the same value for both on that first call.
 @MainActor
@@ -69,8 +69,8 @@ func updateSignalAnimation(
     if previousMoment != moment, moment == .out || moment == .join {
         // The snap to the dot and the spring back up to 1 have to land in separate
         // SwiftUI render passes, or the two writes to the same state in one synchronous
-        // scope coalesce into a no-op against a rest value that's already 1 (#438's own
-        // review) — dispatch the spring to the next run loop turn so the snapped-to-dot
+        // scope coalesce into a no-op against a rest value that's already 1 —
+        // dispatch the spring to the next run loop turn so the snapped-to-dot
         // value actually commits first.
         inner.wrappedValue = 0
         outer.wrappedValue = 0

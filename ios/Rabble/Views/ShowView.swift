@@ -18,7 +18,7 @@ struct ShowView: View {
     @Environment(\.isWideScreen) private var isWideScreen
     let autoJoin: Bool
     @State private var showLogin = false
-    /// The listener the host is choosing a block scope for (issue #750), or
+    /// The listener the host is choosing a block scope for, or
     /// nil. Non-nil presents the block-scope dialog.
     @State private var blockTarget: RoomMember?
 
@@ -127,8 +127,8 @@ struct ShowView: View {
         } message: {
             Text("Join as a speaker, muted until you choose to unmute.")
         }
-        // Host's block-scope choice (issue #750), mirroring the web block
-        // dialog (issue #748): "this show only" vs. "all AT apps".
+        // Host's block-scope choice, mirroring the web block dialog:
+        // "this show only" vs. "all AT apps".
         .alert(
             "Block \((blockTarget?.name) ?? "")?",
             isPresented: Binding(
@@ -291,8 +291,8 @@ struct ShowView: View {
 // MARK: - Top box
 
 /// The stage box — called the studio in the app's own copy ("Open the
-/// studio", "wait in the studio") since issue #618, which gave it the
-/// on-air control and the mute/step-down row that used to sit in a
+/// studio", "wait in the studio"); it holds the on-air control and the
+/// mute/step-down row that used to sit in a
 /// separate "You're hosting" panel below, and an outline that itself
 /// carries the show's on-air state: `live` at 2pt on air, the ordinary
 /// `border` at 1.5pt off air, crossfading over 150ms (`state-change`).
@@ -314,8 +314,8 @@ private struct StudioBox: View {
     let shareURL: URL
     var onInvite: ((String) -> Void)?
     var onOpenHost: (String) -> Void = { _ in }
-    /// Host only: tapping an on-stage member opens the block-scope dialog
-    /// (issue #750). Nil for non-hosts, so their tiles stay inert.
+    /// Host only: tapping an on-stage member opens the block-scope dialog.
+    /// Nil for non-hosts, so their tiles stay inert.
     var onTapMember: ((RoomMember) -> Void)? = nil
 
     // Only the outline's colour crossfades; the width snaps (mirrors
@@ -366,8 +366,8 @@ private struct StudioBox: View {
                         Color.clear.preference(key: AvatarCentreKey.self, value: [show.host.did: CGPoint(x: frame.midX, y: frame.minY)])
                     }
                 )
-                // The host's own Rabble page (issue #695, mirroring web's
-                // internalProfileHref on SpeakerCard, #680): its own tap
+                // The host's own Rabble page (mirroring web's
+                // internalProfileHref on SpeakerCard): its own tap
                 // target, separate from the avatar's follow/mic toggle above.
                 Text(show.host.label)
                     .foregroundStyle(RabbleColors.textSecondary)
@@ -397,7 +397,7 @@ private struct StudioBox: View {
                 Text(room == nil ? "Join to see who's on stage." : "No one on stage yet.")
                     .font(RabbleFont.style(.caption)).foregroundStyle(RabbleColors.textTertiary)
             } else {
-                // Pseudo-host tiles (issue #629, mirroring SpaceRoom.tsx's ShareEntry/
+                // Pseudo-host tiles (mirroring SpaceRoom.tsx's ShareEntry/
                 // StageInviteEntry): a share tile for everyone, and a host-only invite
                 // tile that disappears once the stage reaches the plan's cap.
                 FlowLayout(spacing: 12) {
@@ -427,7 +427,7 @@ private struct StudioBox: View {
                 }
             }
 
-            // The studio's own controls: only once connected (issue #618).
+            // The studio's own controls: only once connected.
             // The divider is what keeps the on-air toggle from reading as a
             // caption on the last stage tile.
             if let room {
@@ -467,7 +467,7 @@ private struct StudioBox: View {
         .onChange(of: onAir) { _, isOn in outlineWidth = isOn ? 2 : 1.5 }
     }
 
-    /// The tap a host gives a stage member (issue #750): open the block-scope
+    /// The tap a host gives a stage member: open the block-scope
     /// dialog. Nil for non-hosts and for the host's own tile, which stay inert.
     private func tapAction(for member: RoomMember) -> (() -> Void)? {
         guard let onTapMember, !member.isLocal else { return nil }
@@ -503,7 +503,7 @@ private struct PlaceholderSeat: View {
     }
 }
 
-/// Pseudo-host tile in the on-stage grid (issue #629/#616): a share action
+/// Pseudo-host tile in the on-stage grid: a share action
 /// next to the speakers, discoverable without opening the Me screen.
 private struct ShareStageTile: View {
     let url: URL
@@ -526,7 +526,7 @@ private struct ShareStageTile: View {
     }
 }
 
-/// Host-only pseudo-host tile in the on-stage grid (issue #629/#616): search
+/// Host-only pseudo-host tile in the on-stage grid: search
 /// the current audience and invite one to the stage, without scrolling down
 /// to the raised-hands panel. The caller hides it once the stage reaches the
 /// plan's cap (the raised-hands panel's own Invite buttons stay, disabled).
@@ -616,8 +616,8 @@ private struct StageInviteSheet: View {
 
 // MARK: - Controls
 
-/// Whether the room panel has anything left to show for a connected room
-/// (issue #618): mirrors Android's `roomPanelHasContent` (ShowScreen.kt) —
+/// Whether the room panel has anything left to show for a connected room:
+/// mirrors Android's `roomPanelHasContent` (ShowScreen.kt) —
 /// now that the on-air control and the mute/step-down row live in the
 /// studio box, what's left is notices: the anonymous line, the duration and
 /// listen-limit countdowns once they're inside their own 10-minute window
@@ -663,7 +663,7 @@ private struct RoomPanel: View {
                     case .joining:
                         Text("Connecting…").foregroundStyle(RabbleColors.textSecondary)
                     case .noAccess(let message):
-                        // Access was revoked mid-session (issue #755): a
+                        // Access was revoked mid-session: a
                         // terminal state, so no join/remind controls below it.
                         Text(message).foregroundStyle(RabbleColors.liveText)
                     case .connected(let room):
@@ -684,7 +684,7 @@ private struct RoomPanel: View {
             Text(message).foregroundStyle(RabbleColors.liveText)
         }
         if model.signedIn, show.host.isSystem {
-            // Hostless placeholder show (issue #265): any signed-in viewer
+            // Hostless placeholder show: any signed-in viewer
             // can become its host, live or off air alike.
             Text("Nobody is hosting this show yet.")
                 .foregroundStyle(RabbleColors.textSecondary)
@@ -696,7 +696,7 @@ private struct RoomPanel: View {
             .wideButton()
         }
         if !show.isLive, !model.isHostOfShow {
-            // Scheduled, just off air, or ended: three different prompts (issue #396).
+            // Scheduled, just off air, or ended: three different prompts.
             let scheduled = show.status == "scheduled"
             let offAir = show.status == "active"
             // Built with String(localized:), not `+`: concatenating a literal loses
@@ -762,7 +762,7 @@ private struct RoomPanel: View {
             }
             if offAir {
                 // Off air, not scheduled: every listener, signed in or anonymous, can
-                // join early and sit in the audience ready for on air (issue #396).
+                // join early and sit in the audience ready for on air.
                 Button(String(localized: "Join")) { model.joinShow() }
                     .buttonStyle(.borderedProminent)
                     .wideButton()
@@ -814,8 +814,7 @@ private struct RoomPanel: View {
     private func connected(_ room: ConnectedRoom) -> some View {
         // The only one of the four status lines that carries information the
         // rest of the screen does not: everyone else's role now reads from
-        // the studio's own controls and their tile on stage or in LISTENING
-        // (issue #618).
+        // the studio's own controls and their tile on stage or in LISTENING.
         if room.join.anonymous {
             Text("Listening anonymously")
                 .font(RabbleFont.style(.caption)).foregroundStyle(RabbleColors.textSecondary)
@@ -848,7 +847,7 @@ private struct RoomPanel: View {
 
 // MARK: - Audience
 
-/// Duration cap countdown (issue #476/#488): renders nothing more than 10
+/// Duration cap countdown: renders nothing more than 10
 /// minutes before `endsAt`, a plain status inside that window, a warning
 /// inside the last 5 minutes — mirroring ShowDurationBanner.tsx.
 /// `onLimitReached` fires once, the moment it reaches zero; only the host's
@@ -884,7 +883,7 @@ private struct ShowDurationBanner: View {
     }
 }
 
-/// Weekly listen limit countdown (issue #480/#520): renders nothing more
+/// Weekly listen limit countdown: renders nothing more
 /// than 10 minutes before `limitAt`, a plain status inside that window, a
 /// warning inside the last 5 minutes — mirrors ListenLimitBanner.tsx and
 /// ShowDurationBanner above. `onLimitReached` fires once, the moment it
@@ -930,11 +929,11 @@ private struct AudiencePanel: View {
     let room: ConnectedRoom
     /// Present for the host: invites a listener onto the stage.
     var onInvite: ((String) -> Void)?
-    /// Music removed from stage while live (issue #111); shown last, like a listener.
+    /// Music removed from stage while live; shown last, like a listener.
     var musicGuest: Bool = false
     /// Present for the host: invites the music back onto the stage with the same mood.
     var onInviteMusic: (() -> Void)?
-    /// Host only: tapping a listener opens the block-scope dialog (issue #750).
+    /// Host only: tapping a listener opens the block-scope dialog.
     var onTapMember: ((RoomMember) -> Void)? = nil
 
     var body: some View {
@@ -993,7 +992,7 @@ private struct AudiencePanel: View {
         .card()
     }
 
-    /// The tap a host gives a listener (issue #750): open the block-scope
+    /// The tap a host gives a listener: open the block-scope
     /// dialog. Nil for non-hosts and for the host's own tile, which stay inert.
     private func tapAction(for member: RoomMember) -> (() -> Void)? {
         guard let onTapMember, !member.isLocal else { return nil }
@@ -1002,7 +1001,7 @@ private struct AudiencePanel: View {
 }
 
 /// Music parked in the audience/listening list after the host removes it
-/// from the stage while live (issue #111/#119). Visible to everyone; only
+/// from the stage while live. Visible to everyone; only
 /// the host gets the Invite control that puts it back on stage with the
 /// same mood automatically.
 private struct MusicListenerTile: View {
@@ -1034,7 +1033,7 @@ private struct MusicListenerTile: View {
 private struct MemberTile: View {
     let member: RoomMember
     let large: Bool
-    /// Host only (issue #750): tapping the tile opens the block-scope dialog.
+    /// Host only: tapping the tile opens the block-scope dialog.
     /// Nil for non-hosts and for the host's own tile, which stay inert.
     var onTap: (() -> Void)? = nil
 
@@ -1234,7 +1233,7 @@ private let moodIcons: [String: String] = [
 ]
 
 /// Pre-show music, rendered as a tile in the on-stage grid the same way a
-/// MemberTile is (issue #105) — each phone plays the mood's tracks locally
+/// MemberTile is — each phone plays the mood's tracks locally
 /// while `active`; nothing enters the room or the recording. The host taps
 /// the tile (off air only) for a menu to change the mood or remove music
 /// from the stage.
@@ -1345,7 +1344,7 @@ private struct MusicTile: View {
 
 /// Plays one finished recording. Shared by the show screen (off air, with a
 /// `subtitle` saying so) and the Me screen's following-feed episode list
-/// (issue #268, no subtitle: these episodes aren't necessarily off air right
+/// (no subtitle: these episodes aren't necessarily off air right
 /// now, just published).
 struct ReplayPanel: View {
     let title: String

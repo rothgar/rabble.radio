@@ -43,7 +43,7 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
-import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.Icon
 import androidx.compose.material.icons.outlined.LightMode
@@ -154,7 +154,7 @@ fun HomeScreen(
                             onClick = onOpenMe,
                             modifier = Modifier
                                 .height(44.dp)
-                                .semantics { contentDescription = accountMenuDescription },
+                                .clearAndSetSemantics { contentDescription = accountMenuDescription },
                         ) {
                             // 36dp, not the 24dp a bare top-bar icon would use:
                             // below MIN_PLAN_RING_AVATAR_DP the ring is

@@ -36,7 +36,7 @@ import { usePrefersReducedMotion } from '@/components/usePrefersReducedMotion';
 import { SIGNAL_OUT_MS, SignalMark, type SignalMotion } from '@/components/ui/SignalMark';
 
 /**
- * Co-host cap for the create form (issue #682). Mirrors MAX_SHOW_COHOSTS in
+ * Co-host cap for the create form. Mirrors MAX_SHOW_COHOSTS in
  * src/lib/cohosts.ts; kept local (rather than imported) so the server-only
  * cohosts module — which pulls in Prisma — is never bundled into the client.
  */
@@ -115,13 +115,13 @@ export interface WeeklyShowUsageView {
 export interface CreateSpaceFormProps {
   /** The host has a paid plan: scheduling and restricted audiences unlock. */
   paidFeatures?: boolean;
-  /** Weekly show allowance (issue #479): how many of the host's plan's
+  /** Weekly show allowance: how many of the host's plan's
    * shows-per-week they've used, so they see it before starting or
    * scheduling one rather than finding out after pressing Go live.
    * Undefined or a null `limit` shows nothing (unlimited). */
   weeklyShowUsage?: WeeklyShowUsageView;
   /** The title a Start-now show gets when the host leaves the title blank
-   * (`defaultShowTitle`), shown as that field's placeholder (issue #674) so
+   * (`defaultShowTitle`), shown as that field's placeholder so
    * the host sees the name they'd get rather than a generic hint. */
   defaultTitle: string;
 }
@@ -148,7 +148,7 @@ export function CreateSpaceForm({
   const [error, setError] = useState<string | null>(null);
   const [audience, setAudience] = useState('public');
   const [invitees, setInvitees] = useState<AudienceInvitee[]>([]);
-  // Co-hosts to invite with the new show (issue #682), picked by handle.
+  // Co-hosts to invite with the new show, picked by handle.
   const [coHosts, setCoHosts] = useState<AudienceInvitee[]>([]);
   const [coHostInput, setCoHostInput] = useState('');
   // Pre-select a tag passed via ?tag= (e.g. from a station suggestion card).
@@ -196,7 +196,7 @@ export function CreateSpaceForm({
     });
   }, []);
 
-  // Add a co-host picked from the typeahead (issue #682). Capped at
+  // Add a co-host picked from the typeahead. Capped at
   // MAX_COHOSTS; a repeat pick is a no-op.
   const addCoHost = useCallback((suggestion: ActorSuggestion) => {
     setCoHostInput('');
@@ -222,9 +222,8 @@ export function CreateSpaceForm({
       }
       setSubmitting(true);
       setError(null);
-      // Play the submit button's own arc from the moment of press (issue
-      // #424) — only in start-now mode, which is the only one that opens a
-      // studio to echo.
+      // Play the submit button's own arc from the moment of press — only in
+      // start-now mode, which is the only one that opens a studio to echo.
       if (mode === 'now' && !reducedMotion) {
         pressedAt.current = Date.now();
         setSubmitAnim((prev) => ({ motion: 'out', key: (prev?.key ?? 0) + 1 }));
@@ -244,7 +243,7 @@ export function CreateSpaceForm({
         }
         if (mode === 'now') {
           payload.startNow = true;
-          // A restricted audience (issue #331) can only apply to a show
+          // A restricted audience can only apply to a show
           // starting right now: scheduling one is rejected server-side, so
           // the picker is hidden while scheduling below. Always sent, even
           // "public": an untitled start reuses the host's default show,
@@ -272,7 +271,7 @@ export function CreateSpaceForm({
           }
           payload.scheduledAt = parsed.toISOString();
         }
-        // Co-hosts are independent of the start/schedule mode (issue #682).
+        // Co-hosts are independent of the start/schedule mode.
         if (coHosts.length > 0) {
           payload.coHostDids = coHosts.map((c) => ({ did: c.did, handle: c.handle }));
         }
@@ -329,12 +328,12 @@ export function CreateSpaceForm({
             );
           }
           // The show exists and the studio is opening — the header logo
-          // echoes `signal-out` once (issue #352). A scheduled show (below)
+          // echoes `signal-out` once. A scheduled show (below)
           // doesn't open a studio, so it doesn't echo.
           signalEcho?.('out');
           // Navigation waits only for the button's arc's remaining time,
           // capped at its own duration — not at all under reduced motion,
-          // where no arc played to wait for (issue #424).
+          // where no arc played to wait for.
           if (!reducedMotion) {
             const elapsed = Date.now() - pressedAt.current;
             const remaining = Math.max(0, SIGNAL_OUT_MS - elapsed);

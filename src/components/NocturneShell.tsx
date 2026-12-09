@@ -8,7 +8,7 @@ import type { ReactElement, ReactNode } from 'react';
 
 export interface NocturneShellProps {
   navAvatar?: ReactNode;
-  /** Rendered in the nav bar, e.g. the feedback button (issue #677). */
+  /** Rendered in the nav bar, e.g. the feedback button. */
   feedback?: ReactNode;
   header: ReactNode;
   main: ReactNode;
@@ -24,10 +24,10 @@ export function NocturneShell({
   sidebar,
   bottomBar,
 }: NocturneShellProps): ReactElement {
-  // issue #352: this is the only header on screen for the whole
-  // connecting window (src/app/show/[id]/page.tsx:399 unmounts SiteHeader
-  // the moment the room takes over the page), so it echoes the signal-arc
-  // vocabulary too — see useHeaderLogoMotion's doc comment.
+  // This is the only header on screen for the whole connecting window
+  // (src/app/show/[id]/page.tsx:399 unmounts SiteHeader the moment the room
+  // takes over the page), so it echoes the signal-arc vocabulary too — see
+  // useHeaderLogoMotion's doc comment.
   const { motion: logoMotion, playKey: logoPlayKey } = useHeaderLogoMotion();
   return (
     <div

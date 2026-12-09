@@ -12,7 +12,7 @@ export interface UserMenuProps {
   handle: string;
   displayName?: string | null;
   avatarUrl?: string | null;
-  /** The viewer's own paid-plan ring (issue #585), or null for Pirate. */
+  /** The viewer's own paid-plan ring, or null for Pirate. */
   planBadge?: PlanBadge | null;
   isAdmin?: boolean;
   isModerator?: boolean;

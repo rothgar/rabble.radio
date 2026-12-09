@@ -8,9 +8,9 @@ interface MonogramProps {
   /** Wave colour defaults to Rebel Red; pass `currentColor` for single-tone. */
   wave?: string;
   /**
-   * The owner's addition to issue #352: the header echoes the signal-arc
-   * vocabulary the buttons use, around this same dot. Omitted (the default)
-   * renders the arcs settled — no motion on page load or while idle.
+   * The header echoes the signal-arc vocabulary the buttons use, around
+   * this same dot. Omitted (the default) renders the arcs settled — no
+   * motion on page load or while idle.
    */
   motion?: SignalMotion;
   /** Bump to replay a one-shot `motion` again; ignored for `in-repeat`. */

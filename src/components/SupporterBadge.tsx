@@ -1,8 +1,7 @@
 // src/components/SupporterBadge.tsx
 //
 // Small pill shown beside a host's name once they've received at least one
-// verified Stripe tip (PublicHost.isSupporter / TopHost.host.isSupporter,
-// issue #260).
+// verified Stripe tip (PublicHost.isSupporter / TopHost.host.isSupporter).
 
 import type { ReactElement } from 'react';
 import { useTranslations } from 'next-intl';

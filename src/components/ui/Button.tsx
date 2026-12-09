@@ -8,7 +8,7 @@ interface BaseProps {
   variant?: Variant;
   size?: Size;
   fullWidth?: boolean;
-  /** Full radius instead of `sm` (issue #678): the join/follow pills on the
+  /** Full radius instead of `sm`: the join/follow pills on the
    *  show page, matching the room's round control-bar buttons. */
   pill?: boolean;
   className?: string;

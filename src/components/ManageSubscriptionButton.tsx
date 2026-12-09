@@ -2,9 +2,9 @@
 
 // src/components/ManageSubscriptionButton.tsx
 //
-// "Manage subscription" on the Plans page (issue #482): opens the Stripe
-// Customer Portal (cancel, change plan, card, invoices) via
-// POST /api/subscriptions/portal and redirects there.
+// "Manage subscription" on the Plans page: opens the Stripe Customer Portal
+// (cancel, change plan, card, invoices) via POST /api/subscriptions/portal
+// and redirects there.
 
 import { useCallback, useState, type ReactElement } from 'react';
 import { useTranslations } from 'next-intl';

@@ -22,7 +22,7 @@ export interface ShowFollowButtonProps {
   size?: 'sm' | 'md' | 'lg';
   /** Where to send a signed-out visitor back to after they log in. */
   loginNext?: string;
-  /** Full radius, matching the show page's round join/follow row (issue #678). */
+  /** Full radius, matching the show page's round join/follow row. */
   pill?: boolean;
   onChange?: (following: boolean) => void;
 }

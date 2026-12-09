@@ -41,7 +41,7 @@ export interface ActiveRoomSession {
   handle: string;
   displayName: string | null;
   avatarUrl: string | null;
-  /** This person's own paid-plan ring (issue #585), from the join response. */
+  /** This person's own paid-plan ring, from the join response. */
   planBadge: PlanBadge | null;
   anonymous: boolean;
   title: string;
@@ -57,8 +57,8 @@ export interface ActiveRoomSession {
    * True once this session is the only one left on stage (a solo host, or a
    * solo speaker), live or off air after airing before — the same condition
    * BottomControlBar's own "Leave the show?" dialog uses to warn that
-   * leaving ends the show (issue #462). Kept here too so `join()`'s own
-   * "leave your show?" gate (issue #418) can warn the same way about a show
+   * leaving ends the show. Kept here too so `join()`'s own
+   * "leave your show?" gate can warn the same way about a show
    * it isn't even rendering anymore.
    */
   lastOnStage: boolean;
@@ -106,12 +106,12 @@ interface ActiveRoomContextValue {
   /**
    * True from `join()` until the room connects or the attempt fails. The
    * header logo (SiteHeader) repeats `signal-in` for as long as this is
-   * true — the one allowed repeat, a loading state that ends (issue #352).
+   * true — the one allowed repeat, a loading state that ends.
    */
   connecting: boolean;
   /**
    * A one-shot signal-arc motion for the header logo to echo, set by
-   * `signalEcho` (issue #352: "going on air or starting a show" has no
+   * `signalEcho` ("going on air or starting a show" has no
    * connecting phase of its own to hang an animation on, unlike join/listen,
    * which already gets one via `connecting`). Also used to land the
    * connecting repeat: `in-repeat` stops the instant `connecting` goes
@@ -226,7 +226,7 @@ export function ActiveRoomProvider({
     // previously connected to before starting the new one.
     roomRef.current?.disconnect();
 
-    // The saved deviceId (issue #443) is a plain, non-"exact" constraint, so
+    // The saved deviceId is a plain, non-"exact" constraint, so
     // a device that has since disappeared (unplugged, OS default changed)
     // falls back to the browser's current default instead of failing.
     const savedDeviceId = readMicPreference().deviceId;
@@ -234,7 +234,7 @@ export function ActiveRoomProvider({
     const next = new Room({
       adaptiveStream: true,
       dynacast: true,
-      // A listener switching browser tab or app is not a leave (issue #382):
+      // A listener switching browser tab or app is not a leave:
       // livekit-client's own default tears the room down on `pagehide` /
       // `beforeunload`, which fires on exactly that, not only on a real
       // navigation away. The app owns leaving, via the Leave button.
@@ -292,7 +292,7 @@ export function ActiveRoomProvider({
   // to leave their own in silence — gated here, the one place every path
   // that swaps rooms goes through (the Join button, the ?listen=1 auto-join,
   // and the "Start now" handoff alike), rather than at each of the ~8 call
-  // sites that ask for a join (issue #418). A listener swapping rooms isn't
+  // sites that ask for a join. A listener swapping rooms isn't
   // leaving anything behind, so only a hosting session asks.
   const join = useCallback((payload: JoinPayload) => {
     if (session && session.isHost && session.spaceId !== payload.spaceId) {
@@ -335,13 +335,13 @@ export function ActiveRoomProvider({
   }, []);
 
   // Keeps PersistentShowBar's host label current after someone claims a
-  // hostless show (issue #265) while we're in the room (issue #317).
+  // hostless show while we're in the room.
   const setHost = useCallback((host: ActiveRoomSession['host']) => {
     setSession((prev) => (prev ? { ...prev, host } : prev));
   }, []);
 
   // Pushed up by SpaceRoom, which already tracks the stage roster to drive
-  // BottomControlBar's own "Leave the show?" copy (issue #418).
+  // BottomControlBar's own "Leave the show?" copy.
   const setLastOnStage = useCallback((lastOnStage: boolean) => {
     setSession((prev) => (prev && prev.lastOnStage !== lastOnStage ? { ...prev, lastOnStage } : prev));
   }, []);
@@ -384,8 +384,8 @@ export function ActiveRoomProvider({
     return () => document.removeEventListener('visibilitychange', onVisibilityChange);
   }, []);
 
-  // Lock-screen / notification controls for the room (issue #382, revising
-  // the #285 decision that kept MPNowPlayingInfoCenter out of scope). There
+  // Lock-screen / notification controls for the room (revising the
+  // decision that kept MPNowPlayingInfoCenter out of scope). There
   // is no native "mute" action, so this maps the universal pause/play pair
   // onto muting playback locally rather than leaving the room.
   useEffect(() => {

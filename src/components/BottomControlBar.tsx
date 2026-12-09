@@ -34,14 +34,14 @@ export interface BottomControlBarProps {
    * Host or speaker only: true when this is the only participant left on
    * stage, so leaving ends the show — live or off air after airing before,
    * it leaves the home page right away rather than waiting out the cron
-   * sweep (issue #462). Changes the "Leave the show?" dialog copy to warn
+   * sweep. Changes the "Leave the show?" dialog copy to warn
    * about it instead of saying the show stays open.
    */
   lastOnStage?: boolean;
   /**
    * Host only: true when this show has never been on air and the host is
    * the last one in the room, so leaving deletes it instead of leaving it
-   * open to come back to (issue #429). Takes precedence over `lastOnStage`.
+   * open to come back to. Takes precedence over `lastOnStage`.
    */
   deletesShowOnLeave?: boolean;
 }
@@ -75,7 +75,7 @@ export function BottomControlBar({
   deletesShowOnLeave = false,
 }: BottomControlBarProps): ReactElement {
   const t = useTranslations('BottomControlBar');
-  // issue #352: the on-air toggle plays `signal-out` going on air, reversed
+  // The on-air toggle plays `signal-out` going on air, reversed
   // and faster going off — neither on the first render (no motion on page
   // load or while idle), only on a real on-air transition. The header logo
   // echoes going on air only (the owner's addition names that case, not

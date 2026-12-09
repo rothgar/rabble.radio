@@ -18,7 +18,7 @@ export interface NotifyMeButtonProps {
   reminded: boolean;
   scheduledAt?: string | null;
   size?: 'sm' | 'md' | 'lg';
-  /** Full radius, matching the show page's round join/follow row (issue #678). */
+  /** Full radius, matching the show page's round join/follow row. */
   pill?: boolean;
   onChange?: (reminded: boolean) => void;
 }

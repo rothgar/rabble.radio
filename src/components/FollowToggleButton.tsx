@@ -35,9 +35,9 @@ export interface FollowToggleButtonProps {
   labels: FollowToggleButtonLabels;
   testIdPrefix: string;
   size?: 'sm' | 'md' | 'lg';
-  /** Full radius, matching the show page's round join/follow row (issue #678). */
+  /** Full radius, matching the show page's round join/follow row. */
   pill?: boolean;
-  /** Replaces the off/on icon, e.g. the host's round avatar (issue #678). */
+  /** Replaces the off/on icon, e.g. the host's round avatar. */
   leading?: ReactNode;
   onChange?: (active: boolean) => void;
 }
@@ -77,7 +77,7 @@ export function FollowToggleButton({
 
   return (
     // items-start keeps the button sized to its own content instead of
-    // stretching to the hint line's width (issue #701).
+    // stretching to the hint line's width.
     <div className="flex flex-col items-start gap-2">
       <Button
         type="button"

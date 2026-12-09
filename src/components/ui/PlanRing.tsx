@@ -1,6 +1,6 @@
 // src/components/ui/PlanRing.tsx
 //
-// The paid-plan mark on a person's avatar (issue #585): a second,
+// The paid-plan mark on a person's avatar: a second,
 // concentric ring drawn outside whatever ring the avatar already wears.
 //
 // An avatar's own ring is the busiest surface in the product — it says

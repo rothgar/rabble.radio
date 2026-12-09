@@ -2,7 +2,7 @@
 //
 // Seeds SiteHeader's signed-in state from the same session cookie the rest
 // of the page renders from (src/lib/session.ts), so first paint never shows
-// "Sign in" to a visitor the page itself already knows is signed in (#359).
+// "Sign in" to a visitor the page itself already knows is signed in.
 // `/api/me` still runs client-side to refine it (SiteHeader.tsx).
 //
 // Only used by pages that are themselves Server Components. The one page

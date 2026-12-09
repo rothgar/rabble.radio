@@ -70,7 +70,7 @@ export interface SpaceRoomProps {
   displayName?: string;
   handle?: string;
   avatarUrl?: string | null;
-  /** The local user's own paid-plan ring (issue #585), from the join
+  /** The local user's own paid-plan ring, from the join
    *  response. Null for Pirate and for an anonymous listener. */
   planBadge?: PlanBadge | null;
   isHost?: boolean;
@@ -95,8 +95,8 @@ export interface SpaceRoomProps {
     onRemoveFromStage?: (identity: string) => Promise<void> | void;
     onRemoveFromSpace?: (identity: string) => Promise<void> | void;
     /**
-     * Block the speaker. `scope` is the host's choice from the block dialog
-     * (issue #748): 'show' blocks them from this show only, 'network' also
+     * Block the speaker. `scope` is the host's choice from the block dialog:
+     * 'show' blocks them from this show only, 'network' also
      * blocks them on Bluesky / all AT apps.
      */
     onBlock?: (identity: string, scope: 'show' | 'network') => Promise<void> | void;
@@ -115,9 +115,9 @@ export interface SpaceRoomProps {
   stageSlot?: ReactNode;
   /** Title shown in the room header. */
   title: string;
-  /** Station topics; fixed at creation, not editable in the room (issue #676). */
+  /** Station topics; fixed at creation, not editable in the room. */
   tags?: string[];
-  /** Who may join (issue #331); fixed at creation, not editable in the room (issue #676). */
+  /** Who may join; fixed at creation, not editable in the room. */
   audience?: string;
   /** Host-only: the allowlist of an "invited" show. */
   inviteDids?: ShowInviteEntry[];
@@ -134,9 +134,9 @@ export interface SpaceRoomProps {
   };
   /**
    * Called when another participant claims a hostless placeholder show
-   * (issue #265) while we're already in the room, carrying the full new
-   * `PublicHost` from the `host_changed` data message (issue #317) so the
-   * caller can redraw the host card without a refetch.
+   * while we're already in the room, carrying the full new `PublicHost`
+   * from the `host_changed` data message so the caller can redraw the host
+   * card without a refetch.
    */
   onHostChanged?: (host: PublicHost) => void;
   /** Whether the viewer already follows this host (any of their shows). */
@@ -146,7 +146,7 @@ export interface SpaceRoomProps {
   isLive: boolean;
   onLiveChange: (next: boolean) => void;
   /**
-   * ISO string of when the duration cap (issue #476) will end this show, or
+   * ISO string of when the duration cap will end this show, or
    * null off air or unlimited. Everyone in the room sees the countdown it
    * drives; the host's client ends the show itself once it runs out.
    */
@@ -155,12 +155,12 @@ export interface SpaceRoomProps {
   maxShowMinutes?: number | null;
   /**
    * Called after the host goes on air with the fresh deadline from the
-   * server (issue #476), so the parent can keep `endsAt`/`maxShowMinutes`
+   * server, so the parent can keep `endsAt`/`maxShowMinutes`
    * in step the same way `onLiveChange` keeps `isLive` in step.
    */
   onEndsAtChange?: (endsAt: string | null, maxShowMinutes: number | null) => void;
   /**
-   * The host's plan's cap on people on stage, host included (issue #485);
+   * The host's plan's cap on people on stage, host included;
    * null = no cap. Host-only UI: disables "Invite to stage" (and accepting
    * a raised hand, the same action) once the stage and its pending invites
    * already reach it. `src/lib/stage.ts` enforces the same cap
@@ -172,14 +172,14 @@ export interface SpaceRoomProps {
   hostPlan?: string;
   /**
    * True while this show is eligible for the host-leaves-an-empty-room
-   * auto-delete (issue #429): never had a session and not `scheduled` —
+   * auto-delete: never had a session and not `scheduled` —
    * mirrors the condition the LiveKit webhook deletes on.
    */
   neverWentLive?: boolean;
   /**
    * True before the show's scheduled start time. A host can preview a
    * scheduled show's (off-air) room, but the webhook never auto-ends or
-   * deletes one (issue #429, #462), so `lastOnStage` below must not warn
+   * deletes one, so `lastOnStage` below must not warn
    * about something that won't happen.
    */
   scheduled?: boolean;
@@ -189,12 +189,12 @@ export interface SpaceRoomProps {
   musicMood?: string | null;
   /** Host only: persist a new mood. */
   onMusicMoodChange?: (mood: string | null) => Promise<void> | void;
-  /** On stage vs. removed to the audience while live (issue #111); ignored off air. */
+  /** On stage vs. removed to the audience while live; ignored off air. */
   musicOnStage?: boolean;
   /** Host only: move music on/off the stage without changing the mood. */
   onMusicOnStageChange?: (onStage: boolean) => Promise<void> | void;
   /**
-   * Seconds left before the weekly listen limit (issue #480), from the join
+   * Seconds left before the weekly listen limit, from the join
    * response — null when the listener's plan is unlimited or they are not
    * audience. The room counts this down and disconnects at zero.
    */
@@ -212,7 +212,7 @@ export interface AudioParticipantTileData {
   handle?: string;
   avatarUrl?: string | null;
   displayName?: string | null;
-  /** Paid-plan ring (issue #585), from GET /api/users. */
+  /** Paid-plan ring, from GET /api/users. */
   planBadge?: PlanBadge | null;
 }
 
@@ -308,7 +308,7 @@ function canPublishFor(p: Participant | undefined | null): boolean {
 
 /**
  * The input device actually in use for the local participant's published
- * microphone track, if LiveKit has one (issue #443: this is what gets saved
+ * microphone track, if LiveKit has one (this is what gets saved
  * as the mic preference's `deviceId`). Absent for the mocked LiveKit
  * boundary in tests, and best-effort everywhere: a missing publication or
  * track just means nothing to save yet.
@@ -329,7 +329,7 @@ function activeMicDeviceId(
 /**
  * Rooms the host's microphone has already been auto-unmuted for, keyed on
  * the Room instance rather than a per-mount ref: the room now survives
- * SpaceRoom unmounting (it lives in ActiveRoomProvider, see issue #7), so a
+ * SpaceRoom unmounting (it lives in ActiveRoomProvider), so a
  * host who steps away from the studio page and comes back via
  * PersistentShowBar must not have their deliberate mute reversed just
  * because the component remounted.
@@ -358,7 +358,7 @@ function HostAutoUnmute({
     if (autoUnmutedRooms.has(room)) return;
     if (!localParticipant) return;
     autoUnmutedRooms.add(room);
-    // A host who last left their mic off (saved preference, issue #443)
+    // A host who last left their mic off (saved preference)
     // stays muted on join too: the browser is only asked for the
     // microphone once they deliberately unmute, never just on arrival.
     if (!readMicPreference().enabled) return;
@@ -380,8 +380,7 @@ function HostAutoUnmute({
  * receiver mid-resync) — so it can't tell a real server broadcast from that
  * race. The packet's own `participantIdentity` (the data event's 6th
  * argument) can: the server's broadcast always carries none, a
- * participant-published message always carries the publisher's (issue
- * #510).
+ * participant-published message always carries the publisher's.
  */
 function isServerBroadcast(participantIdentity?: string): boolean {
   return !participantIdentity;
@@ -398,8 +397,8 @@ function isServerBroadcast(participantIdentity?: string): boolean {
  *    stage; `stage_role_changed` and `stage_invite_declined` tell whoever
  *    was tracking a pending invite (the host's own "Invited" tag) that it
  *    is resolved.
- *  - `host_changed` (sent by claiming a hostless placeholder show, issue
- *    #265) carries the full new `PublicHost` (issue #317) so a listener
+ *  - `host_changed` (sent by claiming a hostless placeholder show)
+ *    carries the full new `PublicHost` so a listener
  *    already in the room redraws the host card without a reload.
  *  - As a fallback for listeners, a local permission change that grants
  *    `canSubscribe` means the host went on air (and vice versa).
@@ -431,7 +430,7 @@ function RoomSync({
   /** A pending invite for `identity` is resolved (accepted, declined, or removed). */
   onInviteResolved?: (identity: string) => void;
   /**
-   * The show just ended because it hit its duration cap (issue #476),
+   * The show just ended because it hit its duration cap,
    * reported by whichever client actually ended it — the host's own
    * countdown, another of the host's devices, or the cron backstop.
    */
@@ -440,7 +439,7 @@ function RoomSync({
   onHostChanged?: (host: PublicHost) => void;
   /**
    * The fresh duration-cap deadline for the segment `on_air_changed` just
-   * announced (issue #503), null off air or unlimited — keeps a listener who
+   * announced, null off air or unlimited — keeps a listener who
    * stayed in the room across an off-air -> on-air cycle from showing the
    * previous segment's stale "time limit reached" message.
    */
@@ -541,7 +540,7 @@ function RoomSync({
           handle: parsed.host.handle,
           displayName: parsed.host.displayName ?? null,
           avatarUrl: parsed.host.avatarUrl ?? null,
-          // Narrowed like every other field off this message (issue #585):
+          // Narrowed like every other field off this message:
           // an unknown tier draws no ring rather than an unstyled one.
           planBadge: asPlanBadge(parsed.host.planBadge),
           isSupporter: parsed.host.isSupporter,
@@ -608,15 +607,15 @@ interface InnerProps {
   shareableUrl: string;
   isLive: boolean;
   onLiveChange: (next: boolean) => void;
-  /** The duration cap's deadline (issue #476), or null off air/unlimited. */
+  /** The duration cap's deadline, or null off air/unlimited. */
   endsAt: string | null;
   /**
-   * Refreshes `endsAt`/`maxShowMinutes` from the `on_air_changed` broadcast
-   * (issue #503), so a listener who stayed in the room across an off-air ->
+   * Refreshes `endsAt`/`maxShowMinutes` from the `on_air_changed` broadcast,
+   * so a listener who stayed in the room across an off-air ->
    * on-air cycle doesn't keep the previous segment's stale deadline.
    */
   onEndsAtChange?: (endsAt: string | null, maxShowMinutes: number | null) => void;
-  /** The host's plan's cap on people on stage, host included (issue #485); null = no cap. */
+  /** The host's plan's cap on people on stage, host included; null = no cap. */
   maxStageSize: number | null;
   /** The host's resolved plan, for the upgrade hint shown at the stage cap. */
   hostPlan: string;
@@ -651,7 +650,7 @@ interface InnerProps {
   onMusicMoodChange?: (mood: string | null) => Promise<void> | void;
   musicOnStage: boolean;
   onMusicOnStageChange?: (onStage: boolean) => Promise<void> | void;
-  /** Seconds left before the weekly listen limit (issue #480), or null. */
+  /** Seconds left before the weekly listen limit, or null. */
   listenSecondsLeft: number | null;
   /** Called once the room disconnects the listener for hitting that limit. */
   onListenLimitReached?: () => void;
@@ -721,7 +720,7 @@ function Inner({
   const musicActive = Boolean(musicMood) && musicStaysOnStage && (!isLive || liveAudioCount === 0);
   // Music shows up on stage like any other guest: visible to everyone once
   // a mood is set, and to the host beforehand too so there's a tile to tap
-  // to pick one. Removed from stage while live (issue #111), it moves to
+  // to pick one. Removed from stage while live, it moves to
   // the audience/listening list instead of disappearing.
   const showMusicCard = (Boolean(musicMood) && musicStaysOnStage) || (isHost && !isLive);
   const musicInAudience = Boolean(musicMood) && isLive && !musicOnStage;
@@ -763,8 +762,8 @@ function Inner({
       return next;
     });
   }, []);
-  // Shared by the Listening section's rows and the on-stage invite tile
-  // (issue #616): both invite by identity the same way, optimistically
+  // Shared by the Listening section's rows and the on-stage invite tile:
+  // both invite by identity the same way, optimistically
   // marking it invited and rolling back on failure.
   const handleInvite = useCallback(
     (target: string) => {
@@ -820,7 +819,7 @@ function Inner({
       const next = !localParticipant.isMicrophoneEnabled;
       await localParticipant.setMicrophoneEnabled(next);
       setMicOn(next);
-      // A deliberate mute/unmute is the preference to remember (issue #443),
+      // A deliberate mute/unmute is the preference to remember,
       // unlike HostAutoUnmute's own silent join-time attempt. Keep the last
       // known device either way: a transient failure to read the just-enabled
       // track's device (or muting, which has no active track to read at all)
@@ -894,7 +893,7 @@ function Inner({
     speakers.unshift(localParticipant);
   }
 
-  // Stage size cap (issue #485): `speakers` already includes the host, so
+  // Stage size cap: `speakers` already includes the host, so
   // this plus the host's own pending invites this session is a live proxy
   // for src/lib/stage.ts's own host-plus-speakers-plus-invites count. It's
   // only ever a soft, client-side gate — inviteToStage/acceptStageInvite
@@ -912,11 +911,11 @@ function Inner({
 
   // Mirrors the condition BottomControlBar's own `lastOnStage` prop below
   // uses, up to ActiveRoomProvider: its "leave your show?" join gate
-  // (issue #418) needs the same answer for a show it isn't rendering
+  // needs the same answer for a show it isn't rendering
   // anymore, once the user has navigated away to join another one. Not
   // gated on `isLive`: off air after airing before, the last host leaving
-  // ends the show just as surely (issue #462). Scheduled is excluded: the
-  // webhook never acts on one (issue #429), so a host previewing it alone
+  // ends the show just as surely. Scheduled is excluded: the
+  // webhook never acts on one, so a host previewing it alone
   // should not be warned that leaving ends it.
   useEffect(() => {
     setLastOnStage(!scheduled && localOnStage && speakers.length <= 1);
@@ -964,7 +963,7 @@ function Inner({
   }, [isLive, bottomRole, host.did]);
 
   // Seeded from the server-rendered `hostSubscribed`, then kept in step with
-  // the stage avatar's own follow toggle (issue #615) so the end-of-show
+  // the stage avatar's own follow toggle so the end-of-show
   // popup below doesn't still offer to follow a host the viewer just
   // followed from their on-stage avatar.
   const [hostFollowing, setHostFollowing] = useState(hostSubscribed);
@@ -1057,10 +1056,10 @@ function Inner({
       </p>
     ) : null;
 
-  // The viewer's own ring follows them into the room (issue #585): this is the
+  // The viewer's own ring follows them into the room: this is the
   // same person as the header avatar outside, so the ring can't stop at the
-  // door. A signed-in viewer gets the same account menu the site header has
-  // (issue #811); an anonymous listener has no account, so they keep a plain,
+  // door. A signed-in viewer gets the same account menu the site header has;
+  // an anonymous listener has no account, so they keep a plain,
   // non-interactive avatar that resolves to no badge.
   const navAvatar = anonymous ? (
     <div className="flex items-center gap-2" data-testid="nav-avatar">
@@ -1116,10 +1115,10 @@ function Inner({
   }));
 
   // The studio: the stage section's own container, whose outline carries
-  // on-air state the way the mobile apps' studio box does (issue #618,
-  // DESIGN.md Elevation & Depth) — live at 2px while on air, the ordinary
+  // on-air state the way the mobile apps' studio box does
+  // (DESIGN.md Elevation & Depth) — live at 2px while on air, the ordinary
   // 1.5px card outline off air. The on-air toggle itself stays in the
-  // sticky BottomControlBar (design #618 section 5); only the outline
+  // sticky BottomControlBar (design section 5); only the outline
   // moves here.
   const onStageSection = (
     <section
@@ -1159,8 +1158,8 @@ function Inner({
             const id = resolveIdentity(p);
             const isLocal = isLocalParticipant(p);
             // The host's own on-stage avatar becomes a follow toggle for a
-            // signed-in, non-host viewer (issue #615), and the host's own
-            // self-mute toggle for the host themself (issue #631), mirroring
+            // signed-in, non-host viewer, and the host's own
+            // self-mute toggle for the host themself, mirroring
             // Android's `HostSelfMicAvatarButton`.
             const isHostAvatar = Boolean(host.did) && id === host.did;
             return (
@@ -1480,9 +1479,9 @@ export function SpaceRoom({
   const [floatingReactions, setFloatingReactions] = useState<
     FloatingReactionState[]
   >([]);
-  // Someone just claimed a hostless show (issue #265) while we were already
+  // Someone just claimed a hostless show while we were already
   // in the room: tell the parent so it can redraw the host card, and float
-  // a toast here so a listener notices without a reload (issue #317).
+  // a toast here so a listener notices without a reload.
   const [hostChangeToast, setHostChangeToast] = useState<{ id: string; name: string } | null>(null);
   const handleHostChanged = useCallback(
     (nextHost: PublicHost) => {
@@ -1524,7 +1523,7 @@ export function SpaceRoom({
     void (async () => {
       // The browser's own rejection text ("Permission denied", a raw
       // NotAllowedError) isn't actionable; when the permission is actually
-      // blocked, say so in terms the host can act on instead (issue #443).
+      // blocked, say so in terms the host can act on instead.
       // Firefox and Safari don't support querying 'microphone' at all, so
       // this is best-effort and falls back to the original message.
       let message = err?.message ?? micErrorMsg;
@@ -1619,7 +1618,7 @@ export function SpaceRoom({
   const [onAirBusy, setOnAirBusy] = useState(false);
   const [onAirError, setOnAirError] = useState<string | null>(null);
   const onAirToggleFailedMsg = t('errors.onAirToggleFailed');
-  // Duration cap (issue #476): set once this show ends for hitting its
+  // Duration cap: set once this show ends for hitting its
   // limit — by this client's own countdown, another of the host's devices,
   // or the cron backstop — all reported through the `on_air_changed`
   // broadcast's `reason` (RoomSync below), never guessed locally. Cleared
@@ -1660,7 +1659,7 @@ export function SpaceRoom({
         setOnAirError(body.message || body.error || `HTTP ${res.status}`);
         return;
       }
-      // A "start" can come back still off air (issue #560): an "end" that
+      // A "start" can come back still off air: an "end" that
       // landed while it was publishing its go-live status backs it off
       // rather than reopening a show that's already over. Trust the
       // server's own `space.isLive`, not a blind toggle of what we asked

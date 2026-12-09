@@ -2,7 +2,7 @@ import type { CSSProperties, ReactElement } from 'react';
 
 // src/components/ui/SignalMark.tsx
 //
-// The signal-arc vocabulary (issue #352): a dot with two arcs each side,
+// The signal-arc vocabulary: a dot with two arcs each side,
 // drawn in `currentColor`. Replaces Phosphor's `Broadcast` on the on-air
 // toggle, close enough that the button doesn't look redesigned, and is the
 // new icon on the join family (Join / Listen / Open the studio). The only
@@ -11,8 +11,8 @@ import type { CSSProperties, ReactElement } from 'react';
 
 export type SignalMotion = 'out' | 'in' | 'in-repeat' | 'off';
 
-// Mirrors globals.css's `--duration-signal-out`/`--duration-signal-off`
-// (issue #424): a deferred navigation waits in JS, which can't read a CSS
+// Mirrors globals.css's `--duration-signal-out`/`--duration-signal-off`:
+// a deferred navigation waits in JS, which can't read a CSS
 // custom property without laying out the element first, so the budget is
 // duplicated here deliberately. Keep the two in sync.
 export const SIGNAL_OUT_MS = 520;

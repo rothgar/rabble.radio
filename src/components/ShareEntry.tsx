@@ -18,9 +18,9 @@ export interface ShareEntryProps {
  * A share entry with a share icon instead of an avatar, that opens a
  * popover to copy the room link or share it on Bluesky. `bubble`/`row` are
  * the "first listener" in the Listening section, styled like the other
- * bubbles/rows; `stage` is a pseudo-host tile in the on-stage grid (issue
- * #616), styled like SpeakerCard/MusicCard, so sharing is discoverable
- * without scrolling to the Listening section.
+ * bubbles/rows; `stage` is a pseudo-host tile in the on-stage grid, styled
+ * like SpeakerCard/MusicCard, so sharing is discoverable without scrolling
+ * to the Listening section.
  */
 export function ShareEntry({
   spaceId,
@@ -117,7 +117,7 @@ export function ShareEntry({
         >
           {/* The ring well, with no ring in it: this tile shares a list with
               avatars that carry one, and the well is what keeps their left
-              edges and baselines together (issue #585). */}
+              edges and baselines together. */}
           <PlanRing badge={null} className="shrink-0" reserve={1}>
             <span className="flex h-9 w-9 shrink-0 items-center justify-center rounded-full bg-[var(--color-accent)] text-white">
               <ShareNetwork size={16} weight="bold" />

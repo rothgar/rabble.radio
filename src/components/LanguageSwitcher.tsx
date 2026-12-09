@@ -20,10 +20,10 @@ function writeLocaleCookie(next: Locale): void {
 }
 
 /**
- * Best-effort: persists the pick as this account's stored locale (issue
- * #500) for server-written text sent outside a page — push, the Bluesky
- * live status. A signed-out visitor gets a 401, which this silently drops;
- * they only ever get the cookie above.
+ * Best-effort: persists the pick as this account's stored locale for
+ * server-written text sent outside a page — push, the Bluesky live status.
+ * A signed-out visitor gets a 401, which this silently drops; they only
+ * ever get the cookie above.
  */
 function persistLocale(next: Locale): void {
   fetch('/api/me/locale', {

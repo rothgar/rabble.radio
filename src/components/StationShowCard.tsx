@@ -3,8 +3,8 @@
 // A single show on a station detail page. The main area is clickable and
 // navigates to the show. Shows the host's profile picture, a stacked cluster
 // of audience avatars, and the hosts/shares metrics — all three cumulative
-// for the life of the show, not just who's there right now (issue #458).
-// The host's avatar links to their own host page (issue #680) rather than
+// for the life of the show, not just who's there right now.
+// The host's avatar links to their own host page rather than
 // the show; it and the tag chips are rendered outside the show's own link
 // to avoid nested interactive elements.
 

@@ -36,9 +36,9 @@ export interface HostedShowCardProps {
   /** Whether this host's plan can publish recordings to a podcast feed. */
   hasPodcastFeed?: boolean;
   /** True when the viewer is this show's owner (vs. a co-host), which decides
-   *  whether the co-host manager offers invite/remove or just leave (#682). */
+   *  whether the co-host manager offers invite/remove or just leave. */
   isOwner?: boolean;
-  /** The show's co-host roster, fetched server-side by the caller (#682). */
+  /** The show's co-host roster, fetched server-side by the caller. */
   coHosts?: CoHostView[];
 }
 
@@ -77,14 +77,14 @@ function RecordingRow({
 }: {
   recording: HostedRecording;
   hasPodcastFeed: boolean;
-  /** The show restricts who can join (issue #331): its recordings can never
-   *  be published, and an episode published before it turned restricted is
-   *  no longer in any feed (issue #679). */
+  /** The show restricts who can join: its recordings can never be
+   *  published, and an episode published before it turned restricted is no
+   *  longer in any feed. */
   restricted: boolean;
   onDeleted: () => void;
   /** Whether the viewer may publish/unpublish and delete recordings (the
-   *  show's owner). Co-hosts (issue #682) see the recording but not these
-   *  owner-only actions. */
+   *  show's owner). Co-hosts see the recording but not these owner-only
+   *  actions. */
   canManage: boolean;
 }): ReactElement {
   const t = useTranslations('HostedShowCard');
@@ -144,12 +144,12 @@ function RecordingRow({
 
   const playable = recording.status === 'available';
   // Publishing (not unpublishing) needs Pro: a lapsed Pro host can still take
-  // an already-published episode down, just not add a new one (issue #481).
-  // A restricted show's recording can never be published either (issue
-  // #679): same locked shape, a different reason.
+  // an already-published episode down, just not add a new one. A restricted
+  // show's recording can never be published either: same locked shape, a
+  // different reason.
   const publishLocked = !recording.published && (restricted || !hasPodcastFeed);
   // Published before the show turned restricted: still "published", but the
-  // feed queries now filter to public shows, so it's in no feed (issue #679).
+  // feed queries now filter to public shows, so it's in no feed.
   const noLongerInFeed = restricted && recording.published;
   const meta = [formatLocalDateTime(recording.startedAt, locale), formatSize(recording.sizeBytes)]
     .filter(Boolean)
@@ -282,10 +282,10 @@ function PodcastFeedToggle({ spaceId, enabled: initialEnabled, feedUrl: initialF
   spaceId: string;
   enabled: boolean;
   feedUrl: string | null;
-  /** The show restricts who can join (issue #331): its own feed query now
-   *  filters to public shows, so turning it on gets nothing into any feed,
-   *  and an already-enabled feed from before the show turned restricted has
-   *  nothing to share (issue #679). */
+  /** The show restricts who can join: its own feed query now filters to
+   *  public shows, so turning it on gets nothing into any feed, and an
+   *  already-enabled feed from before the show turned restricted has nothing
+   *  to share. */
   restricted: boolean;
 }): ReactElement {
   const t = useTranslations('HostedShowCard');
@@ -417,7 +417,7 @@ function DeleteShowButton({ spaceId }: { spaceId: string }): ReactElement {
   );
 }
 
-/** One co-host row as returned by GET /api/spaces/[id]/cohosts (issue #682). */
+/** One co-host row as returned by GET /api/spaces/[id]/cohosts. */
 interface CoHostView {
   did: string;
   handle: string | null;
@@ -427,10 +427,10 @@ interface CoHostView {
 }
 
 /**
- * Manage a show's co-hosts (issue #682). The owner invites and removes
- * co-hosts; a co-host who isn't the owner can only see the (accepted) roster
- * and leave. The roster is passed in by the /me page (fetched server-side for
- * all hosted shows in one query) rather than fetched per card, so this card
+ * Manage a show's co-hosts. The owner invites and removes co-hosts; a
+ * co-host who isn't the owner can only see the (accepted) roster and leave.
+ * The roster is passed in by the /me page (fetched server-side for all
+ * hosted shows in one query) rather than fetched per card, so this card
  * stays presentational and makes no request of its own on mount.
  */
 function CoHostManager({

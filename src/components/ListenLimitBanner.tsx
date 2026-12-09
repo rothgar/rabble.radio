@@ -2,12 +2,12 @@
 
 // src/components/ListenLimitBanner.tsx
 //
-// Countdown for the weekly listen limit (issue #480): a Free listener sees
-// this in the last 10 minutes before their 4 hours run out, styled as a
-// warning in the last 5 — mirrors ShowDurationBanner's countdown for the
-// show duration cap. Calls `onLimitReached` once, right at zero, so the
-// room can disconnect the listener itself rather than waiting on the cron
-// backstop (src/lib/listen-limit.ts).
+// Countdown for the weekly listen limit: a Free listener sees this in the
+// last 10 minutes before their 4 hours run out, styled as a warning in the
+// last 5 — mirrors ShowDurationBanner's countdown for the show duration cap.
+// Calls `onLimitReached` once, right at zero, so the room can disconnect
+// the listener itself rather than waiting on the cron backstop
+// (src/lib/listen-limit.ts).
 
 import { useEffect, useMemo, useRef, useState } from 'react';
 import type { ReactElement } from 'react';

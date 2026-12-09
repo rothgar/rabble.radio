@@ -2,7 +2,7 @@
 
 // src/components/AudiencePicker.tsx
 //
-// Who can join a show (issue #331, multi-select issue #675): "Everyone"
+// Who can join a show (multi-select): "Everyone"
 // (the default, exclusive of the rest) or any OR'd combination of "Your
 // followers", "People you follow" and "People you invite" — picking any of
 // those three clears "Everyone", and picking "Everyone" clears the rest.
@@ -107,7 +107,7 @@ export function AudiencePicker({
                 setLockedNote(false);
                 // "Everyone" is exclusive of the other three: picking it
                 // clears them, and picking any of them clears "Everyone".
-                // The three themselves OR together (issue #675).
+                // The three themselves OR together.
                 if (isPublic) {
                   onAudienceChange(SPACE_AUDIENCE.PUBLIC);
                   return;

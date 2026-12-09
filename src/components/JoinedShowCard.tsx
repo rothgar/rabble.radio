@@ -24,11 +24,11 @@ export interface JoinedShowView {
       displayName: string | null;
       avatarUrl: string | null;
       /**
-       * The host's paid-plan ring (issue #585), or null for Pirate.
-       * Required, like `PublicHost.planBadge` and for the same reason: /me
-       * has two renderers (this page server-side, and the native apps
-       * through GET /api/me/shows) and an optional field lets one of them
-       * quietly stop passing it.
+       * The host's paid-plan ring, or null for Pirate. Required, like
+       * `PublicHost.planBadge` and for the same reason: /me has two
+       * renderers (this page server-side, and the native apps through GET
+       * /api/me/shows) and an optional field lets one of them quietly stop
+       * passing it.
        */
       planBadge: PlanBadge | null;
     };

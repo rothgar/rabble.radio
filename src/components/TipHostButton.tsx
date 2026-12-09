@@ -2,12 +2,12 @@
 
 // src/components/TipHostButton.tsx
 //
-// "Tip this host" (issue #260). Opens a small dialog to pick an amount,
+// "Tip this host". Opens a small dialog to pick an amount,
 // then POSTs to /api/hosts/[did]/tip and redirects the browser to the
 // Stripe Checkout URL it returns — Apple Pay/Google Pay ride along
 // automatically, no bespoke wallet code. Works signed in or anonymous.
 // Callers gate rendering on tipsEnabled() (src/lib/payments.ts) so this
-// never mounts while Stripe isn't configured (issue #416); the route's own
+// never mounts while Stripe isn't configured; the route's own
 // 503 stays as defence in depth.
 
 import { useCallback, useState, type ReactElement } from 'react';
@@ -23,7 +23,7 @@ export interface TipHostButtonProps {
   returnPath: string;
   spaceId?: string | null;
   size?: 'sm' | 'md' | 'lg';
-  /** Full radius, matching the show page's round join/follow row (issue #678). */
+  /** Full radius, matching the show page's round join/follow row. */
   pill?: boolean;
   className?: string;
 }

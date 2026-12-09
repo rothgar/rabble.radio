@@ -32,11 +32,11 @@ export function PersistentShowBar(): ReactElement | null {
 
   const hostLabel = session.host.displayName ?? `@${session.host.handle}`;
 
-  // Leaving plays the reversed signal-out where the user can see it (issue
-  // #424) — `leave()` unmounts this bar the instant it's called (it clears
-  // the session), so the mark has to finish playing before `leave` runs,
-  // not alongside it. `leaving` also guards against a second press
-  // mid-wait restarting the arc and scheduling a second `leave()`.
+  // Leaving plays the reversed signal-out where the user can see it —
+  // `leave()` unmounts this bar the instant it's called (it clears the
+  // session), so the mark has to finish playing before `leave` runs, not
+  // alongside it. `leaving` also guards against a second press mid-wait
+  // restarting the arc and scheduling a second `leave()`.
   const onLeave = async (): Promise<void> => {
     if (leaving) return;
     setLeaving(true);

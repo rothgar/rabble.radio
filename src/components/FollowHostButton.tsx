@@ -23,7 +23,7 @@ export interface FollowHostButtonProps {
   /** Where to send a signed-out visitor back to after they log in. */
   loginNext?: string;
   /** Full radius with the host's round avatar leading it, matching the show
-   *  page's round join/follow row (issue #678); omits `avatarUrl` falls
+   *  page's round join/follow row; omits `avatarUrl` falls
    *  back to the bell icon. */
   pill?: boolean;
   avatarUrl?: string | null;
@@ -43,7 +43,7 @@ export function FollowHostButton({
 }: FollowHostButtonProps): ReactElement {
   const t = useTranslations('FollowHostButton');
   // Mirrors HostAvatarButton's broken-image handling: a stale CDN URL falls
-  // back to the bell icon instead of an empty 20px gap (issue #678 review).
+  // back to the bell icon instead of an empty 20px gap.
   const [avatarBroken, setAvatarBroken] = useState(false);
   const avatar =
     pill && avatarUrl && !avatarBroken ? (

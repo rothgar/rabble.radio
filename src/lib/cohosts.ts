@@ -1,6 +1,6 @@
 // src/lib/cohosts.ts
 //
-// Show co-hosts (issue #682): a show's extra hosts, stored as ShowHost rows.
+// Show co-hosts: a show's extra hosts, stored as ShowHost rows.
 // The owner (Space.hostId) is never a row here; a row is one invited person.
 //
 // Lifecycle: the owner invites (status "pending"); the invitee accepts or
@@ -11,7 +11,7 @@
 // the row back to pending with a fresh clock; re-inviting an accepted
 // co-host is a no-op.
 //
-// Anti-spam (issue #762): a re-invite of an existing row never re-notifies.
+// Anti-spam: a re-invite of an existing row never re-notifies.
 // A still-pending invite is left untouched, a declined invite may only be
 // re-offered once COHOST_REINVITE_COOLDOWN_MS has passed since the decline,
 // and even then no push is sent. This bounds re-invites of an existing row
@@ -38,8 +38,8 @@ export const MAX_SHOW_COHOSTS = 3;
 /** A pending invite older than this is treated as expired on read. */
 export const COHOST_INVITE_TTL_MS = 14 * 24 * 60 * 60 * 1000;
 /**
- * How long a decline cools down re-invites of the same person for this show
- * (issue #762): a re-invite inside this window is refused outright.
+ * How long a decline cools down re-invites of the same person for this show:
+ * a re-invite inside this window is refused outright.
  */
 export const COHOST_REINVITE_COOLDOWN_MS = 24 * 60 * 60 * 1000;
 
@@ -106,7 +106,7 @@ export async function isAcceptedCoHost(spaceId: string, did: string): Promise<bo
 }
 
 /** The one predicate every host-gated route checks: the owner or an
- *  accepted co-host (issue #682). */
+ *  accepted co-host. */
 export async function isShowHost(
   space: { id: string; hostId: string },
   did: string
@@ -128,7 +128,7 @@ export interface MayHostResult {
    * against, and on any refusal. A caller that later refuses the host for
    * any reason (eligibility, audience, a failed start, …) must release this
    * with {@link releaseCoHostWeeklySlot} so the co-host is not charged for a
-   * show that never aired (issue #775) — but ONLY when `fresh` is true (see
+   * show that never aired — but ONLY when `fresh` is true (see
    * below); a re-joined charge belongs to the request that created it.
    */
   slotId?: string;
@@ -136,14 +136,14 @@ export interface MayHostResult {
    * True only when THIS call inserted the `ShowAiring` row (a fresh charge).
    * A caller may release `slotId` only when this is true: on an idempotent
    * re-join the row pre-existed, charged by an earlier request, and releasing
-   * it here would refund a charge that must stand (issue #775 follow-up).
+   * it here would refund a charge that must stand.
    */
   fresh?: boolean;
 }
 
 /**
- * Whether `did` may host THIS airing of the show (issue #682 security
- * follow-up). This is the single server-side decision the join route,
+ * Whether `did` may host THIS airing of the show. This is the single
+ * server-side decision the join route,
  * `requireHost` (src/lib/stage.ts) and the live route all share, so a
  * co-host's standing is decided in exactly one place instead of being
  * re-derived — and inconsistently — at each gate.
@@ -158,7 +158,7 @@ export interface MayHostResult {
  * route). A co-host who is out of allowance is refused, not merely logged.
  *
  * When this call charges a co-host it also reports the `ShowAiring` row it
- * wrote (`slotId`, issue #775) so a caller that later refuses the host can
+ * wrote (`slotId`) so a caller that later refuses the host can
  * release that exact charge instead of leaving the co-host billed for a show
  * that never aired.
  */
@@ -174,9 +174,9 @@ export async function mayHostAiring(
     const claim = await claimCoHostWeeklySlot(did, space.id, session.startedAt);
     return { allowed: claim.charged, slotId: claim.slotId, fresh: claim.fresh };
   } catch {
-    // A claim that errors must not grant host rights: fail closed (issue
-    // #682 audit). The co-host is treated as out of allowance rather than
-    // being granted a free host token on a transient write failure.
+    // A claim that errors must not grant host rights: fail closed. The
+    // co-host is treated as out of allowance rather than being granted a
+    // free host token on a transient write failure.
     return { allowed: false };
   }
 }
@@ -197,7 +197,7 @@ export async function listAcceptedCoHosts(spaceId: string): Promise<CoHostRow[]>
   });
 }
 
-/** A co-host as exposed to clients (issue #754). */
+/** A co-host as exposed to clients. */
 export interface CoHostView {
   did: string;
   handle: string;
@@ -207,7 +207,7 @@ export interface CoHostView {
 }
 
 /**
- * Attach the accepted co-hosts to a public space view (issue #754). This is
+ * Attach the accepted co-hosts to a public space view. This is
  * the field the mobile apps read to recognise a co-host as a host off air —
  * their "is this my show" check mirrors isShowHost (owner OR an accepted
  * ShowHost row). Every route that hands a space back to the apps must attach
@@ -260,7 +260,7 @@ export async function listCoHostsForSpaces(
  * MAX_SHOW_COHOSTS cap and gets a best-effort push notification; an accepted
  * co-host is returned as-is.
  *
- * Re-invites never re-notify (issue #762): a still-pending invite is left
+ * Re-invites never re-notify: a still-pending invite is left
  * untouched, a lapsed one is revived with a fresh clock, and a declined one
  * may only be re-offered once COHOST_REINVITE_COOLDOWN_MS has passed since
  * the decline — and even then no push is sent. This bounds re-invites of an
@@ -304,7 +304,7 @@ export async function inviteCoHost(opts: {
     notify = true;
   } else if (existing.status === 'pending') {
     // A live pending invite is left untouched; a lapsed one is revived with
-    // a fresh clock. Neither re-notifies (issue #762).
+    // a fresh clock. Neither re-notifies.
     if (isCoHostInviteExpired(existing, now)) {
       await prisma.showHost.update({
         where: { spaceId_did: { spaceId, did } },
@@ -312,7 +312,7 @@ export async function inviteCoHost(opts: {
       });
     }
   } else {
-    // Declined: the decline cools down re-invites (issue #762). respondedAt
+    // Declined: the decline cools down re-invites. respondedAt
     // holds the decline time; fall back to createdAt for older rows.
     const declinedAt = existing.respondedAt ?? existing.createdAt;
     if (now.getTime() - declinedAt.getTime() < COHOST_REINVITE_COOLDOWN_MS) {
@@ -323,14 +323,14 @@ export async function inviteCoHost(opts: {
       );
     }
     // Past the cooldown the invite may be re-offered, but a decliner is
-    // never re-notified (issue #762).
+    // never re-notified.
     await prisma.showHost.update({
       where: { spaceId_did: { spaceId, did } },
       data: { status: 'pending', handle, invitedBy, createdAt: now, respondedAt: null },
     });
   }
 
-  // Clear any in-show block written before this invite (issue #682 audit): a
+  // Clear any in-show block written before this invite: a
   // blocked-then-invited co-host must not be locked out of the very show they
   // now co-host while holding host rights. Inviting is an act of trust that
   // supersedes a prior block, so the owner re-inviting someone un-blocks them.
@@ -378,7 +378,7 @@ export async function respondToCoHostInvite(
  *
  * Removing (or leaving) also revokes the co-host's live LiveKit grant when the
  * co-host row was their only standing: otherwise a connected co-host would keep
- * `canPublish`/`canPublishData` for the rest of the connection (issue #795). A
+ * `canPublish`/`canPublishData` for the rest of the connection. A
  * co-host who also holds a `StageSpeaker` seat keeps that seat's own grant —
  * the stage revokes it (see `removeFromStage`), not the co-host row.
  */
@@ -389,7 +389,7 @@ export async function removeCoHost(spaceId: string, did: string): Promise<void> 
   }
   // A co-host who also holds a stage seat keeps that seat's grant (the stage
   // revokes it, not the co-host row); only revoke when the row was their only
-  // standing (issue #795).
+  // standing.
   const seat = await prisma.stageSpeaker.findUnique({
     where: { spaceId_identity: { spaceId, identity: did } },
     select: { spaceId: true },
@@ -471,7 +471,7 @@ export async function getPendingCoHostInvites(
 }
 
 /**
- * Best-effort push to the invitee (issue #682): they also see the invite on
+ * Best-effort push to the invitee: they also see the invite on
  * their /me page, so a failed push never loses the invitation.
  */
 async function notifyCoHostInvited(spaceId: string, did: string): Promise<void> {

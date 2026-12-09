@@ -218,12 +218,12 @@ export function getEgressClient(): EgressClient {
  * Only `host` carries `canPublish` in the token itself. A `speaker` token
  * (minted by `acceptStageInvite` and the join route's seated-speaker
  * reconnect) gets the same grant as `audience`: a kept token must not be
- * able to re-open the mic on its own (issue #540). Publish rights for a
- * speaker come only from the server's live `updateParticipant` call — on
- * accept, and from the webhook's `participant_joined` handler when a
- * seated speaker's new connection appears.
+ * able to re-open the mic on its own. Publish rights for a speaker come
+ * only from the server's live `updateParticipant` call — on accept, and from
+ * the webhook's `participant_joined` handler when a seated speaker's new
+ * connection appears.
  *
- * A `cohost` token (issue #764) is the same story as a speaker for publish:
+ * A `cohost` token is the same story as a speaker for publish:
  * a co-host's mic must not come from the token, or the stage cap and the
  * weekly allowance would rest on the webhook's `participant_joined` revoke
  * arriving in time. Their mic comes from the same live grant a speaker's
@@ -356,8 +356,8 @@ export interface RoomAudienceSummary {
  * Return a breakdown of the room's audience (listeners only — hosts and
  * speakers are never audience) by signed-in vs. anonymous guest, or `null`
  * if the LiveKit server could not be reached. Used by the join route to cap
- * anonymous listeners relative to the signed-in audience (issue #474); a
- * `null` result means callers fail open rather than block a join on a guess.
+ * anonymous listeners relative to the signed-in audience; a `null` result
+ * means callers fail open rather than block a join on a guess.
  */
 export async function getRoomAudienceSummary(roomName: string): Promise<RoomAudienceSummary | null> {
   try {
@@ -388,10 +388,10 @@ export async function getRoomAudienceSummary(roomName: string): Promise<RoomAudi
 
 /**
  * Identities currently in the room's audience (no publish rights) — hosts
- * and stage speakers excluded, since this issue's weekly listen limit
- * (#480) never applies to them. Returns `null` if LiveKit could not be
- * reached; the cron backstop that calls this simply skips the room on
- * `null` rather than guess who to remove.
+ * and stage speakers excluded, since the weekly listen limit never applies
+ * to them. Returns `null` if LiveKit could not be reached; the cron backstop
+ * that calls this simply skips the room on `null` rather than guess who to
+ * remove.
  *
  * Unlike the other readers of `permission.canPublish` in this file, this one
  * feeds a destructive action (`removeParticipant`), so it keeps the
@@ -418,11 +418,11 @@ export async function getRoomListenerIdentities(roomName: string): Promise<strin
 
 /**
  * Identities currently on stage (publish rights) — the host and any
- * speakers, used by `action: 'start'` (issue #539) to backfill
- * `ShowParticipation` for stage participants who joined during the
- * pre-show hold, same reasoning as `getRoomListenerIdentities` (issue
- * #480) for the audience. A participant whose permission is missing or
- * not yet synced is left out, not treated as a speaker.
+ * speakers, used by `action: 'start'` to backfill `ShowParticipation` for
+ * stage participants who joined during the pre-show hold, same reasoning as
+ * `getRoomListenerIdentities` for the audience. A participant whose
+ * permission is missing or not yet synced is left out, not treated as a
+ * speaker.
  */
 export async function getRoomSpeakerIdentities(roomName: string): Promise<string[] | null> {
   try {
@@ -442,9 +442,9 @@ export async function getRoomSpeakerIdentities(roomName: string): Promise<string
 
 /**
  * Listener count plus whether `identity` already holds a presence in the
- * room, in one LiveKit call — used by the join route's listener cap
- * (issue #476): a reconnecting listener is always readmitted regardless of
- * the count, so the cap check needs both numbers together. Returns `null`
+ * room, in one LiveKit call — used by the join route's listener cap: a
+ * reconnecting listener is always readmitted regardless of the count, so
+ * the cap check needs both numbers together. Returns `null`
  * if LiveKit could not be reached; callers fail open on that.
  */
 export async function getRoomListenerCheck(
@@ -476,7 +476,7 @@ export async function getRoomListenerCheck(
 /**
  * Whether `identity` currently holds a connection in the room — used to
  * tell a failed LiveKit call that actually matters (the participant is
- * still there) from one that doesn't (they've already left, issue #592).
+ * still there) from one that doesn't (they've already left).
  * Returns `null` if LiveKit could not be reached; callers that need to fail
  * safe on a real mic still being live treat `null` the same as `true`.
  */
@@ -503,9 +503,9 @@ function isRoomNotFound(err: unknown): boolean {
 }
 
 /**
- * LiveKit's own room cap, set well above the default listener limit (issue
- * #476, src/lib/show-limits.ts) so it never cuts a join off before the
- * join route's own `show_full` check does. An admin's gifted
+ * LiveKit's own room cap, set well above the default listener limit
+ * (src/lib/show-limits.ts) so it never cuts a join off before the join
+ * route's own `show_full` check does. An admin's gifted
  * `maxListeners` override is validated against this same ceiling
  * (src/lib/admin.ts#setShowLimits).
  */
@@ -803,8 +803,8 @@ export async function startRecording(
  * already ended / no longer exists (calling stopEgress on one of those still
  * throws). Returns `false` only for a genuine failure (API error, timeout):
  * the egress may still be running, so callers must not treat that the same
- * as a stop (issue #721) — they should leave their own state untouched so a
- * retry can try the stop again.
+ * as a stop — they should leave their own state untouched so a retry can try
+ * the stop again.
  */
 export async function stopRecording(egressId: string): Promise<boolean> {
   if (!egressId) return false;
@@ -822,11 +822,10 @@ export async function stopRecording(egressId: string): Promise<boolean> {
 /**
  * True for LiveKit's own twirp `not_found` on an egress id that no longer
  * exists — there is nothing left to stop, so the caller should treat this
- * the same as a successful stop (issue #721). Keyed on the twirp `code`
- * alone, not a bare HTTP `status` or message match: a 404 can also come
- * from a proxy/LB in front of LiveKit with the egress still running, and
- * misreading that as "already ended" would reopen the exact orphan-egress
- * hole this issue closes.
+ * the same as a successful stop. Keyed on the twirp `code` alone, not a
+ * bare HTTP `status` or message match: a 404 can also come from a proxy/LB
+ * in front of LiveKit with the egress still running, and misreading that as
+ * "already ended" would reopen the exact orphan-egress hole this guards.
  */
 function isEgressAlreadyEnded(err: unknown): boolean {
   const e = err as { code?: unknown } | null;

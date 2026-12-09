@@ -1,23 +1,17 @@
 // src/lib/stage.ts
 //
-// Stage management for the Bluesky Spaces MVP.
+// Stage management: the host invites an audience member to the stage; the
+// invite is pending until the target accepts or declines. `acceptStageInvite`
+// marks them a speaker and grants LiveKit publish rights live, via
+// RoomServiceClient.updateParticipant (the same mechanism `muteSpeaker` and
+// `setAudienceSubscriptions` use), so their already-connected client needs no
+// new token or reconnect; they stay muted until they unmute, the only moment
+// the client asks for microphone permission. The minted token is kept for
+// clients that reconnect on it instead of the live permission push.
 //
-// The host invites an audience member to the stage; the invite is pending
-// until the target accepts or declines (issue #238 — the immediate,
-// un-promptable promotion landed in #55/#83 turned out to be wanted only
-// for the non-human music guest, which never goes through this module at
-// all). `acceptStageInvite` marks them a speaker and grants LiveKit publish
-// rights live, via RoomServiceClient.updateParticipant (the same mechanism
-// `muteSpeaker` and `setAudienceSubscriptions` already use), so their
-// already-connected client needs no new token or reconnect; they stay muted
-// until they choose to unmute, which is the only moment the browser or app
-// asks for microphone permission. The minted token is kept for API
-// back-compat with clients that reconnect on it instead of relying on the
-// live permission push.
-//
-// Real-time signalling: we also publish a LiveKit data message
-// (broadcastRoomData, src/lib/livekit.ts) so connected clients can show a
-// toast or refresh their participant list. Data messages are best-effort.
+// We also publish a LiveKit data message (broadcastRoomData,
+// src/lib/livekit.ts) so connected clients can show a toast or refresh their
+// participant list. Data messages are best-effort.
 
 import { getLiveKitClient, generateToken, roomNameForSpace, muteParticipant, removeParticipant, broadcastRoomData, isParticipantConnected, type SpaceRole } from '@/lib/livekit';
 import {
@@ -114,7 +108,7 @@ export async function isSpeaker(spaceId: string, identity: string): Promise<bool
  * Whether a seated speaker's seat is currently host-muted (`muteSpeaker`
  * below persists it there). Read by the webhook's reconnect restore
  * (src/app/api/livekit/webhook/route.ts) so a host mute survives a reload
- * instead of being undone by the normal seated-speaker restore (issue #554).
+ * instead of being undone by the normal seated-speaker restore.
  */
 export async function isSpeakerMuted(spaceId: string, identity: string): Promise<boolean> {
   const row = await prisma.stageSpeaker.findUnique({
@@ -139,17 +133,15 @@ export class StageError extends Error {
 }
 
 /**
- * How many stage slots a show's plan cap already holds: the host (always
- * on stage, never in StageSpeaker), every active speaker, the accepted
- * co-hosts (issue #682 — they hold no StageSpeaker row, so without this
- * they sat outside the cap entirely), and — for the invite-time check —
- * every pending invite, since each one can still be accepted.
+ * How many stage slots a show's plan cap already holds: the host (always on
+ * stage, never in StageSpeaker), every active speaker, the accepted co-hosts
+ * (they hold no StageSpeaker row, so without this they'd sit outside the
+ * cap), and — for the invite-time check — every pending invite, since each
+ * can still be accepted.
  *
- * The counts are summed (not unioned) to stay consistent with the atomic
- * inserts below, which count rows the same way; a co-host who also holds a
- * stage seat is therefore counted twice, which only ever makes the cap
- * stricter, never looser. `acceptStageInvite`'s own re-check omits pending
- * invites: by then the only thing that matters is who is actually on stage.
+ * The counts are summed (not unioned) to match the atomic inserts below,
+ * which count rows the same way; a co-host who also holds a stage seat is
+ * counted twice, which only ever makes the cap stricter, never looser.
  */
 async function stageOccupancy(spaceId: string, countPendingInvites: boolean): Promise<number> {
   const [speakers, invites, coHosts] = await Promise.all([
@@ -170,11 +162,10 @@ function stageFullError(limit: number): StageError {
 }
 
 /**
- * Whether the stage is already over its plan cap for the purpose of granting a
- * co-host their mic (issue #764). A co-host is an accepted co-host, so they are
- * already counted in {@link stageOccupancy}; the stage is over its cap when that
- * total exceeds the host's plan cap. Returns `false` (not over the cap) when the
- * host's plan has no stage-size cap.
+ * Whether the stage is already over its plan cap, for the purpose of granting
+ * a co-host their mic. A co-host is already counted in {@link stageOccupancy};
+ * the stage is over its cap when that total exceeds the host's plan cap.
+ * Returns `false` when the host's plan has no stage-size cap.
  *
  * Shared by {@link muteSpeaker} (unmuting a co-host) and the webhook's
  * `participant_joined` co-host mic grant so the cap is enforced identically
@@ -273,10 +264,9 @@ async function resolveSpace(spaceId: string): Promise<{
  * Resolve a space and require that `hostDid` may host THIS airing of it,
  * throwing StageError('forbidden', 403, …) with `verb` worked into the
  * message (e.g. "invite speakers") if not. "May host" is the co-host-aware
- * predicate (issue #682): the owner always may; an accepted co-host may
- * only while they hold a valid charge for this airing, so a co-host who is
- * out of their weekly allowance can no longer run the stage (invite,
- * remove, kick, block, mute) the way the pre-audit code let them.
+ * predicate: the owner always may; an accepted co-host may only while they
+ * hold a valid charge for this airing, so a co-host out of their weekly
+ * allowance can no longer run the stage (invite, remove, kick, block, mute).
  */
 async function requireHost(
   spaceId: string,
@@ -344,19 +334,17 @@ async function unmarkSpeaker(spaceId: string, identity: string): Promise<number>
  * `StageInvite` are keyed by spaceId, not by show (`live.ts#endLiveShow`
  * calls this on every way a show ends), so without it the next show on the
  * same station starts with the previous show's seats already taken against
- * the plan cap (issue #549).
+ * the plan cap.
  *
  * The plan cap is enforced against the `StageSpeaker` rows, not against who
- * LiveKit still lets publish, so deleting the rows alone would let a
- * speaker still connected from the ended show keep their mic live — a host
- * could end and restart a show to park more simultaneous publishers than
- * their plan allows (security audit, issue #549). Delete first and revoke
- * only the identities the delete actually removed (`RETURNING`), the same
- * delete-then-revoke order `removeFromStage`/`leaveStage` use: revoking
- * first, against a roster read before the delete, left a gap where a grant
- * landing in between (a concurrent `muteSpeaker` unmute, or
- * `acceptStageInvite` finishing after the read) was never revoked and its
- * row was deleted anyway, outliving its seat.
+ * LiveKit still lets publish, so deleting the rows alone would let a speaker
+ * still connected from the ended show keep their mic live — a host could end
+ * and restart a show to park more simultaneous publishers than their plan
+ * allows. Delete first and revoke only the identities the delete actually
+ * removed (`RETURNING`), the same delete-then-revoke order
+ * `removeFromStage`/`leaveStage` use: revoking first, against a roster read
+ * before the delete, left a gap where a grant landing in between was never
+ * revoked and its row was deleted anyway, outliving its seat.
  */
 export async function clearStageForSpace(spaceId: string): Promise<void> {
   const deleted = await prisma.$queryRaw<{ identity: string }[]>`
@@ -397,9 +385,9 @@ export async function inviteToStage(
     throw new StageError('blocked', 403, 'That listener is blocked from this show.');
   }
 
-  // Stage size cap (issue #485), the host's own plan — re-inviting someone
-  // who already has a pending invite is a no-op below and never refused
-  // here, so a flaky client can safely retry.
+  // Stage size cap (the host's own plan) — re-inviting someone who already
+  // has a pending invite is a no-op below and never refused here, so a
+  // flaky client can safely retry.
   const existingInvite = await getPendingInvite(space.id, input.targetIdentity);
   if (!existingInvite) {
     const limits = await limitsFor(space.hostId);
@@ -440,20 +428,20 @@ export async function inviteToStage(
   } else {
     const limits = await limitsFor(space.hostId);
     if (limits.maxStageSize !== null) {
-      // The count-and-write race (issue #485 security audit): two
-      // concurrent invites to two different new targets must not both read
-      // the same under-cap count and both write. D1 has no multi-statement
-      // transactions (src/lib/db.ts), but one statement is still atomic, so
-      // the count and the insert happen together here. 0 rows changed means
-      // either the WHERE didn't hold (the earlier check above raced and
-      // lost) or OR IGNORE skipped a row that already exists — a second,
-      // concurrent invite to this same target got there first, which is
-      // the no-op this invite wanted anyway, so only the former is refused.
+      // The count-and-write race: two concurrent invites to different new
+      // targets must not both read the same under-cap count and both write.
+      // D1 has no multi-statement transactions (src/lib/db.ts), but one
+      // statement is still atomic, so the count and the insert happen
+      // together here. 0 rows changed means either the WHERE didn't hold
+      // (the earlier check raced and lost) or OR IGNORE skipped a row that
+      // already exists — a concurrent invite to this same target got there
+      // first, which is the no-op this invite wanted anyway, so only the
+      // former is refused.
       //
       // Accepted co-hosts hold no StageSpeaker/StageInvite row but still
-      // occupy a stage slot (issue #682), so they are reserved out of the
-      // cap here too — otherwise a capped show could seat more people than
-      // its plan allows once co-hosts are on stage.
+      // occupy a stage slot, so they are reserved out of the cap here too —
+      // otherwise a capped show could seat more people than its plan allows
+      // once co-hosts are on stage.
       const coHostCount = (await listAcceptedCoHosts(space.id)).length;
       const inserted = await prisma.$executeRaw`
         INSERT OR IGNORE INTO "StageInvite" ("spaceId", "targetIdentity", "hostDid", "roomName")
@@ -499,24 +487,23 @@ export async function inviteToStage(
 }
 
 /**
- * Accept a pending stage invite. The caller must have a pending invite
- * keyed by their DID. On success they are marked a speaker and granted
- * LiveKit publish rights live (same RoomServiceClient.updateParticipant
- * path as muteSpeaker/setAudienceSubscriptions), so their already-connected
- * client needs no reconnect; the minted token is kept for a client that
- * reconnects on it instead. They stay muted — the grant only lets them
- * publish if they choose to — so the browser/app only asks for microphone
- * permission when they unmute.
+ * Accept a pending stage invite. The caller must have a pending invite keyed
+ * by their DID. On success they are marked a speaker and granted LiveKit
+ * publish rights live (same RoomServiceClient.updateParticipant path as
+ * muteSpeaker/setAudienceSubscriptions), so their already-connected client
+ * needs no reconnect; the minted token is kept for a client that reconnects
+ * on it instead. They stay muted — the grant only lets them publish if they
+ * choose to — so the client only asks for microphone permission when they
+ * unmute.
  *
- * Re-checks the stage size cap (issue #485) against who is actually on
- * stage right now, not the pending-invite count `inviteToStage` checked:
- * two invited listeners accepting at once can both pass a simple
- * read-then-write check, so the count and the seat grant happen in one
- * statement (`prisma.$executeRaw`) — D1 has no multi-statement
- * transactions (src/lib/db.ts), but a single statement is still atomic, so
- * only one of two truly simultaneous accepts can win the last seat. The
- * loser gets `stage_full` and stays a listener; their invite is cleared
- * either way so it doesn't linger.
+ * Re-checks the stage size cap against who is actually on stage right now,
+ * not the pending-invite count `inviteToStage` checked: two invited
+ * listeners accepting at once can both pass a simple read-then-write check,
+ * so the count and the seat grant happen in one statement
+ * (`prisma.$executeRaw`) — D1 has no multi-statement transactions
+ * (src/lib/db.ts), but a single statement is still atomic, so only one of
+ * two truly simultaneous accepts can win the last seat. The loser gets
+ * `stage_full` and stays a listener; their invite is cleared either way.
  */
 export async function acceptStageInvite(
   input: AcceptStageInviteInput
@@ -539,7 +526,7 @@ export async function acceptStageInvite(
     // wanted anyway, so only the former is refused.
     //
     // Accepted co-hosts hold no StageSpeaker row but still occupy a stage
-    // slot (issue #682), so reserve their seats out of the cap here too,
+    // slot, so reserve their seats out of the cap here too,
     // or a capped show could seat more people than its plan allows once
     // co-hosts are on stage.
     const coHostCount = (await listAcceptedCoHosts(space.id)).length;
@@ -568,7 +555,7 @@ export async function acceptStageInvite(
 
   // A concurrent removeFromStage/kickFromSpace/blockFromSpace/leaveStage can
   // have deleted the seat between the insert above and this grant taking
-  // effect (issue #553): re-read the roster and revoke rather than let the
+  // effect: re-read the roster and revoke rather than let the
   // stale grant outlive the remover's own revoke. Best-effort, unlike the
   // webhook's (route.ts) fatal-on-failure revoke: a missed one here
   // self-heals on this identity's next reconnect through that same webhook.
@@ -581,8 +568,8 @@ export async function acceptStageInvite(
   // on-air at all, not only when they're that show's Space.hostId. Gated on
   // isLive: a guest can accept an invite during the pre-show hold, before
   // the host has gone live, and followers should not be told someone is
-  // on-air until the room actually is. Also gated on the show's audience
-  // (issue #743): a restricted show's title and link must not be pushed to
+  // on-air until the room actually is. Also gated on the show's audience:
+  // a restricted show's title and link must not be pushed to
   // the speaker's followers, who were never promised entry — the same
   // fail-closed rule as the host's own on-air push in the live route.
   if (
@@ -653,14 +640,14 @@ export async function declineStageInvite(
 
 /**
  * Leave stage and re-join as audience. Only someone who actually held a
- * stage seat can call this (security review: this route is reachable by
- * any signed-in caller and mints a fresh token, so it must never become a
- * side door around the join route's own gates — the weekly listen limit,
- * blocks, invite-only audiences, a full room). A capped listener never
- * gets refused here (a stage guest is never checked against their
- * allowance), but the token's TTL is still capped the join route's own way
- * (issue #580), or a backstop removal could be walked back in on it.
- * Revokes LiveKit publish rights live and returns an audience token.
+ * stage seat can call this: this route is reachable by any signed-in caller
+ * and mints a fresh token, so it must never become a side door around the
+ * join route's own gates (the weekly listen limit, blocks, invite-only
+ * audiences, a full room). A capped listener is never refused here (a stage
+ * guest is never checked against their allowance), but the token's TTL is
+ * still capped the join route's way, or a backstop removal could be walked
+ * back in on it. Revokes LiveKit publish rights live and returns an audience
+ * token.
  */
 export async function leaveStage(
   input: LeaveStageInput
@@ -677,8 +664,8 @@ export async function leaveStage(
   await muteParticipant(space.roomName, input.userDid, true, space.isLive);
 
   // A capped listener's token must not outlive their remaining listening
-  // time by more than the backstop's grace period (issue #535's fix for the
-  // join route; this is the same hole via leaveStage, issue #580).
+  // time by more than the backstop's grace period (the same fix as the
+  // join route's; this is the same hole via leaveStage).
   const listenLimit = await listenLimitStatusFor(input.userDid);
   const ttlSeconds =
     listenLimit.secondsLeft != null
@@ -734,8 +721,8 @@ export async function removeFromStage(
   }
 
   const space = await requireHost(input.spaceId, input.hostDid, 'remove speakers');
-  // A co-host may not remove the owner from the stage (issue #682 audit):
-  // only the owner may target the owner.
+  // A co-host may not remove the owner from the stage: only the owner may
+  // target the owner.
   if (input.targetIdentity === space.hostId && input.hostDid !== space.hostId) {
     throw new StageError('forbidden', 403, 'You cannot remove the show host.');
   }
@@ -762,14 +749,13 @@ export async function removeFromStage(
 }
 
 /**
- * Claim a hostless placeholder show (issue #265): reassigns `Space.hostId`
+ * Claim a hostless placeholder show: reassigns `Space.hostId`
  * to the caller, first-come-first-served (spaces.ts#claimHost is the race
  * guard). Unlike acceptStageInvite/leaveStage this mints no token: the
  * caller isn't necessarily even connected to the room yet, so the client
  * re-joins afterward through the normal join route, which now resolves
- * them as the host. The broadcast carries the full new `PublicHost` (issue
- * #317) so a client already in the room can redraw the host card without
- * a refetch.
+ * them as the host. The broadcast carries the full new `PublicHost` so a
+ * client already in the room can redraw the host card without a refetch.
  */
 export async function claimHost(input: ClaimHostInput): Promise<{ ok: true }> {
   let space;
@@ -785,7 +771,7 @@ export async function claimHost(input: ClaimHostInput): Promise<{ ok: true }> {
     type: 'host_changed',
     spaceId: space.id,
     identity: input.userDid,
-    // The new host's own ring (issue #585), so the redrawn host card
+    // The new host's own ring, so the redrawn host card
     // matches the one the show page already shows.
     host: toPublicHost(space.host, await planBadgeFor(space.host.did).catch(() => null)),
   });
@@ -813,7 +799,7 @@ export async function kickFromSpace(
     );
   }
   const space = await requireHost(input.spaceId, input.hostDid, 'kick participants');
-  // A co-host may not kick the owner (issue #682 audit): only the owner may
+  // A co-host may not kick the owner: only the owner may
   // target the owner.
   if (input.targetIdentity === space.hostId && input.hostDid !== space.hostId) {
     throw new StageError('forbidden', 403, 'You cannot kick the show host.');
@@ -836,7 +822,7 @@ export async function kickFromSpace(
 }
 
 /**
- * How far a block reaches (issue #748):
+ * How far a block reaches:
  * - `'show'` (default): only this show — a `StageBlock` row, no Bluesky write.
  * - `'network'`: also writes an `app.bsky.graph.block` record to the host's
  *   own repo, so the listener is blocked on Bluesky / all AT apps too.
@@ -854,7 +840,7 @@ export interface BlockFromSpaceInput {
 /**
  * Host blocks a participant from the space. Records the DID in the
  * `StageBlock` row and kicks them from the room. With `scope: 'network'`
- * (issue #748) it additionally writes an `app.bsky.graph.block` record to
+ * it additionally writes an `app.bsky.graph.block` record to
  * the host's own Bluesky repo, so the block holds across Bluesky and all
  * AT apps — the in-show `StageBlock` row is always written either way, so
  * the in-app block stays consistent no matter what the network write does.
@@ -870,13 +856,13 @@ export async function blockFromSpace(
     );
   }
   const space = await requireHost(input.spaceId, input.hostDid, 'block participants');
-  // A co-host may not block the owner (issue #682 audit): a block written
+  // A co-host may not block the owner: a block written
   // through the owner's session would also lock the owner out of their own
   // show (the join route checks the block before the host check).
   if (input.targetIdentity === space.hostId && input.hostDid !== space.hostId) {
     throw new StageError('forbidden', 403, 'You cannot block the show host.');
   }
-  // A co-host may not block another co-host (issue #682 audit): a block
+  // A co-host may not block another co-host: a block
   // written by a co-host would permanently lock the target out (no unblock
   // route exists) while they keep their own host rights, and the design
   // reserves removing a co-host to the owner. This covers any ShowHost row —
@@ -890,8 +876,8 @@ export async function blockFromSpace(
     create: { spaceId: space.id, identity: input.targetIdentity },
     update: {},
   });
-  // When the owner blocks a co-host, strip their co-host status (issue #682
-  // audit): a blocked co-host must not keep host rights, and the design
+  // When the owner blocks a co-host, strip their co-host status: a blocked
+  // co-host must not keep host rights, and the design
   // reserves removing a host to the owner. This covers any ShowHost row —
   // an accepted co-host, a pending invitee, or a declined one — so blocking a
   // pending invitee also strips the row and they can no longer accept their
@@ -910,7 +896,7 @@ export async function blockFromSpace(
     // when a host actually asks for a network-wide block.
     const { publishBlockRecord } = await import('@/lib/atproto');
     // The network block is written to the *caller's* own repo, not the
-    // owner's (issue #682 audit): a co-host must not be able to make the
+    // owner's: a co-host must not be able to make the
     // owner's account block someone through this route. The in-show block
     // above is what applies to the show itself.
     const result = await publishBlockRecord({
@@ -942,18 +928,16 @@ export interface MuteSpeakerInput {
  * mic toggle goes through this same action). Delegates to the LiveKit
  * RoomServiceClient.updateParticipant permission update, which grants
  * publish rights on an unmute — so both directions are restricted to
- * identities that hold (or, muting, held) them: the host, a current
- * stage seat (`StageSpeaker`, the same roster the stage cap counts), or
- * an accepted co-host (issue #682). Without this check a host could grant
- * any listener publish rights through `unmute` with no invite, no accept
- * and no cap, or make a LiveKit call against an identity with no seat to
- * mute in the first place.
+ * identities that hold (or, muting, held) them: the host, a current stage
+ * seat (`StageSpeaker`, the same roster the stage cap counts), or an
+ * accepted co-host. Without this check a host could grant any listener
+ * publish rights through `unmute` with no invite, no accept and no cap.
  *
- * Co-hosts (issue #682) are a new on-stage participant type: not the
- * owner and holding no `StageSpeaker` seat. The owner may mute a co-host
- * in place, and a co-host may mute another co-host (a co-host can already
- * mute speakers, so this grants nothing new). A co-host may NOT mute the
- * owner, and the owner's own mic is only ever muted by the owner.
+ * Co-hosts are a distinct on-stage participant type: not the owner and
+ * holding no `StageSpeaker` seat. The owner may mute a co-host in place,
+ * and a co-host may mute another co-host (they can already mute speakers).
+ * A co-host may NOT mute the owner, and the owner's own mic is only ever
+ * muted by the owner.
  */
 export async function muteSpeaker(
   input: MuteSpeakerInput
@@ -967,7 +951,7 @@ export async function muteSpeaker(
   }
   const space = await requireHost(input.spaceId, input.hostDid, 'mute speakers');
   const isHost = input.targetIdentity === space.hostId;
-  // A co-host (issue #682) is neither the owner nor a seated speaker, so it
+  // A co-host is neither the owner nor a seated speaker, so it
   // needs its own branch: an accepted co-host may be muted by the owner or
   // by another co-host (who can already mute speakers), but never by a
   // co-host muting the owner.
@@ -980,7 +964,7 @@ export async function muteSpeaker(
   const seated = !isHost && (await isSpeaker(space.id, input.targetIdentity));
   if (isHost) {
     // Only the owner may mute the owner's own mic; a co-host may not mute
-    // the owner (issue #682).
+    // the owner.
     if (input.hostDid !== space.hostId) {
       throw new StageError(
         'not_on_stage',
@@ -996,10 +980,10 @@ export async function muteSpeaker(
     );
   }
 
-  // Unmuting a co-host brings them onto the stage (issue #682). Refuse it if
+  // Unmuting a co-host brings them onto the stage. Refuse it if
   // the stage is already over its plan cap — a defence-in-depth backstop on
   // top of the invite/accept cap checks, which is where the cap is normally
-  // enforced. The webhook's co-host mic grant (issue #764) shares the same
+  // enforced. The webhook's co-host mic grant shares the same
   // check via coHostStageOverCap.
   if (!input.muted && isCoHost && !seated) {
     const limits = await limitsFor(space.hostId);
@@ -1008,7 +992,7 @@ export async function muteSpeaker(
     }
   }
 
-  // Persist a seated speaker's mute (issue #554): only a seat has a
+  // Persist a seated speaker's mute: only a seat has a
   // StageSpeaker row for the webhook's reconnect restore to read, so the
   // host's own mic and a muted-but-never-seated listener have nothing to
   // persist here — their mute was always only ever the live LiveKit grant.
@@ -1030,7 +1014,7 @@ export async function muteSpeaker(
   const revoked = await muteParticipant(space.roomName, input.targetIdentity, input.muted);
 
   // A failed revoke must not read as a completed mute while the target is
-  // still connected (issue #592): the D1 flag above already reads muted,
+  // still connected: the D1 flag above already reads muted,
   // but the mic itself is still live. Only skip the error when the target
   // has actually left — then the D1 flag alone is the mute, same as it is
   // for a never-connected or already-disconnected speaker, and there's
@@ -1048,12 +1032,12 @@ export async function muteSpeaker(
 
   // A concurrent clearStageForSpace/removeFromStage/kickFromSpace/
   // blockFromSpace/leaveStage can have deleted the seat between the check
-  // above and this grant taking effect (security audit, issue #549): like
+  // above and this grant taking effect: like
   // acceptStageInvite's own re-check, re-read the roster rather than trust
   // the pre-grant read for either the persisted mute or the grant itself —
   // persisting a mute onto a seat that's gone would have nothing to write.
   //
-  // A co-host (issue #682) holds no StageSpeaker seat, but can be removed
+  // A co-host holds no StageSpeaker seat, but can be removed
   // (removeCoHost) just the same, so re-check their standing too and revoke
   // the unmute if they're gone by the time the grant lands.
   if (!input.muted) {

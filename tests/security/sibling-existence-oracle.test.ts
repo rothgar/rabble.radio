@@ -221,7 +221,6 @@ vi.mock('@/lib/tags', () => ({ normalizeTags: (t: string[]) => t }));
 vi.mock('@/lib/music', () => ({ isValidMood: () => true }));
 vi.mock('@/lib/anonymous', () => ({
   isAnonymousIdentity: (id: string) => id.startsWith('anon:'),
-  anonymousListenerLimit: () => 10,
   newAnonymousIdentity: () => 'anon:uuid',
 }));
 vi.mock('@/lib/turn', () => ({ getIceServers: vi.fn(async () => undefined) }));

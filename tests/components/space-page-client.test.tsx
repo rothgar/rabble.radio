@@ -312,9 +312,11 @@ describe('<SpacePageClient /> anonymous listening', () => {
 
     const card = await screen.findByTestId('space-unauthenticated');
     expect(card).toBeInTheDocument();
+    // ?listen=1 makes the post-sign-in landing page rejoin automatically,
+    // so signing in from the prompt drops the listener back into the room.
     expect(screen.getByTestId('space-signin-link')).toHaveAttribute(
       'href',
-      `/login?next=${encodeURIComponent(`/show/${SPACE_ID}`)}`
+      `/login?next=${encodeURIComponent(`/show/${SPACE_ID}?listen=1`)}`
     );
     expect(screen.queryByTestId('join-button')).not.toBeInTheDocument();
 
@@ -325,7 +327,7 @@ describe('<SpacePageClient /> anonymous listening', () => {
     });
   });
 
-  it('shows the sign-in message when an anonymous guest hits the listener limit (issue #474)', async () => {
+  it("shows the sign-in message when an anonymous guest's five-minute budget is used up (issue #865)", async () => {
     global.fetch = vi.fn(
       async (input: RequestInfo | URL, init?: RequestInit) => {
         const url = typeof input === 'string' ? input : input.toString();
@@ -335,7 +337,8 @@ describe('<SpacePageClient /> anonymous listening', () => {
             status: 403,
             json: async () => ({
               error: 'anonymous_limit',
-              message: 'This show is full for guests. Sign in to listen.',
+              message:
+                "You've used up your five minutes of anonymous listening. Sign in to keep listening.",
             }),
           } as unknown as Response;
         }
@@ -353,12 +356,12 @@ describe('<SpacePageClient /> anonymous listening', () => {
 
     await waitFor(() => {
       expect(screen.getByTestId('join-error')).toHaveTextContent(
-        'This show is full for guests. Sign in to listen.'
+        "You've used up your five minutes of anonymous listening. Sign in to keep listening."
       );
     });
     expect(screen.getByTestId('space-signin-link')).toHaveAttribute(
       'href',
-      `/login?next=${encodeURIComponent(`/show/${SPACE_ID}`)}`
+      `/login?next=${encodeURIComponent(`/show/${SPACE_ID}?listen=1`)}`
     );
   });
 
@@ -547,7 +550,7 @@ describe('SpacePageClient scheduled and replay branches', () => {
     });
   });
 
-  it('shows the sign-in message when an anonymous guest hits the listener limit on an off-air show (issue #474)', async () => {
+  it("shows the sign-in message when an anonymous guest's five-minute budget is used up on an off-air show (issue #865)", async () => {
     global.fetch = vi.fn(
       async (input: RequestInfo | URL, init?: RequestInit) => {
         const url = typeof input === 'string' ? input : input.toString();
@@ -557,7 +560,8 @@ describe('SpacePageClient scheduled and replay branches', () => {
             status: 403,
             json: async () => ({
               error: 'anonymous_limit',
-              message: 'This show is full for guests. Sign in to listen.',
+              message:
+                "You've used up your five minutes of anonymous listening. Sign in to keep listening.",
             }),
           } as unknown as Response;
         }
@@ -584,12 +588,12 @@ describe('SpacePageClient scheduled and replay branches', () => {
 
     await waitFor(() => {
       expect(screen.getByTestId('join-error')).toHaveTextContent(
-        'This show is full for guests. Sign in to listen.'
+        "You've used up your five minutes of anonymous listening. Sign in to keep listening."
       );
     });
     expect(screen.getByTestId('space-signin-link')).toHaveAttribute(
       'href',
-      `/login?next=${encodeURIComponent(`/show/${SPACE_ID}`)}`
+      `/login?next=${encodeURIComponent(`/show/${SPACE_ID}?listen=1`)}`
     );
   });
 

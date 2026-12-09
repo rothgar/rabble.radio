@@ -22,18 +22,18 @@
 // its listener cap (issue #476, src/lib/show-limits.ts) gets 403
 // `{ error: 'show_full' }` instead of a token; someone already in the room
 // is always readmitted regardless of the count, and the check fails open
-// if LiveKit can't be read. This runs alongside the anonymous-guest ratio
-// cap (issue #474, below): an anonymous guest must clear both.
+// if LiveKit can't be read. An anonymous guest whose 5-minute listening
+// budget (issue #865, src/lib/anon-listen-limit.ts) is used up is refused
+// the same way, with `{ error: 'anonymous_limit' }`.
 //
 // Returns:
-//   { token, wsUrl, role, roomName, identity, handle, displayName, avatarUrl, anonymous, onAir, endsAt, maxShowMinutes, listenSecondsLeft, listenLimitResetsAt }
+//   { token, wsUrl, role, roomName, identity, handle, displayName, avatarUrl, anonymous, onAir, endsAt, maxShowMinutes, listenSecondsLeft, listenLimitResetsAt, anonymousSecondsLeft }
 
 import { NextResponse, type NextRequest } from 'next/server';
 import {
   createRoom,
   generateToken,
   getLiveKitClient,
-  getRoomAudienceSummary,
   getRoomListenerCheck,
   LiveKitConfigError,
   roomNameForSpace,
@@ -46,7 +46,8 @@ import { isBlocked, isSpeaker } from '@/lib/stage';
 import { canJoinRestrictedSpace, isRestrictedAudience } from '@/lib/audience';
 import { prisma } from '@/lib/db';
 import { createLogger, correlationIdFromRequest } from '@/lib/logger';
-import { anonymousListenerLimit, newAnonymousIdentity } from '@/lib/anonymous';
+import { newAnonymousIdentity } from '@/lib/anonymous';
+import { anonListenBudgetFor } from '@/lib/anon-listen-limit';
 import { getIceServers, type IceServer } from '@/lib/turn';
 import { getOpenSession, recordJoin } from '@/lib/metrics';
 import { isShowHost, mayHostAiring } from '@/lib/cohosts';
@@ -110,6 +111,12 @@ interface JoinResponseBody {
   /** When some of this window's usage ages out, for the limit message; null
    * along with `listenSecondsLeft`. */
   listenLimitResetsAt: string | null;
+  /**
+   * Seconds of the caller's anonymous listening budget (issue #865) left at
+   * join time, so the client can count down to the sign-in prompt from the
+   * right value. Null for signed-in callers, who have no such budget.
+   */
+  anonymousSecondsLeft: number | null;
   /**
    * The host's plan's cap on people on stage, host included (issue #485);
    * null = no cap (a platform admin). Only the host's own client uses this
@@ -266,23 +273,22 @@ export async function POST(
     }
   }
 
-  // Anonymous guests cost the same LiveKit connection-minutes as signed-in
-  // listeners but never interact, so cap how many a show admits relative to
-  // its signed-in audience (issue #474). A guest already in the room (a
-  // reconnect or token refresh) is always let back in. If the room can't be
-  // read, fail open: a cost limit must not break listening.
+  // The anonymous listening budget (issue #865): an anonymous identity may
+  // listen for ANONYMOUS_LISTEN_BUDGET_SECONDS in total, across every show,
+  // before it must sign in. The budget belongs to the identity (the
+  // rabble_anon_id cookie), not the show, so moving shows never resets it;
+  // clearing the cookie mints a fresh identity and with it a fresh budget.
+  let anonSecondsLeft: number | null = null;
   if (anonymous) {
-    const audience = await getRoomAudienceSummary(roomName);
-    if (audience && !audience.anonymousIdentities.includes(user.did)) {
-      const limit = anonymousListenerLimit(audience.signedInListeners);
-      if (audience.anonymousIdentities.length >= limit) {
-        return jsonError(
-          403,
-          'anonymous_limit',
-          'This show is full for guests. Sign in to listen.'
-        );
-      }
+    const budget = await anonListenBudgetFor(user.did);
+    if (budget.overLimit) {
+      return jsonError(
+        403,
+        'anonymous_limit',
+        "You've used up your five minutes of anonymous listening. Sign in to keep listening."
+      );
     }
+    anonSecondsLeft = budget.secondsLeft;
   }
 
   try {
@@ -366,10 +372,17 @@ export async function POST(
   // to LiveKit after the countdown or the cron backstop removes them would
   // let them straight back in without going through this route's 403
   // (issue #535). Unlimited plans, hosts and speakers keep the default TTL.
-  const ttlSeconds =
-    listenLimit?.secondsLeft != null
-      ? Math.min(60 * 60, listenLimit.secondsLeft + BACKSTOP_GRACE_SECONDS)
-      : undefined;
+  // The anonymous budget caps the TTL the same way (issue #865): a token
+  // that outlived the budget would let a removed listener reconnect
+  // straight to LiveKit.
+  let ttlSeconds: number | undefined;
+  if (listenLimit?.secondsLeft != null) {
+    ttlSeconds = Math.min(60 * 60, listenLimit.secondsLeft + BACKSTOP_GRACE_SECONDS);
+  }
+  if (anonSecondsLeft != null) {
+    const anonTtl = Math.min(60 * 60, anonSecondsLeft + BACKSTOP_GRACE_SECONDS);
+    ttlSeconds = ttlSeconds === undefined ? anonTtl : Math.min(ttlSeconds, anonTtl);
+  }
 
   try {
     const { token, wsUrl } = await generateToken({
@@ -411,6 +424,7 @@ export async function POST(
         maxShowMinutes: limits.maxShowMinutes,
         listenSecondsLeft: listenLimit?.secondsLeft ?? null,
         listenLimitResetsAt: listenLimit?.resetsAt?.toISOString() ?? null,
+        anonymousSecondsLeft: anonSecondsLeft,
         ...(role === 'host' ? { maxStageSize: limits.maxStageSize, hostPlan: limits.plan } : {}),
         ...(coHostOutOfShows ? { coHostOutOfShows: true } : {}),
         ...(iceServers ? { iceServers } : {}),

@@ -8,6 +8,7 @@ import { NextRequest } from 'next/server';
 import { makeSpace } from '../helpers/factories';
 import { jsonRequest } from '../helpers/request';
 import { mockSession, prismaStub } from '../helpers/mocks';
+import { ANONYMOUS_LISTEN_BUDGET_SECONDS } from '@/lib/anon-listen-limit';
 import type { ListenLimitStatus } from '@/lib/listen-limit';
 
 // The route is imported dynamically inside each test below, so these
@@ -33,9 +34,9 @@ const {
   mockIsSpeaker,
   mockListActiveSpeakers,
   mockCanJoinRestrictedSpace,
-  mockGetRoomAudienceSummary,
   mockGetRoomListenerCheck,
   mockGetOpenSession,
+  mockGetListenWindowUsage,
   mockListenLimitStatusFor,
   mockRecordPlanLimitEvent,
 } = vi.hoisted(() => ({
@@ -49,7 +50,6 @@ const {
   mockIsSpeaker: vi.fn(async () => false),
   mockListActiveSpeakers: vi.fn(async (): Promise<string[]> => []),
   mockCanJoinRestrictedSpace: vi.fn(async () => true),
-  mockGetRoomAudienceSummary: vi.fn(),
   mockGetRoomListenerCheck: vi.fn(
     async (): Promise<{ listenerCount: number; alreadyPresent: boolean } | null> => ({
       listenerCount: 0,
@@ -57,6 +57,12 @@ const {
     })
   ),
   mockGetOpenSession: vi.fn(async (): Promise<{ startedAt: Date } | null> => null),
+  mockGetListenWindowUsage: vi.fn(
+    async (): Promise<{ secondsUsed: number; oldestJoinedAt: Date | null }> => ({
+      secondsUsed: 0,
+      oldestJoinedAt: null,
+    })
+  ),
   mockListenLimitStatusFor: vi.fn(
     async (): Promise<ListenLimitStatus> => ({
       limitSeconds: null,
@@ -98,6 +104,7 @@ vi.mock('@/lib/metrics', () => ({
   recordLeave: vi.fn(async () => undefined),
   recordStageChange: vi.fn(async () => undefined),
   getOpenSession: mockGetOpenSession,
+  getListenWindowUsage: mockGetListenWindowUsage,
 }));
 
 vi.mock('@/lib/turn', () => ({
@@ -120,7 +127,6 @@ vi.mock('@/lib/livekit', () => ({
   createRoom: mockCreateRoom,
   generateToken: mockGenerateToken,
   getLiveKitClient: mockGetLiveKitClient,
-  getRoomAudienceSummary: mockGetRoomAudienceSummary,
   getRoomListenerCheck: mockGetRoomListenerCheck,
   roomNameForSpace: (id: string) => `space-${id}`,
   LiveKitConfigError: class LiveKitConfigError extends Error {
@@ -145,7 +151,6 @@ beforeEach(() => {
   });
   prisma.subscription.findMany.mockResolvedValue([]);
   mockGetIceServers.mockResolvedValue(null);
-  mockGetRoomAudienceSummary.mockResolvedValue({ signedInListeners: 0, anonymousIdentities: [] });
 });
 
 describe('POST /api/spaces/[id]/join', () => {
@@ -293,68 +298,74 @@ describe('POST /api/spaces/[id]/join', () => {
     expect(body.anonymous).toBe(true);
   });
 
-  describe('anonymous listener limit (issue #474)', () => {
-    it('admits the first guest when the show has no signed-in listeners', async () => {
+  describe('the anonymous listening budget (issue #865)', () => {
+    it('admits a fresh guest and reports the full five-minute budget', async () => {
       mockGetCurrentUser.mockResolvedValueOnce(null);
       mockGetSpaceById.mockResolvedValueOnce(makeSpace());
-      mockGetRoomAudienceSummary.mockResolvedValueOnce({
-        signedInListeners: 0,
-        anonymousIdentities: [],
-      });
       const { POST } = await import('@/app/api/spaces/[id]/join/route');
       const res = await POST(jsonRequest('POST', 'http://localhost/api/spaces/sp1/join'), {
         params: Promise.resolve({ id: 'sp1' }),
       });
       expect(res.status).toBe(200);
+      const body = await res.json();
+      expect(body.anonymousSecondsLeft).toBe(ANONYMOUS_LISTEN_BUDGET_SECONDS);
       expect(mockGenerateToken).toHaveBeenCalled();
     });
 
-    it('refuses a second guest while under 20 signed-in listeners', async () => {
+    it('refuses a guest whose budget is used up, and mints no token', async () => {
       mockGetCurrentUser.mockResolvedValueOnce(null);
       mockGetSpaceById.mockResolvedValueOnce(makeSpace());
-      mockGetRoomAudienceSummary.mockResolvedValueOnce({
-        signedInListeners: 5,
-        anonymousIdentities: ['anon:already-in'],
+      mockGetListenWindowUsage.mockResolvedValueOnce({
+        secondsUsed: ANONYMOUS_LISTEN_BUDGET_SECONDS,
+        oldestJoinedAt: null,
       });
       const { POST } = await import('@/app/api/spaces/[id]/join/route');
       const req = new NextRequest('http://localhost/api/spaces/sp1/join', { method: 'POST' });
-      req.cookies.set('rabble_anon_id', 'anon:new-guest');
+      req.cookies.set('rabble_anon_id', 'anon:spent');
       const res = await POST(req, { params: Promise.resolve({ id: 'sp1' }) });
       expect(res.status).toBe(403);
-      expect((await res.json()).error).toBe('anonymous_limit');
+      const body = await res.json();
+      expect(body.error).toBe('anonymous_limit');
       expect(mockGenerateToken).not.toHaveBeenCalled();
     });
 
-    it('readmits a guest already counted in the room, even at the limit', async () => {
+    it('counts the budget across shows: time spent elsewhere reduces what is left here', async () => {
       mockGetCurrentUser.mockResolvedValueOnce(null);
       mockGetSpaceById.mockResolvedValueOnce(makeSpace());
-      mockGetRoomAudienceSummary.mockResolvedValueOnce({
-        signedInListeners: 5,
-        anonymousIdentities: ['anon:reconnecting'],
-      });
-      const { POST } = await import('@/app/api/spaces/[id]/join/route');
-      const req = new NextRequest('http://localhost/api/spaces/sp1/join', { method: 'POST' });
-      req.cookies.set('rabble_anon_id', 'anon:reconnecting');
-      const res = await POST(req, { params: Promise.resolve({ id: 'sp1' }) });
-      expect(res.status).toBe(200);
-      expect(mockGenerateToken).toHaveBeenCalled();
-    });
-
-    it('admits a tenth guest once the show has 100 signed-in listeners', async () => {
-      mockGetCurrentUser.mockResolvedValueOnce(null);
-      mockGetSpaceById.mockResolvedValueOnce(makeSpace());
-      mockGetRoomAudienceSummary.mockResolvedValueOnce({
-        signedInListeners: 100,
-        anonymousIdentities: Array.from({ length: 9 }, (_, i) => `anon:guest-${i}`),
+      // Four minutes already spent on another show leave one minute here:
+      // the budget belongs to the identity, not to this show.
+      mockGetListenWindowUsage.mockResolvedValueOnce({
+        secondsUsed: 4 * 60,
+        oldestJoinedAt: new Date('2026-12-04T11:56:00Z'),
       });
       const { POST } = await import('@/app/api/spaces/[id]/join/route');
       const res = await POST(jsonRequest('POST', 'http://localhost/api/spaces/sp1/join'), {
         params: Promise.resolve({ id: 'sp1' }),
       });
       expect(res.status).toBe(200);
+      expect((await res.json()).anonymousSecondsLeft).toBe(60);
     });
 
-    it('never limits a signed-in listener', async () => {
+    it('caps the token TTL at the remaining budget plus the backstop grace', async () => {
+      mockGetCurrentUser.mockResolvedValueOnce(null);
+      mockGetSpaceById.mockResolvedValueOnce(makeSpace());
+      mockGetListenWindowUsage.mockResolvedValueOnce({
+        secondsUsed: 4 * 60,
+        oldestJoinedAt: null,
+      });
+      const { POST } = await import('@/app/api/spaces/[id]/join/route');
+      const res = await POST(jsonRequest('POST', 'http://localhost/api/spaces/sp1/join'), {
+        params: Promise.resolve({ id: 'sp1' }),
+      });
+      expect(res.status).toBe(200);
+      // 60 seconds of budget left + the 5-minute backstop grace
+      // (BACKSTOP_GRACE_SECONDS in src/lib/listen-limit.ts).
+      expect(mockGenerateToken).toHaveBeenCalledWith(
+        expect.objectContaining({ ttlSeconds: 60 + 5 * 60 })
+      );
+    });
+
+    it('never applies the budget to a signed-in listener', async () => {
       mockGetCurrentUser.mockResolvedValueOnce({
         did: 'did:plc:listener',
         handle: 'listener.bsky.social',
@@ -365,18 +376,8 @@ describe('POST /api/spaces/[id]/join', () => {
         params: Promise.resolve({ id: 'sp1' }),
       });
       expect(res.status).toBe(200);
-      expect(mockGetRoomAudienceSummary).not.toHaveBeenCalled();
-    });
-
-    it('fails open and admits the guest when LiveKit cannot be read', async () => {
-      mockGetCurrentUser.mockResolvedValueOnce(null);
-      mockGetSpaceById.mockResolvedValueOnce(makeSpace());
-      mockGetRoomAudienceSummary.mockResolvedValueOnce(null);
-      const { POST } = await import('@/app/api/spaces/[id]/join/route');
-      const res = await POST(jsonRequest('POST', 'http://localhost/api/spaces/sp1/join'), {
-        params: Promise.resolve({ id: 'sp1' }),
-      });
-      expect(res.status).toBe(200);
+      expect((await res.json()).anonymousSecondsLeft).toBeNull();
+      expect(mockGetListenWindowUsage).not.toHaveBeenCalled();
     });
   });
 

@@ -446,6 +446,7 @@
     "offAirNotify": "ホストは現在オフエア中です。配信が始まったらすぐに通知します。",
     "signIn": "サインイン",
     "listenLimitReached": "今週の視聴時間を使い切りました。",
+    "anonListenLimitReached": "匿名視聴の5分が終了しました。続けて聴くにはサインインしてください。",
     "listenLimitResetsAt": "{date} にリセットされます。",
     "upgradeLink": "無制限に聴くにはアップグレード",
     "tipThanks": "投げ銭ありがとうございます！反映されるまで少し時間がかかる場合があります。",

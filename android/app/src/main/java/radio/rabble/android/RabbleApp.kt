@@ -14,7 +14,7 @@ import radio.rabble.android.data.SessionStore
 import java.io.File
 
 class RabbleApp : Application() {
-    /** The server the app talks to; [switchServer] changes it (issue #569). */
+    /** The server the app talks to; [switchServer] changes it. */
     @Volatile
     var baseUrl: String = BuildConfig.BASE_URL
         private set
@@ -46,7 +46,7 @@ class RabbleApp : Application() {
     }
 
     /**
-     * Repoints the app at [url] (issue #569): the push token is unregistered
+     * Repoints the app at [url]: the push token is unregistered
      * from the current server, whose session cookie is then cleared, and the
      * token is re-registered on the new server if a session exists there.
      * The caller resets the UI (navigation, session version) afterwards.

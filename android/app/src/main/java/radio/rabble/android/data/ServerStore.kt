@@ -5,7 +5,7 @@ import android.content.SharedPreferences
 import radio.rabble.android.BuildConfig
 
 /**
- * The server the app talks to (issue #569). Defaults to the build-time
+ * The server the app talks to. Defaults to the build-time
  * [BuildConfig.BASE_URL]; the hidden switch on the About screen can point
  * the app at either live server, and the choice persists across restarts.
  */

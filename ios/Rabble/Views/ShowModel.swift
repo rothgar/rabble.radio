@@ -246,19 +246,21 @@ final class ShowModel: ObservableObject {
         return coHostDids.contains(myDid)
     }
 
-    /// Whether a `cohost_removed` data message is worth acting on at all
-    /// (issue #831). It must come from the server (a nil sender), name us, and
-    /// we must currently hold the host role: a stage speaker or a listener was
-    /// never a co-host, so a forged packet naming them (issue #510's null-sender
-    /// race) must not knock them out of their seat. Mirrors the web client's
-    /// `demoteToAudience` guard. Pure, so it is `nonisolated` and unit-testable.
+    /// Whether a `cohost_removed` data message is worth acting on at all.
+    /// It must come from the server (a nil sender), name us, and we must
+    /// currently be a host — the show's owner, an accepted co-host in the
+    /// roster, or hosting in the room. A stage speaker or a plain listener was
+    /// never a co-host, so a forged packet naming them (a departed
+    /// participant's in-flight message also resolves to a nil sender) must not
+    /// knock them out of their seat. Pure, so it is `nonisolated` and
+    /// unit-testable.
     nonisolated static func shouldVerifyCohostRemoval(
         senderIsServer: Bool,
         signalIdentity: String?,
         joinIdentity: String,
-        joinRole: String
+        isHost: Bool
     ) -> Bool {
-        guard senderIsServer, joinRole == "host" else { return false }
+        guard senderIsServer, isHost else { return false }
         return signalIdentity == joinIdentity
     }
 
@@ -972,18 +974,18 @@ final class ShowModel: ObservableObject {
             show = s
             update { $0.notice = String(localized: "\(newHost.label) is now hosting this show.") }
         case "cohost_removed":
-            // We were removed as a co-host (or left) (issue #814). A nil sender
-            // is not proof this came from the server: a departed participant's
-            // in-flight message also resolves to a nil sender (issue #510), so a
-            // stage speaker could otherwise forge it to knock a real host out of
-            // the host UI. Only act on it if we currently hold the host role,
-            // and even then only if the server confirms we are no longer the
-            // host or a co-host (issue #831).
+            // We were removed as a co-host (or left). A nil sender is not proof
+            // this came from the server: a departed participant's in-flight
+            // message also resolves to a nil sender, so a stage speaker could
+            // otherwise forge it to knock a real host out of the host UI. Only
+            // act if we currently hold the host role — the owner, an accepted
+            // co-host in the roster, or hosting in the room — and even then
+            // only if the server confirms we are no longer a host or co-host.
             guard ShowModel.shouldVerifyCohostRemoval(
                 senderIsServer: sender == nil,
                 signalIdentity: msg["identity"] as? String,
                 joinIdentity: current.join.identity,
-                joinRole: current.join.role
+                isHost: isHostOfShow
             ) else { return }
             let myIdentity = current.join.identity
             Task { [weak self] in

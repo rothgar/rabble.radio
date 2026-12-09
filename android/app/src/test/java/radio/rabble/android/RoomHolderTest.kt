@@ -122,20 +122,19 @@ class RoomHolderTest {
 
     @Test
     fun `a cohost_removed naming a stage speaker or listener is ignored, not a host`() {
-        // A forged packet naming a stage speaker (or a plain listener) must not
-        // demote them: they were never a co-host, so their role is not "host".
-        assertFalse(shouldVerifyCohostRemoval(true, "did:plc:me", "did:plc:me", "speaker"))
-        assertFalse(shouldVerifyCohostRemoval(true, "did:plc:me", "did:plc:me", "audience"))
-        // A real host (or co-host, which carries the host role) is acted on.
-        assertTrue(shouldVerifyCohostRemoval(true, "did:plc:me", "did:plc:me", "host"))
+        // A forged packet naming a stage speaker or a plain listener must not
+        // demote them: they were never a host, so isHost is false for them.
+        assertFalse(shouldVerifyCohostRemoval(true, "did:plc:me", "did:plc:me", false))
+        // A real host (owner, an accepted co-host, or hosting in the room) is acted on.
+        assertTrue(shouldVerifyCohostRemoval(true, "did:plc:me", "did:plc:me", true))
     }
 
     @Test
     fun `a cohost_removed is only acted on when server-sent and naming us`() {
         // Not from the server (a participant forged it): ignore.
-        assertFalse(shouldVerifyCohostRemoval(false, "did:plc:me", "did:plc:me", "host"))
+        assertFalse(shouldVerifyCohostRemoval(false, "did:plc:me", "did:plc:me", true))
         // From the server but naming someone else: ignore.
-        assertFalse(shouldVerifyCohostRemoval(true, "did:plc:them", "did:plc:me", "host"))
+        assertFalse(shouldVerifyCohostRemoval(true, "did:plc:them", "did:plc:me", true))
     }
 
     @Test

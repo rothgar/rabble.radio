@@ -18,6 +18,7 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.suspendCancellableCoroutine
 import radio.rabble.android.data.Diagnostics
+import radio.rabble.android.data.RabbleApi
 import radio.rabble.android.data.SessionStore
 import java.util.concurrent.TimeUnit
 import kotlin.coroutines.resume
@@ -49,11 +50,13 @@ object PushRegistration {
      * clears the session — this runs on a background dispatcher, and currentToken()'s round
      * trip through Play Services means session.clear()'s synchronous cookie wipe would
      * otherwise almost always win the race, sending the DELETE with no session to authenticate it.
+     * The caller passes the api of the server to forget the device on: the request is sent
+     * from a background dispatcher, so a captured instance keeps it on the right server.
      */
-    fun deregister(app: RabbleApp, sessionCookie: String?) {
+    fun deregister(api: RabbleApi, sessionCookie: String?) {
         if (sessionCookie?.contains(SessionStore.SESSION_COOKIE) != true) return
         CoroutineScope(Dispatchers.IO).launch {
-            runCatching { app.api.unregisterDevice(currentToken(), sessionCookie) }
+            runCatching { api.unregisterDevice(currentToken(), sessionCookie) }
         }
     }
 

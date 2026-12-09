@@ -112,7 +112,6 @@ final class AppEnvironment: ObservableObject {
         // Drop queued "on air" notifications for the old server's shows.
         let center = UNUserNotificationCenter.current()
         let stale = await center.pendingNotificationRequests()
-            .requests
             .filter { $0.identifier.hasPrefix("reminder-") }
             .map(\.identifier)
         await center.removePendingNotificationRequests(withIdentifiers: stale)

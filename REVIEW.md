@@ -2336,19 +2336,30 @@ to edge.
   the guard had already stopped doing that, which is exactly the kind of
   drift a later worker would trust without checking the code.
 
-## src/lib/live.ts and src/lib/spaces.ts (the end/start generation guard depends on every isLive flip routing through setSpaceLive)
+## src/lib/live.ts and src/lib/spaces.ts (the end/start generation guard depends on every isLive flip bumping liveGeneration)
 
 - The `liveGeneration` guard that lets `endShowSession` back off to a
   concurrent "start" that reused its session (issue #557) only works
-  because every path that flips `Space.isLive` goes through `setSpaceLive`
-  (`src/lib/spaces.ts`), the only place `liveGeneration` is bumped. A future
-  go-live path that writes `isLive` some other way (a direct
-  `prisma.space.update`, a new entry point) would silently defeat the
-  guard: a concurrent start down that path would never bump the
-  generation, so a losing end's conditional close could still land after
-  it, re-orphaning the Space exactly as issue #557 did. Any new code that
-  flips `isLive` must go through `setSpaceLive`, never write the column
-  directly.
+  because every path that flips `Space.isLive` bumps `liveGeneration` in
+  the same write, and only when it actually flips the row. The invariant
+  is "every `isLive` flip is paired with a `liveGeneration` bump", not
+  "every flip goes through `setSpaceLive`". Two writers uphold it today:
+  `setSpaceLive` (an unconditional flip, so it always bumps) and
+  `clearLiveIfNoOpenSession` (issue #776), a conditional
+  `UPDATE ... WHERE isLive AND no open session` that bumps only when it
+  actually flips a live, session-less Space off air. The second is safe
+  precisely because of that condition: it can never bump after a host's
+  End has already flipped `isLive` false, so it can never cancel that
+  End's own generation-guarded close. A future go-live path that writes
+  `isLive` some other way (a direct `prisma.space.update`, a new entry
+  point) must preserve the invariant — bump `liveGeneration` in the same
+  write, and only when it flips the row — or it silently defeats the
+  guard: a concurrent start that never bumps lets a losing end's
+  conditional close land after it, re-orphaning the Space exactly as
+  issue #557 did. Do not "simplify" `clearLiveIfNoOpenSession` back into
+  a plain `setSpaceLive(false)` on that basis: the unconditional bump is
+  exactly what would let a rider's late clear cancel a host's in-flight
+  End.
 - Relatedly (issue #557 security follow-up): `endLiveShow`'s generation
   guard is opt-in (`EndLiveShowOptions.hostInitiated`), passed only by the
   host's own direct "end" (`src/app/api/spaces/[id]/live/route.ts`). Every

@@ -76,12 +76,15 @@ async function joinRoom(page: Page): Promise<void> {
   await page.goto(`/show/${liveShowId}`);
   await page.getByTestId('join-button').click();
   await expect(page.getByTestId('space-room')).toBeVisible();
-  // "space-room" mounts before room.connect() resolves (#357 triage); the
-  // listener count is the DOM-visible signal that the LiveKit connection,
-  // not just the join API call, actually completed.
-  await expect(page.getByTestId('room-listener-count')).toHaveText(/\d+ listening/, {
-    timeout: 15_000,
-  });
+  // "space-room" mounts before room.connect() resolves, and the listener
+  // count can't tell a live connection from a dead one: a healthy solo
+  // listener and one whose PeerConnection never opened both read
+  // "0 listening". The room's own connection state can.
+  await expect(page.getByTestId('space-room')).toHaveAttribute(
+    'data-connection-state',
+    'connected',
+    { timeout: 15_000 },
+  );
 }
 
 interface ReactionSpawn {

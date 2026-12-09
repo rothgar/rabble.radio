@@ -374,27 +374,41 @@ export async function respondToCoHostInvite(
 }
 
 /**
- * The owner removes any co-host (pending, accepted or declined).
+ * Shared removal logic for {@link removeCoHost} and {@link leaveCoHost}.
  *
- * Removing (or leaving) also revokes the co-host's live LiveKit grant when the
- * co-host row was their only standing: otherwise a connected co-host would keep
- * `canPublish`/`canPublishData` for the rest of the connection (issue #795). A
- * co-host who also holds a `StageSpeaker` seat keeps that seat's own grant —
- * the stage revokes it (see `removeFromStage`), not the co-host row.
+ * @param clearSeat When `true` (an owner-initiated removal) the co-host's
+ *   stage seat is deleted and their mic revoked unconditionally (issue #818):
+ *   a co-host can seat themselves via `inviteToStage` + `acceptStageInvite`,
+ *   so a `StageSpeaker` row is no reason to keep the grant. When `false` (a
+ *   co-host leaving of their own accord) a seat the owner gave them is kept,
+ *   and the mic is only revoked when the co-host row was their only standing
+ *   (issue #795).
  */
-export async function removeCoHost(spaceId: string, did: string): Promise<void> {
+async function removeCoHostInternal(
+  spaceId: string,
+  did: string,
+  clearSeat: boolean
+): Promise<void> {
   const res = await prisma.showHost.deleteMany({ where: { spaceId, did } });
   if (res.count === 0) {
     throw new CoHostError('not_found', 404, 'No such co-host.');
   }
-  // A co-host who also holds a stage seat keeps that seat's grant (the stage
-  // revokes it, not the co-host row); only revoke when the row was their only
-  // standing (issue #795).
-  const seat = await prisma.stageSpeaker.findUnique({
-    where: { spaceId_identity: { spaceId, identity: did } },
-    select: { spaceId: true },
-  });
-  if (seat) return;
+  if (clearSeat) {
+    // The owner removing a co-host takes their mic no matter how the seat was
+    // obtained (issue #818). Delete the seat row too, so the webhook cannot
+    // restore the mic from a lingering `StageSpeaker` row on the co-host's
+    // next reconnect.
+    await prisma.stageSpeaker.deleteMany({ where: { spaceId, identity: did } });
+  } else {
+    // A co-host who leaves of their own accord may keep a seat the owner gave
+    // them; only revoke when the co-host row was their only standing
+    // (issue #795).
+    const seat = await prisma.stageSpeaker.findUnique({
+      where: { spaceId_identity: { spaceId, identity: did } },
+      select: { spaceId: true },
+    });
+    if (seat) return;
+  }
   const space = await prisma.space.findUnique({ where: { id: spaceId } });
   if (!space) return;
   // The room name isn't a stored column: honour a precomputed value if the
@@ -410,9 +424,28 @@ export async function removeCoHost(spaceId: string, did: string): Promise<void> 
   }
 }
 
-/** A co-host leaves the show themselves. */
+/**
+ * The owner removes any co-host (pending, accepted or declined).
+ *
+ * The removal takes the co-host's mic no matter how they got a stage seat
+ * (issue #818): a co-host can seat themselves via `inviteToStage` +
+ * `acceptStageInvite`, so a `StageSpeaker` seat is no reason to keep the
+ * grant. The seat row is deleted (so the webhook cannot restore the mic on
+ * the co-host's next reconnect) and the LiveKit grant is revoked
+ * unconditionally.
+ */
+export async function removeCoHost(spaceId: string, did: string): Promise<void> {
+  await removeCoHostInternal(spaceId, did, true);
+}
+
+/**
+ * A co-host leaves the show themselves. Unlike an owner-initiated removal, a
+ * co-host who leaves may keep a stage seat the owner gave them (issue #818);
+ * the mic is only revoked when the co-host row was their only standing
+ * (issue #795).
+ */
 export async function leaveCoHost(spaceId: string, did: string): Promise<void> {
-  await removeCoHost(spaceId, did);
+  await removeCoHostInternal(spaceId, did, false);
 }
 
 /**

@@ -9,6 +9,7 @@ const m = vi.hoisted(() => ({
   deleteMany: vi.fn(),
   spaceFindUnique: vi.fn(),
   stageSpeakerFindUnique: vi.fn(),
+  stageSpeakerDeleteMany: vi.fn(async () => ({ count: 0 })),
   muteParticipant: vi.fn(async () => true),
   roomNameForSpace: vi.fn((id: string) => `space-${id}`),
   warn: vi.fn(),
@@ -18,7 +19,10 @@ vi.mock('@/lib/db', () => ({
   prisma: {
     showHost: { deleteMany: m.deleteMany },
     space: { findUnique: m.spaceFindUnique },
-    stageSpeaker: { findUnique: m.stageSpeakerFindUnique },
+    stageSpeaker: {
+      findUnique: m.stageSpeakerFindUnique,
+      deleteMany: m.stageSpeakerDeleteMany,
+    },
   },
 }));
 vi.mock('@/lib/livekit', () => ({

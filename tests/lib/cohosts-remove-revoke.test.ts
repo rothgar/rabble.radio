@@ -4,6 +4,7 @@ const m = vi.hoisted(() => ({
   deleteMany: vi.fn(),
   spaceFindUnique: vi.fn(),
   stageSpeakerFindUnique: vi.fn(),
+  stageSpeakerDeleteMany: vi.fn(async () => ({ count: 0 })),
   muteParticipant: vi.fn(async () => true),
 }));
 
@@ -11,7 +12,10 @@ vi.mock('@/lib/db', () => ({
   prisma: {
     showHost: { deleteMany: m.deleteMany },
     space: { findUnique: m.spaceFindUnique },
-    stageSpeaker: { findUnique: m.stageSpeakerFindUnique },
+    stageSpeaker: {
+      findUnique: m.stageSpeakerFindUnique,
+      deleteMany: m.stageSpeakerDeleteMany,
+    },
   },
 }));
 vi.mock('@/lib/livekit', () => ({ muteParticipant: m.muteParticipant }));
@@ -62,13 +66,17 @@ describe('removing a co-host revokes their live grant (issue #795)', () => {
     expect(m.muteParticipant).toHaveBeenCalledWith('room-sp1', 'did:plc:co', true, false);
   });
 
-  it('keeps the grant of a removed co-host who holds a stage seat', async () => {
-    // A StageSpeaker seat carries its own grant; removing the co-host row
-    // must not revoke it (the seat is removed by removeFromStage instead).
-    m.stageSpeakerFindUnique.mockResolvedValue({ spaceId: 'sp1', identity: 'did:plc:co' });
+  it('takes the seat and revokes the grant of a removed co-host who holds a stage seat', async () => {
+    // issue #818: the owner's removal takes the mic no matter how the seat was
+    // obtained (a co-host can seat themselves), so the seat row is deleted and
+    // the grant revoked rather than left for the stage to reclaim later.
+    m.stageSpeakerDeleteMany.mockResolvedValue({ count: 1 });
 
     await removeCoHost('sp1', 'did:plc:co');
 
-    expect(m.muteParticipant).not.toHaveBeenCalled();
+    expect(m.stageSpeakerDeleteMany).toHaveBeenCalledWith({
+      where: { spaceId: 'sp1', identity: 'did:plc:co' },
+    });
+    expect(m.muteParticipant).toHaveBeenCalledWith('room-sp1', 'did:plc:co', true, false);
   });
 });

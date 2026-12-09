@@ -1793,6 +1793,41 @@ describe('co-host security audit (issue #682 audit)', () => {
       expect(rows).toHaveLength(0);
       expect(mockRemoveParticipant).toHaveBeenCalledWith('space-sp1', 'did:plc:cohost1');
     });
+
+    it('re-attempts the revoke when a block is retried after a failed revoke', async () => {
+      const stage = await import('@/lib/stage');
+      fakeDb.reset();
+      await seedCoHost('did:plc:cohost1');
+      // A real space row so the revoke reaches LiveKit and can fail.
+      fakeDb.seedSpace({ id: 'sp1', isLive: false });
+      // LiveKit is down for the whole exchange: every revoke attempt fails.
+      mockMuteParticipant.mockResolvedValue(false);
+      // mockIsParticipantConnected defaults to true: the co-host is still
+      // connected, so each failed revoke answers 502.
+
+      // First attempt: the row is deleted and the revoke fails with 502.
+      await expect(
+        stage.blockFromSpace({
+          spaceId: 'sp1',
+          hostDid: 'did:plc:host123',
+          targetIdentity: 'did:plc:cohost1',
+        })
+      ).rejects.toMatchObject({ code: 'livekit_unavailable', status: 502 });
+
+      // Retry: the co-host row is already gone, but the revoke must still be
+      // re-attempted — otherwise a failed revoke could never be confirmed.
+      await expect(
+        stage.blockFromSpace({
+          spaceId: 'sp1',
+          hostDid: 'did:plc:host123',
+          targetIdentity: 'did:plc:cohost1',
+        })
+      ).rejects.toMatchObject({ code: 'livekit_unavailable', status: 502 });
+
+      // Both attempts reached the revoke: the retry did not skip it just
+      // because the co-host row was already deleted.
+      expect(mockMuteParticipant).toHaveBeenCalledTimes(2);
+    });
   });
 
   describe('co-hosts count toward the stage-size cap', () => {

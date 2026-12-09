@@ -875,6 +875,11 @@ export async function blockFromSpace(
   if (input.hostDid !== space.hostId && (await getCoHostRow(space.id, input.targetIdentity))) {
     throw new StageError('forbidden', 403, 'You cannot block a co-host of this show.');
   }
+  // A retry of a block whose first attempt failed the revoke must reach the
+  // revoke again even though the co-host row is already gone: a pre-existing
+  // block row marks such a retry. Read it before the upsert below writes the
+  // row for this call.
+  const reblocked = await isBlocked(space.id, input.targetIdentity);
   await prisma.stageBlock.upsert({
     where: { spaceId_identity: { spaceId: space.id, identity: input.targetIdentity } },
     create: { spaceId: space.id, identity: input.targetIdentity },
@@ -887,16 +892,26 @@ export async function blockFromSpace(
   // pending invitee also strips the row and they can no longer accept their
   // way back to host rights. (A co-host caller could not have reached this
   // point for a co-host target — that is refused above.)
+  //
   // A revoke that cannot be confirmed (502) must not stop the block: the
   // strip and the kick still have to happen. Finish them, then report the
-  // failed revoke so a retry reaches it again.
+  // failed revoke so a retry reaches it again. A retry is recognised by a
+  // pre-existing block row: by then the co-host row is already gone, so the
+  // removal is re-run anyway and its missing-row path re-runs the revoke.
   let revokeFailed = false;
-  if (input.hostDid === space.hostId && (await getCoHostRow(space.id, input.targetIdentity))) {
+  const wasCoHost = await getCoHostRow(space.id, input.targetIdentity);
+  if (input.hostDid === space.hostId && (wasCoHost || reblocked)) {
     try {
       await removeCoHost(space.id, input.targetIdentity);
     } catch (err) {
-      if (!(err instanceof CoHostError && err.code === 'livekit_unavailable')) throw err;
-      revokeFailed = true;
+      if (err instanceof CoHostError && err.code === 'livekit_unavailable') {
+        revokeFailed = true;
+      } else if (err instanceof CoHostError && err.code === 'not_found') {
+        // The row was already gone; the revoke (if owed) ran inside
+        // removeCoHost before it answered 404.
+      } else {
+        throw err;
+      }
     }
   }
   await unmarkSpeaker(space.id, input.targetIdentity);

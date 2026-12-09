@@ -30,6 +30,13 @@ class ServerStoreTest {
         assertEquals(ServerStore.RADIO, store.current)
     }
 
+    @Test
+    fun `ignores a stored value that is not a known server`() {
+        val store = ServerStore(FakeSharedPreferences())
+        store.set("https://not-a-rabble-server.example")
+        assertEquals(BuildConfig.BASE_URL, store.current)
+    }
+
     /** Just enough of SharedPreferences for [ServerStore]. */
     private class FakeSharedPreferences : SharedPreferences {
         private val values = mutableMapOf<String, Any?>()

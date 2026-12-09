@@ -7,8 +7,11 @@ import { beforeEach, describe, expect, it, vi } from 'vitest';
 
 const m = vi.hoisted(() => ({
   deleteMany: vi.fn(),
+  showHostFindUnique: vi.fn(async () => ({ status: 'accepted' })),
   spaceFindUnique: vi.fn(),
   stageSpeakerFindUnique: vi.fn(),
+  stageSpeakerDeleteMany: vi.fn(async () => ({ count: 0 })),
+  stageInviteDeleteMany: vi.fn(async () => ({ count: 0 })),
   muteParticipant: vi.fn(async () => true),
   roomNameForSpace: vi.fn((id: string) => `space-${id}`),
   broadcastRoomData: vi.fn(async () => true),
@@ -17,9 +20,13 @@ const m = vi.hoisted(() => ({
 
 vi.mock('@/lib/db', () => ({
   prisma: {
-    showHost: { deleteMany: m.deleteMany },
+    showHost: { findUnique: m.showHostFindUnique, deleteMany: m.deleteMany },
     space: { findUnique: m.spaceFindUnique },
-    stageSpeaker: { findUnique: m.stageSpeakerFindUnique },
+    stageSpeaker: {
+      findUnique: m.stageSpeakerFindUnique,
+      deleteMany: m.stageSpeakerDeleteMany,
+    },
+    stageInvite: { deleteMany: m.stageInviteDeleteMany },
   },
 }));
 vi.mock('@/lib/livekit', () => ({

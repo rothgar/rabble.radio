@@ -16,6 +16,8 @@ const m = vi.hoisted(() => ({
   stageBlockDeleteMany: vi.fn(),
   spaceFindUnique: vi.fn(),
   stageSpeakerFindUnique: vi.fn(),
+  stageSpeakerDeleteMany: vi.fn(async () => ({ count: 0 })),
+  stageInviteDeleteMany: vi.fn(async () => ({ count: 0 })),
   muteParticipant: vi.fn(async () => true),
   sendPushToUser: vi.fn(async () => undefined),
   getUserLocales: vi.fn(async () => new Map()),
@@ -33,7 +35,11 @@ vi.mock('@/lib/db', () => ({
       deleteMany: m.deleteMany,
     },
     stageBlock: { deleteMany: m.stageBlockDeleteMany },
-    stageSpeaker: { findUnique: m.stageSpeakerFindUnique },
+    stageSpeaker: {
+      findUnique: m.stageSpeakerFindUnique,
+      deleteMany: m.stageSpeakerDeleteMany,
+    },
+    stageInvite: { deleteMany: m.stageInviteDeleteMany },
     space: { findUnique: m.spaceFindUnique },
   },
 }));

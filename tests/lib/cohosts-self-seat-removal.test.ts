@@ -1,0 +1,249 @@
+// A co-host can seat themselves on the stage (inviteToStage +
+// acceptStageInvite with their own DID), and the owner removing them
+// afterwards (removeCoHost) must take the mic no matter how the seat was
+// obtained — otherwise the removed co-host keeps canPublish/canPublishData,
+// and the webhook restores the mic on every reconnect because the
+// StageSpeaker seat row is still there.
+//
+// This test pins the "self-seat-then-removed" case end to end: the co-host
+// invites and accepts themselves, the owner removes them, and the removal must
+// leave them with no seat and no publish grant.
+
+import { beforeEach, describe, expect, it, vi } from 'vitest';
+
+const m = vi.hoisted(() => ({
+  getLiveKitClient: vi.fn(() => {
+    throw new Error('not configured');
+  }),
+  generateToken: vi.fn(async () => ({ token: 'jwt.signed', wsUrl: 'ws://livekit:7880' })),
+  muteParticipant: vi.fn(async () => true),
+  broadcastRoomData: vi.fn(async () => true),
+  getSpaceById: vi.fn(),
+  getSpaceBySlug: vi.fn(async () => null),
+  limitsFor: vi.fn(async () => ({ maxStageSize: null as number | null, plan: 'free' as string })),
+  planBadgeFor: vi.fn(async () => null),
+  getOpenSession: vi.fn(async () => null),
+  claimCoHostWeeklySlot: vi.fn(async () => ({ charged: true, overLimit: false })),
+  listenLimitStatusFor: vi.fn(async () => ({
+    limitSeconds: null,
+    secondsUsed: 0,
+    secondsLeft: null,
+    overLimit: false,
+    overBySeconds: 0,
+    resetsAt: null,
+  })),
+  pushHostFollowersOnAir: vi.fn(async () => ({ users: 0, delivered: 0 })),
+  sendPushToUser: vi.fn(async () => undefined),
+  recordPlanLimitEvent: vi.fn(async () => undefined),
+}));
+
+// Minimal in-memory stand-in for the D1 tables the flow touches, in the
+// shape of the fake in tests/lib/stage.test.ts.
+const fakeDb = vi.hoisted(() => {
+  type Row = Record<string, unknown>;
+  const tables: Record<string, Row[]> = {
+    stageInvite: [],
+    stageSpeaker: [],
+    stageBlock: [],
+    showHost: [],
+    space: [],
+  };
+  const keyFields: Record<string, [string, string]> = {
+    stageInvite: ['spaceId', 'targetIdentity'],
+    stageSpeaker: ['spaceId', 'identity'],
+    stageBlock: ['spaceId', 'identity'],
+    showHost: ['spaceId', 'did'],
+  };
+  const matches = (row: Row, where: Row) =>
+    Object.entries(where).every(([k, v]) => row[k] === v);
+  const keyOf = (table: string, where: Row): Row => {
+    const [a, b] = keyFields[table];
+    const nested = (where[`${a}_${b}`] as Row | undefined) ?? where;
+    return { [a]: nested[a], [b]: nested[b] };
+  };
+  const model = (table: string) => ({
+    upsert: async ({ where, create, update }: { where: Row; create: Row; update: Row }) => {
+      const key = keyOf(table, where);
+      const existing = tables[table].find((r) => matches(r, key));
+      if (existing) Object.assign(existing, update);
+      else tables[table].push({ createdAt: new Date(), ...create });
+      return existing ?? create;
+    },
+    create: async ({ data }: { data: Row }) => {
+      const row = { createdAt: new Date(), ...data };
+      tables[table].push(row);
+      return row;
+    },
+    findUnique: async ({ where }: { where: Row }) =>
+      tables[table].find((r) => matches(r, keyOf(table, where))) ?? null,
+    findMany: async ({ where }: { where: Row }) => tables[table].filter((r) => matches(r, where)),
+    deleteMany: async ({ where }: { where: Row }) => {
+      const before = tables[table].length;
+      tables[table] = tables[table].filter((r) => !matches(r, where));
+      return { count: before - tables[table].length };
+    },
+  });
+  return {
+    prisma: {
+      stageInvite: model('stageInvite'),
+      stageSpeaker: model('stageSpeaker'),
+      stageBlock: model('stageBlock'),
+      showHost: model('showHost'),
+      space: {
+        findUnique: async ({ where }: { where: { id: string } }) =>
+          tables.space.find((r) => r.id === where.id) ?? null,
+        create: async ({ data }: { data: Row }) => {
+          tables.space.push(data);
+          return data;
+        },
+      },
+      $executeRaw: async () => {
+        throw new Error('unexpected $executeRaw in this test');
+      },
+      $queryRaw: async () => {
+        throw new Error('unexpected $queryRaw in this test');
+      },
+    },
+    reset: () => {
+      for (const t of Object.keys(tables)) tables[t] = [];
+    },
+  };
+});
+
+vi.mock('@/lib/db', () => ({ prisma: fakeDb.prisma }));
+
+vi.mock('@/lib/livekit', () => ({
+  getLiveKitClient: m.getLiveKitClient,
+  generateToken: m.generateToken,
+  muteParticipant: m.muteParticipant,
+  broadcastRoomData: m.broadcastRoomData,
+  isParticipantConnected: vi.fn(async () => true),
+  removeParticipant: vi.fn(async () => undefined),
+  roomNameForSpace: (id: string) => `space-${id}`,
+}));
+
+vi.mock('@/lib/spaces', () => ({
+  getSpaceById: m.getSpaceById,
+  getSpaceBySlug: m.getSpaceBySlug,
+  claimHost: vi.fn(),
+  ClaimHostError: class extends Error {},
+  toPublicHost: (host: unknown) => host,
+  defaultPublicOrigin: () => 'https://rabble.rodeo',
+}));
+
+vi.mock('@/lib/plans', () => ({
+  limitsFor: m.limitsFor,
+  planBadgeFor: m.planBadgeFor,
+}));
+
+vi.mock('@/lib/metrics', () => ({
+  getOpenSession: m.getOpenSession,
+  recordStageChange: vi.fn(async () => undefined),
+  recordLeave: vi.fn(async () => undefined),
+  recordJoin: vi.fn(async () => undefined),
+  startShowSession: vi.fn(async () => undefined),
+  endShowSession: vi.fn(async () => undefined),
+}));
+
+vi.mock('@/lib/weekly-show-limit', () => ({
+  claimCoHostWeeklySlot: m.claimCoHostWeeklySlot,
+}));
+
+vi.mock('@/lib/listen-limit', () => ({
+  BACKSTOP_GRACE_SECONDS: 5 * 60,
+  listenLimitStatusFor: m.listenLimitStatusFor,
+}));
+
+vi.mock('@/lib/plan-limit-events', () => ({
+  recordPlanLimitEvent: m.recordPlanLimitEvent,
+}));
+
+vi.mock('@/lib/push', () => ({
+  pushHostFollowersOnAir: m.pushHostFollowersOnAir,
+  sendPushToUser: m.sendPushToUser,
+}));
+
+vi.mock('@/lib/users', () => ({
+  getUserLocales: vi.fn(async () => new Map()),
+}));
+
+vi.mock('@/lib/logger', () => ({
+  logger: { warn: vi.fn(), error: vi.fn(), info: vi.fn(), debug: vi.fn() },
+}));
+
+vi.mock('@/lib/atproto', () => ({
+  publishBlockRecord: vi.fn(async () => ({ ok: true })),
+}));
+
+vi.mock('next-intl/server', () => ({
+  getTranslations: vi.fn(async () => (k: string) => k),
+}));
+
+import { inviteToStage, acceptStageInvite, isSpeaker } from '@/lib/stage';
+import { removeCoHost } from '@/lib/cohosts';
+
+const SPACE_ID = 'sp1';
+const OWNER = 'did:plc:host123';
+const COHOST = 'did:plc:cohost1';
+const ROOM = 'space-sp1'; // roomNameForSpace(SPACE_ID) in the livekit mock
+const IS_LIVE = true;
+
+describe('a co-host who seats themselves is fully removed by the owner (#818)', () => {
+  beforeEach(() => {
+    vi.clearAllMocks();
+    fakeDb.reset();
+    m.getSpaceById.mockImplementation(
+      async (id: string) =>
+        id === SPACE_ID
+          ? {
+              id: SPACE_ID,
+              slug: 'my-room-abc12345',
+              title: 'My room',
+              hostId: OWNER,
+              audience: 'public',
+              isLive: IS_LIVE,
+            }
+          : null
+    );
+    m.getSpaceBySlug.mockResolvedValue(null);
+    m.limitsFor.mockResolvedValue({ maxStageSize: null, plan: 'free' });
+    m.getOpenSession.mockResolvedValue(null);
+    m.claimCoHostWeeklySlot.mockResolvedValue({ charged: true, overLimit: false });
+    // The co-host is an accepted co-host (mayHostAiring passes) and the show
+    // is live, so a removed co-host's revoke carries the live-subscribe flag.
+    fakeDb.prisma.showHost.create({
+      data: { spaceId: SPACE_ID, did: COHOST, status: 'accepted' },
+    });
+    fakeDb.prisma.space.create({ data: { id: SPACE_ID, isLive: IS_LIVE } });
+  });
+
+  it('takes the seat and the mic when the owner removes a self-seated co-host', async () => {
+    // 1. The co-host seats themselves: invite self, accept own invite.
+    await inviteToStage({ spaceId: SPACE_ID, hostDid: COHOST, targetIdentity: COHOST });
+    await acceptStageInvite({ spaceId: SPACE_ID, userDid: COHOST });
+    expect(await isSpeaker(SPACE_ID, COHOST)).toBe(true);
+
+    // 2. The owner removes the co-host.
+    await removeCoHost(SPACE_ID, COHOST);
+
+    // 3. The removal must revoke the mic, however the seat was obtained...
+    expect(m.muteParticipant).toHaveBeenCalledWith(ROOM, COHOST, true, IS_LIVE);
+    // ...and must not leave a seat row the webhook could use to restore
+    // the mic on the co-host's next reconnect.
+    expect(await isSpeaker(SPACE_ID, COHOST)).toBe(false);
+  });
+
+  it('withdraws a pending stage invite so the removed co-host cannot re-seat', async () => {
+    // The owner had a stage invite out to the co-host when they removed them.
+    await fakeDb.prisma.stageInvite.create({
+      data: { spaceId: SPACE_ID, targetIdentity: COHOST },
+    });
+
+    await removeCoHost(SPACE_ID, COHOST);
+
+    // The pending invite is withdrawn, so the ex-co-host cannot simply
+    // acceptStageInvite their way back on stage.
+    const invites = await fakeDb.prisma.stageInvite.findMany({ where: {} });
+    expect(invites).toHaveLength(0);
+  });
+});

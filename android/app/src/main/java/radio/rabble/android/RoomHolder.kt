@@ -181,6 +181,20 @@ internal fun shouldVerifyCohostRemoval(
     isHost: Boolean,
 ): Boolean = senderIsServer && signalIdentity == joinIdentity && isHost
 
+/**
+ * Whether [identity] is an accepted co-host of the show the session is
+ * currently in. The roster is only trusted for the show it was loaded for
+ * ([rosterShowId]); a roster left over from a different show must not grant
+ * host recognition here, or a co-host of one show could be treated as a
+ * co-host of another and a forged `cohost_removed` would pass the gate.
+ */
+internal fun isCoHostOfCurrentShow(
+    rosterShowId: String?,
+    currentShowId: String?,
+    roster: Set<String>,
+    identity: String,
+): Boolean = rosterShowId != null && rosterShowId == currentShowId && roster.contains(identity)
+
 /** Rebuilds the member list from a snapshot of the LiveKit room plus the profile cache (extracted from ShowScreen so it survives a composable unmount). */
 internal fun buildRoomMembers(
     participants: List<ParticipantSnapshot>,
@@ -282,7 +296,10 @@ class RoomHolder(private val app: RabbleApp) {
     // The show's accepted co-hosts, pushed by the screen that holds the loaded
     // show. Lets the cohost_removed gate recognise a co-host whose join role is
     // not yet "host" (e.g. promoted while already connected) without a refetch.
+    // Tied to the show it was loaded for ([coHostDidsShowId]) so a roster left
+    // over from a different show can never grant host recognition here.
     private var coHostDids: Set<String> = emptySet()
+    private var coHostDidsShowId: String? = null
     private var profiles: Map<String, UserSummary> = emptyMap()
     private var sessionTitle: String = ""
     private var sessionHostName: String = ""
@@ -324,13 +341,15 @@ class RoomHolder(private val app: RabbleApp) {
     }
 
     /**
-     * The accepted co-hosts of the connected show, pushed by the screen that
-     * loaded the show. Lets the cohost_removed gate recognise a co-host whose
-     * join role is not yet "host" (e.g. promoted while already connected)
-     * without an extra refetch.
+     * The accepted co-hosts of [showId], pushed by the screen that loaded that
+     * show. Lets the cohost_removed gate recognise a co-host whose join role is
+     * not yet "host" (e.g. promoted while already connected) without an extra
+     * refetch. The roster is remembered together with the show it came from so
+     * it is only trusted while that show is the one we are connected to.
      */
-    fun setCoHostDids(dids: Set<String>) {
+    fun setCoHostDids(showId: String, dids: Set<String>) {
         coHostDids = dids
+        coHostDidsShowId = showId
     }
 
     private fun notifyShowPatch(patch: ShowPatch) {
@@ -807,7 +826,8 @@ class RoomHolder(private val app: RabbleApp) {
                         senderIsServer = event.participant == null,
                         signalIdentity = msg.identity,
                         joinIdentity = current.join.identity,
-                        isHost = current.join.role == "host" || coHostDids.contains(current.join.identity),
+                        isHost = current.join.role == "host" ||
+                            isCoHostOfCurrentShow(coHostDidsShowId, currentShowId, coHostDids, current.join.identity),
                     )
                 ) {
                     verifyCoHostRemoval(currentShowId, current.join.identity)
@@ -910,6 +930,8 @@ class RoomHolder(private val app: RabbleApp) {
         outputMuted = false
         profiles = emptyMap()
         hostDid = null
+        coHostDids = emptySet()
+        coHostDidsShowId = null
         Diagnostics.clearRoom()
         stopForegroundService()
     }

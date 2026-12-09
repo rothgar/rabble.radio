@@ -138,6 +138,18 @@ class RoomHolderTest {
     }
 
     @Test
+    fun `a roster loaded for another show does not grant host recognition here`() {
+        val roster = setOf("did:plc:me")
+        // The roster was loaded for the show we are connected to: we are a co-host.
+        assertTrue(isCoHostOfCurrentShow("show-a", "show-a", roster, "did:plc:me"))
+        // The same roster was loaded for a different show: it must not apply here,
+        // or a co-host of show B could be demoted in show A by a forged packet.
+        assertFalse(isCoHostOfCurrentShow("show-b", "show-a", roster, "did:plc:me"))
+        // No roster loaded for the current show: not a co-host.
+        assertFalse(isCoHostOfCurrentShow(null, "show-a", roster, "did:plc:me"))
+    }
+
+    @Test
     fun `an unknown type or malformed JSON is Unknown`() {
         assertEquals(RoomDataMessage.Unknown, parseRoomDataMessage("""{"type":"something_else"}"""))
         assertEquals(RoomDataMessage.Unknown, parseRoomDataMessage("not json"))

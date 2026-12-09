@@ -432,9 +432,11 @@ async function revokeCoHostMic(spaceId: string, did: string): Promise<void> {
  *   reason to keep the grant. A pending or declined co-host cannot have seated
  *   themselves (only the owner or an accepted co-host may call
  *   `inviteToStage`), so any seat they hold was owner-granted and is kept.
- *   When `false` (a co-host leaving of their own accord) a seat the owner gave
- *   them is kept, and the mic is only revoked when the co-host row was their
- *   only standing.
+ *   When `false` (a co-host leaving of their own accord) the same rule holds
+ *   for an *accepted* co-host: they may have seated themselves, so their seat
+ *   is taken back and the mic revoked rather than assumed to be owner-granted.
+ *   A pending or declined co-host leaving of their own accord could not have
+ *   seated themselves, so an owner-granted seat is kept.
  */
 async function removeCoHostInternal(
   spaceId: string,
@@ -477,11 +479,21 @@ async function removeCoHostInternal(
       await revokeCoHostMic(spaceId, did);
       return;
     }
+  } else if (wasAccepted) {
+    // A co-host leaving of their own accord may have seated themselves
+    // (inviteToStage + acceptStageInvite with their own DID), so a seat here
+    // is not necessarily owner-granted: take it back and revoke the mic
+    // rather than assume the owner granted it. Deleting the seat row also
+    // stops the LiveKit webhook from restoring the mic on reconnect.
+    await prisma.stageSpeaker.deleteMany({ where: { spaceId, identity: did } });
+    await revokeCoHostMic(spaceId, did);
+    return;
   }
 
-  // A self-initiated leave, or an owner-initiated removal of a pending/declined
-  // co-host: keep a seat the owner gave them, and revoke only when the co-host
-  // row was their only standing.
+  // A self-initiated leave by a co-host who could not have seated themselves
+  // (pending/declined), or an owner-initiated removal of a pending/declined
+  // co-host: keep a seat the owner gave them, and revoke only when the
+  // co-host row was their only standing.
   const seat = await prisma.stageSpeaker.findUnique({
     where: { spaceId_identity: { spaceId, identity: did } },
     select: { spaceId: true },
@@ -506,9 +518,12 @@ export async function removeCoHost(spaceId: string, did: string): Promise<void> 
 }
 
 /**
- * A co-host leaves the show themselves. Unlike an owner-initiated removal, a
- * co-host who leaves may keep a stage seat the owner gave them; the mic is
- * only revoked when the co-host row was their only standing.
+ * A co-host leaves the show themselves. An *accepted* co-host may have seated
+ * themselves, so their stage seat is taken back and their mic revoked (the
+ * owner can re-invite them to the stage if they should stay on it). A
+ * pending/declined co-host could not have seated themselves, so an
+ * owner-granted seat is kept and the mic is only revoked when the co-host row
+ * was their only standing.
  */
 export async function leaveCoHost(spaceId: string, did: string): Promise<void> {
   await removeCoHostInternal(spaceId, did, false);

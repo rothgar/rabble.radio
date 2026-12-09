@@ -573,6 +573,55 @@ export async function setSpaceLive(
 }
 
 /**
+ * Clear a rider's stale `isLive` flag (issue #776) with a single conditional
+ * UPDATE, instead of a read followed by `setSpaceLive(false)`.
+ *
+ * A "rider" is a start that converged on a session it does not pay for; once
+ * that session is gone it must clear `isLive` so the Space is not left "live"
+ * with no open session. But the clear must not bump `liveGeneration` unless it
+ * actually flips the row: `endLiveShow` (src/lib/live.ts) closes its session
+ * only while the generation is still the one it set, so an unconditional
+ * `setSpaceLive(false)` landing after a host's End has already flipped
+ * `isLive` false would bump the generation and make that End's own close back
+ * off -- leaving a paid session open off air (invisible to every sweep, which
+ * is gated on `isLive: true`) for a later start to reuse without a weekly slot
+ * claim.
+ *
+ * The UPDATE therefore touches the row (and bumps `liveGeneration`) only when
+ * `isLive` is still true AND no open session exists -- exactly the rider's
+ * case. If a host's End has already flipped `isLive` false, or an open session
+ * still exists, it matches zero rows and bumps nothing, leaving the End's own
+ * close undisturbed. Returns whether a row was actually cleared.
+ */
+export async function clearLiveIfNoOpenSession(id: string): Promise<boolean> {
+  const now = new Date();
+  const current = await prisma.space.findUnique({
+    where: { id },
+    select: { hostId: true },
+  });
+  const isSystemHosted = current !== null && isSystemHost(current.hostId);
+  const expiresAt = new Date(
+    now.getTime() + (isSystemHosted ? SYSTEM_HOST_SPACE_TTL_MS : ACTIVE_SPACE_TTL_MS)
+  );
+  const result = await prisma.space.updateMany({
+    where: {
+      id,
+      isLive: true,
+      // No open (un-ended) session: the rider's session is gone.
+      sessions: { none: { endedAt: null } },
+    },
+    data: {
+      isLive: false,
+      status: SPACE_STATUS.ACTIVE,
+      expiresAt,
+      emptySince: now,
+      liveGeneration: { increment: 1 },
+    },
+  });
+  return result.count > 0;
+}
+
+/**
  * Mark a space expired outright: off the home page and out of its host's own
  * list immediately, rather than waiting for the occupancy sweep's TTL. Used
  * by the LiveKit webhook (issue #462) once the last host has left and the

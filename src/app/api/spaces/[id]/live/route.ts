@@ -54,6 +54,7 @@
 
 import { NextResponse, type NextRequest } from 'next/server';
 import {
+  clearLiveIfNoOpenSession,
   defaultPublicOrigin,
   getSpaceById,
   originFromRequest,
@@ -854,8 +855,17 @@ export async function POST(
         // left to the normal end/rollback path. A *different* live session (a
         // racing start) leaves `freshSession` non-null, so only a fully empty
         // read clears the flag.
+        //
+        // The clear is a single conditional UPDATE (isLive=1 AND no open
+        // session), not a read-then-`setSpaceLive(false)`: an unconditional
+        // `setSpaceLive(false)` would bump `liveGeneration` even when a host's
+        // End has already flipped `isLive` false, and that stray bump makes the
+        // End's own generation-guarded close back off -- leaving a paid session
+        // open off air for a later start to reuse without a slot claim. The
+        // conditional form only touches the row (and bumps the generation) when
+        // it is genuinely this rider's to clear.
         if (freshSession === null && ownerSlotId === undefined) {
-          await setSpaceLive(space.id, false).catch(() => undefined);
+          await clearLiveIfNoOpenSession(space.id).catch(() => undefined);
         }
         const current = (await getSpaceById(space.id)) ?? updated;
         return NextResponse.json(

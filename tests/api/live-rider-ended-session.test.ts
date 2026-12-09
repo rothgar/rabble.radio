@@ -22,6 +22,7 @@ const {
   mockGetCurrentUser,
   mockResolveSpaceForUser,
   mockSetSpaceLive,
+  mockClearLiveIfNoOpenSession,
   mockPublishLiveStatus,
   mockToPublicSpace,
   mockSetAudienceSubscriptions,
@@ -42,6 +43,7 @@ const {
   mockGetCurrentUser: vi.fn(),
   mockResolveSpaceForUser: vi.fn(),
   mockSetSpaceLive: vi.fn(),
+  mockClearLiveIfNoOpenSession: vi.fn(async () => true),
   mockPublishLiveStatus: vi.fn(),
   mockToPublicSpace: vi.fn(),
   mockSetAudienceSubscriptions: vi.fn(async () => 0),
@@ -99,6 +101,7 @@ vi.mock('@/lib/spaces', () => ({
   defaultPublicOrigin: () => 'https://rabble.invalid',
   resolveSpaceForUser: mockResolveSpaceForUser,
   setSpaceLive: mockSetSpaceLive,
+  clearLiveIfNoOpenSession: mockClearLiveIfNoOpenSession,
   toPublicSpace: mockToPublicSpace,
   getSpaceById: vi.fn(async () => makeSpace()),
 }));
@@ -244,8 +247,9 @@ describe('POST /api/spaces/[id]/live, a rider whose session is torn down (#776)'
     expect(mockSetSpaceLive).toHaveBeenCalledWith(SPACE_ID, true);
     // ...but because the session it rode on is gone, it must clear isLive
     // rather than leave the Space "live" with no open session and no
-    // ShowAiring row behind it.
-    expect(mockSetSpaceLive).toHaveBeenLastCalledWith(SPACE_ID, false);
+    // ShowAiring row behind it — via the conditional clear, not an
+    // unconditional setSpaceLive(false).
+    expect(mockClearLiveIfNoOpenSession).toHaveBeenCalledWith(SPACE_ID);
   });
 
   it('clears isLive when a creator that lost the mark finds the winner session gone', async () => {
@@ -278,7 +282,7 @@ describe('POST /api/spaces/[id]/live, a rider whose session is torn down (#776)'
     expect(mockReleaseWeeklyShowSlot).toHaveBeenCalledWith('air-creator');
     // ...and once the winner's session is gone it must clear isLive rather
     // than leave the Space live with no session and no ShowAiring row.
-    expect(mockSetSpaceLive).toHaveBeenLastCalledWith(SPACE_ID, false);
+    expect(mockClearLiveIfNoOpenSession).toHaveBeenCalledWith(SPACE_ID);
   });
 
   it('does not clear isLive when a different session is live after the rider publishes', async () => {
@@ -299,6 +303,35 @@ describe('POST /api/spaces/[id]/live, a rider whose session is torn down (#776)'
     expect(mockSetSpaceLive).toHaveBeenCalledWith(SPACE_ID, true);
     // The only isLive write is this rider's own "true": a different session
     // being live must not trigger the rider's #776 clear.
+    expect(mockSetSpaceLive).not.toHaveBeenCalledWith(SPACE_ID, false);
+    expect(mockClearLiveIfNoOpenSession).not.toHaveBeenCalled();
+  });
+
+  it('clears via the conditional path when a host End is in flight (isLive already false)', async () => {
+    // A host's own End is in progress: it has already flipped isLive false
+    // (so getLiveSession reads null) but has not yet closed its session, so
+    // the session is still open. A rider's re-check landing in that window
+    // must go through the conditional clear — which is a no-op while isLive
+    // is already false, so it does NOT bump liveGeneration and cancel the
+    // End's own generation-guarded close (which would leave the paid session
+    // open off air for a later start to reuse without a slot claim).
+    //
+    // getLiveSession is null (isLive is already false) while getOpenSession
+    // still sees the open session: the End-in-flight window.
+    mockGetOpenSession.mockResolvedValue(PAID_SESSION);
+    mockStartShowSession.mockResolvedValue({ session: PAID_SESSION, created: false });
+    mockGetLiveSession.mockResolvedValue(null);
+
+    const { POST } = await import('@/app/api/spaces/[id]/live/route');
+    const res = await POST(makeRequest(), { params: Promise.resolve({ id: SPACE_ID }) });
+
+    expect(res.status).toBe(200);
+    // The rider went live on the way through...
+    expect(mockSetSpaceLive).toHaveBeenCalledWith(SPACE_ID, true);
+    // ...and its clear goes through the conditional path, never the
+    // unconditional setSpaceLive(false) that would bump the generation and
+    // cancel the in-flight End's close.
+    expect(mockClearLiveIfNoOpenSession).toHaveBeenCalledWith(SPACE_ID);
     expect(mockSetSpaceLive).not.toHaveBeenCalledWith(SPACE_ID, false);
   });
 });

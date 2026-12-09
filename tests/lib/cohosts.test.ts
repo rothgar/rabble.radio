@@ -45,6 +45,7 @@ vi.mock('@/lib/db', () => ({
 }));
 vi.mock('@/lib/livekit', () => ({
   muteParticipant: m.muteParticipant,
+  isParticipantConnected: vi.fn(async () => true),
   roomNameForSpace: (id: string) => `space-${id}`,
 }));
 vi.mock('@/lib/push', () => ({ sendPushToUser: m.sendPushToUser }));

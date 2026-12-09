@@ -9,6 +9,7 @@ const {
   mockGetLiveKitClient,
   mockGenerateToken,
   mockMuteParticipant,
+  mockRemoveParticipant,
   mockBroadcastRoomData,
   mockIsParticipantConnected,
   mockGetSpaceById,
@@ -25,6 +26,7 @@ const {
   mockGetLiveKitClient: vi.fn(),
   mockGenerateToken: vi.fn(),
   mockMuteParticipant: vi.fn(async () => true),
+  mockRemoveParticipant: vi.fn(async () => undefined),
   mockBroadcastRoomData: vi.fn(async () => true),
   mockIsParticipantConnected: vi.fn(async () => true),
   mockGetSpaceById: vi.fn(),
@@ -211,6 +213,9 @@ const fakeDb = vi.hoisted(() => {
     reset: () => {
       for (const t of Object.keys(tables)) tables[t] = [];
     },
+    seedSpace: (row: Row) => {
+      tables.space.push(row);
+    },
   };
 });
 
@@ -220,9 +225,9 @@ vi.mock('@/lib/livekit', () => ({
   getLiveKitClient: mockGetLiveKitClient,
   generateToken: mockGenerateToken,
   muteParticipant: mockMuteParticipant,
+  removeParticipant: mockRemoveParticipant,
   broadcastRoomData: mockBroadcastRoomData,
   isParticipantConnected: mockIsParticipantConnected,
-  removeParticipant: vi.fn(async () => undefined),
   roomNameForSpace: (id: string) => `space-${id}`,
 }));
 
@@ -1759,6 +1764,69 @@ describe('co-host security audit (issue #682 audit)', () => {
       });
       expect(rows).toHaveLength(0);
       expect(await stage.isBlocked('sp1', 'did:plc:cohost1')).toBe(true);
+    });
+
+    it('still strips and kicks a blocked co-host when the revoke fails (502)', async () => {
+      const stage = await import('@/lib/stage');
+      fakeDb.reset();
+      await seedCoHost('did:plc:cohost1');
+      // A real space row so the revoke reaches LiveKit and can fail.
+      fakeDb.seedSpace({ id: 'sp1', isLive: false });
+      mockMuteParticipant.mockResolvedValueOnce(false);
+      // mockIsParticipantConnected defaults to true: the co-host is still
+      // connected, so the failed revoke must answer 502.
+
+      await expect(
+        stage.blockFromSpace({
+          spaceId: 'sp1',
+          hostDid: 'did:plc:host123',
+          targetIdentity: 'did:plc:cohost1',
+        })
+      ).rejects.toMatchObject({ code: 'livekit_unavailable', status: 502 });
+
+      // The block, the strip and the kick all happened before the 502 was
+      // reported: a failed revoke must not leave a blocked co-host in the room.
+      expect(await stage.isBlocked('sp1', 'did:plc:cohost1')).toBe(true);
+      const rows = await fakeDb.prisma.showHost.findMany({
+        where: { did: 'did:plc:cohost1' },
+      });
+      expect(rows).toHaveLength(0);
+      expect(mockRemoveParticipant).toHaveBeenCalledWith('space-sp1', 'did:plc:cohost1');
+    });
+
+    it('re-attempts the revoke when a block is retried after a failed revoke', async () => {
+      const stage = await import('@/lib/stage');
+      fakeDb.reset();
+      await seedCoHost('did:plc:cohost1');
+      // A real space row so the revoke reaches LiveKit and can fail.
+      fakeDb.seedSpace({ id: 'sp1', isLive: false });
+      // LiveKit is down for the whole exchange: every revoke attempt fails.
+      mockMuteParticipant.mockResolvedValue(false);
+      // mockIsParticipantConnected defaults to true: the co-host is still
+      // connected, so each failed revoke answers 502.
+
+      // First attempt: the row is deleted and the revoke fails with 502.
+      await expect(
+        stage.blockFromSpace({
+          spaceId: 'sp1',
+          hostDid: 'did:plc:host123',
+          targetIdentity: 'did:plc:cohost1',
+        })
+      ).rejects.toMatchObject({ code: 'livekit_unavailable', status: 502 });
+
+      // Retry: the co-host row is already gone, but the revoke must still be
+      // re-attempted — otherwise a failed revoke could never be confirmed.
+      await expect(
+        stage.blockFromSpace({
+          spaceId: 'sp1',
+          hostDid: 'did:plc:host123',
+          targetIdentity: 'did:plc:cohost1',
+        })
+      ).rejects.toMatchObject({ code: 'livekit_unavailable', status: 502 });
+
+      // Both attempts reached the revoke: the retry did not skip it just
+      // because the co-host row was already deleted.
+      expect(mockMuteParticipant).toHaveBeenCalledTimes(2);
     });
   });
 

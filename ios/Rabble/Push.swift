@@ -24,6 +24,14 @@ enum Push {
         Messaging.messaging().delegate = PushTokenDelegate.shared
     }
 
+    /// Point the FCM token delegate at a new api/session pair after a
+    /// server switch, so a later token rotation re-registers with the
+    /// server the app now talks to.
+    static func rebind(api: RabbleAPI, session: SessionStore) {
+        PushTokenDelegate.shared.api = api
+        PushTokenDelegate.shared.session = session
+    }
+
     /// Ask iOS for a device token; call only after the user has granted
     /// notification permission (`Reminders.requestPermission()`), never at launch.
     static func registerForRemoteNotifications() {

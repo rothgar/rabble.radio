@@ -3106,3 +3106,19 @@ to edge.
   check the ordering there, not just in the two routes this note names.
   `POST .../cohosts` still resolves before reading the body and is tracked
   under issue #778, not yet fixed.
+
+## ios/Rabble/Views/AboutView.swift (a `.onTapGesture` control is not VoiceOver-activatable without `.accessibilityAction`)
+
+- A SwiftUI control built on `.onTapGesture` does not fire on VoiceOver
+  activation: VoiceOver "activates" an element, which is not a tap, so a
+  `.onTapGesture`-backed control that only carries
+  `.accessibilityAddTraits(.isButton)` announces as a button that does
+  nothing when activated. The hidden server switch (issue #570) hit this —
+  the version row was tappable and labelled but inert under VoiceOver until
+  an explicit `.accessibilityAction { … }` was added alongside the trait.
+  Any `.onTapGesture`-backed control that also advertises `.isButton`
+  (or is otherwise meant to be activatable) needs a matching
+  `.accessibilityAction` that runs the same action, or VoiceOver users get a
+  dead button. The Android analogue is the `clearAndSetSemantics` /
+  `.clickable` pairing tracked above — same class of "the trait promises an
+  activation the gesture wiring doesn't deliver" gap, on the other platform.

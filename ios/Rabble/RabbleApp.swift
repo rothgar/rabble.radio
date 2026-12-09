@@ -51,9 +51,9 @@ struct RabbleApp: App {
 /// Shared services: base URL, session cookies, API client.
 @MainActor
 final class AppEnvironment: ObservableObject {
-    let baseURL: URL
-    let session: SessionStore
-    let api: RabbleAPI
+    private(set) var baseURL: URL
+    private(set) var session: SessionStore
+    private(set) var api: RabbleAPI
     /// Bumped after login/logout so views re-check the session.
     @Published var sessionVersion = 0
     /// Show id from a tapped reminder notification; consumed by HomeView.
@@ -70,10 +70,15 @@ final class AppEnvironment: ObservableObject {
     /// longer on top), so `Navigator.confirmShowSwitch` calls this instead
     /// of relying on view lifecycle to swap the room.
     @Published var hostingShow: (id: String, title: String, lastOnStage: Bool, leave: () -> Void)?
+    /// The room the app is currently in, if any — host or listener. Set by
+    /// the active `ShowModel` on connect and overwritten by the next room;
+    /// a stale pointer is harmless because `leave()` is a no-op on an idle
+    /// room. `switchServer` tears it down so a live room doesn't keep
+    /// talking to the server it was joined on (issue #570).
+    var activeRoom: (id: String, leave: () -> Void)?
 
     init() {
-        let configured = Bundle.main.object(forInfoDictionaryKey: "RabbleBaseURL") as? String
-        let url = URL(string: configured?.isEmpty == false ? configured! : "https://rabble.radio")!
+        let url = RabbleServer.active
         baseURL = url
         session = SessionStore(baseURL: url)
         api = RabbleAPI(baseURL: url, session: session)
@@ -85,6 +90,37 @@ final class AppEnvironment: ObservableObject {
             pendingShowId = args[i + 1]
             pendingAutoJoin = args.contains("-autoJoin")
         }
+    }
+
+    /// Point the app at another server (issue #570). Signs the user out of
+    /// the old one first — the push-token unregister is signed-in only, so
+    /// it runs before the session clears — then drops everything that
+    /// belongs to the old server: its session cookies, and the Live
+    /// Activity, so its shows don't keep showing on the other server.
+    func switchServer(to url: URL) async {
+        guard url != baseURL else { return }
+        await Push.unregister(api: api)
+        session.clear()
+        // Tear down any live room before repointing: the LiveKit connection
+        // is independent of the session cookie and would otherwise keep
+        // talking to the old server (issue #570).
+        activeRoom?.leave()
+        activeRoom = nil
+        // A show id queued from a tapped reminder belongs to the old server.
+        pendingShowId = nil
+        LiveActivityController.shared.end()
+        // Drop queued "on air" notifications for the old server's shows.
+        let center = UNUserNotificationCenter.current()
+        let stale = await center.pendingNotificationRequests()
+            .filter { $0.identifier.hasPrefix("reminder-") }
+            .map(\.identifier)
+        center.removePendingNotificationRequests(withIdentifiers: stale)
+        baseURL = url
+        session = SessionStore(baseURL: url)
+        api = RabbleAPI(baseURL: url, session: session)
+        Push.rebind(api: api, session: session)
+        RabbleServer.chosen = url
+        sessionVersion += 1
     }
 }
 

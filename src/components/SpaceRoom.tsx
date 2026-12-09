@@ -1483,9 +1483,21 @@ export function SpaceRoom({
   // component only consumes the ambient room it already connected.
   const t = useTranslations('SpaceRoom');
   const room = useRoomContext();
-  const { connectionError: joinError, leave: leaveActiveRoom } =
-    useActiveRoom();
+  const {
+    connectionError: joinError,
+    connecting: isConnecting,
+    leave: leaveActiveRoom,
+  } = useActiveRoom();
   const reactionId = useId();
+
+  // Exposed to the DOM so e2e tests can wait on a real LiveKit connection
+  // rather than the listener count, which reads "0 listening" for both a
+  // healthy solo listener and one whose PeerConnection never opened.
+  const connectionState = isConnecting
+    ? 'connecting'
+    : joinError
+      ? 'error'
+      : 'connected';
 
   const [micError, setMicError] = useState<string | null>(null);
   const [handRaised, setHandRaised] = useState(false);
@@ -1755,6 +1767,7 @@ export function SpaceRoom({
     <div
       className="flex flex-col"
       data-testid="space-room"
+      data-connection-state={connectionState}
       data-role={role}
       data-anonymous={anonymous ? 'true' : 'false'}
       data-on-air={isLive ? 'true' : 'false'}

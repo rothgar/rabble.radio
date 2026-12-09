@@ -1,13 +1,13 @@
 // src/lib/plans.ts
 //
-// Plans (issue #478): every host or listener is Free, Plus ($3/mo) or Pro
-// ($7/mo), plus the Admin tier a platform admin always gets whatever their
-// plan. The plan is the highest of: an active paid subscription (the
-// `Subscription` table, issue #482, fed by Stripe today and the App Store
-// and Google Play in their own issues), an admin-gifted plan (`giftPlan` +
-// optional `giftPlanUntil` on User, src/lib/admin.ts), or Free. #476's
-// per-host numeric overrides stay separate and layer on top of whichever
-// plan this resolves (src/lib/show-limits.ts#showLimitsFor).
+// Plans: every host or listener is Free, Plus ($3/mo) or Pro ($7/mo), plus
+// the Admin tier a platform admin always gets whatever their plan. The plan
+// is the highest of: an active paid subscription (the `Subscription` table,
+// fed by Stripe today and the App Store and Google Play as they land), an
+// admin-gifted plan (`giftPlan` + optional `giftPlanUntil` on User,
+// src/lib/admin.ts), or Free. Per-host numeric overrides stay separate and
+// layer on top of whichever plan this resolves
+// (src/lib/show-limits.ts#showLimitsFor).
 //
 // PLAN_LIMITS is the one place every limit number lives; nothing elsewhere
 // should hard-code one.
@@ -32,7 +32,7 @@ export type EffectivePlan = Plan | 'admin';
 /** Plans an admin can gift from /admin; Free is the baseline, never gifted. */
 export const GIFTABLE_PLANS: readonly Plan[] = ['plus', 'pro'];
 
-/** Display names (owner's decision, issue #478/#482): Free is "Pirate", Plus
+/** Display names (owner's decision): Free is "Pirate", Plus
  * is "DJ", Pro is "Producer". Internal plan ids (free/plus/pro) are
  * unchanged everywhere else — types, the database, webhooks, Stripe product
  * metadata — only this display label changes. */
@@ -43,7 +43,7 @@ export const PLAN_DISPLAY_NAMES: Record<EffectivePlan, string> = {
   admin: 'Admin',
 };
 
-/** Monthly price in whole cents (issue #482), for the Plans page; Stripe's
+/** Monthly price in whole cents, for the Plans page; Stripe's
  * own price objects (STRIPE_PRICE_PLUS/STRIPE_PRICE_PRO) are the actual
  * source of truth charged, this is display-only. */
 export const PLAN_PRICE_CENTS: Record<Plan, number> = {
@@ -62,12 +62,12 @@ export interface PlanLimits {
   maxStageSize: number | null;
   /** On air. Enforced on join and by the duration-cap sweep (src/lib/live.ts). Null = unlimited. */
   maxShowMinutes: number | null;
-  /** Shows aired per rolling 7 days. Enforced by issue #479
+  /** Shows aired per rolling 7 days. Enforced by the weekly show limit
    * (src/lib/weekly-show-limit.ts). Null = unlimited. */
   maxShowsPerWeek: number | null;
   /** Time in the audience (not on stage, not a host's own shows) per
    * rolling 7 days. Enforced on join and by the backstop sweep
-   * (src/lib/listen-limit.ts, issue #480). Null = unlimited. */
+   * (src/lib/listen-limit.ts). Null = unlimited. */
   maxListenSecondsPerWeek: number | null;
   /** Shows can be recorded into replays. Gate lands in its own issue. */
   canRecord: boolean;
@@ -148,12 +148,11 @@ function isPlan(value: string | null): value is Plan {
 
 /**
  * The highest plan among this did's active subscription rows, across every
- * provider (issue #482: Stripe today, App Store and Google Play in their
- * own issues) — so a listener who bought in two places isn't downgraded by
- * one lapsing. Null when none is active. `activePlanWhere` also drops a row
- * past its own `currentPeriodEnd` (plus a grace window) even if its status
- * still says active — a safety net for a webhook that never arrived
- * (security review, issue #482).
+ * provider (Stripe today, App Store and Google Play as they land) — so a
+ * listener who bought in two places isn't downgraded by one lapsing. Null
+ * when none is active. `activePlanWhere` also drops a row past its own
+ * `currentPeriodEnd` (plus a grace window) even if its status still says
+ * active — a safety net for a webhook that never arrived (security review).
  */
 export async function subscriptionPlanFor(did: string, now: Date = new Date()): Promise<Plan | null> {
   const active = await activeSubscriptionFor(did, now);
@@ -164,9 +163,9 @@ export interface ActiveSubscription {
   plan: Plan;
   /** "stripe", "app_store" or "play" — whichever provider granted the
    * winning plan, so a client can point a subscriber at the right place to
-   * manage it instead of offering a second purchase (issue #483's iOS
-   * Plans screen: "A user who already subscribes through Stripe or Play
-   * sees their plan and where to manage it, not a second purchase."). */
+   * manage it instead of offering a second purchase (the iOS Plans screen:
+   * "A user who already subscribes through Stripe or Play sees their plan
+   * and where to manage it, not a second purchase."). */
   provider: string;
 }
 
@@ -233,22 +232,22 @@ export async function limitsFor(hostDid: string, now: Date = new Date()): Promis
   return { ...PLAN_LIMITS[resolved.plan], ...resolved };
 }
 
-// ---------- Plan badge (issue #585) ----------
+// ---------- Plan badge ----------
 //
 // The badge type and its guard live in src/lib/plan-badge.ts so the browser
 // can import them without this module's Prisma client. Resolving one from a
-// plan is here, beside the plan it derives from. The badge reverses #565's
-// withholding of `hostPlan` on purpose: the owner's decision on #564 and
-// #585 is that a person's paid tier is fine to see, and should be visible
-// as a small reward.
+// plan is here, beside the plan it derives from. The badge deliberately
+// reverses the earlier withholding of `hostPlan`: the owner's decision is
+// that a person's paid tier is fine to see, and should be visible as a small
+// reward.
 
 /**
  * The badge a resolved plan earns, or null for Pirate.
  *
- * A platform admin reads as Producer (owner's decision, issue #585). That
- * rewards the top tier without re-opening the other half of #529: because
- * admin and Pro are indistinguishable here, no avatar tells a stranger who
- * is on the `ADMIN_DIDS` allowlist. Moderators get nothing of their own —
+ * A platform admin reads as Producer (owner's decision). That rewards the
+ * top tier without re-opening the admin-disclosure question: because admin
+ * and Pro are indistinguishable here, no avatar tells a stranger who is on
+ * the `ADMIN_DIDS` allowlist. Moderators get nothing of their own —
  * `isModerator` never enters this — unless they separately hold a paid or
  * gifted plan.
  */

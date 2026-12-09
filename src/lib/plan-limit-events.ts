@@ -1,6 +1,6 @@
 // src/lib/plan-limit-events.ts
 //
-// Plan-limit events (issue #727): one row per refusal or cap-hit caused by
+// Plan-limit events: one row per refusal or cap-hit caused by
 // a plan limit, written at the enforcement point itself --
 // claimWeeklyShowSlot (src/lib/weekly-show-limit.ts), the join route's
 // listener-cap and weekly-listen-limit refusals (src/app/api/spaces/[id]/
@@ -17,13 +17,13 @@
 // always whose plan the owner would gift to fix it.
 //
 // 'weekly_show', 'listen' and 'stage_cap' are refused attempts -- the
-// request was blocked -- matching the issue's "going over" list.
+// request was blocked -- matching the admin dashboard's "going over" list.
 // 'listener_cap' is a join refusal too, but of the host's plan, not the
 // joining listener's, so it's tracked as a cap-hit, not folded into a
 // person's own refused-attempts count. 'show_length' isn't a refusal at
 // all, just a show that reached its cap and was ended.
 //
-// Bounded writes, pruning and a capped dashboard (issue #735): the join
+// Bounded writes, pruning and a capped dashboard: the join
 // route calls recordPlanLimitEvent on every refused request, unrated and
 // (for 'listen'/'listener_cap') with no session at all, so replaying one
 // refusal would otherwise write one row per replay forever. recordPlanLimitEvent
@@ -89,8 +89,8 @@ export interface PlanLimitEventInput {
  * releaseWeeklyShowSlot and listen-limit.ts's removeListenLimitedListeners
  * already follow for their own secondary writes.
  *
- * Bounded (issue #735): a replayed refusal for the same subject, kind and
- * show within DEDUPE_WINDOW_MS writes nothing, so a flood of refused
+ * Bounded: a replayed refusal for the same subject, kind and show within
+ * DEDUPE_WINDOW_MS writes nothing, so a flood of refused
  * requests -- the join route needs neither a session nor passes a rate
  * limit -- can't turn into one row per request.
  */
@@ -121,10 +121,10 @@ function toNumber(value: unknown): number {
 
 /** Per-subject counts of plan-limit events in the rolling week ending `now`,
  * sorted by refused attempts descending -- the admin dashboard's default
- * (and only) sort, per the issue. Only DIDs with at least one event appear:
+ * (and only) sort. Only DIDs with at least one event appear:
  * the dashboard's "who is at or over a limit" list is exactly this set,
  * not every user scanned against their current usage. Capped to
- * DASHBOARD_ROW_LIMIT subjects (issue #735), so buildRows'
+ * DASHBOARD_ROW_LIMIT subjects, so buildRows'
  * (src/app/admin/usage/page.tsx) per-subject fan-out stays bounded whatever
  * the table holds; a subject that would fall outside the cap simply doesn't
  * appear, same as it wouldn't have made a shorter, unbounded list either. */
@@ -207,7 +207,7 @@ export async function planLimitSummaryByPlan(now: Date = new Date()): Promise<Pl
 }
 
 /**
- * Delete PlanLimitEvent rows older than RETENTION_MS (issue #735): nothing
+ * Delete PlanLimitEvent rows older than RETENTION_MS: nothing
  * past that age is ever read by planLimitUserRows or planLimitSummaryByPlan,
  * so keeping them only grows the table every replayed refusal adds to.
  * Called from the cron sweep (src/app/api/plan-limit-events/prune/route.ts).

@@ -49,6 +49,42 @@ with `--use-fake-ui-for-media-stream --use-fake-device-for-media-stream`)
 and screenshot the room. A listener must not be asked for microphone
 access.
 
+### WebKit (Safari) pass
+
+The shots above use the system Chromium. Safari/WebKit can render the same
+markup differently, so if Playwright's WebKit is installed in the box, take
+the same key pages in WebKit — in both light and dark, to match the Chromium
+shots above — and compare them against the Chromium shots:
+
+```bash
+node -e '
+(async () => {
+  const { webkit } = await import("@playwright/test");
+  const b = await webkit.launch();
+  const sp = await (await fetch("https://rabble.rodeo/api/spaces")).json();
+  const id = (sp.spaces.find(s => s.status === "live") ?? sp.spaces[0])?.id;
+  const pages = [["home", "https://rabble.rodeo/"], ["show", `https://rabble.rodeo/show/${id}`]];
+  for (const [scheme, tag] of [["light", ""], ["dark", "-dark"]]) {
+    const ctx = await b.newContext({ viewport: { width: 390, height: 844 }, colorScheme: scheme });
+    const p = await ctx.newPage();
+    for (const [n, u] of pages) {
+      await p.goto(u, { waitUntil: "domcontentloaded" });
+      await p.screenshot({ path: `/tmp/${n}-webkit${tag}.png` });
+    }
+    await ctx.close();
+  }
+  await b.close();
+  console.log("webkit screenshots written (light + dark)");
+})().catch(e => { console.error("webkit pass skipped:", e.message); process.exit(0); });
+'
+```
+
+Judge the WebKit PNGs the same way as the Chromium ones (light against
+`home.png`, dark against `home-dark.png`). A page that renders in Chromium but
+is broken in WebKit (Safari) is a real bug: file it under the same rules,
+naming "WebKit/Safari" in the title. If WebKit is not installed in the box,
+say so in the run summary and move on.
+
 ### Signed in as rabble-qa
 
 The box can act as the QA account, `rabble-qa.bsky.social`, on rabble.rodeo

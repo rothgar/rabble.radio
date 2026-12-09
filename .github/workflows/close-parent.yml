@@ -1,0 +1,31 @@
+# Close a parent issue once its last sub-issue closes.
+#
+# Feedback runs (see .discobox/skills/feedback-intake) and idea follow-ups
+# (docs/discobox.md, Ideas) are filed as sub-issues of a parent. When the last
+# sub-issue of such a parent closes, this workflow closes the parent as
+# completed and posts a one-line comment naming its sub-issues. It only ever
+# closes a parent that is labelled `feedback` or `idea` and 100% complete, and
+# it never reopens anything. See scripts/close-parent.mjs.
+name: Close parent on sub-issues done
+
+on:
+  issues:
+    types: [closed]
+
+permissions:
+  contents: read
+  issues: write
+
+jobs:
+  close-parent:
+    name: Close the parent when its sub-issues are done
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version: 22
+      - name: Close the parent if all its sub-issues are done
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: node scripts/close-parent.mjs --issue=${{ github.event.issue.number }} --repo=${{ github.repository }}

@@ -130,16 +130,16 @@ describe('checkHostEligibility', () => {
     m.findUnique.mockResolvedValue({
       followersCount: MIN_FOLLOWERS,
       followsCount: MIN_FOLLOWS,
-      fetchedAt: NOW,
+      fetchedAt: new Date(),
     });
     const result = await checkHostEligibility(USER, { failOpen: false });
     expect(result).toEqual({ eligible: true, followers: 100, follows: 20 });
   });
 
   it('is ineligible one short of either threshold', async () => {
-    m.findUnique.mockResolvedValue({ followersCount: 99, followsCount: 20, fetchedAt: NOW });
+    m.findUnique.mockResolvedValue({ followersCount: 99, followsCount: 20, fetchedAt: new Date() });
     expect((await checkHostEligibility(USER, { failOpen: false })).eligible).toBe(false);
-    m.findUnique.mockResolvedValue({ followersCount: 100, followsCount: 19, fetchedAt: NOW });
+    m.findUnique.mockResolvedValue({ followersCount: 100, followsCount: 19, fetchedAt: new Date() });
     expect((await checkHostEligibility(USER, { failOpen: false })).eligible).toBe(false);
   });
 

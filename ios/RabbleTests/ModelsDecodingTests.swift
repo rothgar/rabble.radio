@@ -1,8 +1,8 @@
 import XCTest
 @testable import Rabble
 
-/// JoinResponse's Codable parsing of the weekly listen limit fields (issue
-/// #480/#520): `listenSecondsLeft`/`listenLimitResetsAt` must decode when
+/// JoinResponse's Codable parsing of the weekly listen limit fields:
+/// `listenSecondsLeft`/`listenLimitResetsAt` must decode when
 /// present, and default to nil (not throw) when the server omits them — the
 /// same decode-safety rule every other optional field on this response
 /// already follows (missing fields default, never fail the whole decode).
@@ -43,7 +43,7 @@ final class ModelsDecodingTests: XCTestCase {
         XCTAssertNil(join.listenLimitResetsAt)
     }
 
-    // `planBadge` (issue #585/#661): present, absent and unrecognised all
+    // `planBadge`: present, absent and unrecognised all
     // decode without throwing — the same decode-safety rule as above, since
     // `PublicHost`, `Me`, `UserSummary` and `JoinResponse` all carry this
     // field through the same `optional(_:)` helper.
@@ -83,7 +83,7 @@ final class ModelsDecodingTests: XCTestCase {
         XCTAssertNil(withoutBadge.planBadge)
     }
 
-    // MARK: - SubscriptionStatusResponse (issue #483)
+    // MARK: - SubscriptionStatusResponse
 
     private func decodeStatus(_ json: String) throws -> SubscriptionStatusResponse {
         try JSONDecoder().decode(SubscriptionStatusResponse.self, from: Data(json.utf8))

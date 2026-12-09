@@ -32,7 +32,7 @@ struct CreateShowView: View {
     private var paidFeatures: Bool { me?.paidFeatures ?? false }
 
     /// The title a Start-now show gets when the host leaves the title
-    /// blank, shown as that field's placeholder (issue #700) instead of a
+    /// blank, shown as that field's placeholder instead of a
     /// generic hint.
     private var defaultTitle: String {
         guard let me else { return "" }

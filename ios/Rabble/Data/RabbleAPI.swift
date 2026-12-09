@@ -7,7 +7,7 @@ struct APIError: LocalizedError {
     var errorDescription: String? { message ?? code }
 }
 
-/// Header POST /api/crashes checks against the server's CRASH_REPORT_SECRET (issue #184).
+/// Header POST /api/crashes checks against the server's CRASH_REPORT_SECRET.
 private let crashSecretHeader = "X-Rabble-App-Secret"
 
 /// Thin client for the rabble.radio JSON API. Session cookies come from
@@ -56,25 +56,25 @@ final class RabbleAPI {
         try await request(MyShows.self, path: "/api/me/shows")
     }
 
-    /// A host's own public page (issue #695): profile, shows, episodes and stations.
+    /// A host's own public page: profile, shows, episodes and stations.
     func hostPage(hostDid: String) async throws -> HostPage {
         try await request(HostPage.self, path: "/api/hosts/\(hostDid)")
     }
 
-    /// Host only: delete a whole show, its recordings and S3 objects (issue #699).
+    /// Host only: delete a whole show, its recordings and S3 objects.
     func deleteShow(id: String) async throws {
         _ = try await raw(path: "/api/spaces/\(id)", method: "DELETE", json: nil)
     }
 
-    /// Host only: delete one recording; a published one leaves the podcast feed immediately (issue #699).
+    /// Host only: delete one recording; a published one leaves the podcast feed immediately.
     func deleteRecording(id: String) async throws {
         _ = try await raw(path: "/api/recordings/\(id)", method: "DELETE", json: nil)
     }
 
     /// Host only: go on air (start broadcasting + recording) or off air.
     /// `reason` is sent only when ending the show (`"duration_limit"` when
-    /// the host's own client ends it for reaching its duration cap, issue
-    /// #476/#488) and is omitted for a normal manual end.
+    /// the host's own client ends it for reaching its duration cap) and is
+    /// omitted for a normal manual end.
     func setOnAir(showId: String, onAir: Bool, reason: String? = nil) async throws -> OnAirResponse {
         var body: [String: Any] = ["action": onAir ? "start" : "end"]
         if let reason { body["reason"] = reason }
@@ -153,10 +153,10 @@ final class RabbleAPI {
         _ = try await request(StageActionResponse.self, path: "/api/spaces/\(showId)/stage", method: "POST", json: ["action": "invite", "targetIdentity": identity])
     }
 
-    /// Host only: block a listener (issue #750). `scope` is `"show"` (block
+    /// Host only: block a listener. `scope` is `"show"` (block
     /// them from this show only) or `"network"` (also block them on Bluesky /
     /// all AT apps, by writing an `app.bsky.graph.block` record server-side).
-    /// Mirrors the web host's block dialog (issue #748); the server validates
+    /// Mirrors the web host's block dialog; the server validates
     /// the scope and kicks the listener from the room.
     func block(showId: String, identity: String, scope: String) async throws {
         _ = try await request(StageActionResponse.self, path: "/api/spaces/\(showId)/stage", method: "POST",
@@ -222,7 +222,7 @@ final class RabbleAPI {
         try await request(DueRemindersResponse.self, path: "/api/me/reminders?due=1").due
     }
 
-    /// Register this device's FCM token for push (issue #376). Returns how many devices the account now has.
+    /// Register this device's FCM token for push. Returns how many devices the account now has.
     @discardableResult
     func registerDevice(token: String, platform: String, appVersion: String?) async throws -> Int {
         var body: [String: Any] = ["token": token, "platform": platform]
@@ -240,7 +240,7 @@ final class RabbleAPI {
         try await request(AdminOverviewResponse.self, path: "/api/admin/overview")
     }
 
-    /// The Admin screen's user list for a moderator (issue #590):
+    /// The Admin screen's user list for a moderator:
     /// `adminOverview()` 404s a moderator (its platform counts stay
     /// admin-only), so `AdminView` calls this instead when that happens,
     /// and renders with no overview section. `overview` in the decoded
@@ -256,14 +256,14 @@ final class RabbleAPI {
         _ = try await raw(path: "/api/admin/users", method: "POST", json: body)
     }
 
-    /// Plan limits, display names and the viewer's current plan (issue
-    /// #483's Plans screen). Works signed out too.
+    /// Plan limits, display names and the viewer's current plan (the Plans
+    /// screen). Works signed out too.
     func subscriptionStatus() async throws -> SubscriptionStatusResponse {
         try await request(SubscriptionStatusResponse.self, path: "/api/subscriptions/status")
     }
 
-    /// A fresh UUID to set as a StoreKit 2 purchase's `appAccountToken`
-    /// (issue #483), so the server can map the transaction it later
+    /// A fresh UUID to set as a StoreKit 2 purchase's `appAccountToken`,
+    /// so the server can map the transaction it later
     /// verifies back to this signed-in account.
     func appStoreAccountToken() async throws -> String {
         try await request(AppStoreAccountTokenResponse.self, path: "/api/subscriptions/app-store/token", method: "POST", json: [:]).token

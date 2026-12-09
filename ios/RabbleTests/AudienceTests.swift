@@ -1,7 +1,7 @@
 import XCTest
 @testable import Rabble
 
-/// The client-side audience helpers (issue #675), mirroring the Android
+/// The client-side audience helpers, mirroring the Android
 /// AudienceTest.kt and the web's tests/lib/audience.test.ts for the parts the
 /// app needs: parsing a stored audience into its OR'd modes, encoding a mode
 /// set back to the canonical stored string, and the picker's tap-to-toggle

@@ -2,7 +2,7 @@ import ActivityKit
 import Foundation
 
 /// Room state shown in the Lock Screen and Dynamic Island while the app is
-/// backgrounded (issue #285). Mirrors the slice of ShowModel/ConnectedRoom
+/// backgrounded. Mirrors the slice of ShowModel/ConnectedRoom
 /// that fits a Live Activity; the app starts, updates and ends it as the
 /// room's state changes.
 struct RabbleActivityAttributes: ActivityAttributes {

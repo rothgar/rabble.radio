@@ -1,6 +1,6 @@
 import XCTest
 
-/// `WeeklyShowUsage`'s `Decodable` parsing (issue #479/#518): a missing or
+/// `WeeklyShowUsage`'s `Decodable` parsing: a missing or
 /// null field must default rather than fail the whole decode, the app's
 /// decode-safety rule for every optional server field (Data/Models.swift).
 /// Lives in RabbleUITests, not a narrower unit-test target this project

@@ -1,7 +1,7 @@
 import SwiftUI
 
-/// A host's own public page (issue #695, mirroring the web's
-/// `/hosts/<handle>`, #680): avatar, display name, handle, a follow button,
+/// A host's own public page (mirroring the web's
+/// `/hosts/<handle>`): avatar, display name, handle, a follow button,
 /// their live show, upcoming scheduled shows, past shows with a replay,
 /// published podcast episodes and the stations they've hosted in. Reached
 /// from a host's name/avatar on a show card or the show screen's host row,

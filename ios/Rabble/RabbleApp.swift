@@ -61,9 +61,9 @@ final class AppEnvironment: ObservableObject {
     var pendingAutoJoin = false
     /// The show this device is connected to as host, if any — kept here
     /// because, unlike `RoomHolder` on Android, each `ShowModel` only knows
-    /// its own show. Every place that can open a different show (issue
-    /// #440, mirroring `ActiveRoomProvider.join()`'s gate on web and
-    /// `RoomHolder.joinShow()` on Android, issue #418) reads this through
+    /// its own show. Every place that can open a different show (mirroring
+    /// `ActiveRoomProvider.join()`'s gate on web and
+    /// `RoomHolder.joinShow()` on Android) reads this through
     /// `Navigator.goToShow` instead of pushing the route directly. `leave`
     /// actually disconnects it: a pushed show doesn't fire the hosted
     /// show's own `onDisappear` (it stays in the NavigationStack, just no
@@ -74,7 +74,7 @@ final class AppEnvironment: ObservableObject {
     /// the active `ShowModel` on connect and overwritten by the next room;
     /// a stale pointer is harmless because `leave()` is a no-op on an idle
     /// room. `switchServer` tears it down so a live room doesn't keep
-    /// talking to the server it was joined on (issue #570).
+    /// talking to the server it was joined on.
     var activeRoom: (id: String, leave: () -> Void)?
 
     init() {
@@ -92,7 +92,7 @@ final class AppEnvironment: ObservableObject {
         }
     }
 
-    /// Point the app at another server (issue #570). Signs the user out of
+    /// Point the app at another server. Signs the user out of
     /// the old one first — the push-token unregister is signed-in only, so
     /// it runs before the session clears — then drops everything that
     /// belongs to the old server: its session cookies, and the Live
@@ -103,7 +103,7 @@ final class AppEnvironment: ObservableObject {
         session.clear()
         // Tear down any live room before repointing: the LiveKit connection
         // is independent of the session cookie and would otherwise keep
-        // talking to the old server (issue #570).
+        // talking to the old server.
         activeRoom?.leave()
         activeRoom = nil
         // A show id queued from a tapped reminder belongs to the old server.
@@ -147,7 +147,7 @@ final class AppDelegate: NSObject, UIApplicationDelegate, UNUserNotificationCent
         await MainActor.run { AppDelegate.env?.pendingShowId = showId }
     }
 
-    /// Already covers an FCM-delivered push (issue #376) in every app state:
+    /// Already covers an FCM-delivered push in every app state:
     /// once it reaches the device as APNs with an alert, UNUserNotificationCenter
     /// treats it exactly like the local reminder notification below, no
     /// Firebase-side foreground handling needed.

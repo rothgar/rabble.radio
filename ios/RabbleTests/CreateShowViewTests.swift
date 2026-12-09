@@ -1,7 +1,7 @@
 import XCTest
 @testable import Rabble
 
-/// `CreateShowView.defaultShowTitle` (issue #700) mirrors `defaultShowTitle`
+/// `CreateShowView.defaultShowTitle` mirrors `defaultShowTitle`
 /// in src/lib/spaces.ts, so the Start-now title placeholder matches the
 /// title the server would actually assign.
 final class CreateShowViewTests: XCTestCase {

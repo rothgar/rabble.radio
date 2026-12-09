@@ -2,7 +2,7 @@ import StoreKit
 import SwiftUI
 
 /// Plan limits, display names and the viewer's current plan, reachable from
-/// the profile and from the app's limit messages (issue #483). The limits
+/// the profile and from the app's limit messages. The limits
 /// table lives only on the server: this screen only renders what
 /// `GET /api/subscriptions/status` sends. Purchasing is StoreKit 2 in one
 /// subscription group (Plus and Pro are levels of the same group, so buying

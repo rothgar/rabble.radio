@@ -16,7 +16,7 @@ struct MeView: View {
     @State private var copiedFeedUrl = false
     @AppStorage(Appearance.storageKey) private var appearance: String = Appearance.system.rawValue
 
-    // Delete controls (issue #699): one hosted show or one of its recordings,
+    // Delete controls: one hosted show or one of its recordings,
     // with a confirm step before the delete fires, mirroring the web
     // account page's HostedShowCard.
     @State private var deleteShowTarget: Show?
@@ -240,7 +240,7 @@ struct MeView: View {
     /// The listener's "shows I follow" podcast feed: every published episode
     /// from a host they follow, in one feed, importable into the device's
     /// podcatcher via the share sheet (which lists any installed podcatcher
-    /// that registers for the URL) or a copied link (issue #268). Mirrors
+    /// that registers for the URL) or a copied link. Mirrors
     /// Android's FollowingFeedCard action-for-action: Share, then Copy link
     /// — not a direct `UIApplication.shared.open(url)`, which only opens the
     /// feed's raw XML in Safari with nothing installed to hand it to.
@@ -345,7 +345,7 @@ struct MeView: View {
         .card()
     }
 
-    /// One recording under a hosted show, with its own delete control (issue #699).
+    /// One recording under a hosted show, with its own delete control.
     private func recordingRow(_ recording: HostedRecording) -> some View {
         HStack(alignment: .top, spacing: 8) {
             VStack(alignment: .leading, spacing: 2) {

@@ -1,6 +1,6 @@
 import Foundation
 
-/// The host's weekly show allowance (issue #479/#518), mirrors
+/// The host's weekly show allowance. Mirrors
 /// WeeklyShowUsageInfo from GET /api/me. A nil `limit` is unlimited.
 /// Lives in RabbleShared rather than Data/Models.swift so RabbleUITests can
 /// exercise its `Decodable` parsing directly, without the rest of the app.

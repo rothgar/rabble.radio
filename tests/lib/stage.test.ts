@@ -150,16 +150,34 @@ const fakeDb = vi.hoisted(() => {
   // production code closes would silently reopen in these tests.
   const executeRaw = async (strings: TemplateStringsArray, ...values: unknown[]) => {
     const sql = strings.join('?');
-    if (sql.includes('"StageSpeaker"') && !sql.includes('"StageInvite"')) {
-      const [spaceId, identity, , cap] = values as [string, string, string, number];
-      const count = tables.stageSpeaker.filter((r) => r.spaceId === spaceId).length;
-      if (count >= cap) return 0;
+    if (sql.includes('INTO "StageSpeaker"')) {
+      // acceptStageInvite's conditional seat insert (issue #833): the seat is
+      // only written while the invite still exists, and (for capped shows)
+      // only under the cap. Route on the INSERT target, not on a bare
+      // "StageSpeaker" substring, because the invite-exists subquery in the
+      // WHERE clause also names "StageInvite".
+      const spaceId = values[0] as string;
+      const identity = values[1] as string;
+      if (
+        !tables.stageInvite.some(
+          (r) => r.spaceId === spaceId && r.targetIdentity === identity
+        )
+      ) {
+        return 0;
+      }
+      // The capped variant carries the cap as its 4th bind value; the uncapped
+      // variant binds the target DID there instead, so a number means "capped".
+      const cap = values[3];
+      if (typeof cap === 'number') {
+        const count = tables.stageSpeaker.filter((r) => r.spaceId === spaceId).length;
+        if (count >= cap) return 0;
+      }
       if (!tables.stageSpeaker.some((r) => r.spaceId === spaceId && r.identity === identity)) {
         tables.stageSpeaker.push({ spaceId, identity });
       }
       return 1;
     }
-    if (sql.includes('"StageInvite"')) {
+    if (sql.includes('INTO "StageInvite"')) {
       const [spaceId, targetIdentity, hostDid, roomName, , , cap] = values as [
         string,
         string,
@@ -698,16 +716,22 @@ describe('acceptStageInvite', () => {
     await seedPendingInvite();
 
     // Hold acceptStageInvite between the seat insert and the mic grant so
-    // the host's remove can land in between (the interleaving of #553).
+    // the host's remove can land in between (the interleaving of #553). The
+    // seat is now written by a conditional $executeRaw (issue #833), so park
+    // right after that statement instead of the old upsert.
     let releaseAccept: () => void;
     const gated = new Promise<void>((resolve) => (releaseAccept = resolve));
-    const realUpsert = fakeDb.prisma.stageSpeaker.upsert.bind(fakeDb.prisma.stageSpeaker);
-    fakeDb.prisma.stageSpeaker.upsert = async (
-      args: Parameters<typeof realUpsert>[0]
+    const realExecuteRaw = fakeDb.prisma.$executeRaw.bind(fakeDb.prisma);
+    fakeDb.prisma.$executeRaw = async (
+      strings: TemplateStringsArray,
+      ...values: unknown[]
     ) => {
-      const row = await realUpsert(args);
-      await gated; // the seat row is in; the grant has not run yet
-      return row;
+      const result = await realExecuteRaw(strings, ...values);
+      if (strings.join('?').includes('INTO "StageSpeaker"')) {
+        // the seat row is in; the grant has not run yet
+        await gated;
+      }
+      return result;
     };
 
     const accepting = stage.acceptStageInvite({ spaceId: 'sp1', userDid: 'did:plc:listener' });

@@ -97,8 +97,23 @@ const fakeDb = vi.hoisted(() => {
           return data;
         },
       },
-      $executeRaw: async () => {
-        throw new Error('unexpected $executeRaw in this test');
+      $executeRaw: async (strings: TemplateStringsArray, ...values: unknown[]) => {
+        const sql = strings.join(' ');
+        if (sql.includes('INTO "StageSpeaker"')) {
+          // The seat is only written while the invite still exists (issue #833),
+          // so mirror that: no pending invite, no seat.
+          const spaceId = values[0] as string;
+          const identity = values[1] as string;
+          const inviteExists = tables.stageInvite.some(
+            (r) => r.spaceId === spaceId && r.targetIdentity === identity
+          );
+          if (!inviteExists) return 0;
+          if (!tables.stageSpeaker.some((r) => r.spaceId === spaceId && r.identity === identity)) {
+            tables.stageSpeaker.push({ spaceId, identity, muted: false });
+          }
+          return 1;
+        }
+        throw new Error(`unexpected $executeRaw in this test: ${sql}`);
       },
       $queryRaw: async () => {
         throw new Error('unexpected $queryRaw in this test');
@@ -180,7 +195,7 @@ vi.mock('next-intl/server', () => ({
 }));
 
 import { inviteToStage, acceptStageInvite, isSpeaker } from '@/lib/stage';
-import { removeCoHost } from '@/lib/cohosts';
+import { removeCoHost, leaveCoHost } from '@/lib/cohosts';
 
 const SPACE_ID = 'sp1';
 const OWNER = 'did:plc:host123';
@@ -243,6 +258,63 @@ describe('a co-host who seats themselves is fully removed by the owner (#818)', 
 
     // The pending invite is withdrawn, so the ex-co-host cannot simply
     // acceptStageInvite their way back on stage.
+    const invites = await fakeDb.prisma.stageInvite.findMany({ where: {} });
+    expect(invites).toHaveLength(0);
+  });
+
+  it('does not let an in-flight accept seat a co-host the owner just removed', async () => {
+    // The co-host invites themselves, then starts accepting.
+    await inviteToStage({ spaceId: SPACE_ID, hostDid: COHOST, targetIdentity: COHOST });
+
+    // Park the accept between its invite read and its seat write: hold it at
+    // limitsFor, the first await after the invite read.
+    // The executor runs synchronously, so releaseGate is set by the time it
+    // is used below.
+    let releaseGate!: () => void;
+    const gate = new Promise<void>((resolve) => {
+      releaseGate = resolve;
+    });
+    let reachedGate: () => void;
+    const reached = new Promise<void>((resolve) => {
+      reachedGate = resolve;
+    });
+    m.limitsFor.mockImplementation(async () => {
+      reachedGate();
+      await gate;
+      return { maxStageSize: null, plan: 'free' as const };
+    });
+
+    const accept = acceptStageInvite({ spaceId: SPACE_ID, userDid: COHOST });
+    await reached; // parked after the invite read, before the seat write
+
+    // The owner removes the co-host while the accept is in flight.
+    await removeCoHost(SPACE_ID, COHOST);
+
+    // Let the in-flight accept finish.
+    releaseGate();
+    try {
+      await accept;
+    } catch {
+      // An accept whose invite was withdrawn mid-flight may also just bail.
+    }
+
+    // The removal must win: no seat row the webhook could restore from...
+    expect(await isSpeaker(SPACE_ID, COHOST)).toBe(false);
+    // ...and no publish grant outliving the removal: the last mic action for
+    // the co-host must be the removal's revoke, not the accept's grant.
+    expect(m.muteParticipant).toHaveBeenLastCalledWith(ROOM, COHOST, true, IS_LIVE);
+  });
+
+  it('withdraws a pending stage invite when an accepted co-host leaves of their own accord', async () => {
+    // The co-host has a pending stage invite when they leave.
+    await fakeDb.prisma.stageInvite.create({
+      data: { spaceId: SPACE_ID, targetIdentity: COHOST },
+    });
+
+    await leaveCoHost(SPACE_ID, COHOST);
+
+    // The pending invite is withdrawn, so the leaver cannot re-seat by
+    // accepting a stale invite.
     const invites = await fakeDb.prisma.stageInvite.findMany({ where: {} });
     expect(invites).toHaveLength(0);
   });

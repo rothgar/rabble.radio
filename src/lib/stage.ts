@@ -313,17 +313,6 @@ async function listAudienceParticipants(
   }
 }
 
-/**
- * Add or remove an identity from the active speakers set for a space.
- */
-async function markSpeaker(spaceId: string, identity: string): Promise<void> {
-  await prisma.stageSpeaker.upsert({
-    where: { spaceId_identity: { spaceId, identity } },
-    create: { spaceId, identity },
-    update: {},
-  });
-}
-
 /** Returns the number of rows deleted, so a caller that must not act on
  * someone with no stage seat (leaveStage) can tell apart from one that
  * doesn't care because it's already host-gated (removeFromStage,
@@ -533,13 +522,28 @@ export async function acceptStageInvite(
     // slot, so reserve their seats out of the cap here too,
     // or a capped show could seat more people than its plan allows once
     // co-hosts are on stage.
+    //
+    // The seat is only written while the invite still exists, in the same
+    // statement: a concurrent removeCoHost that withdraws the invite in
+    // between must not be able to leave a seat behind (issue #833).
     const coHostCount = (await listAcceptedCoHosts(space.id)).length;
     const inserted = await prisma.$executeRaw`
       INSERT OR IGNORE INTO "StageSpeaker" ("spaceId", "identity")
       SELECT ${space.id}, ${input.userDid}
       WHERE (SELECT COUNT(*) FROM "StageSpeaker" WHERE "spaceId" = ${space.id}) < ${limits.maxStageSize - 1 - coHostCount}
+        AND EXISTS (SELECT 1 FROM "StageInvite" WHERE "spaceId" = ${space.id} AND "targetIdentity" = ${input.userDid})
     `;
     if (inserted === 0 && !(await isSpeaker(space.id, input.userDid))) {
+      // The insert was a no-op and we are not already seated: either the
+      // invite was withdrawn (e.g. the co-host was removed) after we read it,
+      // or the stage is at capacity.
+      if (!(await getPendingInvite(space.id, input.userDid))) {
+        throw new StageError(
+          'no_pending_invite',
+          404,
+          'No pending stage invite for this user.'
+        );
+      }
       await deleteInvite(space.id, input.userDid);
       await recordPlanLimitEvent({
         kind: 'stage_cap',
@@ -550,7 +554,21 @@ export async function acceptStageInvite(
       throw stageFullError(limits.maxStageSize);
     }
   } else {
-    await markSpeaker(space.id, input.userDid);
+    // No cap to enforce, but the seat is still only written while the invite
+    // still exists (issue #833): a concurrent removal that withdraws the
+    // invite in between must not be able to leave a seat behind.
+    const inserted = await prisma.$executeRaw`
+      INSERT OR IGNORE INTO "StageSpeaker" ("spaceId", "identity")
+      SELECT ${space.id}, ${input.userDid}
+      WHERE EXISTS (SELECT 1 FROM "StageInvite" WHERE "spaceId" = ${space.id} AND "targetIdentity" = ${input.userDid})
+    `;
+    if (inserted === 0 && !(await isSpeaker(space.id, input.userDid))) {
+      throw new StageError(
+        'no_pending_invite',
+        404,
+        'No pending stage invite for this user.'
+      );
+    }
   }
 
   await deleteInvite(space.id, input.userDid);

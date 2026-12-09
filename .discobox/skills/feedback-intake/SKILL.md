@@ -28,8 +28,8 @@ read_site() {  # read_site SITE TOKEN → reports tagged with their site
 jq -r '.[] | "\(.id)\t\(.site)\t\(.createdAt)\t\(.category)/\(.platform)\t\(.message|.[0:80])"' /tmp/feedback.json
 ```
 
-If `FEEDBACK_READ_TOKEN_PROD` is missing, say so in the intake log: the
-production reports were not read this run.
+If `FEEDBACK_READ_TOKEN_PROD` is missing, say so in the run's parent issue
+(step 5): the production reports were not read this run.
 
 Each report has `id`, `message`, `category` (problem, idea, other, beta),
 `platform` (web, android, ios), `appVersion`, `page`, `spaceId`, `handle`
@@ -47,7 +47,7 @@ gh api 'repos/rothgar/rabble.radio/issues?labels=feedback&state=all&per_page=100
   --jq '.[] | "\(.number)\t\(.state)\t\(.title)"'
 gh api --paginate 'repos/rothgar/rabble.radio/issues?labels=feedback&state=all&per_page=100' \
   --jq '.[].body' | grep -o 'feedback:[a-z0-9]*' | sort -u > /tmp/seen.txt
-for n in $(gh api 'repos/rothgar/rabble.radio/issues?labels=feedback&state=all&per_page=100' --jq '.[].number'); do
+for n in $(gh api --paginate 'repos/rothgar/rabble.radio/issues?labels=feedback&state=all&per_page=100' --jq '.[].number'); do
   gh api "repos/rothgar/rabble.radio/issues/$n/comments" --jq '.[].body' | grep -o 'feedback:[a-z0-9]*'
 done | sort -u >> /tmp/seen.txt
 ```
@@ -63,11 +63,11 @@ this box's credential does not cover GraphQL, so `gh issue` commands fail.
   the new report, with its marker.
 - **An Android beta sign-up** (`category: beta`): never file a GitHub issue
   or quote it in one — the issue would be public and the report carries the
-  submitter's email. Record it in the intake log (step 5) as
+  submitter's email. Record it in the run's parent issue (step 5) as
   `skipped: beta sign-up (see /admin/feedback)` and nothing else; the owner
   reviews and enrolls these from the admin page, by hand.
 - **Not actionable** (a test message, thanks, abuse, empty): record it in
-  the intake log (step 5) and nothing else.
+  the run's parent issue (step 5) and nothing else.
 
 When a report is about something the QA checks or a worker could
 reproduce, say how, but do not reproduce it yourself beyond one quick look
@@ -105,25 +105,50 @@ which the From line names.
 One marker line per report the issue covers. A comment on an existing
 issue is the paraphrase, the From line and the marker.
 
-## 5. Intake log
+As you file each new issue, note both its `#number` (for the body below)
+and its numeric `id` (the `id` field in the `POST …/issues` response) —
+step 5 needs the `id` to attach it as a sub-issue.
 
-An issue titled `Feedback intake log` (label `feedback`, kept open) holds
-one comment per run. Find an **open** one
-(`gh api 'repos/rothgar/rabble.radio/issues?labels=feedback&state=open&per_page=100' --jq '.[] | select(.title=="Feedback intake log") | .number'`).
+## 5. Open the run's parent issue and attach the new issues
 
-**Found one:** add a comment listing every report handled this run:
+Only when this run filed at least one new issue. A run that filed nothing
+creates no parent and records nothing: there is no standing intake log to fall
+back on (the old one was retired), so a run whose reports were all skipped or
+non-actionable simply stops. When a parent does exist it is also where this
+run's other notes go — the missing-`FEEDBACK_READ_TOKEN_PROD` note, beta
+sign-ups, and non-actionable reports, each recorded in its body.
 
-```
-Run <UTC timestamp>: <n> new report(s)
-- feedback:ID → #N (new) | → #N (comment) | skipped: <reason>
-```
+1. Create one parent issue for the whole run, titled
+   `Feedback run <YYYY-MM-DD HH:MM UTC>` (the run's start time, UTC),
+   labelled `feedback`. Its body lists every report read this run and
+   where it went:
 
-This is what makes the next run skip them. A run with no new reports still
-posts a one-line comment saying so.
+   ```
+   Run <UTC timestamp>: <n> new report(s)
+   - feedback:ID → #N (new) | → #N (comment) | skipped: <reason>
+   ```
 
-**None open:** skip this step entirely — do not create the issue and do not
-post a run comment. (The log issue #619 is closed and #805 will replace this
-mechanism, so do not recreate the log issue in the meantime.)
+   ```bash
+   gh api -X POST repos/rothgar/rabble.radio/issues \
+     -f title='Feedback run <YYYY-MM-DD HH:MM UTC>' \
+     -f 'labels[]=feedback' -F body=@/tmp/parent.md
+   ```
+
+2. Attach every issue this run filed as a sub-issue of that parent:
+
+   ```bash
+   gh api -X POST repos/rothgar/rabble.radio/issues/<PARENT_NUMBER>/sub_issues \
+     -f sub_issue_id=<CHILD_ID>
+   ```
+
+   `sub_issue_id` is the child's numeric `id` (the `id` field from its
+   `POST …/issues` response), **not** its `#number`. Attach only the issues
+   this run filed; a report that became a comment on an existing issue is
+   listed in the parent's body but is not attached.
+
+When the last sub-issue of a parent is closed, the `close-parent` workflow
+closes the parent automatically (`.github/workflows/close-parent.yml`,
+`docs/discobox.md`).
 
 ## 6. Finish
 

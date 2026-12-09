@@ -151,7 +151,7 @@ new file mode 100644
 index 0000000..b9696b6
 --- /dev/null
 +++ b/worker-skills/research-issue/SKILL.md
-@@ -0,0 +1,196 @@
+@@ -0,0 +1,207 @@
 +---
 +name: research-issue
 +description: Research one idea filed as a GitHub issue (an integration, a library, a service, a feature direction) — read what the repository already does, read the thing's own documentation, pricing and licence, judge whether it fits, and post one research comment ending on a verdict of go, no-go or needs-decision. On go, it files the follow-up issues that deliver it, each one a brief a delivery box can start from. It never changes code and never sets labels. Use when a worker box is launched to research an issue.
@@ -280,7 +280,18 @@ index 0000000..b9696b6
 +gh api -X POST repos/$REPO/issues -f title='<title>' -F body=@<file>
 +```
 +
-+Record each issue's number and title for the comment's task list.
++Attach each filed follow-up to the idea as a sub-issue, so the idea closes
++automatically once its last follow-up closes:
++
++```bash
++gh api -X POST repos/$REPO/issues/$N/sub_issues -f sub_issue_id=<child id>
++```
++
++`sub_issue_id` is the follow-up's numeric `id` from the POST response, not
++its `#number`.
++
++Record each issue's number, title and numeric `id` for the comment's task
++list and the sub-issue attachment.
 +
 +Status line: `filed #N: <k> follow-ups`.
 +

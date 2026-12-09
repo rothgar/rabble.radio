@@ -171,11 +171,13 @@ the two mobile apps), and posts one comment whose first line is
 
 - **go**: it has already filed the follow-up issues, one per deliverable
   step in order, each `Part of #N`, written as `## Today` / `## Wanted` /
-  `## Done when`. They arrive as new issues, so triage sizes and labels them
-  and delivery starts under the usual `autoReadyMax` gate. The idea becomes
-  their tracking issue (`status/triaged`) and is closed when they are done.
-  An issue that needs an account or a secret says so and keeps the feature
-  off until the owner adds it.
+  `## Done when`. Each is also attached as a **sub-issue** of the idea
+  (`POST …/issues/{idea}/sub_issues`), so the idea is their tracking issue
+  (`status/triaged`) and closes itself — via the `close-parent` workflow —
+  once its last follow-up closes. The follow-ups still arrive as new issues,
+  so triage sizes and labels them and delivery starts under the usual
+  `autoReadyMax` gate. An issue that needs an account or a secret says so
+  and keeps the feature off until the owner adds it.
 - **no-go**: the comment says which constraint, cost or risk; the issue is
   closed once the owner agrees, or the owner overrules on the issue and it
   is researched again.
@@ -305,9 +307,13 @@ Worker secret (delivered to the box as the `feedback-read` project secret),
 groups them by symptom, and files one issue per actionable report labelled
 `feedback` and `status/needs-decision`. That status means the owner must say
 yes before the manager starts any work, whatever `auto` says. Duplicates
-become a comment on the open issue; everything handled is listed in the
-"Feedback intake log" issue, which is how the next run knows what it has
-seen. Noise is logged and nothing else.
+become a comment on the open issue. A run that files at least one issue
+opens a parent issue `Feedback run <YYYY-MM-DD HH:MM UTC>` (label
+`feedback`) whose body lists every report read that run and where it went,
+and attaches each new issue to it as a sub-issue; a run with nothing new
+files nothing. The `close-parent` workflow closes the parent once its last
+sub-issue closes. The next run learns what has already been seen from the
+`<!-- feedback:ID -->` markers in issue bodies and comments, not from a log.
 
 3. **Every six hours**, `.github/workflows/log-triage.yml` runs
    `scripts/log-triage.mjs`: it queries Workers Logs (the Workers

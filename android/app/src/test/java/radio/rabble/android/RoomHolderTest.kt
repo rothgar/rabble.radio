@@ -319,7 +319,7 @@ class RoomHolderTest {
     }
 
     @Test
-    fun `buildRoomMembers carries the profile's planBadge, defaulting to null (issue #660)`() {
+    fun `buildRoomMembers carries the profile's planBadge, defaulting to null`() {
         val ringed = buildRoomMembers(
             listOf(participant("did:plc:them")),
             hostDid = null,
@@ -340,7 +340,7 @@ class RoomHolderTest {
     }
 
     @Test
-    fun `buildRoomMembers always reads the local participant's planBadge from the join response, never the profile cache (issue #660)`() {
+    fun `buildRoomMembers always reads the local participant's planBadge from the join response, never the profile cache`() {
         val local = buildRoomMembers(
             listOf(participant("did:plc:me", isLocal = true)),
             hostDid = null,

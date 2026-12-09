@@ -8,7 +8,7 @@ import org.junit.Test
 import org.w3c.dom.Element
 
 /**
- * Issue #498: a key added to values/strings.xml with no values-ja/strings.xml
+ * A key added to values/strings.xml with no values-ja/strings.xml
  * entry must fail a test, the same way tests/i18n/messages.test.ts does for
  * the web app's message files.
  */

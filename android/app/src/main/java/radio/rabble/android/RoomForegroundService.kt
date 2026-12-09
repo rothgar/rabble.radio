@@ -17,11 +17,11 @@ import androidx.core.content.ContextCompat
 
 /**
  * Keeps the process and the room's audio session alive while the app is
- * backgrounded (issue #398): runs for as long as [RoomHolder] is connected,
+ * backgrounded: runs for as long as [RoomHolder] is connected,
  * with a typed foreground service (microphone for the stage, media playback
  * for a listener) and lock-screen / notification mute controls that silence
  * local playback without auto-muting a publishing speaker (the owner's
- * #382 decisions).
+ * decisions).
  */
 class RoomForegroundService : Service() {
     private var mediaSession: MediaSession? = null

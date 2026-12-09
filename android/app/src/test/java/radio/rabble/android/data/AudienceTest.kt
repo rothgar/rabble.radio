@@ -6,7 +6,7 @@ import org.junit.Assert.assertTrue
 import org.junit.Test
 
 /**
- * The client-side audience helpers (issue #675), mirroring the web's
+ * The client-side audience helpers, mirroring the web's
  * tests/lib/audience.test.ts for the parts the app needs: parsing a stored
  * audience into its OR'd modes, encoding a mode set back to the canonical
  * stored string, and the picker's tap-to-toggle behaviour.

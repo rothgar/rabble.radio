@@ -195,8 +195,8 @@ fun Avatar(
 }
 
 /**
- * Reserves the paid-plan ring's well around [content] (issue #660,
- * mirroring the web `PlanRing.tsx`): opt in per call site, same as web,
+ * Reserves the paid-plan ring's well around [content] (mirroring the web
+ * `PlanRing.tsx`): opt in per call site, same as web,
  * rather than baked into [Avatar] itself, so a caller that wraps something
  * other than a bare avatar (a badge overlay, a pseudo-host tile) controls
  * exactly what the well surrounds. [badge] is the paid-plan mark to draw, or
@@ -239,10 +239,10 @@ fun HostAvatar(host: PublicHost, size: Int = 36) {
 }
 
 /**
- * [Avatar] doubling as a "follow this host" quick-toggle (issue #246,
- * mirroring the web avatar from #240): ring-highlighted while followed,
- * tap posts through [RabbleApi.followHost]. Falls back to a plain [Avatar]
- * signed out, and grows to the 44dp touch target while interactive.
+ * [Avatar] doubling as a "follow this host" quick-toggle (mirroring the web
+ * avatar): ring-highlighted while followed, tap posts through
+ * [RabbleApi.followHost]. Falls back to a plain [Avatar] signed out, and
+ * grows to the 44dp touch target while interactive.
  */
 @Composable
 fun HostAvatarButton(
@@ -280,7 +280,7 @@ fun HostAvatarButton(
 
 /**
  * The host's own avatar while they're on stage, standing in for the "Mute
- * mic"/"Unmute mic" button (issue #617): tapping calls the same
+ * mic"/"Unmute mic" button: tapping calls the same
  * [onToggleMic], and the muted state shows as the same 🔇 badge
  * [MemberTile][radio.rabble.android.ui.MemberTile] uses for other on-stage
  * members. Off stage there's nothing to toggle, so it falls back to a plain
@@ -437,7 +437,7 @@ fun ShowCard(
                 Spacer(Modifier.width(12.dp))
                 Column(Modifier.weight(1f)) {
                     Text(show.title, style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold, maxLines = 1)
-                    // A host's own page (issue #695), not the show's: a
+                    // A host's own page, not the show's: a
                     // separate clickable from the card's own, so it wins the
                     // tap instead of opening the show underneath it.
                     Text(
@@ -539,7 +539,7 @@ fun isReduceMotionEnabled(): Boolean {
 
 /**
  * "N shows left this week" near the start-show action, or the web's
- * at-the-limit message once there (issue #479/#517), shared by Home's
+ * at-the-limit message once there, shared by Home's
  * "Go live" card and the Show screen's on-air control. Nothing renders for
  * an unlimited plan ([WeeklyShowUsage.limit] null).
  */

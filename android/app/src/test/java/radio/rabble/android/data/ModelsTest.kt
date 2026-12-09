@@ -42,7 +42,7 @@ class ModelsTest {
     }
 
     @Test
-    fun `PublicHost defaults a missing isSystem to false (issue #317)`() {
+    fun `PublicHost defaults a missing isSystem to false`() {
         val host = PublicHost.fromJson(
             JSONObject("""{"did":"did:plc:abc","handle":"alice.bsky.social"}""")
         )
@@ -50,7 +50,7 @@ class ModelsTest {
     }
 
     @Test
-    fun `PublicHost parses isSystem true for a hostless placeholder (issue #317)`() {
+    fun `PublicHost parses isSystem true for a hostless placeholder`() {
         val host = PublicHost.fromJson(
             JSONObject("""{"did":"did:plc:rabble-system","handle":"rabble.radio","isSystem":true}""")
         )
@@ -58,7 +58,7 @@ class ModelsTest {
     }
 
     @Test
-    fun `PublicHost parses planBadge dj and producer (issue #660)`() {
+    fun `PublicHost parses planBadge dj and producer`() {
         val dj = PublicHost.fromJson(
             JSONObject("""{"did":"did:plc:abc","handle":"alice.bsky.social","planBadge":"dj"}""")
         )
@@ -70,7 +70,7 @@ class ModelsTest {
     }
 
     @Test
-    fun `PublicHost defaults a missing planBadge to null (issue #660)`() {
+    fun `PublicHost defaults a missing planBadge to null`() {
         val host = PublicHost.fromJson(
             JSONObject("""{"did":"did:plc:abc","handle":"alice.bsky.social"}""")
         )
@@ -78,7 +78,7 @@ class ModelsTest {
     }
 
     @Test
-    fun `PublicHost treats an unknown planBadge as null, not a crash (issue #660)`() {
+    fun `PublicHost treats an unknown planBadge as null, not a crash`() {
         val host = PublicHost.fromJson(
             JSONObject("""{"did":"did:plc:abc","handle":"alice.bsky.social","planBadge":"enterprise"}""")
         )
@@ -401,7 +401,7 @@ class ModelsTest {
     }
 
     @Test
-    fun `Show parses coHosts so a co-host is recognised off air (issue #754)`() {
+    fun `Show parses coHosts so a co-host is recognised off air`() {
         val o = JSONObject(fullShowJson).put(
             "coHosts",
             JSONArray(
@@ -516,7 +516,7 @@ class ModelsTest {
         assertEquals(emptyList<JoinedShow>(), MyShows.fromJson(o).joined)
     }
 
-    // HostPage (issue #695)
+    // HostPage
 
     private val fullHostPageJson = """{
         "host":{"did":"did:plc:alice","handle":"alice.bsky.social","displayName":"Alice","avatarUrl":"https://example.com/a.png","isSupporter":true,"planBadge":"dj"},
@@ -680,7 +680,7 @@ class ModelsTest {
     }
 
     @Test
-    fun `Me defaults a missing planBadge to null (issue #660)`() {
+    fun `Me defaults a missing planBadge to null`() {
         assertNull(Me.fromJson(JSONObject(fullMeJson)).planBadge)
         val o = JSONObject(fullMeJson).apply { put("planBadge", "dj") }
         assertEquals(PlanBadge.DJ, Me.fromJson(o).planBadge)
@@ -708,7 +708,7 @@ class ModelsTest {
         )
     }
 
-    // WeeklyShowUsage (issue #479/#517)
+    // WeeklyShowUsage
 
     @Test
     fun `WeeklyShowUsage parses a full payload`() {
@@ -883,7 +883,7 @@ class ModelsTest {
     }
 
     @Test
-    fun `JoinResponse defaults a missing or unknown planBadge to null (issue #660)`() {
+    fun `JoinResponse defaults a missing or unknown planBadge to null`() {
         assertNull(JoinResponse.fromJson(joinResponseJsonWithout("planBadge")).planBadge)
         val unknown = JSONObject(fullJoinResponseJson).put("planBadge", "enterprise")
         assertNull(JoinResponse.fromJson(unknown).planBadge)
@@ -1090,7 +1090,7 @@ class ModelsTest {
     }
 
     @Test
-    fun `UserSummary parses planBadge, defaulting a missing one to null (issue #660)`() {
+    fun `UserSummary parses planBadge, defaulting a missing one to null`() {
         val o = JSONObject(fullUserSummaryJson).apply { put("planBadge", "producer") }
         assertEquals(PlanBadge.PRODUCER, UserSummary.fromJson(o).planBadge)
         assertNull(UserSummary.fromJson(JSONObject(fullUserSummaryJson)).planBadge)

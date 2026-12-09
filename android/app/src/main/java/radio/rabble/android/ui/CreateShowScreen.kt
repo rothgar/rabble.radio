@@ -68,7 +68,7 @@ import java.time.ZoneOffset
 import java.time.format.DateTimeFormatter
 
 /**
- * The "Start a show" form (issue #506), mirroring the web's CreateSpaceForm:
+ * The "Start a show" form, mirroring the web's CreateSpaceForm:
  * an optional title, up to three topic tags, a "when" picker (start now /
  * schedule for later) and, for start-now, who may join. Scheduling and a
  * restricted audience need a paid plan; without one those options stay
@@ -436,7 +436,7 @@ private fun ModeOption(
 /**
  * Mirrors `defaultShowTitle` in src/lib/spaces.ts: the title a Start-now
  * show gets when the host leaves the title blank, shown as that field's
- * placeholder (issue #700) instead of a generic hint.
+ * placeholder instead of a generic hint.
  */
 internal fun defaultShowTitle(handle: String, displayName: String?): String {
     val trimmedHandle = handle.trim().ifBlank { "new host" }

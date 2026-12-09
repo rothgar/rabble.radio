@@ -86,7 +86,7 @@ private val AUDIENCE_OPTIONS = listOf(
 )
 
 /**
- * "Who can join" picker (issue #331, multi-select issue #675): "Everyone"
+ * "Who can join" picker: "Everyone"
  * (the exclusive default) or any OR'd combination of "Your followers",
  * "People you follow" and "People you invite", plus a named allowlist for
  * the "People you invite" option. Mirrors src/components/AudiencePicker.tsx.
@@ -130,7 +130,7 @@ fun AudiencePicker(
         }
     }
 
-    // The modes currently OR'd into the stored audience (issue #675); empty
+    // The modes currently OR'd into the stored audience; empty
     // means "public", which the "Everyone" option represents.
     val selectedModes = audienceModes(audience)
 

@@ -1,7 +1,7 @@
 package radio.rabble.android.data
 
 /**
- * Who may join a show (issue #331, multi-select issue #675). Mirrors
+ * Who may join a show (multi-select). Mirrors
  * src/lib/audience.ts: the audience is "public" (anyone) or a comma-joined,
  * OR'd set of "followers" (people who follow the host), "following" (people
  * the host follows) and "invited" (the DIDs the host named), stored

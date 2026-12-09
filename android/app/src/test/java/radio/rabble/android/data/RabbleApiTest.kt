@@ -148,7 +148,7 @@ class RabbleApiTest {
         assertNull(response.role)
     }
 
-    // blockListener (issue #749)
+    // blockListener
 
     @Test
     fun `blockListener posts the block action with the show scope`() = runBlocking {
@@ -281,7 +281,7 @@ class RabbleApiTest {
     }
 
     @Test
-    fun `adminUsers parses a null overview and the user list, with canAct (issue #590)`() = runBlocking {
+    fun `adminUsers parses a null overview and the user list, with canAct`() = runBlocking {
         server.enqueue(
             MockResponse().setBody(
                 """{"users":[{"did":"did:plc:a","handle":"alice.bsky.social","createdAt":"2026-11-01T00:00:00.000Z","bannedAt":null,"banReason":null,"canAct":false}]}"""
@@ -359,7 +359,7 @@ class RabbleApiTest {
 
     @Test
     fun `unregisterDevice sends a given cookie instead of the session's current one`() = runBlocking {
-        // Logging out clears the session cookie right after dispatching this call (#375); the
+        // Logging out clears the session cookie right after dispatching this call; the
         // caller passes a snapshot taken before that so the request still authenticates.
         server.enqueue(MockResponse().setBody("""{"removed":true}"""))
 

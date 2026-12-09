@@ -448,6 +448,7 @@ fun ShowScreen(app: RabbleApp, showId: String, sessionVersion: Int, onLogin: () 
         signedIn = app.session.hasSession()
         state = try {
             val show = app.api.show(showId)
+            app.roomHolder.setCoHostDids(showId, show.coHosts.map { it.did }.toSet())
             reminded = show.reminded
             hostFollowing = show.hostSubscribed
             showFollowing = show.showFollowed
@@ -481,7 +482,10 @@ fun ShowScreen(app: RabbleApp, showId: String, sessionVersion: Int, onLogin: () 
                 (state as? ShowState.Ready)?.let { ready -> state = ShowState.Ready(applyShowPatch(ready.show, patch)) }
             },
             onReaction = { emoji, identity -> spawnReaction(emoji, identity) },
-            onShowUpdated = { updated -> state = ShowState.Ready(updated) },
+            onShowUpdated = { updated ->
+                app.roomHolder.setCoHostDids(showId, updated.coHosts.map { it.did }.toSet())
+                state = ShowState.Ready(updated)
+            },
         )
         onDispose { app.roomHolder.clearScreenCallbacks(showId) }
     }

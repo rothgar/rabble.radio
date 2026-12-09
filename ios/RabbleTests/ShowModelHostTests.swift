@@ -80,6 +80,61 @@ final class ShowModelHostTests: XCTestCase {
         ))
     }
 
+    // MARK: - cohost_removed gate
+
+    func testCohostRemovedNamingANonHostIsIgnored() {
+        // A stage speaker or a plain listener was never a co-host, so a forged
+        // packet naming them must not demote them (isHost is false for them).
+        XCTAssertFalse(ShowModel.shouldVerifyCohostRemoval(
+            senderIsServer: true,
+            signalIdentity: "did:plc:me",
+            joinIdentity: "did:plc:me",
+            isHost: false
+        ))
+    }
+
+    func testCohostRemovedIsActedOnOnlyForAHostFromTheServerNamingUs() {
+        // A host — the owner, an accepted co-host in the roster, or someone
+        // hosting in the room (isHostOfShow is true) — is acted on.
+        XCTAssertTrue(ShowModel.shouldVerifyCohostRemoval(
+            senderIsServer: true,
+            signalIdentity: "did:plc:me",
+            joinIdentity: "did:plc:me",
+            isHost: true
+        ))
+        // ...but only when it came from the server and names us.
+        XCTAssertFalse(ShowModel.shouldVerifyCohostRemoval(
+            senderIsServer: false,
+            signalIdentity: "did:plc:me",
+            joinIdentity: "did:plc:me",
+            isHost: true
+        ))
+        XCTAssertFalse(ShowModel.shouldVerifyCohostRemoval(
+            senderIsServer: true,
+            signalIdentity: "did:plc:them",
+            joinIdentity: "did:plc:me",
+            isHost: true
+        ))
+    }
+
+    func testCohostRemovedNamesARosterCoHostOnStageIsActedOn() {
+        // A stage speaker who is also an accepted co-host (listed in the show's
+        // co-host roster) is a real co-host: isHostOfShow is true for them, so
+        // a server-sent removal naming them must be acted on.
+        XCTAssertTrue(ShowModel.isHostOfShow(
+            hosting: false,
+            showHostDid: "did:plc:owner",
+            myDid: "did:plc:me",
+            coHostDids: ["did:plc:me"]
+        ))
+        XCTAssertTrue(ShowModel.shouldVerifyCohostRemoval(
+            senderIsServer: true,
+            signalIdentity: "did:plc:me",
+            joinIdentity: "did:plc:me",
+            isHost: true
+        ))
+    }
+
     func testTheOwnerStillCountsWhenAlsoListedAsACoHost() {
         XCTAssertTrue(ShowModel.isHostOfShow(
             hosting: false,

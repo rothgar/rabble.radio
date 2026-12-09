@@ -2016,6 +2016,23 @@ to edge.
   showId gate at the point it is invoked, not just at the point `RoomState`
   is read.
 
+## android/.../RoomHolder.kt and ios/.../ShowModel.swift (a data-message reaction gated on "am I a host" must not trust join.role alone)
+
+- The `cohost_removed` gate (`shouldVerifyCohostRemoval`) decides, before the
+  server-confirmed refetch, whether a `cohost_removed` data message is worth
+  acting on at all. It must not key off `join.role == "host"` alone: a
+  co-host who joined before their co-host invite was accepted still carries
+  `role: "audience"`/`"speaker"`, yet the host UI is already shown to them —
+  the UI keys off the co-host roster, not the role. Gating on `role` alone
+  would silently drop such a co-host's legitimate, server-sent
+  `cohost_removed`. The gate therefore ORs in the roster the way the host UI
+  does — Android `coHostDids.contains(identity)` (pushed from `ShowScreen` via
+  `setCoHostDids`), iOS `isHostOfShow` (hosting OR owner OR in `coHosts`) —
+  mirroring the web's `isHost || role === 'host'`. Any future data-message
+  reaction that decides "am I a host?" the same way must use that roster-aware
+  predicate, not `join.role` alone, or it drifts from both the web guard and
+  the host UI.
+
 ## src/components/ui/SignalMark.tsx (SIGNAL_OUT_MS/SIGNAL_OFF_MS mirror CSS tokens, not derived from them)
 
 - Issue #424's deferred-navigation wait is computed in JS (`useStartShow.ts`,

@@ -121,6 +121,35 @@ class RoomHolderTest {
     }
 
     @Test
+    fun `a cohost_removed naming a stage speaker or listener is ignored, not a host`() {
+        // A forged packet naming a stage speaker or a plain listener must not
+        // demote them: they were never a host, so isHost is false for them.
+        assertFalse(shouldVerifyCohostRemoval(true, "did:plc:me", "did:plc:me", false))
+        // A real host (owner, an accepted co-host, or hosting in the room) is acted on.
+        assertTrue(shouldVerifyCohostRemoval(true, "did:plc:me", "did:plc:me", true))
+    }
+
+    @Test
+    fun `a cohost_removed is only acted on when server-sent and naming us`() {
+        // Not from the server (a participant forged it): ignore.
+        assertFalse(shouldVerifyCohostRemoval(false, "did:plc:me", "did:plc:me", true))
+        // From the server but naming someone else: ignore.
+        assertFalse(shouldVerifyCohostRemoval(true, "did:plc:them", "did:plc:me", true))
+    }
+
+    @Test
+    fun `a roster loaded for another show does not grant host recognition here`() {
+        val roster = setOf("did:plc:me")
+        // The roster was loaded for the show we are connected to: we are a co-host.
+        assertTrue(isCoHostOfCurrentShow("show-a", "show-a", roster, "did:plc:me"))
+        // The same roster was loaded for a different show: it must not apply here,
+        // or a co-host of show B could be demoted in show A by a forged packet.
+        assertFalse(isCoHostOfCurrentShow("show-b", "show-a", roster, "did:plc:me"))
+        // No roster loaded for the current show: not a co-host.
+        assertFalse(isCoHostOfCurrentShow(null, "show-a", roster, "did:plc:me"))
+    }
+
+    @Test
     fun `an unknown type or malformed JSON is Unknown`() {
         assertEquals(RoomDataMessage.Unknown, parseRoomDataMessage("""{"type":"something_else"}"""))
         assertEquals(RoomDataMessage.Unknown, parseRoomDataMessage("not json"))

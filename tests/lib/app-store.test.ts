@@ -387,6 +387,49 @@ describe('wrangler.jsonc sandbox opt-in (issue #768)', () => {
   });
 });
 
+describe('wrangler.jsonc production Sandbox review allowlist (issue #808)', () => {
+  const config = JSON.parse(
+    stripJsonComments(readFileSync(join(__dirname, '..', '..', 'wrangler.jsonc'), 'utf8'))
+  ) as {
+    env?: { production?: { vars?: Record<string, string> } };
+  };
+  // The production (rabble.radio) vars, plus APPLE_BUNDLE_ID — a secret set
+  // with `wrangler secret put`, so it is not in wrangler.jsonc, but is what
+  // assertAppStoreAttribution needs to accept anything at all.
+  const prodVars: Record<string, string> = {
+    ...(config.env?.production?.vars ?? {}),
+    APPLE_BUNDLE_ID: 'radio.rabble.ios',
+  };
+  // The three DIDs the production allowlist must let through (issue #808):
+  // Apple's App Review account and the owner's two TestFlight accounts.
+  const REVIEW_DID = 'did:plc:pyv6nj42ei4z6xm4o3utq7mh';
+  const OWNER_DID_A = 'did:plc:p7uix7mresfq4nfzxp3klgfa';
+  const OWNER_DID_B = 'did:plc:pu72ebuazc53cwafmuhll5t3';
+
+  it('keeps APPLE_ALLOW_SANDBOX off in production', () => {
+    expect(prodVars.APPLE_ALLOW_SANDBOX?.trim().toLowerCase()).not.toBe('true');
+  });
+
+  it.each([REVIEW_DID, OWNER_DID_A, OWNER_DID_B])(
+    'accepts a Sandbox transaction from %s with the production vars',
+    (did) => {
+      expect(() =>
+        assertAppStoreAttribution({ bundleId: 'radio.rabble.ios', environment: 'Sandbox' }, did, prodVars)
+      ).not.toThrow();
+    }
+  );
+
+  it('still refuses a Sandbox transaction from any other DID', () => {
+    expect(() =>
+      assertAppStoreAttribution(
+        { bundleId: 'radio.rabble.ios', environment: 'Sandbox' },
+        'did:plc:not-on-the-allowlist',
+        prodVars
+      )
+    ).toThrow(AppStoreVerificationError);
+  });
+});
+
 describe('appStoreProductIdForPlan / planForAppStoreProductId / appStoreProductsConfigured', () => {
   it('maps plans to configured product ids and back', async () => {
     expect(appStoreProductIdForPlan('plus', ENV)).toBe('plus.monthly');

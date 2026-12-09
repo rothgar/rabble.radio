@@ -294,9 +294,15 @@ dry run. Before the first real deploy:
    (**Users and Access → Sandbox → Testers**) for verifying a purchase
    before it ships. A Sandbox transaction against `rabble.radio` (the
    production deployment) is otherwise rejected — `APPLE_SANDBOX_REVIEW_DIDS`
-   in the same `vars` is a comma-separated allowlist for when Apple's own
-   App Review needs to test the live production build with a Sandbox
-   tester account; leave it empty until that's actually needed.
+   in the same `vars` is a comma-separated allowlist of the DIDs allowed to
+   make a Sandbox (free) purchase there. It is set to three DIDs:
+   `did:plc:pyv6nj42ei4z6xm4o3utq7mh` (`rabble-review.bsky.social`, the App
+   Review account, issue #684) so Apple's own App Review can buy a
+   subscription in the live production build, and the owner's two accounts
+   `did:plc:p7uix7mresfq4nfzxp3klgfa` and `did:plc:pu72ebuazc53cwafmuhll5t3`
+   (already in `ADMIN_DIDS`) for TestFlight purchase tests.
+   `APPLE_ALLOW_SANDBOX` stays `"false"` in production, so a Sandbox
+   purchase grants a plan only for these allowlisted DIDs.
 
    `wrangler secret list --env production` shows what is set.
 

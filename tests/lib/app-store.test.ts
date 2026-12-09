@@ -753,6 +753,90 @@ describe('syncAppStoreSubscription', () => {
     expect(fakeRow?.lastTransactionId).toBe('5000');
   });
 
+  it('a NULL-lastTransactionId expired row is not made active by a client-submitted (non-authoritative) event for an earlier transaction signed later', async () => {
+    // A row written before the lastTransactionId column existed (migration 0034):
+    // no recorded id, expired on Pro. The owner re-submits an earlier (superseded)
+    // transaction under the same originalTransactionId whose JWS was signed later
+    // than the row's last event.
+    fakeRow = {
+      status: 'expired',
+      plan: 'pro',
+      lastEventAt: new Date('2025-01-01T00:00:00Z'),
+      lastTransactionId: null,
+    };
+    await syncAppStoreSubscription(
+      input({
+        status: 'active',
+        plan: 'plus',
+        transactionId: '9000',
+        eventAt: new Date('2026-01-01T00:00:00Z'),
+        authoritative: false,
+      })
+    );
+    expect(fakeRow?.status).toBe('expired');
+    expect(fakeRow?.plan).toBe('pro');
+  });
+
+  it('a NULL-lastTransactionId expired row IS moved by an authoritative (App Store Server API) event', async () => {
+    fakeRow = {
+      status: 'expired',
+      plan: 'pro',
+      lastEventAt: new Date('2025-01-01T00:00:00Z'),
+      lastTransactionId: null,
+    };
+    await syncAppStoreSubscription(
+      input({
+        status: 'active',
+        plan: 'plus',
+        transactionId: '5000',
+        eventAt: new Date('2026-01-01T00:00:00Z'),
+        authoritative: true,
+      })
+    );
+    expect(fakeRow?.status).toBe('active');
+    expect(fakeRow?.plan).toBe('plus');
+    expect(fakeRow?.lastTransactionId).toBe('5000');
+  });
+
+  it('a NULL-lastTransactionId row cannot be primed then escalated by two client-submitted (non-authoritative) events', async () => {
+    // A row written before the lastTransactionId column existed: no recorded id.
+    // This pins the two-step bypass #800 must close: a client must not be able
+    // to (1) plant an id with a non-entitling event and then (2) escalate to an
+    // entitling status on a later, higher-id event.
+    fakeRow = {
+      status: 'expired',
+      plan: 'pro',
+      lastEventAt: new Date('2025-01-01T00:00:00Z'),
+      lastTransactionId: null,
+    };
+    // Step 1: a non-authoritative, non-entitling event with an old id.
+    await syncAppStoreSubscription(
+      input({
+        status: 'expired',
+        plan: 'pro',
+        transactionId: '1000',
+        eventAt: new Date('2026-01-01T00:00:00Z'),
+        authoritative: false,
+      })
+    );
+    // The client must not have been able to establish the ordering baseline.
+    expect(fakeRow?.lastTransactionId).toBeNull();
+    // Step 2: a non-authoritative, entitling event with a newer id. With no
+    // baseline planted by step 1, this must still be dropped, not applied.
+    await syncAppStoreSubscription(
+      input({
+        status: 'active',
+        plan: 'plus',
+        transactionId: '2000',
+        eventAt: new Date('2026-02-01T00:00:00Z'),
+        authoritative: false,
+      })
+    );
+    // The row stays non-entitling and still has no recorded id.
+    expect(fakeRow?.status).toBe('expired');
+    expect(fakeRow?.lastTransactionId).toBeNull();
+  });
+
   it('an equal-id non-revoked event does not leave a revoked row', async () => {
     await syncAppStoreSubscription(
       input({ status: 'active', transactionId: '1000', eventAt: new Date('2026-01-01T00:00:00Z') })

@@ -9,6 +9,7 @@ import android.os.Build
 import org.json.JSONArray
 import org.json.JSONObject
 import radio.rabble.android.BuildConfig
+import radio.rabble.android.RabbleApp
 import java.time.Instant
 import java.util.ArrayDeque
 import java.util.Locale
@@ -88,7 +89,7 @@ object Diagnostics {
                 .put("versionName", BuildConfig.VERSION_NAME)
                 .put("versionCode", BuildConfig.VERSION_CODE)
                 .put("buildType", BuildConfig.BUILD_TYPE)
-                .put("baseUrl", BuildConfig.BASE_URL))
+                .put("baseUrl", (context.applicationContext as? RabbleApp)?.baseUrl ?: BuildConfig.BASE_URL))
             .put("device", JSONObject()
                 .put("manufacturer", Build.MANUFACTURER)
                 .put("model", Build.MODEL)

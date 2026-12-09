@@ -24,6 +24,7 @@ import {
 import { recordLeave, recordStageChange } from '@/lib/metrics';
 import { isRestrictedAudience } from '@/lib/audience';
 import {
+  CoHostError,
   getCoHostRow,
   isAcceptedCoHost,
   listAcceptedCoHosts,
@@ -886,8 +887,17 @@ export async function blockFromSpace(
   // pending invitee also strips the row and they can no longer accept their
   // way back to host rights. (A co-host caller could not have reached this
   // point for a co-host target — that is refused above.)
+  // A revoke that cannot be confirmed (502) must not stop the block: the
+  // strip and the kick still have to happen. Finish them, then report the
+  // failed revoke so a retry reaches it again.
+  let revokeFailed = false;
   if (input.hostDid === space.hostId && (await getCoHostRow(space.id, input.targetIdentity))) {
-    await removeCoHost(space.id, input.targetIdentity);
+    try {
+      await removeCoHost(space.id, input.targetIdentity);
+    } catch (err) {
+      if (!(err instanceof CoHostError && err.code === 'livekit_unavailable')) throw err;
+      revokeFailed = true;
+    }
   }
   await unmarkSpeaker(space.id, input.targetIdentity);
   await deleteInvite(space.id, input.targetIdentity);
@@ -915,6 +925,13 @@ export async function blockFromSpace(
         `Blocked from this show, but the network-wide block failed: ${result.error ?? 'unknown error'}.`
       );
     }
+  }
+  if (revokeFailed) {
+    throw new StageError(
+      'livekit_unavailable',
+      502,
+      'Blocked, but the co-host mic could not be confirmed revoked. Try again.'
+    );
   }
   return { ok: true };
 }

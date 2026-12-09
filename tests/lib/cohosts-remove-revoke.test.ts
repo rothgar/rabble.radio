@@ -156,6 +156,44 @@ describe('removing a co-host signals their own client (issue #814)', () => {
     await expect(removeCoHost('sp1', 'did:plc:co')).resolves.toBeUndefined();
   });
 
+  it('still runs the revoke (and 502s) when the row is already gone, so a retry after a failed revoke reaches it', async () => {
+    // The row is already gone (e.g. a first attempt deleted it, then the
+    // revoke failed with 502): the retry must still reach the revoke.
+    m.deleteMany.mockResolvedValue({ count: 0 });
+    m.stageSpeakerFindUnique.mockResolvedValue(null);
+    m.muteParticipant.mockResolvedValueOnce(false);
+    m.isParticipantConnected.mockResolvedValue(true);
+
+    await expect(removeCoHost('sp1', 'did:plc:co')).rejects.toMatchObject({
+      code: 'livekit_unavailable',
+      status: 502,
+    });
+    expect(m.muteParticipant).toHaveBeenCalledWith('room-sp1', 'did:plc:co', true, false);
+  });
+
+  it('answers 404 once the retry confirms the revoke of an already-removed co-host', async () => {
+    m.deleteMany.mockResolvedValue({ count: 0 });
+    m.stageSpeakerFindUnique.mockResolvedValue(null);
+    m.muteParticipant.mockResolvedValueOnce(true);
+
+    await expect(removeCoHost('sp1', 'did:plc:co')).rejects.toMatchObject({
+      code: 'not_found',
+      status: 404,
+    });
+    expect(m.muteParticipant).toHaveBeenCalledWith('room-sp1', 'did:plc:co', true, false);
+  });
+
+  it('skips the revoke for a missing row when a stage seat owns the grant', async () => {
+    m.deleteMany.mockResolvedValue({ count: 0 });
+    m.stageSpeakerFindUnique.mockResolvedValue({ spaceId: 'sp1', identity: 'did:plc:co' });
+
+    await expect(removeCoHost('sp1', 'did:plc:co')).rejects.toMatchObject({
+      code: 'not_found',
+      status: 404,
+    });
+    expect(m.muteParticipant).not.toHaveBeenCalled();
+  });
+
   it('does not signal when a kept stage seat owns the removal signal', async () => {
     // A StageSpeaker seat owns its own grant and its own removal signal
     // (removeFromStage); the co-host row must not also signal, or the client

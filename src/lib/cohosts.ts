@@ -453,6 +453,14 @@ async function removeCoHostInternal(
 
   const res = await prisma.showHost.deleteMany({ where: { spaceId, did } });
   if (res.count === 0) {
+    // The row may already be gone (a retry after a failed revoke that
+    // answered 502): still run the revoke so the retry can confirm it,
+    // unless a stage seat owns the grant.
+    const seat = await prisma.stageSpeaker.findUnique({
+      where: { spaceId_identity: { spaceId, identity: did } },
+      select: { spaceId: true },
+    });
+    if (!seat) await revokeCoHostMic(spaceId, did);
     throw new CoHostError('not_found', 404, 'No such co-host.');
   }
 

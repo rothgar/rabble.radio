@@ -2,7 +2,7 @@
 //
 // POST /api/subscriptions/portal -> { url }
 // Opens the Stripe Customer Portal (cancel, change plan, card, invoices)
-// for the signed-in user's existing Stripe customer (issue #482). 404 for
+// for the signed-in user's existing Stripe customer. 404 for
 // someone who has never subscribed — there is nothing to manage yet.
 
 import { NextResponse, type NextRequest } from 'next/server';

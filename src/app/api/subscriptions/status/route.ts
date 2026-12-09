@@ -3,7 +3,7 @@
 // GET /api/subscriptions/status
 //
 // The Plus/Pro iOS Plans screen's only source for plan limits and the
-// viewer's current plan (issue #483) — mobile has no server-rendered page
+// viewer's current plan — mobile has no server-rendered page
 // of its own the way /plans is on the web, so the limits table
 // (src/lib/plans.ts#PLAN_LIMITS) has to live in an API response instead of
 // a server component's props. Works signed out too (`current: null`), like

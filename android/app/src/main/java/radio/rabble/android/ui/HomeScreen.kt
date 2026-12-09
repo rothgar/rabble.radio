@@ -42,6 +42,8 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.Icon
 import androidx.compose.material.icons.outlined.LightMode
@@ -51,7 +53,6 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.Search
 import androidx.compose.ui.text.font.FontWeight
-import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.async
@@ -142,20 +143,24 @@ fun HomeScreen(
         topBar = {
             TopAppBar(
                 colors = TopAppBarDefaults.topAppBarColors(containerColor = RabbleColors.Bg),
-                title = { Wordmark() },
+                title = { Wordmark(compact = true) },
                 actions = {
                     ThemeAction()
                     FeedbackAction(api)
                     val user = me
                     if (user != null) {
-                        TextButton(onClick = onOpenMe, modifier = Modifier.height(44.dp)) {
+                        val accountMenuDescription = stringResource(R.string.account_menu)
+                        TextButton(
+                            onClick = onOpenMe,
+                            modifier = Modifier
+                                .height(44.dp)
+                                .clearAndSetSemantics { contentDescription = accountMenuDescription },
+                        ) {
                             // 36dp, not the 24dp a bare top-bar icon would use:
                             // below MIN_PLAN_RING_AVATAR_DP the ring is
                             // dropped, and the top bar is one of the places
                             // it's wanted (matches web's SiteHeader, also 36px).
                             PlanRing(user.planBadge, 36) { Avatar(user.displayName ?: user.handle, user.avatarUrl, 36) }
-                            Spacer(Modifier.width(8.dp))
-                            Text("@${user.handle}", maxLines = 1, overflow = TextOverflow.Ellipsis)
                         }
                     } else {
                         TextButton(onClick = onLogin, modifier = Modifier.height(44.dp)) { Text(stringResource(R.string.action_sign_in)) }

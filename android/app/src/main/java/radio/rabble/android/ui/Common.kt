@@ -131,9 +131,15 @@ fun Monogram(size: Dp = 28.dp, letter: Color = RabbleColors.Ink, wave: Color = R
     }
 }
 
-/** Monogram plus the lower-case "rabble radio" wordmark, one accessibility element. */
+/**
+ * Monogram plus the lower-case "rabble radio" wordmark, one accessibility
+ * element. With [compact] the text is dropped on narrow screens (phones),
+ * leaving the monogram alone — mirrors the web's `Wordmark({ compact })` and
+ * iOS's `Wordmark(compact:)`, which hide the text below their wide
+ * breakpoint.
+ */
 @Composable
-fun Wordmark(monogramSize: Dp = 36.dp) {
+fun Wordmark(monogramSize: Dp = 36.dp, compact: Boolean = false) {
     val wordmarkDescription = stringResource(R.string.wordmark_content_description)
     Row(
         verticalAlignment = Alignment.CenterVertically,
@@ -141,12 +147,14 @@ fun Wordmark(monogramSize: Dp = 36.dp) {
         modifier = Modifier.clearAndSetSemantics { contentDescription = wordmarkDescription },
     ) {
         Monogram(size = monogramSize)
-        Text(
-            stringResource(R.string.wordmark_text),
-            style = MaterialTheme.typography.headlineSmall,
-            maxLines = 1,
-            overflow = TextOverflow.Ellipsis,
-        )
+        if (!compact || isWideScreen()) {
+            Text(
+                stringResource(R.string.wordmark_text),
+                style = MaterialTheme.typography.headlineSmall,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+            )
+        }
     }
 }
 

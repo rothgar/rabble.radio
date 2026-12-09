@@ -104,6 +104,8 @@ internal sealed interface RoomDataMessage {
     data class Reaction(val did: String, val emoji: String) : RoomDataMessage
     /** `host` only; whether this came from the server (not a participant) is checked by the caller. */
     data class HostChanged(val host: PublicHost) : RoomDataMessage
+    /** A co-host was removed or left (issue #814); the caller checks it is addressed to them and came from the server. */
+    data class CohostRemoved(val identity: String) : RoomDataMessage
     data object Unknown : RoomDataMessage
 }
 
@@ -121,6 +123,7 @@ internal fun parseRoomDataMessage(raw: String): RoomDataMessage {
         "stage_invite_declined" -> RoomDataMessage.StageInviteDeclined(msg.optString("identity"))
         "reaction" -> RoomDataMessage.Reaction(did = msg.optString("did"), emoji = msg.optString("emoji", "❤️"))
         "host_changed" -> msg.optJSONObject("host")?.let { RoomDataMessage.HostChanged(PublicHost.fromJson(it)) } ?: RoomDataMessage.Unknown
+        "cohost_removed" -> RoomDataMessage.CohostRemoved(msg.optString("identity"))
         else -> RoomDataMessage.Unknown
     }
 }
@@ -153,6 +156,15 @@ internal data class RoomMembersResult(
  */
 internal fun participantCanPublish(sdkCanPublish: Boolean?, isLocal: Boolean, role: String): Boolean =
     if (isLocal) (sdkCanPublish ?: false) || role != "audience" else sdkCanPublish ?: false
+
+/**
+ * Whether [identity] still holds a host seat in [show] — the show's host or an
+ * accepted co-host (issue #814). Used to verify a `cohost_removed` signal
+ * against the server before demoting, so a forged packet can't knock a real
+ * host out of the host UI.
+ */
+internal fun isStillHostOf(show: Show, identity: String): Boolean =
+    show.host.did == identity || show.coHosts.any { it.did == identity }
 
 /** Rebuilds the member list from a snapshot of the LiveKit room plus the profile cache (issue #398: extracted from ShowScreen so it survives a composable unmount). */
 internal fun buildRoomMembers(
@@ -754,7 +766,48 @@ class RoomHolder(private val app: RabbleApp) {
                 refreshMembers()
                 updateForegroundService()
             }
+            // We were removed as a co-host (or left) (issue #814). A null
+            // sender is not proof this came from the server: a departed
+            // participant's in-flight message also resolves to a null sender
+            // (issue #510), so a stage speaker could otherwise forge it to
+            // knock a real host out of the host UI. Verify against the server
+            // before dropping our host state.
+            is RoomDataMessage.CohostRemoved ->
+                if (event.participant == null && msg.identity == current.join.identity) {
+                    verifyCoHostRemoval(currentShowId, current.join.identity)
+                }
             RoomDataMessage.Unknown -> Unit
+        }
+    }
+
+    /**
+     * A `cohost_removed` signal addressed to us arrived (issue #814). A null
+     * sender is not proof it came from the server: a departed participant's
+     * in-flight message also resolves to a null sender (issue #510), so a
+     * stage speaker could otherwise forge it to knock a real host out of the
+     * host UI. Verify against the server before demoting: refetch the show and
+     * only drop our host state if the server confirms we are no longer the
+     * host or a co-host. A forged packet can name any identity, so never trust
+     * the signal alone.
+     */
+    private fun verifyCoHostRemoval(showId: String?, identity: String?) {
+        if (showId == null || identity == null) return
+        scope.launch {
+            val fresh = try {
+                app.api.show(showId)
+            } catch (e: Exception) {
+                // Can't verify right now; keep the current state. A later
+                // refetch or reconnect reconciles, and the server has already
+                // revoked our LiveKit grant.
+                return@launch
+            }
+            // Only apply if we're still on the show this signal was for, so a
+            // slow refetch can't demote a different room we've since joined.
+            if (!isStillHostOf(fresh, identity) && currentShowId == showId) {
+                updateConnected {
+                    it.copy(join = it.join.copy(role = "audience"), removedAsCoHost = true)
+                }
+            }
         }
     }
 

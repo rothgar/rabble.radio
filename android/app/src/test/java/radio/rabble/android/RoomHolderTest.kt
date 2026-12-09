@@ -105,6 +105,22 @@ class RoomHolderTest {
     }
 
     @Test
+    fun `parses cohost_removed by identity`() {
+        assertEquals(
+            RoomDataMessage.CohostRemoved("did:plc:co"),
+            parseRoomDataMessage("""{"type":"cohost_removed","spaceId":"sp1","identity":"did:plc:co"}"""),
+        )
+    }
+
+    @Test
+    fun `isStillHostOf is true for the host and a co-host, false for a stranger`() {
+        val withCoHost = show().copy(coHosts = listOf(PublicHost(did = "did:plc:co", handle = "co.bsky.social")))
+        assertTrue(isStillHostOf(withCoHost, "did:plc:host"))
+        assertTrue(isStillHostOf(withCoHost, "did:plc:co"))
+        assertFalse(isStillHostOf(withCoHost, "did:plc:stranger"))
+    }
+
+    @Test
     fun `an unknown type or malformed JSON is Unknown`() {
         assertEquals(RoomDataMessage.Unknown, parseRoomDataMessage("""{"type":"something_else"}"""))
         assertEquals(RoomDataMessage.Unknown, parseRoomDataMessage("not json"))

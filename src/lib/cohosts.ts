@@ -31,7 +31,7 @@ import { getUserLocales } from '@/lib/users';
 import { defaultPublicOrigin } from '@/lib/spaces';
 import { getOpenSession } from '@/lib/metrics';
 import { claimCoHostWeeklySlot } from '@/lib/weekly-show-limit';
-import { muteParticipant, roomNameForSpace } from '@/lib/livekit';
+import { broadcastRoomData, muteParticipant, roomNameForSpace } from '@/lib/livekit';
 
 /** At most this many co-hosts per show (four hosts in total with the owner). */
 export const MAX_SHOW_COHOSTS = 3;
@@ -381,6 +381,10 @@ export async function respondToCoHostInvite(
  * `canPublish`/`canPublishData` for the rest of the connection (issue #795). A
  * co-host who also holds a `StageSpeaker` seat keeps that seat's own grant —
  * the stage revokes it (see `removeFromStage`), not the co-host row.
+ *
+ * It also tells the removed co-host's own client to drop its host UI (issue
+ * #814) with a `cohost_removed` data-channel signal, so their host controls and
+ * live mic clear without a manual refetch or reconnect.
  */
 export async function removeCoHost(spaceId: string, did: string): Promise<void> {
   const res = await prisma.showHost.deleteMany({ where: { spaceId, did } });
@@ -408,6 +412,16 @@ export async function removeCoHost(spaceId: string, did: string): Promise<void> 
   if (!revoked) {
     logger.warn('cohosts.revoke_failed', { spaceId, did, roomName });
   }
+  // Tell the removed co-host's own client to drop its host UI (issue #814):
+  // without this it keeps rendering host controls and a live mic until it
+  // happens to refetch or reconnect. Best-effort like the revoke above — the
+  // row is already gone, so a delivery failure only delays the client catching
+  // up on its next refetch/reconnect.
+  await broadcastRoomData(
+    roomName,
+    { type: 'cohost_removed', spaceId, identity: did },
+    [did]
+  );
 }
 
 /** A co-host leaves the show themselves. */

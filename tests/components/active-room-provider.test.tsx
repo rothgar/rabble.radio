@@ -148,6 +148,7 @@ function Harness(): ReactElement {
     setHost,
     setMuted,
     setLastOnStage,
+    demoteToAudience,
   } = useActiveRoom();
   return (
     <div>
@@ -189,6 +190,9 @@ function Harness(): ReactElement {
       </button>
       <button onClick={() => setLastOnStage(true)} data-testid="set-last-on-stage">
         set last on stage
+      </button>
+      <button onClick={demoteToAudience} data-testid="demote">
+        demote to audience
       </button>
     </div>
   );
@@ -567,5 +571,42 @@ describe('<ActiveRoomProvider />', () => {
 
     await waitFor(() => expect(boundary.instances).toHaveLength(1));
     expect(boundary.instances[0].options.audioCaptureDefaults).toBeUndefined();
+  });
+
+  describe('demoteToAudience (issue #814)', () => {
+    it('drops a host session to the audience when the server removes the co-host', async () => {
+      renderHarness();
+      fireEvent.click(screen.getByTestId('join'));
+      await waitFor(() => expect(boundary.instances).toHaveLength(1));
+
+      // A joined host starts as a host.
+      expect(screen.getByTestId('session').textContent).toContain('"isHost":true');
+      expect(screen.getByTestId('session').textContent).toContain('"role":"host"');
+
+      fireEvent.click(screen.getByTestId('demote'));
+
+      const sessionText = screen.getByTestId('session').textContent;
+      expect(sessionText).toContain('"isHost":false');
+      expect(sessionText).toContain('"role":"audience"');
+    });
+
+    it('is a no-op for a session that was never a host', async () => {
+      renderHarness();
+      fireEvent.click(screen.getByTestId('join-audience'));
+      await waitFor(() => expect(boundary.instances).toHaveLength(1));
+
+      fireEvent.click(screen.getByTestId('demote'));
+
+      // Still an audience member, unchanged.
+      expect(screen.getByTestId('session').textContent).toContain('"role":"audience"');
+      expect(screen.getByTestId('session').textContent).toContain('"isHost":false');
+    });
+
+    it('is a no-op with no active session', () => {
+      renderHarness();
+      // Must not throw when there is nothing to demote.
+      expect(() => fireEvent.click(screen.getByTestId('demote'))).not.toThrow();
+      expect(screen.getByTestId('session').textContent).toBe('none');
+    });
   });
 });

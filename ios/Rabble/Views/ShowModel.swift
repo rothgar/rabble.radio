@@ -107,6 +107,10 @@ struct ConnectedRoom {
     /// ISO string of when some of this window's usage ages out, for the
     /// disconnect message; nil along with `listenLimitAt`.
     var listenLimitResetsAt: String?
+    /// Set once the server told us we were removed as a co-host (issue #814).
+    /// Overrides the (possibly stale) show's co-host list so the "you are a
+    /// host" UI clears without a refetch.
+    var removedAsCoHost: Bool = false
 
     var isHost: Bool { join.role == "host" }
     var onStage: Bool { join.onStage }
@@ -214,7 +218,10 @@ final class ShowModel: ObservableObject {
 
     var isHost: Bool { room.connected?.isHost ?? false }
     var isHostOfShow: Bool {
-        ShowModel.isHostOfShow(
+        // Once the server tells us we were removed as a co-host (issue #814)
+        // we are no longer a host, even though a stale fetch may still list us.
+        if room.connected?.removedAsCoHost == true { return false }
+        return ShowModel.isHostOfShow(
             hosting: isHost,
             showHostDid: show?.host.did,
             myDid: me?.did,
@@ -948,6 +955,27 @@ final class ShowModel: ObservableObject {
             s.host = newHost
             show = s
             update { $0.notice = String(localized: "\(newHost.label) is now hosting this show.") }
+        case "cohost_removed":
+            // We were removed as a co-host (or left) (issue #814). A nil sender
+            // is not proof this came from the server: a departed participant's
+            // in-flight message also resolves to a nil sender (issue #510), so a
+            // stage speaker could otherwise forge it to knock a real host out of
+            // the host UI. Verify against the server before demoting: refetch the
+            // show and only drop our host state if it confirms we are no longer
+            // the host or a co-host.
+            guard sender == nil, msg["identity"] as? String == current.join.identity else { return }
+            let myIdentity = current.join.identity
+            Task { [weak self] in
+                guard let self else { return }
+                guard let fresh = try? await self.env.api.show(id: self.showId) else { return }
+                let stillHost = fresh.host.did == myIdentity
+                    || fresh.coHosts.contains { $0.did == myIdentity }
+                guard !stillHost else { return }
+                self.update {
+                    $0.join.role = "audience"
+                    $0.removedAsCoHost = true
+                }
+            }
         case "reaction":
             // Our own reaction already floated when we tapped it.
             if let did = msg["did"] as? String, !did.isEmpty, did != current.join.identity {

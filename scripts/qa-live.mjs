@@ -86,6 +86,42 @@ await check('show page', async () => {
   return `/show/${s.id} (${s.status})`;
 });
 
+// WebKit render pass: load the home page and a show page in a real Safari
+// engine (Playwright's WebKit) and confirm they render without error text. The
+// HTTP checks above only prove the HTML is served; this catches client-side
+// rendering or JS breakage that only shows up in a real WebKit engine. Skipped
+// (not a failure) when Playwright/WebKit cannot be launched in this
+// environment.
+await check('webkit render', async () => {
+  let webkit;
+  try {
+    ({ webkit } = await import('@playwright/test'));
+  } catch {
+    return 'skipped (@playwright/test not available)';
+  }
+  let browser;
+  try {
+    browser = await webkit.launch();
+  } catch (e) {
+    return `skipped (WebKit not launchable: ${String(e.message).split('\n')[0]})`;
+  }
+  try {
+    const page = await browser.newPage();
+    await page.goto(`${base}/`, { waitUntil: 'domcontentloaded', timeout: 20000 });
+    const title = await page.title();
+    expect(title.includes('Rabble'), `webkit home: title is "${title}"`);
+    const s = spaces.find((x) => x.status === 'live') ?? spaces[0];
+    if (s) {
+      await page.goto(`${base}/show/${s.id}`, { waitUntil: 'domcontentloaded', timeout: 20000 });
+      const errCount = await page.locator('text=/Application error|Internal Server Error/i').count();
+      expect(errCount === 0, `webkit show: error text on /show/${s.id}`);
+    }
+    return `home${s ? ` + /show/${s.id}` : ''} rendered in WebKit`;
+  } finally {
+    await browser.close();
+  }
+});
+
 await check('anonymous join', async () => {
   const s = spaces.find((x) => x.status === 'live');
   if (!s) return 'skipped: no live show';

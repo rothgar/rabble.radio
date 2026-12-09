@@ -9,6 +9,7 @@
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 import { NextRequest } from 'next/server';
 import { OAuthCallbackError } from '@atproto/oauth-client';
+import { HandleNotFoundError } from '@/lib/atproto-runtime';
 
 // Hoisted mocks
 const {
@@ -243,6 +244,84 @@ describe('GET /api/auth/bluesky', () => {
     );
     const res = await GET(req);
     expect(res.status).toBe(400);
+  });
+
+  it('answers 404 and logs a warn (not an error) when the handle does not exist', async () => {
+    // The OAuth client wraps our resolver's HandleNotFoundError in its own
+    // OAuthResolverError, so the HandleNotFoundError sits one link down the
+    // cause chain — exactly the shape of the production stack.
+    const notFound = new HandleNotFoundError('test.bsky.social');
+    const wrapped = new Error('Failed to resolve identity: test.bsky.social');
+    wrapped.cause = notFound;
+    mockAuthorize.mockRejectedValueOnce(wrapped);
+
+    const emitted: string[] = [];
+    const spy = vi.spyOn(console, 'error').mockImplementation((...args: unknown[]) => {
+      emitted.push(args.map(String).join(' '));
+    });
+
+    const { GET } = await import('@/app/api/auth/bluesky/route');
+    const req = new NextRequest(
+      'http://localhost/api/auth/bluesky?handle=test.bsky.social'
+    );
+    const res = await GET(req);
+    spy.mockRestore();
+
+    // A handle the resolver confirms does not exist is the visitor's input,
+    // not a fault of ours: a 404, not a 500.
+    expect(res.status).toBe(404);
+    const body = (await res.json()) as { error?: string };
+    expect(body.error).toBe('handle_not_found');
+
+    // It is logged at warn, so the log scanner (which keeps only error-level
+    // lines) never sees it: no error-level line may be emitted for this.
+    const records = emitted
+      .map((line) => {
+        try {
+          return JSON.parse(line) as { level?: string; event?: string; handle?: string };
+        } catch {
+          return null;
+        }
+      })
+      .filter((r): r is NonNullable<typeof r> => r !== null);
+    expect(records.some((r) => r.level === 'error')).toBe(false);
+    const warn = records.find((r) => r.event === 'oauth.authorize.handle_not_found');
+    expect(warn?.level).toBe('warn');
+    expect(warn?.handle).toBe('test.bsky.social');
+  });
+
+  it('still logs an error and answers 500 for a genuine server-side failure', async () => {
+    // A failure that is NOT a "no such handle" (e.g. the resolver is
+    // unreachable) is a real server fault and must stay an error.
+    mockAuthorize.mockRejectedValueOnce(new Error('resolver unreachable'));
+
+    const emitted: string[] = [];
+    const spy = vi.spyOn(console, 'error').mockImplementation((...args: unknown[]) => {
+      emitted.push(args.map(String).join(' '));
+    });
+
+    const { GET } = await import('@/app/api/auth/bluesky/route');
+    const req = new NextRequest(
+      'http://localhost/api/auth/bluesky?handle=alice.bsky.social'
+    );
+    const res = await GET(req);
+    spy.mockRestore();
+
+    expect(res.status).toBe(500);
+    const body = (await res.json()) as { error?: string };
+    expect(body.error).toBe('oauth_authorize_failed');
+
+    const records = emitted
+      .map((line) => {
+        try {
+          return JSON.parse(line) as { level?: string; event?: string };
+        } catch {
+          return null;
+        }
+      })
+      .filter((r): r is NonNullable<typeof r> => r !== null);
+    const failed = records.find((r) => r.event === 'oauth.authorize.failed');
+    expect(failed?.level).toBe('error');
   });
 });
 

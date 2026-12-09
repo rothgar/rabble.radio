@@ -29,7 +29,7 @@
 // (no recorded id) is revived only by an authoritative source — the App Store
 // Server API or a Server Notification — never a client-submitted transaction
 // alone (issue #792). More generally, a client-submitted transaction can never
-// move a no-id row towards an entitling status (issue #800). No older event
+// move a no-id row at all (issue #800). No older event
 // may ever overwrite a newer one.
 // Apple's own `signedDate` carries millisecond precision (unlike Stripe's
 // whole-second `event.created`), so there's no same-second tie to break here
@@ -426,11 +426,9 @@ export interface SyncAppStoreSubscriptionInput {
   /** Whether this event came from an authoritative source — the App Store
    *  Server API or an App Store Server Notification (both delivered from
    *  Apple's own servers) — as opposed to a client-submitted transaction.
-   *  Only an authoritative source may revive a `revoked` row that has no
-   *  recorded `lastTransactionId` (issue #792); a client-submitted
-   *  transaction alone never may. More generally, a client-submitted
-   *  transaction can never move a row with no recorded `lastTransactionId`
-   *  towards an entitling status (issue #800). */
+   *  Only an authoritative source may move a row that has no recorded
+   *  `lastTransactionId` (issues #792, #800); a client-submitted transaction
+   *  alone never may. */
   authoritative: boolean;
 }
 
@@ -439,12 +437,6 @@ export interface SyncAppStoreSubscriptionInput {
  * note on syncAppStoreSubscription). */
 const SYNC_MAX_ATTEMPTS = 3;
 
-/** The App Store subscription statuses that do *not* grant the subscriber
- *  access. Every other status (`active`, `billing_retry`, `grace_period`) is
- *  "entitling" — it grants access. Fail-closed: a status added later that is
- *  not listed here is treated as entitling. */
-const NON_ENTITLING_STATUSES: ReadonlySet<AppStoreSubscriptionStatus> = new Set(['expired', 'revoked']);
-
 /**
  * Whether an incoming event may move a row that currently reflects
  * `existing`. Guards, all of which must pass:
@@ -452,11 +444,9 @@ const NON_ENTITLING_STATUSES: ReadonlySet<AppStoreSubscriptionStatus> = new Set(
  *  1. **Rows with no recorded `lastTransactionId`** (written before that
  *     column existed) have no id to order the event against, so a
  *     client-submitted (non-authoritative) event can't be checked for
- *     ordering. Such an event may therefore only move the row to a
- *     *non-entitling* status (issue #800) — it must never move the row
- *     towards an entitling one — and a `revoked` row is left only by an
- *     *authoritative* source (App Store Server API / Server Notification),
- *     never by a client-submitted transaction alone (issue #792).
+ *     ordering and is dropped outright — only an *authoritative* source (App
+ *     Store Server API / Server Notification) may move such a row (issues
+ *     #792, #800).
  *  2. **Transaction ordering** — Apple mints a new, higher `transactionId`
  *     for every renewal/resubscribe under one `originalTransactionId`, so the
  *     row's `lastTransactionId` is its newest transaction so far. Only a
@@ -475,19 +465,17 @@ function shouldApplyEvent(
   existing: { lastEventAt: Date | null; lastTransactionId: string | null; status: string | null },
   eventAt: Date,
   transactionId: string,
-  authoritative: boolean,
-  status: AppStoreSubscriptionStatus
+  authoritative: boolean
 ): boolean {
   if (existing.lastTransactionId === null) {
     // Written before the lastTransactionId column existed: no recorded id to
     // order this event against, so a client-submitted (non-authoritative)
-    // event can't be checked for ordering. It may never move the row towards
-    // an entitling status (issue #800), and a revoked row is left only by an
-    // authoritative source (issue #792).
-    if (!authoritative) {
-      if (!NON_ENTITLING_STATUSES.has(status)) return false;
-      if (existing.status === 'revoked') return false;
-    }
+    // event can't be checked for ordering and must not be allowed to move the
+    // row at all — letting it would let a client establish the ordering
+    // baseline (and then escalate on a later event). Only an authoritative
+    // source (App Store Server API / Server Notification) may move a no-id
+    // row (issues #792, #800).
+    if (!authoritative) return false;
   } else {
     if (BigInt(transactionId) < BigInt(existing.lastTransactionId)) return false;
     // A revoked row is only left by a transaction with a *strictly* greater
@@ -575,7 +563,7 @@ export async function syncAppStoreSubscription(input: SyncAppStoreSubscriptionIn
       }
     }
 
-    if (!shouldApplyEvent(existing, eventAt, transactionId, authoritative, status)) {
+    if (!shouldApplyEvent(existing, eventAt, transactionId, authoritative)) {
       logger.info('app_store.sync.ignored_stale_event', {
         originalTransactionId,
         transactionId,

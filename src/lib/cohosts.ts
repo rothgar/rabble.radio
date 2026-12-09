@@ -485,6 +485,9 @@ async function removeCoHostInternal(
     // is not necessarily owner-granted: take it back and revoke the mic
     // rather than assume the owner granted it. Deleting the seat row also
     // stops the LiveKit webhook from restoring the mic on reconnect.
+    // Withdraw any pending stage invite too, so a self-leaver cannot re-seat
+    // by accepting a stale invite (mirrors the owner-initiated removal).
+    await prisma.stageInvite.deleteMany({ where: { spaceId, targetIdentity: did } });
     await prisma.stageSpeaker.deleteMany({ where: { spaceId, identity: did } });
     await revokeCoHostMic(spaceId, did);
     return;

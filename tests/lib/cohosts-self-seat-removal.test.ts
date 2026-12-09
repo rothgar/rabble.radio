@@ -195,7 +195,7 @@ vi.mock('next-intl/server', () => ({
 }));
 
 import { inviteToStage, acceptStageInvite, isSpeaker } from '@/lib/stage';
-import { removeCoHost } from '@/lib/cohosts';
+import { removeCoHost, leaveCoHost } from '@/lib/cohosts';
 
 const SPACE_ID = 'sp1';
 const OWNER = 'did:plc:host123';
@@ -303,5 +303,19 @@ describe('a co-host who seats themselves is fully removed by the owner (#818)', 
     // ...and no publish grant outliving the removal: the last mic action for
     // the co-host must be the removal's revoke, not the accept's grant.
     expect(m.muteParticipant).toHaveBeenLastCalledWith(ROOM, COHOST, true, IS_LIVE);
+  });
+
+  it('withdraws a pending stage invite when an accepted co-host leaves of their own accord', async () => {
+    // The co-host has a pending stage invite when they leave.
+    await fakeDb.prisma.stageInvite.create({
+      data: { spaceId: SPACE_ID, targetIdentity: COHOST },
+    });
+
+    await leaveCoHost(SPACE_ID, COHOST);
+
+    // The pending invite is withdrawn, so the leaver cannot re-seat by
+    // accepting a stale invite.
+    const invites = await fakeDb.prisma.stageInvite.findMany({ where: {} });
+    expect(invites).toHaveLength(0);
   });
 });

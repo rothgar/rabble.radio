@@ -114,7 +114,7 @@ final class AppEnvironment: ObservableObject {
         let stale = await center.pendingNotificationRequests()
             .filter { $0.identifier.hasPrefix("reminder-") }
             .map(\.identifier)
-        await center.removePendingNotificationRequests(withIdentifiers: stale)
+        center.removePendingNotificationRequests(withIdentifiers: stale)
         baseURL = url
         session = SessionStore(baseURL: url)
         api = RabbleAPI(baseURL: url, session: session)

@@ -176,6 +176,25 @@ internal fun roleAfterCohostRemoval(stillHoldsSeat: Boolean): String =
     if (stillHoldsSeat) "speaker" else "audience"
 
 /**
+ * Applies a confirmed co-host removal to [state], but only if the connected
+ * room is still the show the removal was for. The check runs at the moment
+ * of the write, not before the stage-status fetch that precedes it: that
+ * fetch is an await, the user can switch rooms while it is in flight, and a
+ * stale result must not demote a different room we have since joined.
+ */
+internal fun applyCohostRemoval(
+    state: RoomState.Connected,
+    showId: String,
+    stillHoldsSeat: Boolean,
+): RoomState.Connected {
+    if (state.showId != showId) return state
+    return state.copy(
+        join = state.join.copy(role = roleAfterCohostRemoval(stillHoldsSeat)),
+        removedAsCoHost = true,
+    )
+}
+
+/**
  * Whether a `cohost_removed` signal is worth acting on at all. It must come
  * from the server (a null sender), name us, and we must currently be a host —
  * the owner, an accepted co-host in the roster, or hosting in the room. A
@@ -866,25 +885,20 @@ class RoomHolder(private val app: RabbleApp) {
                 // revoked our LiveKit grant.
                 return@launch
             }
-            // Only apply if we're still on the show this signal was for, so a
-            // slow refetch can't demote a different room we've since joined.
-            if (!isStillHostOf(fresh, identity) && currentShowId == showId) {
-                // A kept seat (owner-granted, still on the server's stage) means
-                // we stay a speaker, not a demoted audience member. Ask the
-                // server authoritatively rather than trusting the capped
-                // on-stage list in the show payload.
-                val stillHoldsSeat = try {
-                    app.api.stageStatus(showId).onStage
-                } catch (e: Exception) {
-                    false
-                }
-                updateConnected {
-                    it.copy(
-                        join = it.join.copy(role = roleAfterCohostRemoval(stillHoldsSeat)),
-                        removedAsCoHost = true,
-                    )
-                }
+            if (isStillHostOf(fresh, identity)) return@launch
+            // A kept seat (owner-granted, still on the server's stage) means
+            // we stay a speaker, not a demoted audience member. Ask the
+            // server authoritatively rather than trusting the capped
+            // on-stage list in the show payload.
+            val stillHoldsSeat = try {
+                app.api.stageStatus(showId).onStage
+            } catch (e: Exception) {
+                false
             }
+            // The show check lives in applyCohostRemoval, at the write: this
+            // fetch is an await, and the room can change while it is in
+            // flight.
+            updateConnected { applyCohostRemoval(it, showId, stillHoldsSeat) }
         }
     }
 

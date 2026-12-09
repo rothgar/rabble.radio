@@ -4,6 +4,7 @@ import android.content.pm.ServiceInfo
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
+import org.junit.Assert.assertSame
 import org.junit.Assert.assertTrue
 import org.junit.Test
 import radio.rabble.android.data.JoinResponse
@@ -11,6 +12,7 @@ import radio.rabble.android.data.PlanBadge
 import radio.rabble.android.data.PublicHost
 import radio.rabble.android.data.Show
 import radio.rabble.android.data.UserSummary
+import radio.rabble.android.ui.RoomState
 
 class RoomHolderTest {
 
@@ -145,6 +147,34 @@ class RoomHolderTest {
     @Test
     fun `a removed co-host without a seat is demoted to audience`() {
         assertEquals("audience", roleAfterCohostRemoval(stillHoldsSeat = false))
+    }
+
+    // applyCohostRemoval
+
+    private fun connectedState(showId: String, role: String = "host") =
+        RoomState.Connected(showId = showId, join = join.copy(role = role))
+
+    @Test
+    fun `a cohost removal is skipped when the room changed while the stage status was in flight`() {
+        // The signal was for show-a, but by the time the stage-status request
+        // returned we had joined show-b: show-b's state must come back
+        // untouched, demotion and all.
+        val switched = connectedState(showId = "show-b", role = "host")
+        val result = applyCohostRemoval(switched, showId = "show-a", stillHoldsSeat = true)
+        assertSame(switched, result)
+        assertFalse(result.removedAsCoHost)
+    }
+
+    @Test
+    fun `a cohost removal is applied when still on the show it was for`() {
+        val seated = connectedState(showId = "show-a", role = "host")
+        val keptSeat = applyCohostRemoval(seated, showId = "show-a", stillHoldsSeat = true)
+        assertEquals("speaker", keptSeat.join.role)
+        assertTrue(keptSeat.removedAsCoHost)
+
+        val seatGone = applyCohostRemoval(seated, showId = "show-a", stillHoldsSeat = false)
+        assertEquals("audience", seatGone.join.role)
+        assertTrue(seatGone.removedAsCoHost)
     }
 
     @Test

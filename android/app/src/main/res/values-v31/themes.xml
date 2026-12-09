@@ -1,5 +1,5 @@
 <!-- API 31+ (Android 12) override of values/themes.xml: adds the animated
-     splash icon (issue #352). A style with the same name fully replaces the
+     splash icon. A style with the same name fully replaces the
      base one at this qualifier rather than merging with it, so every item
      from values/themes.xml is repeated here. -->
 <resources>

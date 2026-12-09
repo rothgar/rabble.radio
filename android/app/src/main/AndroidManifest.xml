@@ -40,7 +40,7 @@
         </service>
 
         <!-- Keeps the room's audio session (and the process) alive while the
-             app is backgrounded (issue #398). Declares both types it may
+             app is backgrounded. Declares both types it may
              start with: microphone while on stage, media playback while
              only listening. -->
         <service

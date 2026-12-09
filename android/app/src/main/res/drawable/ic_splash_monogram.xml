@@ -1,4 +1,4 @@
-<!-- The Android 12+ splash screen's animated icon (issue #352), light
+<!-- The Android 12+ splash screen's animated icon, light
      appearance. Same geometry and safe-zone transform as
      ic_launcher_foreground.xml, but the two arcs are each wrapped in their
      own named group (pivoted on the dot) and path, so
@@ -10,7 +10,7 @@
      what the system renders instead of playing the motion at all when
      `Settings.Global.ANIMATOR_DURATION_SCALE` is 0 — the same signal
      `isReduceMotionEnabled()` (ui/Common.kt) reads. Confirmed on an API 35
-     emulator (issue #428); not re-checked on physical hardware, but this is
+     emulator; not re-checked on physical hardware, but this is
      framework animator-scale handling, not GPU/device-specific rendering.
      No app-side reduce-motion check is needed for this asset: the platform
      already skips it. -->

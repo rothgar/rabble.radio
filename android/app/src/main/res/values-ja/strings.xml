@@ -286,7 +286,7 @@
     <string name="show_playback_position_desc">再生位置</string>
     <string name="show_recorded_at">録音日: %1$s</string>
 
-    <!-- Create-show form (issue #506) -->
+    <!-- Create-show form -->
     <string name="create_title">番組を始める</string>
     <string name="create_title_label">タイトル</string>
     <string name="create_title_optional">(任意)</string>
@@ -308,7 +308,7 @@
     <string name="create_submit_schedule">予約する</string>
     <string name="create_submitting">作成中…</string>
 
-    <!-- Who can join (issues #331 / #506) -->
+    <!-- Who can join -->
     <string name="paid_tag">有料</string>
     <string name="audience_who_can_join">参加できる人</string>
     <string name="audience_select_any">当てはまるものをすべて選択</string>
@@ -326,7 +326,7 @@
     <string name="audience_invite_empty">まだ招待された人はいません。上でハンドルを検索してください。</string>
     <string name="audience_invite_remove">%1$sを削除</string>
 
-    <!-- 週間配信回数の上限(issue #479/#517)、ウェブのCreateSpaceFormと同じ文言 -->
+    <!-- 週間配信回数の上限、ウェブのCreateSpaceFormと同じ文言 -->
     <string name="weekly_show_limit_message">今週は%1$d回配信し、プランの上限に達しました。</string>
     <string name="weekly_show_limit_next_slot">次に配信できるのは%1$sです。</string>
     <plurals name="weekly_shows_left">

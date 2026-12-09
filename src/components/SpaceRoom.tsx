@@ -49,6 +49,7 @@ import { RoomSidebar, type PublicRecording } from '@/components/RoomSidebar';
 import { BottomControlBar } from '@/components/BottomControlBar';
 import { FloatingReaction } from '@/components/FloatingReaction';
 import { FeedbackButton } from '@/components/FeedbackButton';
+import { UserMenu } from '@/components/UserMenu';
 import { setRoomSnapshot } from '@/lib/diagnostics';
 import { readMicPreference, writeMicPreference } from '@/lib/mic-preference';
 import { ShowDurationBanner } from '@/components/ShowDurationBanner';
@@ -79,6 +80,12 @@ export interface SpaceRoomProps {
    * as participants and cannot raise a hand.
    */
   anonymous?: boolean;
+  /**
+   * The viewer's own admin/moderator flags (from GET /api/me), so the in-room
+   * user menu can offer the admin link exactly like the site header does.
+   */
+  isAdmin?: boolean;
+  isModerator?: boolean;
   hostActions?: {
     onInvite?: (identity: string) => Promise<void> | void;
     onMuteToggle?: (
@@ -588,6 +595,9 @@ interface InnerProps {
   displayName?: string;
   isHost: boolean;
   anonymous: boolean;
+  /** The viewer's own admin/moderator flags, for the in-room user menu. */
+  isAdmin: boolean;
+  isModerator: boolean;
   hostActions: SpaceRoomProps['hostActions'];
   mergedProfiles: ResolvedProfileMap;
   handleLeave: () => void;
@@ -652,6 +662,8 @@ function Inner({
   displayName,
   isHost,
   anonymous,
+  isAdmin,
+  isModerator,
   hostActions,
   mergedProfiles,
   handleLeave,
@@ -1045,12 +1057,13 @@ function Inner({
       </p>
     ) : null;
 
-  const navAvatar = (
+  // The viewer's own ring follows them into the room (issue #585): this is the
+  // same person as the header avatar outside, so the ring can't stop at the
+  // door. A signed-in viewer gets the same account menu the site header has
+  // (issue #811); an anonymous listener has no account, so they keep a plain,
+  // non-interactive avatar that resolves to no badge.
+  const navAvatar = anonymous ? (
     <div className="flex items-center gap-2" data-testid="nav-avatar">
-      {/* The viewer's own ring follows them into the room (issue #585). This
-          is the same person as the header avatar outside it, so the ring
-          can't stop at the door; an anonymous listener has no account and
-          so resolves to no badge. */}
       <PlanRing badge={localResolved?.planBadge ?? null} inset={1}>
         <div
           ref={localAvatarRef}
@@ -1071,6 +1084,20 @@ function Inner({
           )}
         </div>
       </PlanRing>
+      <span className="hidden text-sm text-[var(--color-text-tertiary)] sm:inline">
+        {localName}
+      </span>
+    </div>
+  ) : (
+    <div className="flex items-center gap-2" data-testid="nav-avatar">
+      <UserMenu
+        handle={localHandle ?? ''}
+        displayName={localResolved?.displayName ?? localName}
+        avatarUrl={localAvatar ?? null}
+        planBadge={localResolved?.planBadge ?? null}
+        isAdmin={isAdmin}
+        isModerator={isModerator}
+      />
       <span className="hidden text-sm text-[var(--color-text-tertiary)] sm:inline">
         {localName}
       </span>
@@ -1408,6 +1435,8 @@ export function SpaceRoom({
   stageSlot,
   isHost = false,
   anonymous = false,
+  isAdmin = false,
+  isModerator = false,
   hostActions,
   title,
   host,
@@ -1737,6 +1766,8 @@ export function SpaceRoom({
         displayName={displayName}
         isHost={isHost}
         anonymous={anonymous}
+        isAdmin={isAdmin}
+        isModerator={isModerator}
         hostActions={hostActions}
         mergedProfiles={mergedProfiles}
         handleLeave={handleLeave}

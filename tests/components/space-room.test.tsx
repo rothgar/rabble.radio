@@ -1738,8 +1738,10 @@ describe('<SpaceRoom /> the viewer\'s own ring in the room nav', () => {
       <SpaceRoom {...baseProps({ role: 'audience', handle: 'me.bsky.social', planBadge: null })} />
     );
 
+    // A signed-in viewer's nav avatar is the account menu (issue #811), so the
+    // ring now lives inside the menu's trigger rather than a bare nav tile.
     await waitFor(() => {
-      expect(getByTestId('nav-avatar-tile')).toBeInTheDocument();
+      expect(getByTestId('user-menu-trigger')).toBeInTheDocument();
     });
     const well = navWell(getByTestId);
     expect(well.firstElementChild).not.toHaveAttribute('data-plan-badge');
@@ -1775,5 +1777,58 @@ describe('<SpaceRoom /> the viewer\'s own ring in the room nav', () => {
     expect(well.style.padding).toBe('5px');
     // The identity never reaches the bulk oracle at all.
     expect(asked.filter((url) => url.includes('anon'))).toEqual([]);
+  });
+});
+
+describe('<SpaceRoom /> the user menu in the room nav', () => {
+  it('opens the user menu from the nav avatar', async () => {
+    const utils = render(
+      <SpaceRoom {...baseProps({ role: 'host', isHost: true })} />
+    );
+    const trigger = await utils.findByTestId('user-menu-trigger');
+    expect(utils.getByTestId('nav-avatar')).toContainElement(trigger);
+    fireEvent.click(trigger);
+    expect(utils.getByTestId('user-menu-panel')).toBeInTheDocument();
+  });
+
+  // The admin link is the whole reason isAdmin/isModerator are threaded into
+  // the room (issue #811), so these guard that threading: if the
+  // isAdmin={isAdmin} line drops from the UserMenu call in SpaceRoom.tsx, the
+  // two positive cases below go red. Mirrors the site-header admin-link tests.
+
+  it('offers no Admin item to a signed-in viewer who is neither admin nor moderator', async () => {
+    const utils = render(
+      <SpaceRoom {...baseProps({ role: 'host', isHost: true })} />
+    );
+    const trigger = await utils.findByTestId('user-menu-trigger');
+    fireEvent.click(trigger);
+    expect(utils.getByTestId('user-menu-panel')).toBeInTheDocument();
+    expect(utils.queryByTestId('user-menu-admin')).toBeNull();
+  });
+
+  it('offers an Admin link to a signed-in admin', async () => {
+    const utils = render(
+      <SpaceRoom {...baseProps({ role: 'host', isHost: true, isAdmin: true })} />
+    );
+    const trigger = await utils.findByTestId('user-menu-trigger');
+    fireEvent.click(trigger);
+    expect(utils.getByTestId('user-menu-admin')).toHaveAttribute(
+      'href',
+      '/admin'
+    );
+  });
+
+  it('offers an Admin link to a signed-in moderator', async () => {
+    const utils = render(
+      <SpaceRoom
+        {...baseProps({ role: 'host', isHost: true, isModerator: true })}
+      />
+    );
+    const trigger = await utils.findByTestId('user-menu-trigger');
+    fireEvent.click(trigger);
+    expect(utils.getByTestId('user-menu-admin')).toHaveAttribute(
+      'href',
+      '/admin'
+    );
   });
 });

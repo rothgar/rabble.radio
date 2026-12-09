@@ -152,7 +152,7 @@ fun RabbleNav(
                     // data, so reset to a fresh home instead of popping one step.
                     sessionVersion++
                     nav.navigate(Routes.HOME) {
-                        popUpTo(0) { inclusive = true }
+                        popUpTo(nav.graph.startDestinationId) { inclusive = true }
                     }
                 },
             )

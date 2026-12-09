@@ -51,7 +51,11 @@ final class ServerSwitchTests: XCTestCase {
         let target = oldURL == RabbleServer.rodeo ? RabbleServer.radio : RabbleServer.rodeo
 
         // A signed-in session on the current server.
-        let cookie = HTTPCookie(name: SessionStore.sessionCookie, value: "test-session", domain: oldURL.host!)
+        let cookie = HTTPCookie(properties: [
+            .name: SessionStore.sessionCookie,
+            .value: "test-session",
+            .domain: oldURL.host!,
+        ])!
         HTTPCookieStorage.shared.setCookie(cookie)
         XCTAssertTrue(env.session.hasSession)
 

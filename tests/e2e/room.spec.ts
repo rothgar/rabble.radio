@@ -151,14 +151,21 @@ async function measureReactionSpawn({
   return reading;
 }
 
-/** The chip comes out of the sender's avatar: centred on it horizontally,
- * popping in at its top, and clear of the fixed footer either way. */
+/** The chip comes out of the sender's avatar: centred on it horizontally and
+ * popping in at its top. It must clear the fixed footer only when the avatar
+ * is itself above the footer; in a shorter viewport (WebKit's iPhone) the
+ * sticky footer sits higher and can overlap the avatar, in which case the chip
+ * correctly rises from behind it rather than being teleported clear of it. */
 function expectSpawnedFromAvatar(spawn: ReactionSpawn): void {
   expect(spawn.avatar, 'the sender avatar tile is rendered').not.toBeNull();
   const avatar = spawn.avatar!;
   expect(Math.abs(spawn.x - (avatar.x + avatar.width / 2))).toBeLessThanOrEqual(28);
   expect(Math.abs(spawn.y - avatar.y)).toBeLessThanOrEqual(40);
-  if (spawn.footer) expect(spawn.y).toBeLessThan(spawn.footer.y - 8);
+  // Only demand clearance of the footer when the avatar is actually above it;
+  // when the avatar is behind the footer the chip is meant to rise from there.
+  if (spawn.footer && avatar.y < spawn.footer.y) {
+    expect(spawn.y).toBeLessThan(spawn.footer.y - 8);
+  }
 }
 
 /** The avatar tile is off screen (or near the top), so the chip cannot start
@@ -227,8 +234,7 @@ test('a reaction and a raised hand propagate between two signed-in listeners', a
   await contextB.close();
 });
 
-test("a listener's own reaction floats up from their own avatar", async ({ browser, browserName }, testInfo) => {
-  test.fixme(browserName === 'webkit', 'chip-spawn position assertion fails in WebKit (layout differs from Chromium); tracked in #823');
+test("a listener's own reaction floats up from their own avatar", async ({ browser }, testInfo) => {
   const context = await signedInContext(browser, listenerA);
   const page = await context.newPage();
   await joinRoom(page);
@@ -247,8 +253,7 @@ test("a listener's own reaction floats up from their own avatar", async ({ brows
   await context.close();
 });
 
-test("the host's own reaction floats up from their stage avatar", async ({ browser, browserName }, testInfo) => {
-  test.fixme(browserName === 'webkit', 'chip-spawn position assertion fails in WebKit (layout differs from Chromium); tracked in #823');
+test("the host's own reaction floats up from their stage avatar", async ({ browser }, testInfo) => {
   const context = await signedInContext(browser, hostUser);
   const page = await context.newPage();
   await joinRoom(page);
@@ -269,9 +274,7 @@ test("the host's own reaction floats up from their stage avatar", async ({ brows
 
 test('a reaction tapped from the room footer still rises in the sender\'s avatar column', async ({
   browser,
-  browserName,
 }, testInfo) => {
-  test.fixme(browserName === 'webkit', 'chip-spawn position assertion fails in WebKit (layout differs from Chromium); tracked in #823');
   const contextA = await signedInContext(browser, listenerA);
   const contextB = await signedInContext(browser, listenerB);
   const pageA = await contextA.newPage();

@@ -232,4 +232,18 @@ describe('a co-host who seats themselves is fully removed by the owner (#818)', 
     // the mic on the co-host's next reconnect.
     expect(await isSpeaker(SPACE_ID, COHOST)).toBe(false);
   });
+
+  it('withdraws a pending stage invite so the removed co-host cannot re-seat', async () => {
+    // The owner had a stage invite out to the co-host when they removed them.
+    await fakeDb.prisma.stageInvite.create({
+      data: { spaceId: SPACE_ID, targetIdentity: COHOST },
+    });
+
+    await removeCoHost(SPACE_ID, COHOST);
+
+    // The pending invite is withdrawn, so the ex-co-host cannot simply
+    // acceptStageInvite their way back on stage (issue #818).
+    const invites = await fakeDb.prisma.stageInvite.findMany({ where: {} });
+    expect(invites).toHaveLength(0);
+  });
 });

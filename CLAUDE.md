@@ -28,6 +28,12 @@ discoboxes don't have it, so run commands plainly there.
   `DESIGN.md` (repo root, [design.md](https://github.com/google-labs-code/design.md) format) is the design brief: the same tokens with the rationale, the web name of each, and the do's and don'ts. Read it before any UI work; `tests/design` fails when its colours drift from `globals.css`, and `pnpm design:lint` validates the file.
 - Any `prisma/schema.prisma` change needs a D1 migration in `prisma/d1/<nnnn>_<name>.sql` (apply with `pnpm d1:migrate:local` / `pnpm d1:migrate:remote`) and `pnpm prisma:generate`.
 - Every new lib function or API route gets a test in the matching `tests/` folder.
+- Comments: explain *why*, not *what* — the code already says what. Keep a
+  comment to a short note on something the code can't say (a contract, an
+  external quirk, a non-obvious invariant). No issue numbers, review rounds,
+  or dates in comments — git and the issues hold that history. A workaround is
+  not justified by a comment: file an issue for its root cause, and keep the
+  comment to a one-line note of the workaround, instead of writing an essay.
 - Commit straight to `main` is the repo convention. A push to `main` deploys
   rabble.rodeo (development) through `.github/workflows/deploy.yml`
   (`docs/DEPLOY.md`), so the three commands above must pass before pushing.

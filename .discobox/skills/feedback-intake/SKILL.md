@@ -47,7 +47,7 @@ gh api 'repos/rothgar/rabble.radio/issues?labels=feedback&state=all&per_page=100
   --jq '.[] | "\(.number)\t\(.state)\t\(.title)"'
 gh api --paginate 'repos/rothgar/rabble.radio/issues?labels=feedback&state=all&per_page=100' \
   --jq '.[].body' | grep -o 'feedback:[a-z0-9]*' | sort -u > /tmp/seen.txt
-for n in $(gh api 'repos/rothgar/rabble.radio/issues?labels=feedback&state=all&per_page=100' --jq '.[].number'); do
+for n in $(gh api --paginate 'repos/rothgar/rabble.radio/issues?labels=feedback&state=all&per_page=100' --jq '.[].number'); do
   gh api "repos/rothgar/rabble.radio/issues/$n/comments" --jq '.[].body' | grep -o 'feedback:[a-z0-9]*'
 done | sort -u >> /tmp/seen.txt
 ```
@@ -111,8 +111,12 @@ step 5 needs the `id` to attach it as a sub-issue.
 
 ## 5. Open the run's parent issue and attach the new issues
 
-Only when this run filed at least one new issue. A run with nothing new
-files nothing and stops (there is no log to update).
+Only when this run filed at least one new issue. A run that filed nothing
+creates no parent and records nothing: there is no standing intake log to fall
+back on (the old one was retired), so a run whose reports were all skipped or
+non-actionable simply stops. When a parent does exist it is also where this
+run's other notes go — the missing-`FEEDBACK_READ_TOKEN_PROD` note, beta
+sign-ups, and non-actionable reports, each recorded in its body.
 
 1. Create one parent issue for the whole run, titled
    `Feedback run <YYYY-MM-DD HH:MM UTC>` (the run's start time, UTC),

@@ -1,10 +1,10 @@
 // src/lib/subscriptions.ts
 //
-// Stripe subscriptions for Plus and Pro (issue #482): Checkout in
-// subscription mode, the Customer Portal, and keeping the shared
-// `Subscription` table (src/lib/plans.ts#subscriptionPlanFor reads it) in
-// sync with Stripe from the webhook (src/app/api/subscriptions/webhook).
-// Built on src/lib/payments.ts's fetch-based client, like tips (issue #260).
+// Stripe subscriptions for Plus and Pro: Checkout in subscription mode, the
+// Customer Portal, and keeping the shared `Subscription` table
+// (src/lib/plans.ts#subscriptionPlanFor reads it) in sync with Stripe from
+// the webhook (src/app/api/subscriptions/webhook).
+// Built on src/lib/payments.ts's fetch-based client, like tips.
 //
 // syncSubscription trusts the Subscription object it's handed (a
 // `customer.subscription.*` event's own payload, or the one
@@ -48,7 +48,7 @@ export const ACTIVE_SUBSCRIPTION_STATUSES = ['active', 'trialing', 'past_due', '
 
 /** Once a row reaches one of these, nothing ever moves it out again — a
  * stale or replayed event for the same Stripe subscription id is noise,
- * never a legitimate resurrection (security review, issue #482). */
+ * never a legitimate resurrection. */
 const TERMINAL_SUBSCRIPTION_STATUSES = new Set<string>(['canceled', 'incomplete_expired']);
 
 /** The latest instant within `d`'s own second — Stripe's own event
@@ -57,8 +57,8 @@ const TERMINAL_SUBSCRIPTION_STATUSES = new Set<string>(['canceled', 'incomplete_
  * `new Date()` (milliseconds), so comparing against `d` itself would weigh
  * a millisecond remainder that was never meaningful and call a same-second
  * event stale. Used only once a same-second tie has already been resolved
- * against a live Stripe read (issue #573): the reconciling write trusts
- * that read, not either payload, so it may apply to any row up to here. */
+ * against a live Stripe read: the reconciling write trusts that read, not
+ * either payload, so it may apply to any row up to here. */
 function eventCeiling(d: Date): Date {
   return new Date(Math.floor(d.getTime() / 1000) * 1000 + 999);
 }
@@ -73,11 +73,10 @@ function eventFloor(d: Date): Date {
  * the same second arrive with the exact same `eventCreatedAt`: a pass-0
  * guard of `lastEventAt <= eventCreatedAt` would read that equality as an
  * identical redelivery and let whichever lands last win, same-second rows
- * included (issue #573, the fix regressing its own fix one write later —
- * pass 1 itself stamps `lastEventAt` to this exact instant). Comparing
- * against this instead keeps every same-second row, the exact instant
- * included, out of pass 0, so only a read taken after that write has
- * already lost — never a timestamp equality — can call it a redelivery. */
+ * included. Comparing against this instead keeps every same-second row, the
+ * exact instant included, out of pass 0, so only a read taken after that
+ * write has already lost — never a timestamp equality — can call it a
+ * redelivery. */
 function beforeEventSecond(d: Date): Date {
   return new Date(eventFloor(d).getTime() - 1);
 }
@@ -115,11 +114,10 @@ function findExistingSubscriptionRow(externalId: string) {
  * where the row that beat it is already known to be one this delivery must
  * not touch — a terminal row, or (pass 1, a terminal payload) any row the
  * live guard itself still matches — so each only has to decide whether it's
- * reached one, never how to leave it (issue #573, issue #534). A pass-0 miss
- * that turns out to have no row at all investigates a lost create race
- * itself instead of calling this, since that race's winner can be a
- * same-second row no retry of this same guard could ever match (issue
- * #690). */
+ * reached one, never how to leave it. A pass-0 miss that turns out to have
+ * no row at all investigates a lost create race itself instead of calling
+ * this, since that race's winner can be a same-second row no retry of this
+ * same guard could ever match. */
 async function createOrRetryGuardedUpdate(
   guardedWhere: object,
   data: SubscriptionRowData,
@@ -145,8 +143,7 @@ async function createOrRetryGuardedUpdate(
  * own `currentPeriodEnd` before plan resolution stops granting it — a
  * safety net for a webhook that never arrived, not a billing grace period.
  * Stripe itself retries a failed webhook delivery for up to 3 days, so by
- * then a real status change would have landed (security review, issue
- * #482). */
+ * then a real status change would have landed. */
 export const SUBSCRIPTION_GRACE_MS = 3 * 24 * 60 * 60 * 1000;
 
 /** How long an App Store "billing_retry" row is still trusted past its own
@@ -155,8 +152,8 @@ export const SUBSCRIPTION_GRACE_MS = 3 * 24 * 60 * 60 * 1000;
  * boundary like "grace_period"'s. Apple can keep retrying a failed renewal
  * for up to 60 days before giving up and sending its own expiry
  * notification, far longer than `SUBSCRIPTION_GRACE_MS`'s 3-day
- * webhook-delay allowance (issue #483 review: a 3-day cutoff here dropped
- * the plan mid-retry on a real, still-live Apple subscription). */
+ * webhook-delay allowance (a 3-day cutoff here would drop the plan
+ * mid-retry on a real, still-live Apple subscription). */
 export const APP_STORE_BILLING_RETRY_GRACE_MS = 60 * 24 * 60 * 60 * 1000;
 
 /** The Prisma where-fragment selecting subscription rows that still
@@ -168,7 +165,7 @@ export const APP_STORE_BILLING_RETRY_GRACE_MS = 60 * 24 * 60 * 60 * 1000;
  * doesn't match either branch — syncSubscription now fills it from the item
  * or, failing that, the subscription itself, so `null` here means neither
  * arrived, and granting indefinitely on that is exactly the unbounded gap
- * this guards against (issue #534). Shared by plan resolution
+ * this guards against. Shared by plan resolution
  * (src/lib/plans.ts#subscriptionPlanFor) and the checkout route's upgrade
  * decision (activeStripeSubscriptionFor below). */
 export function activePlanWhere(now: Date = new Date()) {
@@ -255,11 +252,10 @@ export async function createSubscriptionCheckoutSession(
  * and charges the prorated difference immediately
  * (`payment_behavior: 'error_if_incomplete'`): if that charge fails, this
  * call throws and the subscription's price is left unchanged, so the plan
- * never changes before the money does (security review, issue #482 — a
- * `create_prorations` upgrade only adds a line item to the *next* invoice,
- * charging nothing now). A downgrade keeps the original, uncharged
- * `create_prorations` behaviour: crediting the difference against a future
- * invoice needs no immediate payment.
+ * never changes before the money does — a `create_prorations` upgrade only
+ * adds a line item to the *next* invoice, charging nothing now. A downgrade
+ * keeps the original, uncharged `create_prorations` behaviour: crediting
+ * the difference against a future invoice needs no immediate payment.
  */
 export async function changeSubscriptionPlan(
   stripeSubscriptionId: string,
@@ -325,7 +321,7 @@ function didFromSubscription(subscription: Stripe.Subscription): string | null {
  * delivery older than the row's own last-applied timestamp is skipped, and
  * once a row reaches a terminal status it is never written again, so a
  * stale "active" event can't resurrect a plan Stripe (or a newer event)
- * already cancelled (security review, issue #482).
+ * already cancelled.
  *
  * Stripe's own event timestamps are whole seconds and delivery order isn't
  * guaranteed, so two *different* non-terminal events landing in the same
@@ -338,12 +334,7 @@ function didFromSubscription(subscription: Stripe.Subscription): string | null {
  * write has already lost, not before it: a redelivery of the row's own
  * event (its content, not just its timestamp, already matches) needs
  * nothing further, and only a genuine same-second conflict re-fetches the
- * subscription from Stripe and writes that live state (issue #573; issue
- * #563 was the same tie, checked by a read taken before the write, which a
- * concurrent write could still fall behind; an instant-equality pass 0
- * briefly replaced that read and reopened the same hole one write later,
- * once pass 1 itself stamped the row to the event's own whole-second
- * instant).
+ * subscription from Stripe and writes that live state.
  *
  * The guard is part of the write itself — a conditional `updateMany` whose
  * `where` re-checks the row's status and `lastEventAt` against the row as
@@ -351,7 +342,7 @@ function didFromSubscription(subscription: Stripe.Subscription): string | null {
  * deliveries for the same subscription racing across two isolates can't
  * both pass a staleness check against the same stale snapshot and then
  * both write: D1 still has no transaction, but one `UPDATE ... WHERE ...`
- * is itself a single atomic statement (issue #534). `updateMany` matching
+ * is itself a single atomic statement. `updateMany` matching
  * no row is ambiguous between "no row yet", "a same-second tie", "a stale
  * row" and "a terminal row": a miss always reads the row once, after the
  * write has already lost rather than before it, and that read decides
@@ -368,7 +359,7 @@ function didFromSubscription(subscription: Stripe.Subscription): string | null {
  * race instead goes around and investigates the row that won it exactly
  * like any other miss: a redelivery is a no-op, a later-second row is
  * dropped as stale, and a genuine same-second tie still resolves by a
- * Stripe read and pass 1's own guarded write (issue #690).
+ * Stripe read and pass 1's own guarded write.
  */
 export async function syncSubscription(
   subscription: Stripe.Subscription,
@@ -395,7 +386,7 @@ export async function syncSubscription(
 
     // `current_period_end` lives on the subscription item as of this Stripe
     // API version; a webhook endpoint pinned to an older version sends it on
-    // the subscription itself instead (issue #534).
+    // the subscription itself instead.
     const periodEndSeconds =
       item?.current_period_end ??
       (sub as unknown as { current_period_end?: number | null }).current_period_end ??
@@ -414,14 +405,14 @@ export async function syncSubscription(
     // A payload whose own status is terminal always applies, whatever its
     // timestamp: Stripe never resurrects a subscription once it reports
     // canceled/incomplete_expired, so there's no legitimate newer event left
-    // for a stale check to protect against (issue #534) — the guard below
+    // for a stale check to protect against — the guard below
     // drops only the "existing row already terminal" half in that case,
     // never the timestamp half. A non-terminal payload's first pass matches
     // only a row from strictly before this event's own second — never a
     // same-second row, the event's exact instant included: two different
     // events from the same second share Stripe's one whole-second
     // timestamp, so an instant equality can't tell a redelivery of this
-    // same event from a different, conflicting one (issue #573). The
+    // same event from a different, conflicting one. The
     // second pass runs only once a same-second miss has been looked up and
     // resolved against a live Stripe read, so it may apply to any row up to
     // the event's own second.
@@ -451,9 +442,9 @@ export async function syncSubscription(
     // Non-terminal, first pass: the write missed because a row already
     // exists at or after this event's own second, or there's no row at
     // all. A read now — after our own write has already lost, never before
-    // it — tells those apart without ever deciding the write itself
-    // (issue #573: a read taken first is exactly what let a stale delivery
-    // win by landing its write after a newer one's).
+    // it — tells those apart without ever deciding the write itself (a read
+    // taken first is exactly what let a stale delivery win by landing its
+    // write after a newer one's).
     //
     // What that read finds is not always this event's own second or
     // later, though: a *different*, older delivery's `create` can land in
@@ -464,7 +455,7 @@ export async function syncSubscription(
     // guarded update above already matches now that it exists. Every row
     // found here is classified by its own second before anything decides
     // what to do with it, instead of assuming it can only be this event's
-    // own second or later (issue #690, issue #694).
+    // own second or later.
     let existing: Awaited<ReturnType<typeof findExistingSubscriptionRow>> = null;
     let haveRead = false;
     let tieSub: Stripe.Subscription | null = null;
@@ -487,7 +478,7 @@ export async function syncSubscription(
         // around and classify the row that won it like any other one
         // found here, rather than retrying this same guarded update, which
         // by design can't match every row that could have beaten us (a
-        // same-second one, issue #690).
+        // same-second one).
         try {
           await prisma.subscription.create({ data: { ...data, provider: 'stripe', externalId: sub.id } });
           break;

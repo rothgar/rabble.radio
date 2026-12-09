@@ -9,8 +9,21 @@ const systemChromium = (() => {
   }
 })();
 
+// The system Chromium binary (when present) is pinned for the Chromium
+// projects only. WebKit and Firefox must launch Playwright's own builds, so
+// the executablePath is applied per-project rather than globally.
+const chromiumLaunch = systemChromium ? { executablePath: systemChromium } : undefined;
+
 export default defineConfig({
   testDir: './tests/e2e',
+  // Playwright schedules tests from different projects across its worker pool
+  // in parallel, so the two projects that run room.spec.ts (light and
+  // iphone-webkit) could otherwise execute it at the same time. They share one
+  // local LiveKit room and a fixed set of demo identities, so concurrent runs
+  // let their participants replace each other mid-test (observed as flaky
+  // light-project room tests when run with workers > 1). One worker keeps
+  // every project's room.spec.ts exclusive.
+  workers: 1,
   // The webServer below only waits on '/' before the suite starts: '/show/[id]'
   // and the join route are each still cold the first time a test hits them
   // (Next dev compiles per-route, and createRoom() in src/lib/livekit.ts pays
@@ -24,16 +37,32 @@ export default defineConfig({
   retries: process.env.CI ? 2 : 0,
   use: {
     baseURL: 'http://localhost:3000',
-    launchOptions: systemChromium ? { executablePath: systemChromium } : undefined,
   },
   projects: [
-    { name: 'light', use: { ...devices['Pixel 7'], colorScheme: 'light' } },
+    { name: 'light', use: { ...devices['Pixel 7'], colorScheme: 'light', launchOptions: chromiumLaunch } },
     // room.spec.ts drives two signed-in demo identities through the shared
     // local LiveKit room; running it again from this project at the same
     // time would reuse those same identities concurrently and the two
     // runs' participants would replace each other mid-test. Its
     // assertions don't depend on colour scheme, so it only runs once.
-    { name: 'dark', use: { ...devices['Pixel 7'], colorScheme: 'dark' }, testIgnore: '**/room.spec.ts' },
+    { name: 'dark', use: { ...devices['Pixel 7'], colorScheme: 'dark', launchOptions: chromiumLaunch }, testIgnore: '**/room.spec.ts' },
+    // WebKit (the Safari engine) on an iPhone, light scheme: the real
+    // mobile-Safari target. Runs the full suite, including room.spec.ts.
+    { name: 'iphone-webkit', use: { ...devices['iPhone 15'], browserName: 'webkit', colorScheme: 'light' } },
+    // Desktop Firefox: a second engine to catch cross-browser regressions the
+    // Chromium/WebKit pair would not surface. room.spec.ts is skipped here
+    // because headless Firefox cannot establish the LiveKit PeerConnection
+    // ("could not establish pc connection"), so the room tests cannot run
+    // (tracked in #824); the browser-agnostic home.spec.ts still runs.
+    { name: 'firefox-desktop', use: { ...devices['Desktop Firefox'], browserName: 'firefox' }, testIgnore: '**/room.spec.ts' },
+    // Dark-appearance counterparts of the two new engine projects, so a
+    // Safari- or Firefox-specific dark-mode regression is caught too (dark is
+    // a first-class appearance, not just a Chromium concern). They run only the
+    // browser-agnostic home.spec.ts: room.spec.ts is colour-agnostic and is
+    // already covered by the light projects above, so re-running it here would
+    // only add time.
+    { name: 'iphone-webkit-dark', use: { ...devices['iPhone 15'], browserName: 'webkit', colorScheme: 'dark' }, testIgnore: '**/room.spec.ts' },
+    { name: 'firefox-desktop-dark', use: { ...devices['Desktop Firefox'], browserName: 'firefox', colorScheme: 'dark' }, testIgnore: '**/room.spec.ts' },
   ],
   webServer: {
     command: 'pnpm dev --port 3000',

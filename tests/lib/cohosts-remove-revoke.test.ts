@@ -8,6 +8,7 @@ const m = vi.hoisted(() => ({
   stageSpeakerDeleteMany: vi.fn(async () => ({ count: 0 })),
   stageInviteDeleteMany: vi.fn(async () => ({ count: 0 })),
   muteParticipant: vi.fn(async () => true),
+  broadcastRoomData: vi.fn(async () => true),
 }));
 
 vi.mock('@/lib/db', () => ({
@@ -21,7 +22,10 @@ vi.mock('@/lib/db', () => ({
     stageInvite: { deleteMany: m.stageInviteDeleteMany },
   },
 }));
-vi.mock('@/lib/livekit', () => ({ muteParticipant: m.muteParticipant }));
+vi.mock('@/lib/livekit', () => ({
+  muteParticipant: m.muteParticipant,
+  broadcastRoomData: m.broadcastRoomData,
+}));
 vi.mock('@/lib/push', () => ({ sendPushToUser: vi.fn(async () => undefined) }));
 vi.mock('@/lib/users', () => ({ getUserLocales: vi.fn(async () => new Map()) }));
 vi.mock('@/lib/spaces', () => ({
@@ -81,5 +85,55 @@ describe('removing a co-host revokes their live grant (issue #795)', () => {
       where: { spaceId: 'sp1', identity: 'did:plc:co' },
     });
     expect(m.muteParticipant).toHaveBeenCalledWith('room-sp1', 'did:plc:co', true, false);
+  });
+});
+
+describe('removing a co-host signals their own client (issue #814)', () => {
+  beforeEach(() => {
+    vi.clearAllMocks();
+    m.spaceFindUnique.mockResolvedValue(SPACE);
+    m.deleteMany.mockResolvedValue({ count: 1 });
+  });
+
+  it('tells the removed co-host, targeted at them, to drop its host UI', async () => {
+    // Not seated on the stage: the co-host row is their only standing, so the
+    // removal is the moment their client must drop its host UI.
+    m.stageSpeakerFindUnique.mockResolvedValue(null);
+
+    await removeCoHost('sp1', 'did:plc:co');
+
+    expect(m.broadcastRoomData).toHaveBeenCalledWith(
+      'room-sp1',
+      { type: 'cohost_removed', spaceId: 'sp1', identity: 'did:plc:co' },
+      ['did:plc:co']
+    );
+  });
+
+  it('also signals a co-host who leaves the show themselves', async () => {
+    m.stageSpeakerFindUnique.mockResolvedValue(null);
+
+    await leaveCoHost('sp1', 'did:plc:co');
+
+    // leaveCoHost delegates to removeCoHost, so the same targeted signal fires.
+    expect(m.broadcastRoomData).toHaveBeenCalledWith(
+      'room-sp1',
+      { type: 'cohost_removed', spaceId: 'sp1', identity: 'did:plc:co' },
+      ['did:plc:co']
+    );
+  });
+
+  it('does not signal when a kept stage seat owns the removal signal', async () => {
+    // A StageSpeaker seat owns its own grant and its own removal signal
+    // (removeFromStage); the co-host row must not also signal, or the client
+    // would be told it lost host standing it still holds via the seat. A
+    // non-accepted co-host cannot have seated themselves (only the owner or an
+    // accepted co-host may), so their seat is owner-granted and is kept on
+    // removal (issue #818) — the seat, not the co-host row, stays in charge.
+    m.showHostFindUnique.mockResolvedValue({ status: 'pending' });
+    m.stageSpeakerFindUnique.mockResolvedValue({ spaceId: 'sp1', identity: 'did:plc:co' });
+
+    await removeCoHost('sp1', 'did:plc:co');
+
+    expect(m.broadcastRoomData).not.toHaveBeenCalled();
   });
 });

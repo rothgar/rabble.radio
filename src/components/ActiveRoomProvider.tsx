@@ -128,6 +128,12 @@ interface ActiveRoomContextValue {
   setHost: (host: ActiveRoomSession['host']) => void;
   setMuted: (muted: boolean) => void;
   setLastOnStage: (lastOnStage: boolean) => void;
+  /**
+   * Drop the local user from host to audience (issue #814). Called when the
+   * server tells this client it has been removed as a co-host, so the host
+   * controls and "you are a host" state clear without a refetch or reconnect.
+   */
+  demoteToAudience: () => void;
 }
 
 const ActiveRoomContext = createContext<ActiveRoomContextValue | null>(null);
@@ -340,6 +346,18 @@ export function ActiveRoomProvider({
     setSession((prev) => (prev ? { ...prev, host } : prev));
   }, []);
 
+  // The server told this client it is no longer a host (removed as a co-host,
+  // issue #814): drop the host role so the host controls and "you are a host"
+  // state clear without a refetch or reconnect. No-op for a session that was
+  // never a host, so a stray signal can't demote a listener.
+  const demoteToAudience = useCallback(() => {
+    setSession((prev) =>
+      prev && (prev.isHost || prev.role === 'host')
+        ? { ...prev, isHost: false, role: 'audience' }
+        : prev
+    );
+  }, []);
+
   // Pushed up by SpaceRoom, which already tracks the stage roster to drive
   // BottomControlBar's own "Leave the show?" copy (issue #418).
   const setLastOnStage = useCallback((lastOnStage: boolean) => {
@@ -431,6 +449,7 @@ export function ActiveRoomProvider({
       setHost,
       setMuted,
       setLastOnStage,
+      demoteToAudience,
     }),
     [
       session,
@@ -447,6 +466,7 @@ export function ActiveRoomProvider({
       setHost,
       setMuted,
       setLastOnStage,
+      demoteToAudience,
     ]
   );
 

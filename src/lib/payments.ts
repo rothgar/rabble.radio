@@ -1,6 +1,6 @@
 // src/lib/payments.ts
 //
-// Stripe Checkout tips for hosts (issue #260). The client is built on
+// Stripe Checkout tips for hosts. The client is built on
 // `Stripe.createFetchHttpClient()` because Workers has no `node:https`;
 // webhook verification uses `constructEventAsync` with
 // `Stripe.createSubtleCryptoProvider()` because Workers has no `node:crypto`

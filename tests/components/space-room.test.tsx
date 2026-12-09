@@ -21,6 +21,11 @@ import { render, waitFor, act, fireEvent } from '@testing-library/react';
 const boundary = vi.hoisted(() => {
   /** Every `setMicrophoneEnabled(enabled)` call, in order. */
   const micCalls: boolean[] = [];
+  /** How many times the local client was told to drop its host state (#814). */
+  let demoteCalls = 0;
+  const demoteToAudience = (): void => {
+    demoteCalls += 1;
+  };
 
   interface FakeHandler {
     (...args: unknown[]): void;
@@ -64,8 +69,11 @@ const boundary = vi.hoisted(() => {
   return {
     FakeRoom,
     micCalls,
+    demoteToAudience,
+    demoteCount: (): number => demoteCalls,
     reset: (): void => {
       micCalls.length = 0;
+      demoteCalls = 0;
     },
   };
 });
@@ -128,6 +136,7 @@ vi.mock('@/components/ActiveRoomProvider', async () => {
       setLive: vi.fn(),
       setTitle: vi.fn(),
       setLastOnStage: vi.fn(),
+      demoteToAudience: boundary.demoteToAudience,
     }),
   };
 });
@@ -1830,5 +1839,79 @@ describe('<SpaceRoom /> the user menu in the room nav', () => {
       'href',
       '/admin'
     );
+  });
+});
+
+describe('<SpaceRoom /> co-host removal signal (issue #814)', () => {
+  function emitData(
+    payload: Record<string, unknown>,
+    sender?: unknown,
+    participantIdentity?: string
+  ): void {
+    if (!activeFakeRoom) throw new Error('No room provided in this test.');
+    activeFakeRoom.emit(
+      'dataReceived',
+      new TextEncoder().encode(JSON.stringify(payload)),
+      sender,
+      'KIND_NORMAL',
+      undefined,
+      undefined,
+      participantIdentity
+    );
+  }
+
+  it('drops its own host state on a server cohost_removed addressed to it', () => {
+    render(
+      <SpaceRoom {...baseProps({ role: 'host', isHost: true, identity: 'did:plc:me' })} />
+    );
+
+    act(() => {
+      emitData({ type: 'cohost_removed', spaceId: 'sp1', identity: 'did:plc:me' });
+    });
+
+    expect(boundary.demoteCount()).toBe(1);
+  });
+
+  it('ignores a cohost_removed addressed to a different identity', () => {
+    render(
+      <SpaceRoom {...baseProps({ role: 'host', isHost: true, identity: 'did:plc:me' })} />
+    );
+
+    act(() => {
+      emitData({ type: 'cohost_removed', spaceId: 'sp1', identity: 'did:plc:someone-else' });
+    });
+
+    expect(boundary.demoteCount()).toBe(0);
+  });
+
+  it('ignores a cohost_removed for a different space', () => {
+    render(
+      <SpaceRoom {...baseProps({ role: 'host', isHost: true, identity: 'did:plc:me' })} />
+    );
+
+    act(() => {
+      emitData({ type: 'cohost_removed', spaceId: 'sp-other', identity: 'did:plc:me' });
+    });
+
+    expect(boundary.demoteCount()).toBe(0);
+  });
+
+  it('rejects a cohost_removed published by a participant, not the server (issue #814 security)', () => {
+    // A stage speaker holds canPublishData and could otherwise forge this
+    // signal to nudge a co-host's UI. Only a server broadcast (no
+    // participantIdentity) may demote, mirroring host_changed.
+    render(
+      <SpaceRoom {...baseProps({ role: 'host', isHost: true, identity: 'did:plc:me' })} />
+    );
+
+    act(() => {
+      emitData(
+        { type: 'cohost_removed', spaceId: 'sp1', identity: 'did:plc:me' },
+        { identity: 'did:plc:attacker' },
+        'did:plc:attacker'
+      );
+    });
+
+    expect(boundary.demoteCount()).toBe(0);
   });
 });

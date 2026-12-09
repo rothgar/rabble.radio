@@ -129,7 +129,9 @@ jobs:
             sleep 1
           done
           [ "$code" != "000" ] || { echo "::error::LiveKit never became reachable on :7880"; exit 1; }
-      - run: npx playwright install --with-deps chromium
+      # chromium for the two Pixel 7 projects, webkit for the iPhone 15
+      # project, firefox for the desktop project (see playwright.config.ts).
+      - run: npx playwright install --with-deps chromium webkit firefox
       # next dev is started by playwright.config.ts's webServer, not this job
       # (owner decision on #358: avoids a port-3000 collision with this job
       # starting it too).

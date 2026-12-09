@@ -2,7 +2,7 @@
 //
 // POST /api/subscriptions/webhook
 //
-// Receives Stripe webhooks for subscriptions (issue #482): keeps the shared
+// Receives Stripe webhooks for subscriptions: keeps the shared
 // `Subscription` table (src/lib/plans.ts#subscriptionPlanFor) in sync.
 // Verified with constructWebhookEvent against its own
 // STRIPE_SUBSCRIPTIONS_WEBHOOK_SECRET (src/lib/payments.ts) — a separate
@@ -15,11 +15,11 @@
 // non-terminal payload applies only over a row from strictly before the
 // event's own second — a same-second row already holding that same content
 // is a no-op, and a genuine same-second conflict with another event is
-// resolved by a live Stripe read instead of either payload (issue #573).
-// That same resolution also covers two same-second deliveries racing to
-// create the very first row: the loser's `create` fails on the unique
-// constraint, and is resolved the same way rather than dropped (issue
-// #690). A completed subscription Checkout only saves the Stripe customer
+// resolved by a live Stripe read instead of either payload. That same
+// resolution also covers two same-second deliveries racing to create the
+// very first row: the loser's `create` fails on the unique constraint, and
+// is resolved the same way rather than dropped. A completed subscription
+// Checkout only saves the Stripe customer
 // id here — Stripe fires a paired `customer.subscription.created` with the
 // actual row. A renewal's `invoice.payment_failed` is logged only: Stripe
 // also fires `customer.subscription.updated` for that same status change
@@ -73,7 +73,7 @@ export async function POST(request: NextRequest): Promise<NextResponse> {
     const subscription = event.data.object as Stripe.Subscription;
     // The event's own `created` (not "now"): syncSubscription uses it to
     // refuse an older, late/retried delivery that arrives after a newer
-    // one already wrote the row (security review, issue #482).
+    // one already wrote the row.
     await syncSubscription(subscription, new Date(event.created * 1000));
     log.info('subscriptions.webhook.subscription_synced', { subscriptionId: subscription.id, type: event.type });
     return NextResponse.json({ ok: true, event: event.type }, { status: 200 });

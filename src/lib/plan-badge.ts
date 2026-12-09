@@ -1,7 +1,7 @@
 // src/lib/plan-badge.ts
 //
-// The public, display-only mark a paid plan puts on a person's avatar
-// (issue #585), and the one guard that narrows an untrusted value to it.
+// The public, display-only mark a paid plan puts on a person's avatar, and
+// the one guard that narrows an untrusted value to it.
 //
 // Separate from src/lib/plans.ts on purpose: that module reaches for Prisma
 // and the admin allowlist, so a client component importing it would pull the
@@ -10,7 +10,7 @@
 
 /**
  * A paid plan's avatar mark: `dj` for Plus, `producer` for Pro and for a
- * platform admin (owner's decision, issue #585). Pirate has none, which is
+ * platform admin (owner's decision). Pirate has none, which is
  * `null` rather than a third value — "no ring" is an absence, not a tier.
  *
  * Named for what people see (`PLAN_DISPLAY_NAMES`, lower-cased) rather than

@@ -112,6 +112,7 @@
     <string name="admin_error_load">Could not load the admin overview.</string>
     <string name="admin_error_action">Could not complete that action.</string>
 
+    <string name="account_menu">Account menu</string>
     <string name="me_title">My shows</string>
     <string name="me_error_not_signed_in">Not signed in.</string>
     <string name="me_error_load">Could not load your shows.</string>

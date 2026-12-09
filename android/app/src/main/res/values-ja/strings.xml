@@ -112,6 +112,7 @@
     <string name="admin_error_load">管理概要を読み込めませんでした。</string>
     <string name="admin_error_action">その操作を完了できませんでした。</string>
 
+    <string name="account_menu">アカウントメニュー</string>
     <string name="me_title">マイ番組</string>
     <string name="me_error_not_signed_in">サインインしていません。</string>
     <string name="me_error_load">あなたの番組を読み込めませんでした。</string>

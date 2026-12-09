@@ -1,6 +1,6 @@
 // src/lib/audience.ts
 //
-// Who may join a restricted show (issue #331, multi-select issue #675). A
+// Who may join a restricted show. A
 // show's `audience` is "public" (anyone, the default) or a comma-joined,
 // OR'd set of "followers" (people who follow the host on Bluesky),
 // "following" (people the host follows) and "invited" (the DIDs the host
@@ -125,8 +125,8 @@ export async function setShowInvites(
 }
 
 /**
- * How many per-viewer follow lookups a fan-out may have in flight at once
- * (issue #756). "followers" mode is inherently one getFollowedDids per
+ * How many per-viewer follow lookups a fan-out may have in flight at once.
+ * "followers" mode is inherently one getFollowedDids per
  * viewer, so a 150-reminder fan-out used to serialise 150 of them — each on
  * its own FOLLOWS_BUDGET_MS network budget — inside the awaited go-live
  * request. Capping the concurrency bounds that worst case to
@@ -135,8 +135,8 @@ export async function setShowInvites(
 const FANOUT_FOLLOW_CHECK_CONCURRENCY = 8;
 
 /**
- * Batched form of {@link canJoinRestrictedSpace} for fan-outs (issue
- * #756): decides the same gate for many viewers at once so a go-live
+ * Batched form of {@link canJoinRestrictedSpace} for fan-outs: decides the
+ * same gate for many viewers at once so a go-live
  * fan-out can batch its reads instead of doing one round-trip per
  * recipient inside the awaited request:
  *
@@ -150,7 +150,7 @@ const FANOUT_FOLLOW_CHECK_CONCURRENCY = 8;
  *
  * A viewer is admitted when they clear ANY of the show's OR'd modes.
  * Fails closed like canJoinRestrictedSpace: an audience naming no mode this
- * build recognises (issue #740) admits nobody.
+ * build recognises admits nobody.
  */
 export async function canJoinRestrictedSpaceBatched(
   space: { id: string; hostId: string; audience: string },
@@ -203,14 +203,14 @@ export async function canJoinRestrictedSpaceBatched(
 
 /**
  * Whether `viewerDid` may join a restricted show: true if they clear *any*
- * of its OR'd modes ("followers"/"following"/"invited", issue #675). Only
+ * of its OR'd modes ("followers"/"following"/"invited"). Only
  * decides the non-host case — the join route checks `space.hostId ===
  * viewerDid` itself, the same as the blocked-listener gate. Never call this
  * for a "public" show; there is nothing to check.
  *
  * Fails closed: a stored `audience` that names no mode this build recognises
  * (a value a newer version wrote, or a future mode read by an older one
- * during a rollback, issue #740) refuses the viewer rather than treating
+ * during a rollback) refuses the viewer rather than treating
  * "nothing recognised" as "no restriction".
  */
 export async function canJoinRestrictedSpace(

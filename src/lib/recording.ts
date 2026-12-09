@@ -10,11 +10,10 @@
 // Podcast publishing: a host can publish an "available" recording as an
 // episode. Published recordings are listed in the host's RSS feed
 // (/podcast/[handle]/feed.xml), the listener's aggregated "shows I follow"
-// feed (/podcast/following/[token]/feed.xml, issue #241), are fetchable
+// feed (/podcast/following/[token]/feed.xml), are fetchable
 // through /api/recordings/[id]/audio, and are skipped by the expiry sweep.
-// A restricted show's (issue #331) recording can't be published at all, and
-// its audio route stays behind the same audience gate as the show itself
-// (issue #679).
+// A restricted show's recording can't be published at all, and its audio
+// route stays behind the same audience gate as the show itself.
 
 import { prisma } from '@/lib/db';
 import { chunk, BIND_CHUNK_SIZE } from '@/lib/bind-limit';
@@ -206,8 +205,8 @@ const publishedEpisodeInclude = {
 } as const;
 
 /** Published, playable recordings for a host's podcast feed, newest first.
- *  Restricted to `audience: "public"` shows (issue #679): a restricted
- *  show's guests agreed to speak to that audience, not to a public feed. */
+ *  Restricted to `audience: "public"` shows: a restricted show's guests
+ *  agreed to speak to that audience, not to a public feed. */
 export async function getPublishedEpisodesForHost(
   hostDid: string
 ): Promise<PublishedEpisode[]> {
@@ -225,8 +224,8 @@ export async function getPublishedEpisodesForHost(
 }
 
 /** Published, playable recordings for one show's own podcast feed, newest
- *  first. Restricted to `audience: "public"` (issue #679): a restricted
- *  show's own feed URL is still guessable from its handle and id. */
+ *  first. Restricted to `audience: "public"`: a restricted show's own feed
+ *  URL is still guessable from its handle and id. */
 export async function getPublishedEpisodesForSpace(
   spaceId: string
 ): Promise<PublishedEpisode[]> {
@@ -243,15 +242,15 @@ export async function getPublishedEpisodesForSpace(
   return rows.map((r) => rowToPublishedEpisode(r as unknown as Parameters<typeof rowToPublishedEpisode>[0]));
 }
 
-/** Caps the aggregated "shows I follow" feed (issue #241): a listener can follow thousands of hosts. */
+/** Caps the aggregated "shows I follow" feed: a listener can follow thousands of hosts. */
 const FOLLOWING_FEED_EPISODE_LIMIT = 300;
 
 /**
  * Published, playable recordings across every host in `hostDids`, newest
  * first. Chunked so a listener following more than `BIND_CHUNK_SIZE` hosts
- * (silent Bluesky-follow import has no cap, issue #240/#355) doesn't cross
- * D1's 98-bind-parameter limit the way #325/#326 did for host-follows.ts —
- * each chunk takes its own top `FOLLOWING_FEED_EPISODE_LIMIT`, enough to
+ * (silent Bluesky-follow import has no cap) doesn't cross D1's 98-bind-
+ * parameter limit the way host-follows.ts did — each chunk takes
+ * its own top `FOLLOWING_FEED_EPISODE_LIMIT`, enough to
  * guarantee the true top `FOLLOWING_FEED_EPISODE_LIMIT` across every chunk
  * survives the merge, then the merged rows are re-sorted and re-capped.
  */
@@ -286,13 +285,13 @@ export interface PodcastHost {
 
 /**
  * Every host with at least one published, playable recording from a public
- * show (issue #502): drives the sitemap's `/podcast/[handle]/feed.xml`
+ * show: drives the sitemap's `/podcast/[handle]/feed.xml`
  * entries. Restricted to `audience: "public"` recordings so the sitemap
  * doesn't advertise a host's feed on the strength of a restricted show's
  * episode — the same invariant `visibleSpacesWhere` already applies to
  * search and the show list (a restricted show "is never surfaced to anyone
  * but its host", `prisma/schema.prisma`'s `Space.audience`). The feed itself
- * now applies the same filter (issue #679), so this is redundant with it,
+ * now applies the same filter, so this is redundant with it,
  * but kept so a restricted show's feed never appears in the sitemap even if
  * it's briefly empty. `distinct` is on `hostDid`, not the included handle,
  * so a host who has since changed their handle (space.host is the live row,
@@ -318,7 +317,7 @@ export interface PodcastShow {
 
 /**
  * Every public show with its own enabled podcast feed that actually has a
- * published episode (issue #502): `podcastFeedEnabled` alone would list a
+ * published episode: `podcastFeedEnabled` alone would list a
  * feed that 404s (the route itself also requires the flag, but an empty
  * feed with no episodes isn't worth a sitemap entry either). Excludes a
  * restricted show for the same reason `getPodcastHosts` does.
@@ -377,7 +376,7 @@ export class RecordingStateError extends Error {
  * since the feed queries list `Recording` rows directly. Returns null when
  * the row does not exist.
  *
- * Refuses a `starting` recording (issue #709): its egress is still running,
+ * Refuses a `starting` recording: its egress is still running,
  * and track-composite egress only uploads the file once it ends, so
  * deleting now would drop the row out from under a file that lands in the
  * bucket later with nothing pointing at it, while the egress itself keeps

@@ -1,9 +1,9 @@
-// Reproduction for issue #818: a co-host can seat themselves on the stage
-// (inviteToStage + acceptStageInvite with their own DID), and the owner
-// removing them afterwards (removeCoHost) must take the mic no matter how the
-// seat was obtained — otherwise the removed co-host keeps canPublish/
-// canPublishData, and the webhook restores the mic on every reconnect because
-// the StageSpeaker seat row is still there.
+// A co-host can seat themselves on the stage (inviteToStage +
+// acceptStageInvite with their own DID), and the owner removing them
+// afterwards (removeCoHost) must take the mic no matter how the seat was
+// obtained — otherwise the removed co-host keeps canPublish/canPublishData,
+// and the webhook restores the mic on every reconnect because the
+// StageSpeaker seat row is still there.
 //
 // This test pins the "self-seat-then-removed" case end to end: the co-host
 // invites and accepts themselves, the owner removes them, and the removal must
@@ -242,7 +242,7 @@ describe('a co-host who seats themselves is fully removed by the owner (#818)', 
     await removeCoHost(SPACE_ID, COHOST);
 
     // The pending invite is withdrawn, so the ex-co-host cannot simply
-    // acceptStageInvite their way back on stage (issue #818).
+    // acceptStageInvite their way back on stage.
     const invites = await fakeDb.prisma.stageInvite.findMany({ where: {} });
     expect(invites).toHaveLength(0);
   });

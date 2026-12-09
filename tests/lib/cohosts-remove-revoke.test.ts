@@ -74,9 +74,9 @@ describe('removing a co-host revokes their live grant (issue #795)', () => {
   });
 
   it('takes the seat and revokes the grant of a removed co-host who holds a stage seat', async () => {
-    // issue #818: the owner's removal takes the mic no matter how the seat was
-    // obtained (a co-host can seat themselves), so the seat row is deleted and
-    // the grant revoked rather than left for the stage to reclaim later.
+    // The owner's removal takes the mic no matter how the seat was obtained
+    // (a co-host can seat themselves), so the seat row is deleted and the
+    // grant revoked rather than left for the stage to reclaim later.
     m.stageSpeakerDeleteMany.mockResolvedValue({ count: 1 });
 
     await removeCoHost('sp1', 'did:plc:co');
@@ -128,7 +128,7 @@ describe('removing a co-host signals their own client (issue #814)', () => {
     // would be told it lost host standing it still holds via the seat. A
     // non-accepted co-host cannot have seated themselves (only the owner or an
     // accepted co-host may), so their seat is owner-granted and is kept on
-    // removal (issue #818) — the seat, not the co-host row, stays in charge.
+    // removal — the seat, not the co-host row, stays in charge.
     m.showHostFindUnique.mockResolvedValue({ status: 'pending' });
     m.stageSpeakerFindUnique.mockResolvedValue({ spaceId: 'sp1', identity: 'did:plc:co' });
 

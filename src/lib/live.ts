@@ -4,7 +4,7 @@
 // 'end', the host ending their own show), by src/lib/admin.ts (an admin
 // kicking or banning a host who is currently live) and by
 // `endOverlongShows` below (the cron backstop for a show past its duration
-// cap, issue #476). Flips Space.isLive off, closes the open ShowSession,
+// cap). Flips Space.isLive off, closes the open ShowSession,
 // deletes the host's app.bsky.actor.status/self record and stops any active
 // recording. Does not check who may call it — callers authorize first.
 
@@ -36,16 +36,15 @@ export interface EndLiveShowOptions {
   /**
    * Only the host's own direct "end" (POST /api/spaces/[id]/live, action:
    * 'end') should guard its close against a concurrent "start" that reused
-   * the session (issue #557): that race is between two equally-privileged
-   * requests from the same host, so whichever is still current when it
-   * settles is the one that should stick. A system-initiated end -- the
-   * duration-cap sweep (`endOverlongShows` below), an admin kick/ban
-   * (src/lib/admin.ts), the LiveKit webhook's own auto-end, or this same
-   * route's own refusal to resuscitate an over-cap session (issue #557
-   * security follow-up) -- enforces a policy the host must not be able to
-   * dodge by timing a "start" against it: it always closes the session it
-   * found, same as before issue #557. Omitted (the default), the close is
-   * unconditional.
+   * the session: that race is between two equally-privileged requests from
+   * the same host, so whichever is still current when it settles is the one
+   * that should stick. A system-initiated end -- the duration-cap sweep
+   * (`endOverlongShows` below), an admin kick/ban (src/lib/admin.ts), the
+   * LiveKit webhook's own auto-end, or this same route's own refusal to
+   * resuscitate an over-cap session -- enforces a policy the host must not
+   * be able to dodge by timing a "start" against it: it always closes the
+   * session it found, with no back-off to a concurrent start. Omitted (the
+   * default), the close is unconditional.
    */
   hostInitiated?: boolean;
 }
@@ -59,7 +58,7 @@ export async function endLiveShow(
   const roomName = roomNameForSpace(spaceId);
   // Read before flipping isLive, only to tell a genuine duration-cap end
   // from a second call racing (or retrying) to close a show that's already
-  // off air (review, issue #727): without this, the host's own client
+  // off air: without this, the host's own client
   // retrying its "end" past the first success, or endOverlongShows' sweep
   // landing within the same tick as that client's own countdown, would
   // both see `reason: 'duration_limit'` and each write a show_length event
@@ -73,7 +72,7 @@ export async function endLiveShow(
     wasLive = before?.isLive ?? false;
   }
   // The DID that actually published the "live" banner is recorded on the
-  // session (issue #682): with co-hosts, the person who ends the show may
+  // session: with co-hosts, the person who ends the show may
   // not be the one who put it on air, and it is the publisher's
   // `app.bsky.actor.status/self` record that has to be deleted, not the
   // ending caller's. Read it before `endShowSession` closes the session
@@ -88,10 +87,10 @@ export async function endLiveShow(
   const updated = await setSpaceLive(spaceId, false);
   // Only a host-initiated end passes the generation setSpaceLive just
   // bumped, so only it can back off to a concurrent "start" that reused the
-  // session (issue #557); every other caller closes unconditionally (issue
-  // #557 security follow-up -- see EndLiveShowOptions above). Either way,
-  // `endShowSession` itself decides whether to roll this session up or
-  // discard it as an orphan (issue #588) -- nothing to pass in here.
+  // session; every other caller closes unconditionally (see
+  // EndLiveShowOptions above). Either way, `endShowSession` itself decides
+  // whether to roll this session up or discard it as an orphan -- nothing to
+  // pass in here.
   await endShowSession({
     spaceId,
     expectedGeneration: opts.hostInitiated ? updated.liveGeneration : undefined,
@@ -99,11 +98,11 @@ export async function endLiveShow(
   // Stage seats and pending invites are keyed by spaceId, not by show: clear
   // them here so the next show on this station starts with a fresh stage
   // instead of the last one's departed speakers still counting against the
-  // plan cap (issue #549).
+  // plan cap.
   await clearStageForSpace(spaceId);
   const atproto = await deleteLiveStatus({ session: statusSession });
 
-  // Show length cap hit (issue #727): recorded against the host's plan,
+  // Show length cap hit: recorded against the host's plan,
   // whether this came from the host's own client ending the show at zero
   // or from endOverlongShows below catching one its client never did.
   // `wasLive` keeps a second call for the same already-ended show (a retry,
@@ -126,7 +125,7 @@ export async function endLiveShow(
 
   // Stop any active recording for this space. Best-effort, except that a
   // real stop failure (the egress may still be running) must leave the row
-  // `starting` rather than `available` (issue #721): both delete routes key
+  // `starting` rather than `available`: both delete routes key
   // off that status to refuse deleting around a running egress.
   try {
     const active = await findActiveRecordingForSpace(spaceId);
@@ -149,7 +148,7 @@ export async function endLiveShow(
 }
 
 /**
- * Cron backstop for the duration cap (issue #476): end any show that has run
+ * Cron backstop for the duration cap: end any show that has run
  * past its host's effective `maxShowMinutes`, in case the host's own client
  * never checked in (offline, closed tab). Normally the host's client ends
  * the show itself the moment its countdown reaches zero, well before this
@@ -168,14 +167,14 @@ export async function endOverlongShows(now: Date = new Date()): Promise<number> 
   for (const { id: spaceId, hostId } of liveSpaces) {
     try {
       // A live Space with no open session at all is not mid-show -- it is
-      // the orphan a #541-class race leaves behind: whichever request set
+      // the orphan a claim-rollback race leaves behind: whichever request set
       // `isLive` true never settled on a session that's still open. There
       // is no duration to measure it against, and a host's own plan (even
       // an unlimited one, checked below) is beside the point: end it
       // outright so the audience, the UI and this same sweep next time
       // stop treating it as on air. An open session that isn't `claimed`
-      // is the same orphan under a different shape (issue #588): a failed
-      // claim rollback (#555) can leave one open under an `isLive=true`
+      // is the same orphan under a different shape: a failed claim rollback
+      // can leave one open under an `isLive=true`
       // Space just as easily as under none at all, and its `startedAt` is
       // not a show's to measure a duration cap against either -- this
       // candidate query is already `isLive: true`, so only `claimed` can
@@ -184,7 +183,7 @@ export async function endOverlongShows(now: Date = new Date()): Promise<number> 
       if (!session || !session.claimed) {
         logger.warn('live.end_overlong.orphaned_session', { spaceId });
         // endShowSession itself discards rather than rolls up when the
-        // session isn't claimed (issue #588), so there's nothing to pass
+        // session isn't claimed, so there's nothing to pass
         // through here for either case.
         await endLiveShow(spaceId, { did: hostId });
         ended += 1;

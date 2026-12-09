@@ -9,6 +9,7 @@ const m = vi.hoisted(() => ({
   stageInviteDeleteMany: vi.fn(async () => ({ count: 0 })),
   muteParticipant: vi.fn(async () => true),
   isParticipantConnected: vi.fn(async (): Promise<boolean | null> => true),
+  roomNameForSpace: vi.fn((id: string) => `room-${id}`),
   broadcastRoomData: vi.fn(async () => true),
 }));
 
@@ -26,6 +27,7 @@ vi.mock('@/lib/db', () => ({
 vi.mock('@/lib/livekit', () => ({
   muteParticipant: m.muteParticipant,
   isParticipantConnected: m.isParticipantConnected,
+  roomNameForSpace: m.roomNameForSpace,
   broadcastRoomData: m.broadcastRoomData,
 }));
 vi.mock('@/lib/push', () => ({ sendPushToUser: vi.fn(async () => undefined) }));
@@ -42,9 +44,10 @@ vi.mock('next-intl/server', () => ({
 
 import { leaveCoHost, removeCoHost } from '@/lib/cohosts';
 
+// A real Space row: the Space model has no roomName column, so the room name
+// is derived via roomNameForSpace (mocked above to `room-<id>`).
 const SPACE = {
   id: 'sp1',
-  roomName: 'room-sp1',
   isLive: false,
   hostId: 'did:plc:host',
 };

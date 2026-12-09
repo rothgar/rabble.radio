@@ -276,6 +276,12 @@ sealed interface RoomState {
          * Null when unlimited, host or on stage.
          */
         val listenLimitEndsAt: Long? = null,
+        /**
+         * Set once the server told us we were removed as a co-host (issue
+         * #814). Overrides the (possibly stale) show's co-host list so the
+         * "you are a host" UI clears without a refetch.
+         */
+        val removedAsCoHost: Boolean = false,
     ) : RoomState
     /** [showId]: as [Joining]. [code]/[resetsAt] carry a `weekly_listen_limit` refusal's reset time for the pre-join card. */
     data class Failed(val showId: String, val message: String, val code: String? = null, val resetsAt: String? = null) : RoomState
@@ -629,9 +635,14 @@ fun ShowScreen(app: RabbleApp, showId: String, sessionVersion: Int, onLogin: () 
     // host controls, not just a listener's view.
     val currentShow = (state as? ShowState.Ready)?.show
     val selfDid = me?.did
-    val isHostOfShow = (room as? RoomState.Connected)?.join?.role == "host" ||
-        (selfDid != null && currentShow != null &&
-            (selfDid == currentShow.host.did || currentShow.coHosts.any { it.did == selfDid }))
+    // Once the server tells us we were removed as a co-host (issue #814) we are
+    // no longer a host, even though a stale fetch may still list us as one.
+    val removedAsCoHost = (room as? RoomState.Connected)?.removedAsCoHost == true
+    val isHostOfShow = !removedAsCoHost && (
+        (room as? RoomState.Connected)?.join?.role == "host" ||
+            (selfDid != null && currentShow != null &&
+                (selfDid == currentShow.host.did || currentShow.coHosts.any { it.did == selfDid }))
+        )
     // Audience leaves quietly; the stage is warned when they are the last one and leaving ends the show.
     val connectedRoom = room as? RoomState.Connected
     val selfOnStage = connectedRoom != null && connectedRoom.join.role != "audience"

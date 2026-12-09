@@ -11,6 +11,7 @@ const m = vi.hoisted(() => ({
   stageSpeakerFindUnique: vi.fn(),
   muteParticipant: vi.fn(async () => true),
   roomNameForSpace: vi.fn((id: string) => `space-${id}`),
+  broadcastRoomData: vi.fn(async () => true),
   warn: vi.fn(),
 }));
 
@@ -24,6 +25,7 @@ vi.mock('@/lib/db', () => ({
 vi.mock('@/lib/livekit', () => ({
   muteParticipant: m.muteParticipant,
   roomNameForSpace: m.roomNameForSpace,
+  broadcastRoomData: m.broadcastRoomData,
 }));
 vi.mock('@/lib/push', () => ({ sendPushToUser: vi.fn(async () => undefined) }));
 vi.mock('@/lib/users', () => ({ getUserLocales: vi.fn(async () => new Map()) }));

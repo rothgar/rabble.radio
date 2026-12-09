@@ -447,6 +447,9 @@ function RoomSync({
   onEndsAtChange?: (endsAt: string | null, maxShowMinutes: number | null) => void;
 }): null {
   const room = useRoomContext();
+  // The room is always inside ActiveRoomProvider (mounted in the root layout),
+  // so this is safe to call unconditionally here (issue #814).
+  const { demoteToAudience } = useActiveRoom();
 
   useEffect(() => {
     if (!room) return;
@@ -522,6 +525,16 @@ function RoomSync({
       ) {
         onInviteResolved?.(parsed.identity);
       } else if (
+        // A co-host was removed or left (issue #814). If that's us, drop our
+        // own host state so the host controls and "you are a host" UI clear
+        // without a refetch or reconnect. Server-only, like host_changed: a
+        // participant could otherwise forge it to nudge a co-host's UI.
+        parsed.type === 'cohost_removed' &&
+        parsed.identity === localIdentity &&
+        isServerBroadcast(participantIdentity)
+      ) {
+        demoteToAudience();
+      } else if (
         parsed.type === 'host_changed' &&
         // Every other data message here is cosmetic (a renamed title, a
         // floated reaction); this one redraws the host card a Tip/Follow
@@ -579,6 +592,7 @@ function RoomSync({
     onRemoteReaction,
     onSpaceUpdated,
     onStageInvite,
+    demoteToAudience,
     room,
     spaceId,
   ]);

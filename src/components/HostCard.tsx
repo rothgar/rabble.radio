@@ -4,11 +4,10 @@
 //
 // Renders a single ranked host on the /hosts page: profile, a link to their
 // own host page, popularity, and any upcoming scheduled spaces with
-// calendar options. The avatar is itself a follow/unfollow quick-toggle
-// (issue #240), sharing `following` state with the FollowHostButton below
-// it so the two never disagree. The name/avatar link to the host's own
-// page (issue #680) rather than out to Bluesky — that link lives on the
-// host page itself.
+// calendar options. The avatar is itself a follow/unfollow quick-toggle,
+// sharing `following` state with the FollowHostButton below it so the two
+// never disagree. The name/avatar link to the host's own page rather than
+// out to Bluesky — that link lives on the host page itself.
 
 import { useState, type ReactElement } from 'react';
 import Link from 'next/link';

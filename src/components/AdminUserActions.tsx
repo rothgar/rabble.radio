@@ -10,27 +10,26 @@ import { GIFTABLE_PLANS, PLAN_DISPLAY_NAMES, type Plan } from '@/lib/plans';
 export interface AdminUserActionsProps {
   did: string;
   bannedAt: string | null;
-  /** Show-limit override (issue #476). Null fields mean "use the default". */
+  /** Show-limit override. Null fields mean "use the default". */
   maxListeners: number | null;
   maxShowMinutes: number | null;
   limitsUntil: string | null;
   /** What's actually enforced once the override is merged with the plan's
-   * own limits (issue #478, src/lib/show-limits.ts#effectiveShowLimits) —
+   * own limits (src/lib/show-limits.ts#effectiveShowLimits) —
    * can differ from the raw override above when it's below the plan's
    * baseline, since an override only ever raises a limit, never lowers one. */
   effectiveMaxListeners: number | null;
   effectiveMaxShowMinutes: number | null;
-  /** Gifted plan (issue #478). Null means no gift. */
+  /** Gifted plan. Null means no gift. */
   giftPlan: string | null;
   giftPlanUntil: string | null;
-  /** True for an admin viewer; false for a moderator (issue #459), who gets
+  /** True for an admin viewer; false for a moderator, who gets
    * no show-limit or plan gifting — commerce, not moderation. Defaults to
    * true so every existing (admin-only) caller is unaffected. */
   isAdminView?: boolean;
   /** False when the viewer is a moderator and this row is an admin or
-   * another moderator: the route itself enforces this (issue #459's
-   * design), so this only hides the buttons rather than being the only
-   * guard. Defaults to true. */
+   * another moderator: the route itself enforces this, so this only hides
+   * the buttons rather than being the only guard. Defaults to true. */
   canAct?: boolean;
 }
 

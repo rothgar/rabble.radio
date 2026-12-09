@@ -4,7 +4,7 @@
 //
 // Renames a show and changes its station topics by PATCHing
 // /api/spaces/[id] and reporting the saved values back to the caller. Title
-// and topics are fixed once the show is created (issue #676), so nothing in
+// and topics are fixed once the show is created, so nothing in
 // the room renders this any more; it's unused pending a settled place to
 // edit a show after the fact. Shows have no description to edit any more
 // (the field was dropped from the UI; the column stays for old rows and the
@@ -66,7 +66,7 @@ export function ShowDetailsForm({
   const dirty =
     title.trim() !== initialTitle || tags.join('|') !== (initialTags ?? []).join('|');
 
-  // The host-only form unmounts the moment the show goes live (issue #53).
+  // The host-only form unmounts the moment the show goes live.
   // Flush an unsaved edit on unmount instead of discarding it silently; this
   // effect only ever reads refs, so it has nothing to do until unmount.
   //

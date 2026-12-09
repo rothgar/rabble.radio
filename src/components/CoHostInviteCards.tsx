@@ -2,7 +2,7 @@
 
 // src/components/CoHostInviteCards.tsx
 //
-// The co-host invitations awaiting the signed-in user's answer (issue #682),
+// The co-host invitations awaiting the signed-in user's answer,
 // rendered on the /me page. Each card lets the viewer accept or decline; a
 // successful answer removes the card from the list.
 

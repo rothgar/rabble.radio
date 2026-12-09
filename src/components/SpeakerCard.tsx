@@ -15,7 +15,7 @@ export interface SpeakerCardProps {
   name: string;
   handle?: string;
   avatarUrl?: string | null;
-  /** This speaker's paid-plan ring (issue #585), or null for Pirate. */
+  /** This speaker's paid-plan ring, or null for Pirate. */
   planBadge?: PlanBadge | null;
   isHostCard?: boolean;
   isHost?: boolean;
@@ -25,16 +25,16 @@ export interface SpeakerCardProps {
   onMuteToggle?: () => void;
   onRemoveFromStage?: () => void;
   /**
-   * Block the speaker. `scope` is the host's choice from the block dialog
-   * (issue #748): `'show'` blocks them from this show only, `'network'`
-   * also blocks them on Bluesky / all AT apps.
+   * Block the speaker. `scope` is the host's choice from the block dialog:
+   * `'show'` blocks them from this show only, `'network'` also blocks them
+   * on Bluesky / all AT apps.
    */
   onBlock?: (scope: 'show' | 'network') => void;
   onReport?: (reason: string) => void;
   avatarRef?: RefObject<HTMLDivElement | null>;
   /**
    * Present only on the host's own on-stage card, for a signed-in,
-   * non-host viewer (issue #615): turns the avatar into a follow/unfollow
+   * non-host viewer: turns the avatar into a follow/unfollow
    * toggle, mirroring the mobile apps' `HostAvatarButton`.
    */
   followHost?: {
@@ -45,7 +45,7 @@ export interface SpeakerCardProps {
   };
   /**
    * Present only on the host's own on-stage card, for the host themself
-   * (issue #631, mirroring Android's `HostSelfMicAvatarButton`): turns the
+   * (mirroring Android's `HostSelfMicAvatarButton`): turns the
    * avatar into the self-mute toggle, alongside the room's explicit
    * mute/unmute button.
    */
@@ -134,8 +134,8 @@ export function SpeakerCard({
     setMenuOpen((v) => !v);
   }, []);
 
-  // The host's own on-stage card links to their Rabble host page (issue
-  // #680) instead of out to Bluesky; every other speaker still links out,
+  // The host's own on-stage card links to their Rabble host page instead of
+  // out to Bluesky; every other speaker still links out,
   // since a non-host speaker has no page of their own on this site.
   const internalProfileHref =
     isHostCard && handle ? `/hosts/${encodeURIComponent(handle)}` : undefined;
@@ -183,7 +183,7 @@ export function SpeakerCard({
   );
 
   // The plan ring sits outside the speaking/idle ring avatarInner already
-  // draws, so it needs that ring's width (issue #585) — which on this
+  // draws, so it needs that ring's width — which on this
   // surface is live, since `isSpeaking` is LiveKit's voice-activity flag.
   // The well is reserved against the deepest of the two (`reserve={3}`)
   // rather than the current one, or the tile would grow 2px every time this

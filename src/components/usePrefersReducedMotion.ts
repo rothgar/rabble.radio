@@ -2,7 +2,7 @@
 
 // src/components/usePrefersReducedMotion.ts
 //
-// First JS reader of the `prefers-reduced-motion` preference (issue #424).
+// First JS reader of the `prefers-reduced-motion` preference.
 // Every other reduced-motion check in the app is CSS-only (globals.css's
 // `@media (prefers-reduced-motion: no-preference)` gates), which is enough
 // when the only thing the preference controls is whether an animation

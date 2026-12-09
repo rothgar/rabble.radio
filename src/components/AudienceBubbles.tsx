@@ -15,7 +15,7 @@ export interface AudienceMember {
   avatarUrl?: string | null;
   /** Listener has their hand up (LiveKit participant attribute `hand`). */
   handRaised?: boolean;
-  /** Paid-plan ring (issue #585), or null for Pirate and anonymous. */
+  /** Paid-plan ring, or null for Pirate and anonymous. */
   planBadge?: PlanBadge | null;
 }
 
@@ -30,7 +30,7 @@ export interface AudienceBubblesProps {
   spaceId: string;
   shareableUrl: string;
   title: string;
-  /** Music removed from the stage while live (issue #111). */
+  /** Music removed from the stage while live. */
   musicGuest?: boolean;
 }
 

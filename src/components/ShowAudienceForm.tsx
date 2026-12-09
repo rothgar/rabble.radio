@@ -2,10 +2,10 @@
 
 // src/components/ShowAudienceForm.tsx
 //
-// "Who can join" picker (issue #331), saving each choice on its own (PATCH
+// "Who can join" picker, saving each choice on its own (PATCH
 // /api/spaces/[id]) as soon as it's made. Audience is fixed at creation,
-// collected by CreateSpaceForm, and no longer editable afterwards (issue
-// #676), so nothing in the room renders this any more; it's unused pending
+// collected by CreateSpaceForm, and no longer editable afterwards, so
+// nothing in the room renders this any more; it's unused pending
 // a settled place to edit a show after the fact.
 
 import { useCallback, useState, type ReactElement } from 'react';
@@ -17,7 +17,7 @@ import type { PublicSpace } from '@/types';
 export interface ShowAudienceFormProps {
   spaceId: string;
   /** "public" (default) or a comma-joined, OR'd set of "followers",
-   *  "following" and "invited" (issue #675). */
+   *  "following" and "invited". */
   audience?: string;
   /** The named allowlist, for an "invited" show. */
   inviteDids?: AudienceInvitee[];

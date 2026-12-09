@@ -11,10 +11,10 @@ export interface AudienceRowsProps {
   audience: AudienceMember[];
   invitedSet: Set<string>;
   onInvite: (identity: string) => void;
-  /** Music removed from stage while live (issue #111); null when there is none to invite back. */
+  /** Music removed from stage while live; null when there is none to invite back. */
   musicGuest?: { onInvite: () => void } | null;
   /**
-   * The host's plan's stage cap is reached (issue #485): disables every
+   * The host's plan's stage cap is reached: disables every
    * Invite button (accepting a raised hand is the same action) and
    * explains why, with an upgrade hint only when the host is on Free —
    * Plus and Pro share the same cap.
@@ -145,7 +145,7 @@ function MusicRow({ onInvite }: { onInvite: () => void }): ReactElement {
  * The host's listener list. People with their hand up come first in their
  * own "Raised hands" group so the host can bring them on stage without
  * scanning the whole room; everyone else follows. Music removed from the
- * stage while live (issue #111) comes last, with an Invite button that puts
+ * stage while live comes last, with an Invite button that puts
  * it back on stage instead of a human identity.
  */
 export function AudienceRows({

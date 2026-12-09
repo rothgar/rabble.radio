@@ -21,7 +21,7 @@ function initialsFor(name: string): string {
 }
 
 /**
- * Pseudo-host tile in the on-stage grid (issue #616): lets the host search
+ * Pseudo-host tile in the on-stage grid: lets the host search
  * the audience and invite someone to the stage without scrolling down to
  * the Listening section. Hosts only; the caller hides it once the stage
  * reaches the plan's cap (the Listening section's own Invite buttons stay,
@@ -76,7 +76,7 @@ export function StageInviteEntry({
       className="relative flex min-w-0 flex-col items-center gap-3 rounded-[var(--radius-md)] border border-dashed border-[var(--color-border)] bg-[var(--color-surface-translucent)] p-3 sm:p-4"
       data-testid="stage-invite-entry"
     >
-      {/* The well the speakers beside it reserve (issue #585), holding no
+      {/* The well the speakers beside it reserve, holding no
           ring: the stage grid's tiles are columns, so what lines up is the
           top of each circle. This tile sat 4px above the speakers before
           the ring existed; reserving the same space squares it. */}

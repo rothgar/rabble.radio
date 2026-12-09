@@ -18,7 +18,7 @@ export interface Me {
   handle: string;
   displayName?: string | null;
   avatarUrl?: string | null;
-  /** The viewer's own paid-plan ring (issue #585), from GET /api/me. */
+  /** The viewer's own paid-plan ring, from GET /api/me. */
   planBadge?: PlanBadge | null;
   isAdmin?: boolean;
   isModerator?: boolean;
@@ -44,7 +44,7 @@ export interface SiteHeaderProps {
 export function SiteHeader({ initialMe }: SiteHeaderProps = {}): ReactElement {
   const [me, setMe] = useState<Me | null | undefined>(initialMe);
   const t = useTranslations('SiteHeader');
-  // issue #352, the owner's addition: the header logo echoes the
+  // The owner's addition: the header logo echoes the
   // signal-arc vocabulary the buttons use. See useHeaderLogoMotion's own
   // doc comment for why this isn't just reading `echo` straight off the
   // context.
@@ -57,7 +57,7 @@ export function SiteHeader({ initialMe }: SiteHeaderProps = {}): ReactElement {
 
     const toResult = async (res: Response): Promise<FetchResult> => {
       if (res.status === 401) return { known: true, me: null };
-      // A 404 (session cookie's DID has no User row, e.g. #359) or a
+      // A 404 (session cookie's DID has no User row) or a
       // 5xx says nothing about whether this visitor is signed in — only a
       // 401 does. Leave whatever's already known (the server seed, or
       // still pending) alone rather than flipping it to "Sign in".

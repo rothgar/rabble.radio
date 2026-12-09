@@ -31,7 +31,7 @@ interface StartResponse {
 export interface UseStartShow {
   busy: boolean;
   error: string | null;
-  /** The button's own one-shot arc (issue #424): `signal-out` from the moment of press. */
+  /** The button's own one-shot arc: `signal-out` from the moment of press. */
   anim: { motion: Extract<SignalMotion, 'out'>; key: number } | null;
   start: (spaceId?: string) => Promise<void>;
 }
@@ -55,7 +55,7 @@ export function useStartShow(): UseStartShow {
       setBusy(true);
       setError(null);
       // Play the button's own arc from the moment of press, not once the
-      // request resolves — issue #424's whole point is that waiting for a
+      // request resolves — the whole point is that waiting for a
       // network round trip before any motion starts is indistinguishable
       // from the button doing nothing.
       if (!reducedMotion) {
@@ -93,12 +93,11 @@ export function useStartShow(): UseStartShow {
           );
         }
         // The show exists and the studio is opening — the header logo
-        // echoes `signal-out` once (issue #352).
+        // echoes `signal-out` once.
         signalEcho?.('out');
         // Navigation waits only for the arc's remaining time, capped at its
         // own duration — never longer than the motion itself, and not at
-        // all under reduced motion, where no arc played to wait for
-        // (issue #424).
+        // all under reduced motion, where no arc played to wait for.
         if (!reducedMotion) {
           const elapsed = Date.now() - pressedAt.current;
           const remaining = Math.max(0, SIGNAL_OUT_MS - elapsed);

@@ -2,7 +2,7 @@
 
 // src/components/SubscribeButton.tsx
 //
-// "Subscribe" / "Switch plan" on the Plans page (issue #482). POSTs to
+// "Subscribe" / "Switch plan" on the Plans page. POSTs to
 // /api/subscriptions/checkout; a brand new subscription redirects to the
 // Stripe Checkout URL it returns, while an existing one is changed in place
 // server-side ({ updated: true }) and this just refreshes the page to show

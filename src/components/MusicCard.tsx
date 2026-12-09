@@ -3,15 +3,15 @@
 // src/components/MusicCard.tsx
 //
 // Pre-show music, rendered as a tile in the on-stage grid the same way a
-// speaker shows up there (issue #69). It is not a LiveKit participant: each
-// client plays the room's mood locally, so music never enters the mix or
-// the recording. The host taps the tile to open the same action-menu
-// pattern as a speaker card, pick a different mood (standing in for
-// "invite a different guest"), or remove music from the stage. The caller
-// decides what "remove" means: off air it clears the mood outright (passes
-// null through); on air (issue #111) it instead moves music to the
-// audience/listening list without losing the mood, the same way removing a
-// speaker from the stage returns them to the audience.
+// speaker shows up there. It is not a LiveKit participant: each client
+// plays the room's mood locally, so music never enters the mix or the
+// recording. The host taps the tile to open the same action-menu pattern as
+// a speaker card, pick a different mood (standing in for "invite a
+// different guest"), or remove music from the stage. The caller decides
+// what "remove" means: off air it clears the mood outright (passes null
+// through); on air it instead moves music to the audience/listening list
+// without losing the mood, the same way removing a speaker from the stage
+// returns them to the audience.
 //
 // Browsers block audio that starts without a user gesture. Joining is a
 // click, so this normally just plays; when it is blocked (auto-join from a
@@ -149,10 +149,10 @@ export function MusicCard({ spaceId, moodId, active, isHost, onMoodChange, isLiv
     </div>
   );
 
-  // The same well the speakers beside it reserve (issue #585): this tile
-  // shares the stage grid with them, the tiles are columns, and what has to
-  // line up is the top of the circle. It holds no ring — a station is not a
-  // person — only the space, which is what keeps the line straight.
+  // The same well the speakers beside it reserve: this tile shares the
+  // stage grid with them, the tiles are columns, and what has to line up is
+  // the top of the circle. It holds no ring — a station is not a person —
+  // only the space, which is what keeps the line straight.
   const welled = (
     <PlanRing badge={null} reserve={3}>
       {avatarInner}

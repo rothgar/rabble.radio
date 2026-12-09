@@ -3,7 +3,7 @@
 // Site-wide footer for the top-level browsing pages (home, stations,
 // station, show, hosts, about, privacy, terms). Carries the privacy policy link
 // required by Play Console's Data safety form and an App Store Connect
-// listing (#95), and the terms with the cancellation and refund policy that
+// listing, and the terms with the cancellation and refund policy that
 // paid plans need. The live room (NocturneShell) has its own sticky bottom bar
 // and does not use this footer.
 //

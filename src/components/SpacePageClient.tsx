@@ -51,24 +51,24 @@ export interface SpacePageClientProps {
   isHost: boolean;
   /**
    * The viewer's own admin/moderator flags (from GET /api/me), forwarded to
-   * the room so its in-room user menu can offer the admin link (issue #811).
+   * the room so its in-room user menu can offer the admin link.
    */
   isAdmin?: boolean;
   isModerator?: boolean;
-  /** True while this show's host is the reserved system account (issue
-   *  #265): any signed-in viewer can claim it. */
+  /** True while this show's host is the reserved system account: any
+   *  signed-in viewer can claim it. */
   isHostless?: boolean;
   isLive: boolean;
   status?: string;
   scheduledAt?: string | null;
   /**
    * True while this show is eligible for the host-leaves-an-empty-room
-   * auto-delete (issue #429): never had a session and not `scheduled`.
+   * auto-delete: never had a session and not `scheduled`.
    */
   neverWentLive?: boolean;
   title: string;
   tags?: string[];
-  /** Who may join (issue #331); host-only `inviteDids` is the "invited" allowlist. */
+  /** Who may join; host-only `inviteDids` is the "invited" allowlist. */
   audience?: string;
   inviteDids?: ShowInviteEntry[];
   /** Host-only: restricting who can join is unlocked (a paid plan). */
@@ -85,7 +85,7 @@ export interface SpacePageClientProps {
     handle: string;
     displayName?: string | null;
     avatarUrl?: string | null;
-    /** The host's paid-plan ring (issue #585), or null for Pirate. */
+    /** The host's paid-plan ring, or null for Pirate. */
     planBadge?: PlanBadge | null;
   };
   shareableUrl: string;
@@ -123,21 +123,21 @@ interface JoinResponse {
   handle: string;
   displayName?: string | null;
   avatarUrl?: string | null;
-  /** The caller's own paid-plan ring (issue #585); null for Pirate. */
+  /** The caller's own paid-plan ring; null for Pirate. */
   planBadge?: unknown;
   /** True when joined without a session (listen-only). */
   anonymous?: boolean;
   /** Server-side on-air state at join time. */
   onAir?: boolean;
-  /** Duration cap's deadline (issue #476), null off air or unlimited. */
+  /** Duration cap's deadline, null off air or unlimited. */
   endsAt?: string | null;
   /** The cap behind `endsAt`, for the "reached its N-minute limit" message. */
   maxShowMinutes?: number | null;
-  /** Seconds left before the weekly listen limit (issue #480), null when unlimited. */
+  /** Seconds left before the weekly listen limit, null when unlimited. */
   listenSecondsLeft?: number | null;
   /** When some of this window's usage ages out, for the limit message. */
   listenLimitResetsAt?: string | null;
-  /** The host's plan's cap on people on stage, host included (issue #485); null = no cap. */
+  /** The host's plan's cap on people on stage, host included; null = no cap. */
   maxStageSize?: number | null;
   /** The host's resolved plan, for the upgrade hint at the stage cap. */
   hostPlan?: string;
@@ -183,7 +183,7 @@ export function SpacePageClient({
   // Set alongside `error` only for a join failure, so the UI can offer a
   // sign-in link on `anonymous_limit` without reparsing the message text.
   const [errorCode, setErrorCode] = useState<string | null>(null);
-  // Claiming a hostless placeholder (issue #265) flips this locally the
+  // Claiming a hostless placeholder flips this locally the
   // moment the server confirms it, without waiting on a page reload: every
   // `isHost`-gated bit of this component reads `isHost` below, not the prop.
   const [claimed, setClaimed] = useState(false);
@@ -202,7 +202,7 @@ export function SpacePageClient({
     },
     [activeRoom, spaceId]
   );
-  // Duration cap (issue #476): learned from the join/live-start response,
+  // Duration cap: learned from the join/live-start response,
   // null off air or unlimited. SpaceRoom owns the countdown and reports
   // back the fresh deadline once the host goes on air.
   const [endsAt, setEndsAt] = useState<string | null>(null);
@@ -211,14 +211,14 @@ export function SpacePageClient({
     setEndsAt(nextEndsAt);
     setMaxShowMinutes(nextMaxShowMinutes);
   }, []);
-  // Weekly listen limit (issue #480): learned from the join response, null
+  // Weekly listen limit: learned from the join response, null
   // when the listener's plan is unlimited. SpaceRoom owns the in-room
   // countdown and disconnects itself at zero, then calls
   // handleListenLimitReached below so this screen shows the right message
   // once it falls back to the pre-join view.
   const [listenSecondsLeft, setListenSecondsLeft] = useState<number | null>(null);
   const [listenLimitResetsAt, setListenLimitResetsAt] = useState<string | null>(null);
-  // Stage size cap (issue #485): learned from the join response, fixed for
+  // Stage size cap: learned from the join response, fixed for
   // the session like maxShowMinutes above. hostPlan only matters to decide
   // whether the host's own UI shows an upgrade hint at the cap (Plus and
   // Pro share the same stage cap, so reaching it isn't itself a sign
@@ -252,9 +252,9 @@ export function SpacePageClient({
     [activeRoom, spaceId]
   );
   // Host metadata, similarly seeded from props: a `host_changed` data
-  // message (issue #265's claim action, broadcast per issue #317) updates
-  // it live while someone is already in the room, so SpaceRoom redraws the
-  // host card without a reload.
+  // message (the claim action, broadcast) updates it live while someone
+  // is already in the room, so SpaceRoom redraws the host card without a
+  // reload.
   const [hostState, setHostState] = useState(hostProp);
   // Mirrors hostState for code that must read the latest host synchronously
   // within the same tick it was merged (handleClaim joining right after
@@ -402,7 +402,7 @@ export function SpacePageClient({
   const postStage = useCallback(
     async (action: string, targetIdentity: string, failedLabel: string, scope?: 'show' | 'network') => {
       try {
-        // `scope` is only set for the `block` action (issue #748); JSON
+        // `scope` is only set for the `block` action; JSON
         // drops the key entirely when it is undefined, so other actions
         // send exactly the same body as before.
         await postJson(`/api/spaces/${spaceId}/stage`, { action, targetIdentity, scope }, failedLabel);
@@ -493,15 +493,15 @@ export function SpacePageClient({
     }
   }, [activeRoom, details.title, isHost, joining, live, setEndsAtAndMinutes, setLive, shareableUrl, spaceId, t]);
 
-  // The room disconnected us for hitting the weekly listen limit (issue
-  // #480): once it falls back to this pre-join view, show the same message
-  // a refused join would, with the reset time and an upgrade link.
+  // The room disconnected us for hitting the weekly listen limit: once it
+  // falls back to this pre-join view, show the same message a refused join
+  // would, with the reset time and an upgrade link.
   const handleListenLimitReached = useCallback(() => {
     setError(t('listenLimitReached'));
     setErrorCode('weekly_listen_limit');
   }, [t]);
 
-  // Claim a hostless placeholder (issue #265), then join as its new host:
+  // Claim a hostless placeholder, then join as its new host:
   // re-running the normal join flow is what picks up the host role, since
   // the join route itself resolves it from the now-updated Space.hostId.
   const handleClaim = useCallback(async () => {
@@ -538,9 +538,9 @@ export function SpacePageClient({
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [autoListen]);
 
-  // Weekly listen limit (issue #480): shown next to the join error on every
+  // Weekly listen limit: shown next to the join error on every
   // branch below that can refuse a join, with the reset time and an
-  // upgrade link — there's no payment flow yet (issue #478), so this points
+  // upgrade link — there's no payment flow yet, so this points
   // at the account page, which shows the listener's plan.
   const listenLimitNotice =
     errorCode === 'weekly_listen_limit' ? (
@@ -643,7 +643,7 @@ export function SpacePageClient({
   // "Notify me". Off air (created, not yet broadcasting): a reminder won't
   // fire any sooner, so every listener — anonymous included — gets a Join
   // button instead, putting them in the audience ready for the moment the
-  // host goes on air (issue #380). This replaces the old host-invited
+  // host goes on air. This replaces the old host-invited
   // "Enter the studio" link (c4109072): the backend already treated both
   // the same way, an audience token with canSubscribe:false pre-air.
   if (!isHost && !live) {

@@ -5,7 +5,7 @@
 // Free-text search on the home page: debounced lookup against
 // GET /api/search, results rendered as the same ShowListCard used elsewhere
 // on the page. A query can match a show's title, description, host or tags,
-// so one box covers "shows, topics, titles, and users" (#239).
+// so one box covers "shows, topics, titles, and users".
 
 import { useEffect, useRef, useState, type ChangeEvent, type ReactElement } from 'react';
 import { MagnifyingGlass, X } from '@phosphor-icons/react';

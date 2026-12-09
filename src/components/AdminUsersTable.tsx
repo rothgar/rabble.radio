@@ -20,23 +20,23 @@ export interface AdminUserStatsView {
   hoursListened: number;
   showsHosted: number;
   lastActiveAt: string | null;
-  /** Show-limit override (issue #476). Null fields mean "use the default". */
+  /** Show-limit override. Null fields mean "use the default". */
   maxListeners: number | null;
   maxShowMinutes: number | null;
   limitsUntil: string | null;
-  /** Gifted plan (issue #478). Null fields mean no gift. */
+  /** Gifted plan. Null fields mean no gift. */
   giftPlan: string | null;
   giftPlanUntil: string | null;
-  /** This user's resolved plan and where it comes from (issue #478). */
+  /** This user's resolved plan and where it comes from. */
   plan: EffectivePlan;
   planSource: PlanSource;
-  /** The plan's limits merged with the #476 override — what's actually
+  /** The plan's limits merged with the override — what's actually
    * enforced, which can differ from the raw `maxListeners`/`maxShowMinutes`
    * above when the override is below the plan's own baseline. */
   effectiveMaxListeners: number | null;
   effectiveMaxShowMinutes: number | null;
   /** False when the viewer is a moderator and this row is an admin or
-   * another moderator (issue #459) — hides the kick/ban/unban buttons; the
+   * another moderator — hides the kick/ban/unban buttons; the
    * route enforces the same rule independently. */
   canAct: boolean;
 }
@@ -70,7 +70,7 @@ function sortValue(u: AdminUserStatsView, key: SortKey): number {
 
 export interface AdminUsersTableProps {
   users: AdminUserStatsView[];
-  /** True for an admin viewer; false for a moderator (issue #459), who sees
+  /** True for an admin viewer; false for a moderator, who sees
    * no Plan column and no show-limit/plan gifting. Defaults to true. */
   isAdminView?: boolean;
 }

@@ -27,7 +27,7 @@ export function RoomSidebar({ spaceId, isHost, recording }: RoomSidebarProps): R
   return (
     <div className="flex flex-col gap-4" data-testid="room-sidebar">
       {/* Title, topics and who-can-join are fixed at creation (CreateSpaceForm)
-          and never editable here, on air or not (issue #676). */}
+          and never editable here, on air or not. */}
 
       {/* No "Close station" here: the bottom bar's Leave already ends a
           show that never aired (and says so), the same thing it did. */}

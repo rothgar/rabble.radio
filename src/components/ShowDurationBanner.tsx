@@ -2,7 +2,7 @@
 
 // src/components/ShowDurationBanner.tsx
 //
-// Countdown for a show's duration cap (issue #476): everyone in the room
+// Countdown for a show's duration cap: everyone in the room
 // sees the time left in the last 10 minutes, styled as a warning in the
 // last 5; the host's client calls `onLimitReached` once, right when it hits
 // zero, so it can end the show itself the same way the end button does.

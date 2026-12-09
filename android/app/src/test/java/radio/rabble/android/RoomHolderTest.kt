@@ -138,6 +138,16 @@ class RoomHolderTest {
     }
 
     @Test
+    fun `a seated former co-host stays a speaker after a confirmed removal`() {
+        assertEquals("speaker", roleAfterCohostRemoval(stillHoldsSeat = true))
+    }
+
+    @Test
+    fun `a removed co-host without a seat is demoted to audience`() {
+        assertEquals("audience", roleAfterCohostRemoval(stillHoldsSeat = false))
+    }
+
+    @Test
     fun `a roster loaded for another show does not grant host recognition here`() {
         val roster = setOf("did:plc:me")
         // The roster was loaded for the show we are connected to: we are a co-host.

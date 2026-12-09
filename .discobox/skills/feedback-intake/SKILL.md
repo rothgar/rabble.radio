@@ -108,10 +108,10 @@ issue is the paraphrase, the From line and the marker.
 ## 5. Intake log
 
 An issue titled `Feedback intake log` (label `feedback`, kept open) holds
-one comment per run. Find it (`gh api ... --jq '.[] | select(.title=="Feedback intake log") | .number'`)
-or create it once with that title and label and the body
-`Each comment is one feedback-intake run: what came in and where it went.`
-Then add a comment listing every report handled this run:
+one comment per run. Find an **open** one
+(`gh api 'repos/rothgar/rabble.radio/issues?labels=feedback&state=open&per_page=100' --jq '.[] | select(.title=="Feedback intake log") | .number'`).
+
+**Found one:** add a comment listing every report handled this run:
 
 ```
 Run <UTC timestamp>: <n> new report(s)
@@ -120,6 +120,10 @@ Run <UTC timestamp>: <n> new report(s)
 
 This is what makes the next run skip them. A run with no new reports still
 posts a one-line comment saying so.
+
+**None open:** skip this step entirely — do not create the issue and do not
+post a run comment. (The log issue #619 is closed and #805 will replace this
+mechanism, so do not recreate the log issue in the meantime.)
 
 ## 6. Finish
 

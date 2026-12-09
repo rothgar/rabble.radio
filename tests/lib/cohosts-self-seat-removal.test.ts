@@ -355,9 +355,11 @@ describe('a co-host who seats themselves is fully removed by the owner (#818)', 
   // invite insert is conditioned on the caller still being an accepted
   // co-host, so once the row is gone the in-flight write is a no-op.
   it.each([
-    ['removeCoHost', (id: string, did: string) => removeCoHost(id, did)],
-    ['leaveCoHost', (id: string, did: string) => leaveCoHost(id, did)],
-  ])('does not let an in-flight self-invite survive %s', async (_label, remove) => {
+    ['removeCoHost (uncapped)', (id: string, did: string) => removeCoHost(id, did), null],
+    ['leaveCoHost (uncapped)', (id: string, did: string) => leaveCoHost(id, did), null],
+    ['removeCoHost (capped)', (id: string, did: string) => removeCoHost(id, did), 5],
+    ['leaveCoHost (capped)', (id: string, did: string) => leaveCoHost(id, did), 5],
+  ])('does not let an in-flight self-invite survive %s', async (_label, remove, maxStageSize) => {
     // Hold the self-invite in flight at limitsFor (before the invite row is
     // written) so the removal can land in between.
     let releaseGate!: () => void;
@@ -371,7 +373,7 @@ describe('a co-host who seats themselves is fully removed by the owner (#818)', 
     m.limitsFor.mockImplementation(async () => {
       reachedGate();
       await gate;
-      return { maxStageSize: null, plan: 'free' as const };
+      return { maxStageSize, plan: 'free' as const };
     });
 
     const invite = inviteToStage({
@@ -386,7 +388,9 @@ describe('a co-host who seats themselves is fully removed by the owner (#818)', 
 
     // Let the in-flight invite finish; it must no longer be able to write.
     releaseGate();
-    await expect(invite).rejects.toThrow();
+    // The refusal must be a 403 (lost host rights), not a 409 (stage full) or
+    // an unexpected 500 — this pins the 403-vs-stage_full discrimination.
+    await expect(invite).rejects.toMatchObject({ code: 'forbidden', status: 403 });
 
     // The former co-host is left with nothing to act on: no invite to accept,
     // no seat row the webhook could restore from, and no publish grant (the

@@ -50,10 +50,15 @@ export default defineConfig({
     // mobile-Safari target. Runs the full suite, including room.spec.ts.
     { name: 'iphone-webkit', use: { ...devices['iPhone 15'], browserName: 'webkit', colorScheme: 'light' } },
     // Desktop Firefox: a second engine to catch cross-browser regressions the
-    // Chromium/WebKit pair would not surface. room.spec.ts is skipped here
-    // because headless Firefox cannot establish the LiveKit PeerConnection
-    // ("could not establish pc connection"), so the room tests cannot run
-    // (tracked in #824); the browser-agnostic home.spec.ts still runs.
+    // Chromium/WebKit pair would not surface. room.spec.ts is skipped here: in
+    // this offline sandbox the LiveKit server advertises only Docker-bridge
+    // host candidates (e.g. 172.22.0.7) and its STUN servers are unreachable,
+    // so with no TURN fallback Firefox's ICE finds no usable candidate pair
+    // ("WebRTC: ICE failed, add a TURN server") and the PeerConnection/data
+    // channel never open. Chromium and WebKit connect fine with the same
+    // candidates, so this is a Firefox-specific ICE limitation of this
+    // environment, not an app bug (#824); the browser-agnostic home.spec.ts
+    // still runs.
     { name: 'firefox-desktop', use: { ...devices['Desktop Firefox'], browserName: 'firefox' }, testIgnore: '**/room.spec.ts' },
     // Dark-appearance counterparts of the two new engine projects, so a
     // Safari- or Firefox-specific dark-mode regression is caught too (dark is

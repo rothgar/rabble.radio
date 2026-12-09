@@ -49,6 +49,12 @@ export interface SpacePageClientProps {
   spaceId: string;
   isAuthenticated: boolean;
   isHost: boolean;
+  /**
+   * The viewer's own admin/moderator flags (from GET /api/me), forwarded to
+   * the room so its in-room user menu can offer the admin link (issue #811).
+   */
+  isAdmin?: boolean;
+  isModerator?: boolean;
   /** True while this show's host is the reserved system account (issue
    *  #265): any signed-in viewer can claim it. */
   isHostless?: boolean;
@@ -143,6 +149,8 @@ export function SpacePageClient({
   spaceId,
   isAuthenticated,
   isHost: isHostProp,
+  isAdmin = false,
+  isModerator = false,
   isHostless = false,
   isLive,
   status,
@@ -564,6 +572,8 @@ export function SpacePageClient({
         planBadge={session.planBadge}
         isHost={isHost}
         anonymous={session.anonymous}
+        isAdmin={isAdmin}
+        isModerator={isModerator}
         hostActions={hostActions}
         title={details.title}
         tags={details.tags}

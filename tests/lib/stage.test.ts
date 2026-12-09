@@ -100,6 +100,7 @@ const fakeDb = vi.hoisted(() => {
     stageSpeaker: [],
     stageBlock: [],
     showHost: [],
+    space: [],
   };
   const keyFields: Record<string, [string, string]> = {
     stageInvite: ['spaceId', 'targetIdentity'],
@@ -198,6 +199,12 @@ const fakeDb = vi.hoisted(() => {
       // exercise the co-host branches of requireHost / stageOccupancy; with
       // no rows seeded only the owner passes requireHost, as before.
       showHost: model('showHost'),
+      // Space rows (issue #795): removeCoHost reads the space's isLive flag to
+      // revoke a removed co-host's live grant. Seeded rows are looked up by id.
+      space: {
+        findUnique: async ({ where }: { where: { id: string } }) =>
+          tables.space.find((r) => r.id === where.id) ?? null,
+      },
       $executeRaw: executeRaw,
       $queryRaw: queryRaw,
     },

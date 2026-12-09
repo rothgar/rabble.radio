@@ -771,6 +771,32 @@ export async function POST(
               }
             }
           }
+          // Re-check isLive (issue #820): between our setSpaceLive(true) above
+          // and now, a concurrent "end" (or a rider's clearLiveIfNoOpenSession)
+          // may have flipped isLive false. We just opened a fresh session in the
+          // fallback above, so it would now sit open under isLive=false —
+          // invisible to every sweep (all gated on isLive: true) and accruing
+          // hostedSeconds off air. Discard it and release the slot rather than
+          // leave a paid session open off air. Our session is the one we just
+          // created, so a null here (isLive false) means the flag was cleared
+          // under us; a racing "start" would instead leave a non-null live
+          // session and is left to its own start to own.
+          if (created && openSession) {
+            const stillLive = await getLiveSession(space.id);
+            if (!stillLive) {
+              const discarded = await discardShowSession(openSession.id);
+              if (discarded) {
+                if (ownerSlotId) await releaseWeeklyShowSlot(ownerSlotId);
+                if (coHostSlotId) await releaseCoHostWeeklySlot(coHostSlotId);
+              }
+              return jsonError(
+                409,
+                'session_conflict',
+                'This show was ended while it was starting; please try again.',
+                { ok: false }
+              );
+            }
+          }
         }
       }
 

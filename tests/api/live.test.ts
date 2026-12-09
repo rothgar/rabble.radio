@@ -963,6 +963,14 @@ describe('POST /api/spaces/[id]/live', () => {
         session: { id: 'sess-2', startedAt: new Date() } as never,
         created: true,
       });
+    // The fallback opened sess-2 while isLive is still true (nothing cleared
+    // it), so the issue #820 re-check sees a live session and proceeds to the
+    // publish, which is where this test's failure is modelled.
+    mockGetLiveSession.mockResolvedValueOnce({
+      id: 'sess-2',
+      startedAt: new Date(),
+      claimed: true,
+    });
     mockClaimWeeklyShowSlot.mockResolvedValueOnce({ claimed: true, id: 'air-reconfirm' });
     mockPublishLiveStatus.mockResolvedValueOnce({ ok: false, error: 'PDS unavailable' });
 

@@ -376,7 +376,7 @@ private fun ProfileHeader(me: Me, onStartShow: () -> Unit) {
  * The listener's "shows I follow" podcast feed: every published episode from
  * a host they follow, in one feed, importable into the device's podcatcher
  * via the share sheet (which lists any installed podcatcher that registers
- * for the URL) or a copied link (issue #268). Mirrors iOS's FollowingFeedCard
+ * for the URL) or a copied link. Mirrors iOS's FollowingFeedCard
  * action-for-action: Share, then Copy link.
  */
 @Composable
@@ -419,7 +419,7 @@ private fun FollowingFeedCard(feedUrl: String, onShare: () -> Unit, onCopy: () -
 /**
  * One hosted show: status, lifetime numbers, share link, new session, each
  * recording with its own delete control, and deleting the whole show
- * (issue #699, mirroring the web account page's HostedShowCard).
+ * (mirroring the web account page's HostedShowCard).
  */
 @Composable
 private fun HostedShowCard(
@@ -537,7 +537,7 @@ private fun HostedShowCard(
     }
 }
 
-/** One recording under a hosted show, with its own delete control (issue #699). */
+/** One recording under a hosted show, with its own delete control. */
 @Composable
 private fun RecordingDeleteRow(recording: HostedRecording, api: RabbleApi, onDeleted: () -> Unit) {
     val scope = rememberCoroutineScope()

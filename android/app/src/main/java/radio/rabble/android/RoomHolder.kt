@@ -39,8 +39,8 @@ private const val STAGE_POLL_MS = 4000L
 
 /**
  * What a `space_updated` data message carries, after the `has()`/`isNull()`
- * checks that distinguish "field absent" from "field cleared" (issue #398:
- * extracted so the parsing is testable without a live Room). `host` is set
+ * checks that distinguish "field absent" from "field cleared" (extracted so
+ * the parsing is testable without a live Room). `host` is set
  * separately, from a `host_changed` message, and applied through the same
  * patch mechanism.
  */
@@ -85,13 +85,13 @@ private fun parseShowPatch(msg: JSONObject): ShowPatch {
     )
 }
 
-/** One message off the room's data channel, already typed from its raw JSON (issue #398). */
+/** One message off the room's data channel, already typed from its raw JSON. */
 internal sealed interface RoomDataMessage {
     /**
      * [onAir] is null when the field was absent, so the caller can keep the
      * current value rather than default to false (a malformed message must
      * not flip every listener off-air). [reason] is `"duration_limit"`
-     * (issue #476/#488) when this end was the duration cap, whichever
+     * when this end was the duration cap, whichever
      * client's countdown (or the cron backstop) actually ended it; null for
      * a normal manual end or a go-on-air.
      */
@@ -104,7 +104,7 @@ internal sealed interface RoomDataMessage {
     data class Reaction(val did: String, val emoji: String) : RoomDataMessage
     /** `host` only; whether this came from the server (not a participant) is checked by the caller. */
     data class HostChanged(val host: PublicHost) : RoomDataMessage
-    /** A co-host was removed or left (issue #814); the caller checks it is addressed to them and came from the server. */
+    /** A co-host was removed or left; the caller checks it is addressed to them and came from the server. */
     data class CohostRemoved(val identity: String) : RoomDataMessage
     data object Unknown : RoomDataMessage
 }
@@ -152,21 +152,21 @@ internal data class RoomMembersResult(
  * `permissions` object that is already present but still has `canPublish = false` while it
  * finishes syncing (`REVIEW.md`, the same window iOS guards against in `ShowModel.swift`), so
  * for the local participant the join role is OR'd in rather than only used as a fallback when
- * `permissions` is entirely absent (issue #636).
+ * `permissions` is entirely absent.
  */
 internal fun participantCanPublish(sdkCanPublish: Boolean?, isLocal: Boolean, role: String): Boolean =
     if (isLocal) (sdkCanPublish ?: false) || role != "audience" else sdkCanPublish ?: false
 
 /**
  * Whether [identity] still holds a host seat in [show] — the show's host or an
- * accepted co-host (issue #814). Used to verify a `cohost_removed` signal
+ * accepted co-host. Used to verify a `cohost_removed` signal
  * against the server before demoting, so a forged packet can't knock a real
  * host out of the host UI.
  */
 internal fun isStillHostOf(show: Show, identity: String): Boolean =
     show.host.did == identity || show.coHosts.any { it.did == identity }
 
-/** Rebuilds the member list from a snapshot of the LiveKit room plus the profile cache (issue #398: extracted from ShowScreen so it survives a composable unmount). */
+/** Rebuilds the member list from a snapshot of the LiveKit room plus the profile cache (extracted from ShowScreen so it survives a composable unmount). */
 internal fun buildRoomMembers(
     participants: List<ParticipantSnapshot>,
     hostDid: String?,
@@ -210,21 +210,21 @@ internal fun buildRoomMembers(
 
 /**
  * Mirrors SpaceRoom.tsx's FALLBACK_MAX_SHOW_MINUTES: the duration cap
- * (issue #476) a client that never learned the host's actual limit assumes
+ * a client that never learned the host's actual limit assumes
  * for the "reached its N-minute limit" message, duplicated rather than
  * fetched from the server since this fires from a locally-reasoned state
  * change.
  */
 private const val FALLBACK_MAX_SHOW_MINUTES = 75
 
-/** Parses an ISO-8601 instant (`endsAt`, issue #476/#488) to epoch millis, or null for an absent, off-air or unlimited value. */
+/** Parses an ISO-8601 instant (`endsAt`) to epoch millis, or null for an absent, off-air or unlimited value. */
 internal fun parseIsoMillis(iso: String?): Long? =
     iso?.let { runCatching { java.time.Instant.parse(it).toEpochMilli() }.getOrNull() }
 
 /**
- * What `limitReachedMinutes` becomes after an on-air transition (issue
- * #476/#488, extracted for testing without a live Room, issue #398's
- * pattern): going back on air clears it; ending with `reason ==
+ * What `limitReachedMinutes` becomes after an on-air transition (extracted
+ * for testing without a live Room, following the session's pattern): going
+ * back on air clears it; ending with `reason ==
  * "duration_limit"` sets it, falling back to the default cap if this
  * client never learned the host's own; anything else leaves it alone.
  */
@@ -244,7 +244,7 @@ internal fun foregroundServiceTypeFor(publishing: Boolean): Int =
 
 /**
  * Owns the LiveKit [Room] connection, its event collector and the stage poll
- * at application scope (issue #398), so switching apps or locking the phone
+ * at application scope, so switching apps or locking the phone
  * no longer tears the room down the way `remember`/`DisposableEffect` in
  * ShowScreen used to. A [RoomForegroundService] keeps the process and the
  * audio session alive for as long as this holder is connected; [setScreenCallbacks]
@@ -272,10 +272,10 @@ class RoomHolder(private val app: RabbleApp) {
     // Which show ShowScreen registered these for, and the callbacks
     // themselves: a screen for show B must never receive show A's cosmetic
     // patch, reaction or setOnAir result just because it happened to be the
-    // last screen mounted while the holder was still connected to A (issue
-    // #398 follow-up: the single app-wide session has one callback slot,
-    // but that slot's owner and the holder's currently connected show can
-    // differ for a moment). Dispatch below is gated on callbackShowId ==
+    // last screen mounted while the holder was still connected to A (the
+    // single app-wide session has one callback slot, but that slot's owner
+    // and the holder's currently connected show can differ for a moment).
+    // Dispatch below is gated on callbackShowId ==
     // currentShowId, not just on the callback being non-null.
     private var callbackShowId: String? = null
     private var onShowPatchCb: ((ShowPatch) -> Unit)? = null
@@ -332,7 +332,7 @@ class RoomHolder(private val app: RabbleApp) {
         showScheduled: Boolean,
         requestMicPermission: () -> Unit,
     ) {
-        // One application-wide session (issue #398): joining a different
+        // One application-wide session: joining a different
         // show than whatever this holder already holds — connected, still
         // joining, or failed — tears that one down first, cancelling its
         // own in-flight join too, so its audio and notification never keep
@@ -351,8 +351,8 @@ class RoomHolder(private val app: RabbleApp) {
             try {
                 val join = app.api.join(showId)
                 val onStage = join.role != "audience"
-                // A host who last left their mic off (saved preference, issue
-                // #449) stays muted here too: no permission prompt either,
+                // A host who last left their mic off (saved preference)
+                // stays muted here too: no permission prompt either,
                 // since nothing is about to auto-enable.
                 if (onStage && MicPreference.isEnabled(app) && !hasMicPermission()) requestMicPermission()
                 connectWith(showId, join, enableMic = onStage, showIsLive = showIsLive, showScheduled = showScheduled)
@@ -379,7 +379,7 @@ class RoomHolder(private val app: RabbleApp) {
     }
 
     /**
-     * The audience's own weekly-listen-limit countdown (issue #480/#519) just
+     * The audience's own weekly-listen-limit countdown just
      * reached zero: disconnect the same as [leave], but land on the refused-
      * join message a fresh join would get, with the reset time, instead of
      * [RoomState.Idle] (mirrors SpaceRoom.tsx's handleListenLimitReached).
@@ -401,8 +401,8 @@ class RoomHolder(private val app: RabbleApp) {
             updateConnected { it.copy(micOn = true) }
             updateForegroundService()
             // The deferred half of a deliberate toggleMic() unmute (permission
-            // was missing, now granted): the preference (issue #449) must be
-            // written here too, not just in toggleMic's own direct path.
+            // was missing, now granted): the preference must be written here
+            // too, not just in toggleMic's own direct path.
             MicPreference.setEnabled(app, true)
         }
     }
@@ -447,7 +447,7 @@ class RoomHolder(private val app: RabbleApp) {
     }
 
     /**
-     * Host: block a listener (issue #749). [scope] is `"show"` (this show
+     * Host: block a listener. [scope] is `"show"` (this show
      * only) or `"network"` (also block on Bluesky / all AT apps). The server
      * kicks them from the room, so LiveKit drops them and they fall out of
      * the member list on their own — no local bookkeeping needed on success.
@@ -488,7 +488,7 @@ class RoomHolder(private val app: RabbleApp) {
                     updateConnected { it.copy(stageBusy = false, invitePending = false) }
                 }
             } catch (e: ApiException) {
-                // A 404 means our access was revoked (issue #755); other
+                // A 404 means our access was revoked; other
                 // errors are transient and just surface as a notice.
                 if (e.status == 404) {
                     accessRevoked()
@@ -540,7 +540,7 @@ class RoomHolder(private val app: RabbleApp) {
         }
     }
 
-    /** Lock-screen / notification mute: silences what this device plays back, never the local mic (issue #398, the owner's #382 decision that a backgrounded speaker keeps publishing). */
+    /** Lock-screen / notification mute: silences what this device plays back, never the local mic (the owner's decision that a backgrounded speaker keeps publishing). */
     fun setMuted(muted: Boolean) {
         outputMuted = muted
         applyMuteToAllRemoteAudio()
@@ -602,8 +602,8 @@ class RoomHolder(private val app: RabbleApp) {
                         val status = app.api.stageStatus(showId)
                         updateConnected { it.copy(onAir = status.onAir, scheduled = it.scheduled && !status.onAir, invitePending = status.pendingInviteFrom != null) }
                     } catch (e: ApiException) {
-                        // A 404 means our access to this show was revoked (issue
-                        // #755): stop polling and surface the no-access state.
+                        // A 404 means our access to this show was revoked:
+                        // stop polling and surface the no-access state.
                         // Any other status is a transient error we can ignore.
                         if (e.status == 404) {
                             accessRevoked()
@@ -622,8 +622,8 @@ class RoomHolder(private val app: RabbleApp) {
     }
 
     /**
-     * Our access to this show was revoked (a 404 from an access-gated endpoint,
-     * issue #755). Tear the session down and surface the no-access state instead
+     * Our access to this show was revoked (a 404 from an access-gated endpoint).
+     * Tear the session down and surface the no-access state instead
      * of treating it as a transient, retryable error. Idempotent.
      */
     fun accessRevoked() {
@@ -639,7 +639,7 @@ class RoomHolder(private val app: RabbleApp) {
 
     /**
      * Whether the server now refuses us access to [showId] (a 404 from an
-     * access-gated endpoint, issue #755). A network failure or any other error
+     * access-gated endpoint). A network failure or any other error
      * is not treated as a revocation — that is a normal disconnect, not a block.
      */
     private suspend fun accessRevokedOnServer(showId: String): Boolean {
@@ -692,8 +692,8 @@ class RoomHolder(private val app: RabbleApp) {
                 stopSession()
                 if (wasConnected) {
                     // Drop to Idle now so the UI never lingers on a stale
-                    // connected/live view while we work out what happened
-                    // (issue #755). A disconnect can mean our access was
+                    // connected/live view while we work out what happened.
+                    // A disconnect can mean our access was
                     // revoked (a block or an audience change evicted us) or
                     // just a normal disconnect; the probe below only ever
                     // upgrades this to NoAccess on a 404, never downgrades it.
@@ -766,10 +766,10 @@ class RoomHolder(private val app: RabbleApp) {
                 refreshMembers()
                 updateForegroundService()
             }
-            // We were removed as a co-host (or left) (issue #814). A null
+            // We were removed as a co-host (or left). A null
             // sender is not proof this came from the server: a departed
-            // participant's in-flight message also resolves to a null sender
-            // (issue #510), so a stage speaker could otherwise forge it to
+            // participant's in-flight message also resolves to a null sender,
+            // so a stage speaker could otherwise forge it to
             // knock a real host out of the host UI. Verify against the server
             // before dropping our host state.
             is RoomDataMessage.CohostRemoved ->
@@ -781,9 +781,9 @@ class RoomHolder(private val app: RabbleApp) {
     }
 
     /**
-     * A `cohost_removed` signal addressed to us arrived (issue #814). A null
+     * A `cohost_removed` signal addressed to us arrived. A null
      * sender is not proof it came from the server: a departed participant's
-     * in-flight message also resolves to a null sender (issue #510), so a
+     * in-flight message also resolves to a null sender, so a
      * stage speaker could otherwise forge it to knock a real host out of the
      * host UI. Verify against the server before demoting: refetch the show and
      * only drop our host state if the server confirms we are no longer the
@@ -883,7 +883,7 @@ class RoomHolder(private val app: RabbleApp) {
         // Android 14+ throws SecurityException from startForeground() for a
         // microphone-typed service unless RECORD_AUDIO is actually granted.
         // role != "audience" is not enough: stage("accept") joins muted
-        // without ever asking for the permission (issue #238), and joinShow
+        // without ever asking for the permission, and joinShow
         // proceeds even when the user denies the prompt it fired. micOn only
         // ever becomes true once setMicrophoneEnabled(true) has actually run
         // with the permission granted (connectWith, onMicPermissionGranted,

@@ -4,7 +4,7 @@ import android.content.Context
 
 /**
  * The host's last deliberate mic choice, persisted locally so joining a show
- * doesn't auto-unmute every time (issue #449; the mobile analog of web's
+ * doesn't auto-unmute every time (the mobile analog of web's
  * `rabble-mic`, `src/lib/mic-preference.ts`).
  */
 object MicPreference {

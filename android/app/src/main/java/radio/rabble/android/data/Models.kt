@@ -10,7 +10,7 @@ private fun JSONArray.toStringList(): List<String> =
     (0 until length()).map { getString(it) }
 
 /**
- * A paid plan's avatar mark (issue #585/#660, mirroring src/lib/plan-badge.ts):
+ * A paid plan's avatar mark (mirroring src/lib/plan-badge.ts):
  * `DJ` for Plus, `PRODUCER` for Pro and for a platform admin. Pirate has none,
  * which is `null` rather than a third case — "no ring" is an absence, not a
  * tier, so it is always nullable on the models that carry it.
@@ -31,9 +31,9 @@ data class PublicHost(
     val displayName: String? = null,
     val avatarUrl: String? = null,
     /** True for the reserved system account that owns an unclaimed hostless
-     *  placeholder show (issue #265); any signed-in viewer can claim it. */
+     *  placeholder show; any signed-in viewer can claim it. */
     val isSystem: Boolean = false,
-    /** The avatar-ring mark for a paid plan (issue #660), or null for Pirate. */
+    /** The avatar-ring mark for a paid plan, or null for Pirate. */
     val planBadge: PlanBadge? = null,
 ) {
     companion object {
@@ -49,7 +49,7 @@ data class PublicHost(
 }
 
 /**
- * One entry of a show's "invited" audience allowlist (issue #331), and the
+ * One entry of a show's "invited" audience allowlist, and the
  * shape of each element of the `inviteDids` field on create/update.
  */
 data class Invitee(
@@ -109,7 +109,7 @@ data class Replay(
     }
 }
 
-/** One hosted show's recording, from GET /api/me/shows (issue #699): enough
+/** One hosted show's recording, from GET /api/me/shows: enough
  *  to list and delete it from the Me screen. */
 data class HostedRecording(
     val id: String,
@@ -187,7 +187,7 @@ data class Show(
     val tags: List<String> = emptyList(),
     val createdAt: String = "",
     val updatedAt: String = "",
-    /** When this show was last live, or null if it never has been (issue #695: the host page's "Past shows" sort key, same as the web's PublicSpace). */
+    /** When this show was last live, or null if it never has been (the host page's "Past shows" sort key, same as the web's PublicSpace). */
     val lastLiveAt: String? = null,
     val host: PublicHost,
     val shareableUrl: String = "",
@@ -203,13 +203,13 @@ data class Show(
     val showFollowed: Boolean = false,
     /** Signed-in viewers: people they follow who are in the room right now. */
     val followedInRoom: List<PublicHost> = emptyList(),
-    /** Accepted co-hosts (issue #682/#754); the owner is `host`, not listed here. */
+    /** Accepted co-hosts; the owner is `host`, not listed here. */
     val coHosts: List<PublicHost> = emptyList(),
     /** Pre-show music mood id (see Music), null for silence. */
     val musicMood: String? = null,
     /** Host only: whether music sits on stage or has been moved to "Listening" while live. Ignored off air. */
     val musicOnStage: Boolean = true,
-    /** Who may join (issue #331, multi-select #675): "public" or a
+    /** Who may join (multi-select): "public" or a
      *  comma-joined, OR'd set of "followers", "following" and "invited"
      *  (see Audience.kt). */
     val audience: String = "public",
@@ -217,7 +217,7 @@ data class Show(
     val inviteDids: List<Invitee> = emptyList(),
     /** Host-only: the host has a paid plan, so restricting who can join is unlocked. */
     val hostPaidFeatures: Boolean = false,
-    /** Host-only, from GET /api/me/shows: this show's recordings (issue #699). */
+    /** Host-only, from GET /api/me/shows: this show's recordings. */
     val recordings: List<HostedRecording> = emptyList(),
 ) {
     /** Worth surfacing in "For you": a followed host, or a follow in the room. */
@@ -323,7 +323,7 @@ data class MyShows(val hosted: List<Show>, val joined: List<JoinedShow>) {
     }
 }
 
-/** A host's public profile, from GET /api/hosts/[did] (issue #695). */
+/** A host's public profile, from GET /api/hosts/[did]. */
 data class HostProfile(
     val did: String,
     val handle: String,
@@ -365,8 +365,8 @@ data class HostEpisode(
 }
 
 /**
- * A host's own public page (issue #695, mirroring the web's
- * `/hosts/<handle>`, #680): their profile, follow state, shows (bucketed
+ * A host's own public page (mirroring the web's
+ * `/hosts/<handle>`): their profile, follow state, shows (bucketed
  * on-device into live/upcoming/past the same way the web page does),
  * published episodes and the stations they've hosted in.
  */
@@ -394,7 +394,7 @@ data class HostPage(
 
 /**
  * Mirror of HostEligibility in src/types/index.ts: whether the viewer may
- * host a show (issue #475), carried on GET /api/me. A missing object (an
+ * host a show, carried on GET /api/me. A missing object (an
  * older/mocked response) defaults to eligible, same as the server treating
  * a lookup failure as eligible when checking on display (`failOpen: true`).
  */
@@ -424,7 +424,7 @@ data class HostEligibility(
 }
 
 /**
- * The host's weekly show allowance (issue #479/#517), mirrors
+ * The host's weekly show allowance, mirrors
  * WeeklyShowUsageInfo from GET /api/me. A null [limit] is unlimited.
  */
 data class WeeklyShowUsage(
@@ -456,21 +456,21 @@ data class Me(
     val avatarUrl: String? = null,
     /** Whether this DID is in the platform's ADMIN_DIDS allowlist. */
     val isAdmin: Boolean = false,
-    /** Whether this DID is in the platform's MODERATOR_DIDS allowlist (issue #590). */
+    /** Whether this DID is in the platform's MODERATOR_DIDS allowlist. */
     val isModerator: Boolean = false,
     /** The listener's "shows I follow" podcast feed URL, for import into a podcatcher. */
     val followingFeedUrl: String = "",
     /** Published episodes from hosts this listener follows, newest first. */
     val episodes: List<FollowingFeedEpisode> = emptyList(),
-    /** Whether the viewer may host a show right now (issue #475). */
+    /** Whether the viewer may host a show right now. */
     val hostEligibility: HostEligibility = HostEligibility(),
     /** Whether the viewer's plan unlocks the paid features (scheduling, audiences). */
     val paidFeatures: Boolean = false,
-    /** The viewer's weekly show allowance (issue #517), read before a show
+    /** The viewer's weekly show allowance, read before a show
      *  exists since there's no mobile equivalent of /stations/new to read it
      *  from otherwise. */
     val weeklyShowUsage: WeeklyShowUsage = WeeklyShowUsage(),
-    /** The viewer's own avatar-ring mark (issue #660), or null for Pirate. */
+    /** The viewer's own avatar-ring mark, or null for Pirate. */
     val planBadge: PlanBadge? = null,
 ) {
     companion object {
@@ -522,7 +522,7 @@ data class AdminUser(
     val bannedAt: String? = null,
     val banReason: String? = null,
     /** False when the viewer is a moderator and this row is an admin or
-     * another moderator (issue #590) — hides the kick/ban/unban buttons;
+     * another moderator — hides the kick/ban/unban buttons;
      * the route enforces the same rule independently. */
     val canAct: Boolean = true,
 ) {
@@ -541,7 +541,7 @@ data class AdminUser(
 
 /**
  * Mirror of the GET /api/admin/overview response. `overview` is null for a
- * moderator (issue #590) — the platform counts stay admin-only, same as the
+ * moderator — the platform counts stay admin-only, same as the
  * web page withholding them from a moderator's render.
  */
 data class AdminOverviewResponse(val overview: AdminOverview?, val users: List<AdminUser>) {
@@ -585,7 +585,7 @@ data class JoinResponse(
     val handle: String,
     val displayName: String? = null,
     val avatarUrl: String? = null,
-    /** The joining user's own avatar-ring mark (issue #660), or null for
+    /** The joining user's own avatar-ring mark, or null for
      *  Pirate. This, not the profile cache, is authoritative for the local
      *  participant: it never waits on `/api/users` the way a remote
      *  member's does, and a bulk-oracle value that disagreed with it would
@@ -600,22 +600,22 @@ data class JoinResponse(
      */
     val iceServers: List<IceServer> = emptyList(),
     /**
-     * ISO string of when the duration cap (issue #476) will end this show,
+     * ISO string of when the duration cap will end this show,
      * or null off air or unlimited. Drives the room's countdown.
      */
     val endsAt: String? = null,
     /** The cap behind [endsAt], for the "reached its N-minute limit" message. */
     val maxShowMinutes: Int? = null,
     /**
-     * Host only: how many people the host's plan allows on stage at once
-     * (issue #485), or null if uncapped (a platform admin). Drives the
-     * Invite button's own disable at the cap (issue #526).
+     * Host only: how many people the host's plan allows on stage at once,
+     * or null if uncapped (a platform admin). Drives the
+     * Invite button's own disable at the cap.
      */
     val maxStageSize: Int? = null,
     /** Host only: the plan behind [maxStageSize], for the Free-only upgrade hint. */
     val hostPlan: String? = null,
     /**
-     * Seconds left before the weekly listen limit (issue #480/#519) ends
+     * Seconds left before the weekly listen limit ends
      * this listener's session, or null when unlimited or not audience.
      * Drives the room's countdown.
      */
@@ -650,7 +650,7 @@ data class JoinResponse(
 
 /**
  * Mirror of the POST /api/spaces/[id]/live response. `endsAt`/`maxShowMinutes`
- * (issue #476/#488) describe the duration cap when `action: "start"`; both
+ * describe the duration cap when `action: "start"`; both
  * null for `action: "end"` or an unlimited host.
  */
 data class OnAirResult(val show: Show, val endsAt: String? = null, val maxShowMinutes: Int? = null) {
@@ -666,7 +666,7 @@ data class OnAirResult(val show: Show, val endsAt: String? = null, val maxShowMi
 data class ApiError(
     val error: String = "unknown",
     val message: String? = null,
-    /** ISO string when the weekly listen limit (issue #480/#519) resets, carried on the `weekly_listen_limit` join refusal. */
+    /** ISO string when the weekly listen limit resets, carried on the `weekly_listen_limit` join refusal. */
     val resetsAt: String? = null,
 ) {
     companion object {
@@ -720,7 +720,7 @@ data class UserSummary(
     val handle: String,
     val displayName: String? = null,
     val avatarUrl: String? = null,
-    /** The avatar-ring mark for a paid plan (issue #660), or null for Pirate. */
+    /** The avatar-ring mark for a paid plan, or null for Pirate. */
     val planBadge: PlanBadge? = null,
 ) {
     companion object {

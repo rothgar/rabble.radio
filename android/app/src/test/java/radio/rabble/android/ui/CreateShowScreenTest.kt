@@ -9,7 +9,7 @@ import org.junit.Test
 
 class CreateShowScreenTest {
 
-    // defaultShowTitle (issue #700) mirrors defaultShowTitle in
+    // defaultShowTitle mirrors defaultShowTitle in
     // src/lib/spaces.ts, so the Start-now title placeholder matches the
     // title the server would actually assign.
 
@@ -32,7 +32,7 @@ class CreateShowScreenTest {
         assertEquals("The @alice.bsky.social show", defaultShowTitle("alice.bsky.social", "  "))
     }
 
-    // formatDateTime (issue #498) used to hand-build "yyyy-MM-dd HH:mm", the
+    // formatDateTime used to hand-build "yyyy-MM-dd HH:mm", the
     // same English order and digits in every locale; it now follows the
     // locale's own date order, the way formatWhen in ShowScreen.kt does.
 

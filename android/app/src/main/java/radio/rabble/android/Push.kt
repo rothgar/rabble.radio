@@ -24,7 +24,7 @@ import kotlin.coroutines.resume
 import kotlin.coroutines.resumeWithException
 
 /**
- * FCM device registration (#375), under the push fan-out #374 added on the
+ * FCM device registration, under the push fan-out added on the
  * server. The WorkManager poll in Reminders.kt stays as the fallback; the
  * server marks a reminder notified when it pushes, so the poll simply finds
  * nothing due once this is working.

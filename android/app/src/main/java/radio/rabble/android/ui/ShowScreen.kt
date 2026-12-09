@@ -145,7 +145,7 @@ data class RoomMember(
     val isLocal: Boolean,
     /** Audience member asking to speak (LiveKit participant attribute `hand`). */
     val handRaised: Boolean = false,
-    /** The avatar-ring mark for a paid plan (issue #660): from the profile
+    /** The avatar-ring mark for a paid plan: from the profile
      *  cache (GET /api/users) for everyone except the local participant,
      *  whose own ring always comes from their own join response instead,
      *  never the bulk oracle (REVIEW.md, SpaceRoom mergedProfiles note). */
@@ -156,7 +156,7 @@ data class RoomMember(
 internal fun stageMembers(members: List<RoomMember>): List<RoomMember> = members.filter { it.onStage && !it.isHost }
 
 /**
- * The host's plan stage cap is reached (issue #485/#526): disables every
+ * The host's plan stage cap is reached: disables every
  * Invite button (accepting a raised hand is the same action) and explains
  * why, with an upgrade hint only when the host is on Free — Plus and Pro
  * share the same cap. Mirrors `SpaceRoom.tsx`'s own `stageCap`: occupancy is
@@ -174,7 +174,7 @@ internal fun stageCapFor(room: RoomState.Connected): StageCap? {
     return StageCap(limit, room.join.hostPlan == "free")
 }
 
-/** Which prompt a non-live, non-host viewer sees, from the show's status alone (issue #396). */
+/** Which prompt a non-live, non-host viewer sees, from the show's status alone. */
 internal enum class OffAirPrompt { SCHEDULED, JOIN, NOTIFY }
 
 internal fun offAirPromptFor(status: String): OffAirPrompt = when (status) {
@@ -185,10 +185,10 @@ internal fun offAirPromptFor(status: String): OffAirPrompt = when (status) {
 
 /**
  * Whether joining [targetShowId] should ask first instead of swapping rooms
- * silently: [holderRoom] is the app-wide session's own state (issue #398),
+ * silently: [holderRoom] is the app-wide session's own state,
  * which outlives any one screen, so this is true exactly when it is
- * connected as host to some *other* show (issue #440, mirroring
- * `ActiveRoomProvider.join()`'s gate on web, issue #418).
+ * connected as host to some *other* show (mirroring
+ * `ActiveRoomProvider.join()`'s gate on web).
  */
 internal fun shouldConfirmShowSwitch(holderRoom: RoomState, targetShowId: String): Boolean =
     holderRoom is RoomState.Connected && holderRoom.join.role == "host" && holderRoom.showId != targetShowId
@@ -197,7 +197,7 @@ internal fun shouldConfirmShowSwitch(holderRoom: RoomState, targetShowId: String
  * Whether no one but us is left on stage in a show the LiveKit webhook would
  * act on if we left — live, or off air (whether or not it ever aired): only
  * a still-`scheduled` show is excluded, since the webhook never ends or
- * deletes one before its start time (issue #429, #462). Mirrors the web's
+ * deletes one before its start time. Mirrors the web's
  * own `lastOnStage` (`SpaceRoom.tsx`), which likewise drops the on-air gate
  * and keeps only the `scheduled` one.
  */
@@ -207,8 +207,8 @@ internal fun isLastOnStage(holderRoom: RoomState): Boolean =
 /**
  * Whether leaving now deletes [show] instead of leaving it open to come back
  * to: it has never gone on air (no session yet, and not `scheduled`, mirroring
- * the LiveKit webhook's own delete condition from issue #429) and no one else
- * is left on stage — the webhook's own `stageIsEmpty` (issue #468), not an
+ * the LiveKit webhook's own delete condition) and no one else
+ * is left on stage — the webhook's own `stageIsEmpty`, not an
  * empty room: a listener or anonymous listener still present doesn't keep a
  * never-aired show alive. Takes precedence over [isLastOnStage], which only
  * applies to a show that is currently live.
@@ -239,18 +239,18 @@ private const val REACTION_FLOAT_MS = 3200
 
 sealed interface RoomState {
     data object Idle : RoomState
-    /** [showId] is which show this is joining, so a screen for a different show (issue #398: the holder outlives any one screen) reads it as [Idle] instead. */
+    /** [showId] is which show this is joining, so a screen for a different show (the holder outlives any one screen) reads it as [Idle] instead. */
     data class Joining(val showId: String) : RoomState
     data class Connected(
         val showId: String,
         val join: JoinResponse,
-        /** The connected show's title, so a different screen can name it in its own "leave this show?" gate (issue #440) without fetching the show itself. */
+        /** The connected show's title, so a different screen can name it in its own "leave this show?" gate without fetching the show itself. */
         val title: String = "",
         val members: List<RoomMember> = emptyList(),
         val anonymousListeners: Int = 0,
         val micOn: Boolean = false,
         val onAir: Boolean = false,
-        /** Before its scheduled start time; flips false for good once the show goes live, since nothing reschedules one back (issue #464). */
+        /** Before its scheduled start time; flips false for good once the show goes live, since nothing reschedules one back. */
         val scheduled: Boolean = false,
         val stageBusy: Boolean = false,
         val notice: String? = null,
@@ -260,16 +260,16 @@ sealed interface RoomState {
         val handRaised: Boolean = false,
         /** Audience members the host has already invited this session. */
         val invited: Set<String> = emptySet(),
-        /** A pending invite from the host awaiting our accept/decline (issue #247). */
+        /** A pending invite from the host awaiting our accept/decline. */
         val invitePending: Boolean = false,
-        /** Epoch millis the duration cap (issue #476) will end this show, or null off air or unlimited. Drives the room's countdown. */
+        /** Epoch millis the duration cap will end this show, or null off air or unlimited. Drives the room's countdown. */
         val endsAt: Long? = null,
         /** The cap behind [endsAt], for the "reached its N-minute limit" message. */
         val maxShowMinutes: Int? = null,
-        /** Set once this show just ended for hitting its duration cap (issue #488), cleared the moment it's back on air. */
+        /** Set once this show just ended for hitting its duration cap, cleared the moment it's back on air. */
         val limitReachedMinutes: Int? = null,
         /**
-         * Epoch millis the weekly listen limit (issue #480/#519) will
+         * Epoch millis the weekly listen limit will
          * disconnect this listener, computed once from the join response's
          * `listenSecondsLeft` and kept across a reconnect at the same show
          * (mirrors ListenLimitBanner.tsx measuring from its own mount time).
@@ -277,8 +277,8 @@ sealed interface RoomState {
          */
         val listenLimitEndsAt: Long? = null,
         /**
-         * Set once the server told us we were removed as a co-host (issue
-         * #814). Overrides the (possibly stale) show's co-host list so the
+         * Set once the server told us we were removed as a co-host.
+         * Overrides the (possibly stale) show's co-host list so the
          * "you are a host" UI clears without a refetch.
          */
         val removedAsCoHost: Boolean = false,
@@ -286,7 +286,7 @@ sealed interface RoomState {
     /** [showId]: as [Joining]. [code]/[resetsAt] carry a `weekly_listen_limit` refusal's reset time for the pre-join card. */
     data class Failed(val showId: String, val message: String, val code: String? = null, val resetsAt: String? = null) : RoomState
     /**
-     * Access to this show was revoked mid-session (issue #755): a 404 from an
+     * Access to this show was revoked mid-session: a 404 from an
      * access-gated endpoint (reactions, stage, remind, follow). Unlike [Failed]
      * there is nothing to retry — the user is blocked or no longer invited, so
      * the screen surfaces a terminal no-access state rather than a re-join.
@@ -303,7 +303,7 @@ fun ShowScreen(app: RabbleApp, showId: String, sessionVersion: Int, onLogin: () 
     val scope = rememberCoroutineScope()
     var state by remember { mutableStateOf<ShowState>(ShowState.Loading) }
     var reload by remember { mutableStateOf(0) }
-    // The holder is one application-wide session (issue #398): read as Idle
+    // The holder is one application-wide session: read as Idle
     // whenever it is mid-join, connected or failed for a *different* show,
     // so this screen never renders another show's stage, dialogs or errors.
     val holderRoom by app.roomHolder.state.collectAsStateWithLifecycle()
@@ -324,7 +324,7 @@ fun ShowScreen(app: RabbleApp, showId: String, sessionVersion: Int, onLogin: () 
     var hostFollowBusy by remember { mutableStateOf(false) }
     var showFollowing by remember { mutableStateOf(false) }
     var showFollowBusy by remember { mutableStateOf(false) }
-    /** The listener the host is choosing a block scope for (issue #749), or null. */
+    /** The listener the host is choosing a block scope for, or null. */
     var blockTarget by remember { mutableStateOf<RoomMember?>(null) }
     val notifPermission = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { }
 
@@ -401,7 +401,7 @@ fun ShowScreen(app: RabbleApp, showId: String, sessionVersion: Int, onLogin: () 
     }
 
     var musicStageBusy by remember { mutableStateOf(false) }
-    /** Host only: move music on/off the stage while live, without changing the mood (issue #111). */
+    /** Host only: move music on/off the stage while live, without changing the mood. */
     fun setMusicOnStage(onStage: Boolean) {
         if (musicStageBusy) return
         musicStageBusy = true
@@ -468,7 +468,7 @@ fun ShowScreen(app: RabbleApp, showId: String, sessionVersion: Int, onLogin: () 
     }
 
     // The room itself (connection, event collector, stage poll) lives in
-    // RoomHolder at application scope (issue #398), so it survives this
+    // RoomHolder at application scope, so it survives this
     // composable leaving composition — switching apps or locking the phone no
     // longer tears it down. These callbacks are the only data the holder
     // cannot derive itself: a cosmetic show-field/host update and a reaction
@@ -506,8 +506,8 @@ fun ShowScreen(app: RabbleApp, showId: String, sessionVersion: Int, onLogin: () 
 
     /**
      * A host already connected to a different show is about to leave it in
-     * silence (issue #440, mirroring `ActiveRoomProvider.join()`'s gate on
-     * web, issue #418) — ask first, reusing `confirmLeave`'s copy and
+     * silence (mirroring `ActiveRoomProvider.join()`'s gate on
+     * web) — ask first, reusing `confirmLeave`'s copy and
      * behaviour below, and only swap once they confirm.
      */
     fun joinShow() {
@@ -519,7 +519,7 @@ fun ShowScreen(app: RabbleApp, showId: String, sessionVersion: Int, onLogin: () 
     }
 
     /**
-     * Become the host of a hostless placeholder show (issue #265): posts the
+     * Become the host of a hostless placeholder show: posts the
      * `claim` stage action, then re-runs the normal join flow, which now
      * resolves the caller as the host (mirrors SpacePageClient.tsx's
      * handleClaim).
@@ -561,7 +561,7 @@ fun ShowScreen(app: RabbleApp, showId: String, sessionVersion: Int, onLogin: () 
         app.roomHolder.invite(showId, identity)
     }
 
-    /** The on-stage share tile (issue #629): same share sheet as the Me screen's. */
+    /** The on-stage share tile: same share sheet as the Me screen's. */
     fun share(show: Show) {
         val url = show.shareableUrl.ifEmpty { app.api.absolute("/show/${show.id}") }
         val send = Intent(Intent.ACTION_SEND).apply {
@@ -583,7 +583,7 @@ fun ShowScreen(app: RabbleApp, showId: String, sessionVersion: Int, onLogin: () 
 
     /**
      * Host only. Flips the show on or off air; the server opens or closes
-     * the audience's audio. Runs in the holder's own scope (issue #398), not
+     * the audience's audio. Runs in the holder's own scope, not
      * this composable's, so navigating away right after tapping it still
      * reaches the server; the `onShowUpdated` callback passed to
      * `setScreenCallbacks` above applies the result back to this screen's
@@ -595,13 +595,13 @@ fun ShowScreen(app: RabbleApp, showId: String, sessionVersion: Int, onLogin: () 
         app.roomHolder.setOnAir(showId, onAir)
     }
 
-    /** Host only, while on air: the room's own countdown (issue #476/#488) just reached zero — end the show the same way the end-show control does, but tagged so everyone sees why. */
+    /** Host only, while on air: the room's own countdown just reached zero — end the show the same way the end-show control does, but tagged so everyone sees why. */
     fun endShowForDurationLimit() {
         if (room !is RoomState.Connected) return
         app.roomHolder.setOnAir(showId, false, reason = "duration_limit")
     }
 
-    /** Audience only: the weekly listen limit's own countdown (issue #480/#519) just reached zero — disconnect, landing on the same refused-join message a fresh join would get. */
+    /** Audience only: the weekly listen limit's own countdown just reached zero — disconnect, landing on the same refused-join message a fresh join would get. */
     fun leaveForListenLimit() {
         val current = room as? RoomState.Connected ?: return
         app.roomHolder.leaveForListenLimit(showId, context.getString(R.string.listen_limit_reached), current.join.listenLimitResetsAt)
@@ -614,7 +614,7 @@ fun ShowScreen(app: RabbleApp, showId: String, sessionVersion: Int, onLogin: () 
             try {
                 app.api.react(showId, emoji)
             } catch (e: ApiException) {
-                // A 404 means our access was revoked (issue #755); other errors are transient.
+                // A 404 means our access was revoked; other errors are transient.
                 if (e.status == 404) app.roomHolder.accessRevoked()
             } catch (e: Exception) {
                 // Transient error: ignore, as before.
@@ -629,13 +629,13 @@ fun ShowScreen(app: RabbleApp, showId: String, sessionVersion: Int, onLogin: () 
         }
     }
 
-    // "Is this my show?" mirrors the web's isShowHost predicate (issue #754):
+    // "Is this my show?" mirrors the web's isShowHost predicate:
     // the owner, an accepted co-host, or a connection already holding the host
     // role. The co-host branch is what lets an accepted co-host see the off-air
     // host controls, not just a listener's view.
     val currentShow = (state as? ShowState.Ready)?.show
     val selfDid = me?.did
-    // Once the server tells us we were removed as a co-host (issue #814) we are
+    // Once the server tells us we were removed as a co-host we are
     // no longer a host, even though a stale fetch may still list us as one.
     val removedAsCoHost = (room as? RoomState.Connected)?.removedAsCoHost == true
     val isHostOfShow = !removedAsCoHost && (
@@ -707,7 +707,7 @@ fun ShowScreen(app: RabbleApp, showId: String, sessionVersion: Int, onLogin: () 
         )
     }
 
-    // Host's block dialog (issue #749): mirrors the web's block dialog, letting
+    // Host's block dialog: mirrors the web's block dialog, letting
     // the host pick "this show only" or "all AT apps" (which also writes an
     // app.bsky.graph.block record on the server).
     val blockTargetMember = blockTarget
@@ -927,7 +927,7 @@ fun ShowScreen(app: RabbleApp, showId: String, sessionVersion: Int, onLogin: () 
 
 /**
  * The stage box — called the studio in the app's own copy ("Open the
- * studio", "wait in the studio") since issue #618, which gave it the on-air
+ * studio", "wait in the studio") since the studio redesign, which gave it the on-air
  * control and the mute/step-down row that used to sit in a separate "You're
  * hosting" panel below, and an outline that itself carries the show's on-air
  * state: `live` at 2dp on air, the ordinary `border` at 1.5dp off air. Only
@@ -986,8 +986,8 @@ private fun StudioBox(
                     }
                 }
                 Spacer(Modifier.width(8.dp))
-                // The host's own Rabble page (issue #695, mirroring web's
-                // internalProfileHref on SpeakerCard, #680): a separate
+                // The host's own Rabble page (mirroring web's
+                // internalProfileHref on SpeakerCard): a separate
                 // clickable from the avatar's own follow/mic toggle above.
                 Text(
                     show.host.displayName ?: "@${show.host.handle}",
@@ -1034,7 +1034,7 @@ private fun StudioBox(
                     style = MaterialTheme.typography.labelSmall,
                 )
             } else {
-                // Pseudo-host tiles (issue #629, mirroring SpaceRoom.tsx's ShareEntry/
+                // Pseudo-host tiles (mirroring SpaceRoom.tsx's ShareEntry/
                 // StageInviteEntry): a share tile for everyone, and a host-only invite
                 // tile that disappears once the stage reaches the plan's cap.
                 val cap = room?.let(::stageCapFor)
@@ -1052,7 +1052,7 @@ private fun StudioBox(
                 }
             }
 
-            // The studio's own controls: only once connected (issue #618).
+            // The studio's own controls: only once connected.
             // The divider is what keeps the on-air toggle from reading as a
             // caption on the last stage tile.
             if (room != null) {
@@ -1114,7 +1114,7 @@ private fun PlaceholderSeat() {
 }
 
 /**
- * Pseudo-host tile in the on-stage grid (issue #629/#616): a share action
+ * Pseudo-host tile in the on-stage grid: a share action
  * next to the speakers, discoverable without opening the Me screen.
  */
 @Composable
@@ -1138,7 +1138,7 @@ private fun ShareStageTile(onShare: () -> Unit) {
 }
 
 /**
- * Host-only pseudo-host tile in the on-stage grid (issue #629/#616): search
+ * Host-only pseudo-host tile in the on-stage grid: search
  * the current audience and invite one to the stage, without scrolling down
  * to the raised-hands panel. The caller hides it once the stage reaches the
  * plan's cap (the raised-hands panel's own Invite buttons stay, disabled).
@@ -1238,7 +1238,7 @@ private fun StageInviteDialog(
 
 /**
  * Whether the room panel has anything left to show for a connected room
- * (issue #618): now that the on-air control and the mute/step-down row live
+ * now that the on-air control and the mute/step-down row live
  * in the studio box, what's left is notices — the anonymous line, the
  * duration and listen-limit countdowns once they're inside their own
  * 10-minute window, the off-air body (and, with it, the limit-reached line
@@ -1286,7 +1286,7 @@ private fun RoomPanel(
     // "you are tuned in": fires once, the moment the join/listen button is pressed.
     var joinTapped by remember { mutableStateOf(false) }
     // The panel is notices only now that the on-air control and the stage
-    // row live in the studio box (issue #618): ticked so a countdown banner
+    // row live in the studio box: ticked so a countdown banner
     // entering its last-10-minutes window still shows the card, not just a
     // recomposition triggered by something else.
     var now by remember { mutableStateOf(System.currentTimeMillis()) }
@@ -1303,9 +1303,9 @@ private fun RoomPanel(
                 RoomState.Idle, is RoomState.Failed -> {
                     if (room is RoomState.Failed) {
                         Text(room.message, color = RabbleColors.LiveText)
-                        // Weekly listen limit (issue #480/#519): shown next to the
+                        // Weekly listen limit: shown next to the
                         // refused-join message, with the reset time and — no
-                        // payment flow yet (issue #478) — a link to the account
+                        // payment flow yet — a link to the account
                         // page instead, mirroring SpacePageClient.tsx's listenLimitNotice.
                         if (room.code == "weekly_listen_limit") {
                             room.resetsAt?.let {
@@ -1321,7 +1321,7 @@ private fun RoomPanel(
                         }
                     }
                     if (signedIn && show.host.isSystem) {
-                        // Hostless placeholder show (issue #265): any signed-in viewer
+                        // Hostless placeholder show: any signed-in viewer
                         // can become its host, live or off air alike.
                         Text(stringResource(R.string.show_hostless_notice), color = RabbleColors.TextSecondary)
                         Button(onClick = onClaim, enabled = !claiming, modifier = Modifier.fillMaxWidth().height(48.dp)) {
@@ -1329,7 +1329,7 @@ private fun RoomPanel(
                         }
                     }
                     if (!show.isLive && !isHost) {
-                        // Scheduled, just off air, or ended: three different prompts (issue #396).
+                        // Scheduled, just off air, or ended: three different prompts.
                         val offAirPrompt = offAirPromptFor(show.status)
                         val offAir = offAirPrompt == OffAirPrompt.JOIN
                         Text(
@@ -1401,7 +1401,7 @@ private fun RoomPanel(
                         }
                         if (offAir) {
                             // Off air, not scheduled: every listener, signed in or anonymous, can
-                            // join early and sit in the audience ready for on air (issue #396).
+                            // join early and sit in the audience ready for on air.
                             Button(onClick = onJoin, modifier = Modifier.fillMaxWidth().height(48.dp)) {
                                 Text(stringResource(R.string.action_join))
                             }
@@ -1450,7 +1450,7 @@ private fun RoomPanel(
                     // The only one of the four status lines that carries information
                     // the rest of the screen does not: everyone else's role now reads
                     // from the studio's own controls and their tile on stage or in
-                    // LISTENING (issue #618).
+                    // LISTENING.
                     if (room.join.anonymous) {
                         Text(
                             stringResource(R.string.show_status_anonymous),
@@ -1540,7 +1540,7 @@ private fun RaisedHandsPanel(room: RoomState.Connected, onInvite: (String) -> Un
 private fun AudiencePanel(
     room: RoomState.Connected,
     avatarCentres: MutableMap<String, Offset>,
-    /** Music removed from stage while live (issue #111); shown last, like a listener. */
+    /** Music removed from stage while live; shown last, like a listener. */
     musicGuest: Boolean,
     isHost: Boolean,
     onInviteMusic: () -> Unit,
@@ -1571,7 +1571,7 @@ private fun AudiencePanel(
 
 /**
  * Music parked in the audience/listening list after the host removes it
- * from the stage while live (issue #111/#119). Visible to everyone; only
+ * from the stage while live. Visible to everyone; only
  * the host gets the Invite control that puts it back on stage with the
  * same mood automatically.
  */
@@ -1772,7 +1772,7 @@ internal fun reactionMotion(progress: Float, reduceMotion: Boolean): ReactionMot
  * How far left of the avatar's x-centre the chip's box should sit so the
  * chip itself — [chipWidthDp] wide, measured, not guessed — ends up
  * centred there. Pulled out of [FloatingReaction] beside [reactionMotion]
- * because the chip's width is exactly what last went stale here (#383): it
+ * because the chip's width is exactly what last went stale here: it
  * was a hardcoded offset sized for the old name+avatar pill, left behind
  * when the chip shrank to the bare emoji.
  */
@@ -1849,7 +1849,7 @@ private const val DURATION_COUNTDOWN_MS = 10 * 60 * 1000L
 private const val DURATION_WARNING_MS = 5 * 60 * 1000L
 
 /**
- * Duration cap countdown (issue #476/#488): renders nothing more than 10
+ * Duration cap countdown: renders nothing more than 10
  * minutes before [endsAtMillis], a plain status inside that window, a
  * warning inside the last 5 minutes — mirroring ShowDurationBanner.tsx.
  * [onLimitReached] fires once, the moment it reaches zero; only the host's
@@ -1859,7 +1859,7 @@ private const val DURATION_WARNING_MS = 5 * 60 * 1000L
 private fun ShowDurationBanner(endsAtMillis: Long?, onLimitReached: (() -> Unit)? = null) {
     if (endsAtMillis == null) return
     var now by remember(endsAtMillis) { mutableStateOf(System.currentTimeMillis()) }
-    // Keyed on endsAtMillis alone (issue #488 review, t1): onLimitReached is
+    // Keyed on endsAtMillis alone: onLimitReached is
     // a fresh `::method` reference on every recomposition of the host
     // screen (a member joining, the stage poll), which would otherwise
     // restart this effect — resetting `fired` — and fire the host's own
@@ -1892,7 +1892,7 @@ private const val LISTEN_LIMIT_COUNTDOWN_MS = 10 * 60 * 1000L
 private const val LISTEN_LIMIT_WARNING_MS = 5 * 60 * 1000L
 
 /**
- * Weekly listen limit countdown (issue #480/#519): same shape as
+ * Weekly listen limit countdown: same shape as
  * [ShowDurationBanner] — renders nothing more than 10 minutes before
  * [endsAtMillis], a plain status inside that window, a warning inside the
  * last 5 minutes — mirroring ListenLimitBanner.tsx. [onLimitReached] fires
@@ -2125,7 +2125,7 @@ private fun MusicTile(
 /**
  * Plays one finished recording. Shared by the show screen (off air, with a
  * [subtitle] saying so) and the Me screen's following-feed episode list
- * (issue #268, no subtitle: these episodes aren't necessarily off air right
+ * (no subtitle: these episodes aren't necessarily off air right
  * now, just published).
  */
 @Composable

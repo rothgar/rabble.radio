@@ -152,8 +152,7 @@ fun HomeScreen(
                             // 36dp, not the 24dp a bare top-bar icon would use:
                             // below MIN_PLAN_RING_AVATAR_DP the ring is
                             // dropped, and the top bar is one of the places
-                            // issue #660 asks for it (matches web's SiteHeader,
-                            // also 36px).
+                            // it's wanted (matches web's SiteHeader, also 36px).
                             PlanRing(user.planBadge, 36) { Avatar(user.displayName ?: user.handle, user.avatarUrl, 36) }
                             Spacer(Modifier.width(8.dp))
                             Text("@${user.handle}", maxLines = 1, overflow = TextOverflow.Ellipsis)
@@ -376,7 +375,7 @@ private fun StartShowCard(
             )
             if (signedIn && hostEligibility?.eligible == false) {
                 // The requirement, in place of the form: same copy as web's
-                // /stations/new (issue #475/#489).
+                // /stations/new.
                 Text(hostEligibility.ineligibleMessage(), color = RabbleColors.LiveText, style = MaterialTheme.typography.bodySmall)
             } else if (signedIn) {
                 weeklyShowUsage?.let { WeeklyShowUsageNotice(it) }

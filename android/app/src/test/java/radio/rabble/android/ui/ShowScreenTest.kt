@@ -93,7 +93,7 @@ class ShowScreenTest {
         }
     }
 
-    // reactionChipXOffset (#383: the chip centred on a hardcoded guess at its
+    // reactionChipXOffset (the chip centred on a hardcoded guess at its
     // own width, stale since the chip shrank from a name+avatar pill to the
     // bare emoji)
 
@@ -155,8 +155,8 @@ class ShowScreenTest {
         assertEquals(OffAirPrompt.NOTIFY, offAirPromptFor("expired"))
     }
 
-    // shouldConfirmShowSwitch / isLastOnStage (issue #440: the app-wide
-    // session (issue #398) outliving the screen is what lets a host
+    // shouldConfirmShowSwitch / isLastOnStage (the app-wide
+    // session outliving the screen is what lets a host
     // silently swap out of their own show by opening another one).
 
     private fun connected(
@@ -239,7 +239,7 @@ class ShowScreenTest {
         )
     }
 
-    // stageCapFor (issue #526: mirrors SpaceRoom.tsx's own stageCap)
+    // stageCapFor (mirrors SpaceRoom.tsx's own stageCap)
 
     @Test
     fun `stageCapFor is null with no cap on the host's plan`() {
@@ -274,9 +274,9 @@ class ShowScreenTest {
         assertFalse(stageCapFor(connected(showId = "A", members = listOf(host), maxStageSize = 1, hostPlan = "plus"))!!.isFreeHost)
     }
 
-    // deletesShowOnLeave (issue #441: mirrors the web dialog's copy for the
+    // deletesShowOnLeave (mirrors the web dialog's copy for the
     // never-aired show the LiveKit webhook deletes once its host is the
-    // last one out, issue #429).
+    // last one out).
 
     private val aloneHost = member("host", isHost = true, onStage = true, isLocal = true)
 
@@ -365,7 +365,7 @@ class ShowScreenTest {
         assertFalse(deletesShowOnLeave(RoomState.Idle, show(sessionCount = 0, status = "active")))
     }
 
-    // roomPanelHasContent (issue #618: the on-air control and the
+    // roomPanelHasContent (the on-air control and the
     // mute/step-down row moved into the studio box, so an on-air listener
     // with nothing else to say sees no panel at all instead of an empty card)
 

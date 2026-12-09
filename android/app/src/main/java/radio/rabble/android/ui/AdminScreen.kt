@@ -60,7 +60,7 @@ sealed interface AdminState {
 
 /**
  * Platform overview and user moderation, behind the "Admin" button on My
- * shows for ADMIN_DIDS and MODERATOR_DIDS accounts (issue #590). Mirrors
+ * shows for ADMIN_DIDS and MODERATOR_DIDS accounts. Mirrors
  * /admin on the web: overview counts (admin only) plus ban/unban/kick for
  * each user (GET+POST /api/admin/...). A moderator's row hides those
  * buttons when it can't act on it (an admin or another moderator); the
@@ -84,7 +84,7 @@ fun AdminScreen(api: RabbleApi, onBack: () -> Unit) {
             AdminState.Ready(api.adminOverview())
         } catch (e: ApiException) {
             // GET /api/admin/overview 404s a moderator — its platform counts
-            // stay admin-only (issue #590) — fall back to the user-list-only
+            // stay admin-only — fall back to the user-list-only
             // endpoint rather than treating that as a load failure.
             if (e.status == 404) {
                 try {

@@ -27,15 +27,15 @@ import kotlinx.coroutines.launch
 
 /**
  * What the mark last answered — the signal-arc motion vocabulary (the
- * design on rabble.radio#352, applied to Android/iOS by #403, corrected on
- * #438 so a mark at rest never shows the bare dot): [Out] and [In] spring
- * the arcs out once, [Reverse] settles them back, [Quiet] is the unanswered
- * rest state before any of the three moments has happened. All four rest at
- * the full mark — the dot is only ever a mid-animation moment.
+ * design on rabble.radio, applied to Android/iOS, so a mark at rest never
+ * shows the bare dot): [Out] and [In] spring the arcs out once, [Reverse]
+ * settles them back, [Quiet] is the unanswered rest state before any of the
+ * three moments has happened. All four rest at the full mark — the dot is
+ * only ever a mid-animation moment.
  */
 enum class SignalMoment { Quiet, Out, In, Reverse }
 
-/** Durations, stagger and easing from the accepted design on rabble.radio#352; one keyframe shape, three uses. */
+/** Durations, stagger and easing from the accepted design on rabble.radio; one keyframe shape, three uses. */
 internal object SignalMotionSpec {
     const val OUT_DURATION_MS = 520
     const val OUT_INNER_DELAY_MS = 0
@@ -72,7 +72,7 @@ internal fun signalArcAlpha(progress: Float): Float = progress.coerceIn(0f, 1f)
 /**
  * The arc progress the mark settles at for [moment] — always the full mark
  * (1), never the bare dot (0): a bare dot is only ever a frame inside an
- * animation in progress, not where one comes to rest (#438).
+ * animation in progress, not where one comes to rest.
  */
 internal fun signalArcRestingTarget(moment: SignalMoment): Float = 1f
 
@@ -110,9 +110,9 @@ internal fun rememberSignalArcProgress(moment: SignalMoment, connecting: Boolean
     val lastMoment = remember { Ref(moment) }
 
     LaunchedEffect(moment, connecting, reduceMotion) {
-        // A real Out/In transition still springs from the dot (#352's "you are
+        // A real Out/In transition still springs from the dot (the "you are
         // transmitting"/"you are tuned in" motion) even though the mark now rests at
-        // the full mark in between (#438) — only a moment actually changing into Out/In
+        // the full mark in between — only a moment actually changing into Out/In
         // counts; mounting straight into one (already live on page load) must not replay it.
         val enteringSpring = moment != lastMoment.value && (moment == SignalMoment.Out || moment == SignalMoment.In)
         lastMoment.value = moment

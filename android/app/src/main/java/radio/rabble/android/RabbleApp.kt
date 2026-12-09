@@ -15,7 +15,7 @@ class RabbleApp : Application() {
     val baseUrl: String = BuildConfig.BASE_URL
     val session: SessionStore by lazy { SessionStore(baseUrl) }
     val api: RabbleApi by lazy { RabbleApi(baseUrl, session) }
-    /** Owns the live room's connection for as long as the process runs (issue #398): outlives any one screen. */
+    /** Owns the live room's connection for as long as the process runs: outlives any one screen. */
     val roomHolder: RoomHolder by lazy { RoomHolder(this) }
 
     override fun onCreate() {

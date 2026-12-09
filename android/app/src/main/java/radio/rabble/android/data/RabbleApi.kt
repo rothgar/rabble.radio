@@ -15,7 +15,7 @@ import java.io.IOException
 class ApiException(val status: Int, val code: String, message: String?, val resetsAt: String? = null) :
     IOException(message ?: code)
 
-/** Header POST /api/crashes checks against the server's CRASH_REPORT_SECRET (issue #184). */
+/** Header POST /api/crashes checks against the server's CRASH_REPORT_SECRET. */
 private const val CRASH_SECRET_HEADER = "X-Rabble-App-Secret"
 
 /** Thin client for the rabble.radio JSON API. */
@@ -69,7 +69,7 @@ class RabbleApi(
     }
 
     /**
-     * Create a show from the create form (issue #506). With [startNow] the
+     * Create a show from the create form. With [startNow] the
      * show opens immediately (and [audience]/[inviteDids] may restrict who
      * can join); otherwise [scheduledAt] (an ISO instant) is required and the
      * show is scheduled. Mirrors POST /api/spaces.
@@ -132,15 +132,15 @@ class RabbleApi(
     /** The signed-in user's hosted and joined shows. */
     suspend fun myShows(): MyShows = MyShows.fromJson(request(get("/api/me/shows")))
 
-    /** A host's own public page (issue #695): profile, shows, episodes and stations. */
+    /** A host's own public page: profile, shows, episodes and stations. */
     suspend fun hostPage(hostDid: String): HostPage = HostPage.fromJson(request(get("/api/hosts/$hostDid")))
 
-    /** Host only: delete a whole show, its recordings and S3 objects (issue #699). */
+    /** Host only: delete a whole show, its recordings and S3 objects. */
     suspend fun deleteShow(showId: String) {
         request(delete("/api/spaces/$showId", JSONObject()))
     }
 
-    /** Host only: delete one recording; a published one leaves the podcast feed immediately (issue #699). */
+    /** Host only: delete one recording; a published one leaves the podcast feed immediately. */
     suspend fun deleteRecording(recordingId: String) {
         request(delete("/api/recordings/$recordingId", JSONObject()))
     }
@@ -148,8 +148,8 @@ class RabbleApi(
     /**
      * Host only: go on air (start broadcasting + recording) or off air.
      * [reason] is sent only when ending the show (`"duration_limit"` when
-     * the host's own client ends it for reaching its duration cap, issue
-     * #476/#488) and is omitted for a normal manual end.
+     * the host's own client ends it for reaching its duration cap) and is
+     * omitted for a normal manual end.
      */
     suspend fun setOnAir(showId: String, onAir: Boolean, reason: String? = null): OnAirResult {
         val body = JSONObject().put("action", if (onAir) "start" else "end")
@@ -204,10 +204,10 @@ class RabbleApi(
     }
 
     /**
-     * Host: block a listener (issue #749). [scope] is `"show"` (this show
+     * Host: block a listener. [scope] is `"show"` (this show
      * only — the existing per-show block) or `"network"` (also write an
      * `app.bsky.graph.block` record, so they're blocked on Bluesky / all AT
-     * apps too). Mirrors the web host's block dialog (issue #748); the server
+     * apps too). Mirrors the web host's block dialog; the server
      * validates the scope and rejects anything else.
      */
     suspend fun blockListener(showId: String, targetIdentity: String, scope: String) {
@@ -281,7 +281,7 @@ class RabbleApi(
         return (0 until arr.length()).map { DueReminder.fromJson(arr.getJSONObject(it)) }
     }
 
-    /** Register this device's FCM token for push delivery (#375). Returns how many devices/browsers the account now has. */
+    /** Register this device's FCM token for push delivery. Returns how many devices/browsers the account now has. */
     suspend fun registerDevice(token: String, appVersion: String): Int =
         request(
             post(
@@ -303,7 +303,7 @@ class RabbleApi(
         AdminOverviewResponse.fromJson(request(get("/api/admin/overview")))
 
     /**
-     * The Admin screen's user list for a moderator (issue #590): GET
+     * The Admin screen's user list for a moderator: GET
      * /api/admin/overview 404s a moderator (its platform counts stay
      * admin-only), so AdminScreen/AdminView call this instead when that
      * happens, and render with no overview section.

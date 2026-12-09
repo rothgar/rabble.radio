@@ -80,6 +80,48 @@ final class ShowModelHostTests: XCTestCase {
         ))
     }
 
+    // MARK: - cohost_removed gate (issue #831)
+
+    func testCohostRemovedNamingASpeakerOrListenerIsIgnored() {
+        // A forged packet naming a stage speaker (or a plain listener) must not
+        // demote them: they were never a co-host, so their role is not "host".
+        XCTAssertFalse(ShowModel.shouldVerifyCohostRemoval(
+            senderIsServer: true,
+            signalIdentity: "did:plc:me",
+            joinIdentity: "did:plc:me",
+            joinRole: "speaker"
+        ))
+        XCTAssertFalse(ShowModel.shouldVerifyCohostRemoval(
+            senderIsServer: true,
+            signalIdentity: "did:plc:me",
+            joinIdentity: "did:plc:me",
+            joinRole: "audience"
+        ))
+    }
+
+    func testCohostRemovedIsActedOnOnlyForAHostFromTheServerNamingUs() {
+        // A real host (or co-host, which carries the host role) is acted on.
+        XCTAssertTrue(ShowModel.shouldVerifyCohostRemoval(
+            senderIsServer: true,
+            signalIdentity: "did:plc:me",
+            joinIdentity: "did:plc:me",
+            joinRole: "host"
+        ))
+        // ...but only when it came from the server and names us.
+        XCTAssertFalse(ShowModel.shouldVerifyCohostRemoval(
+            senderIsServer: false,
+            signalIdentity: "did:plc:me",
+            joinIdentity: "did:plc:me",
+            joinRole: "host"
+        ))
+        XCTAssertFalse(ShowModel.shouldVerifyCohostRemoval(
+            senderIsServer: true,
+            signalIdentity: "did:plc:them",
+            joinIdentity: "did:plc:me",
+            joinRole: "host"
+        ))
+    }
+
     func testTheOwnerStillCountsWhenAlsoListedAsACoHost() {
         XCTAssertTrue(ShowModel.isHostOfShow(
             hosting: false,

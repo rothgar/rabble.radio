@@ -166,6 +166,20 @@ internal fun participantCanPublish(sdkCanPublish: Boolean?, isLocal: Boolean, ro
 internal fun isStillHostOf(show: Show, identity: String): Boolean =
     show.host.did == identity || show.coHosts.any { it.did == identity }
 
+/**
+ * Whether a `cohost_removed` signal is worth acting on at all (issue #831).
+ * It must come from the server (a null sender), name us, and we must currently
+ * hold the host role: a stage speaker or a listener was never a co-host, so a
+ * forged packet naming them (issue #510's null-sender race) must not knock
+ * them out of their seat. Mirrors the web client's `demoteToAudience` guard.
+ */
+internal fun shouldVerifyCohostRemoval(
+    senderIsServer: Boolean,
+    signalIdentity: String,
+    joinIdentity: String,
+    joinRole: String,
+): Boolean = senderIsServer && signalIdentity == joinIdentity && joinRole == "host"
+
 /** Rebuilds the member list from a snapshot of the LiveKit room plus the profile cache (extracted from ShowScreen so it survives a composable unmount). */
 internal fun buildRoomMembers(
     participants: List<ParticipantSnapshot>,
@@ -773,7 +787,14 @@ class RoomHolder(private val app: RabbleApp) {
             // knock a real host out of the host UI. Verify against the server
             // before dropping our host state.
             is RoomDataMessage.CohostRemoved ->
-                if (event.participant == null && msg.identity == current.join.identity) {
+                if (
+                    shouldVerifyCohostRemoval(
+                        senderIsServer = event.participant == null,
+                        signalIdentity = msg.identity,
+                        joinIdentity = current.join.identity,
+                        joinRole = current.join.role,
+                    )
+                ) {
                     verifyCoHostRemoval(currentShowId, current.join.identity)
                 }
             RoomDataMessage.Unknown -> Unit

@@ -246,6 +246,22 @@ final class ShowModel: ObservableObject {
         return coHostDids.contains(myDid)
     }
 
+    /// Whether a `cohost_removed` data message is worth acting on at all
+    /// (issue #831). It must come from the server (a nil sender), name us, and
+    /// we must currently hold the host role: a stage speaker or a listener was
+    /// never a co-host, so a forged packet naming them (issue #510's null-sender
+    /// race) must not knock them out of their seat. Mirrors the web client's
+    /// `demoteToAudience` guard. Pure, so it is `nonisolated` and unit-testable.
+    nonisolated static func shouldVerifyCohostRemoval(
+        senderIsServer: Bool,
+        signalIdentity: String?,
+        joinIdentity: String,
+        joinRole: String
+    ) -> Bool {
+        guard senderIsServer, joinRole == "host" else { return false }
+        return signalIdentity == joinIdentity
+    }
+
     func load(autoJoin: Bool) async {
         signedIn = env.session.hasSession
         async let profile: Me? = env.session.hasSession ? (try? await env.api.me()) : nil
@@ -960,10 +976,15 @@ final class ShowModel: ObservableObject {
             // is not proof this came from the server: a departed participant's
             // in-flight message also resolves to a nil sender (issue #510), so a
             // stage speaker could otherwise forge it to knock a real host out of
-            // the host UI. Verify against the server before demoting: refetch the
-            // show and only drop our host state if it confirms we are no longer
-            // the host or a co-host.
-            guard sender == nil, msg["identity"] as? String == current.join.identity else { return }
+            // the host UI. Only act on it if we currently hold the host role,
+            // and even then only if the server confirms we are no longer the
+            // host or a co-host (issue #831).
+            guard ShowModel.shouldVerifyCohostRemoval(
+                senderIsServer: sender == nil,
+                signalIdentity: msg["identity"] as? String,
+                joinIdentity: current.join.identity,
+                joinRole: current.join.role
+            ) else { return }
             let myIdentity = current.join.identity
             Task { [weak self] in
                 guard let self else { return }

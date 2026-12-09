@@ -121,6 +121,24 @@ class RoomHolderTest {
     }
 
     @Test
+    fun `a cohost_removed naming a stage speaker or listener is ignored, not a host`() {
+        // A forged packet naming a stage speaker (or a plain listener) must not
+        // demote them: they were never a co-host, so their role is not "host".
+        assertFalse(shouldVerifyCohostRemoval(true, "did:plc:me", "did:plc:me", "speaker"))
+        assertFalse(shouldVerifyCohostRemoval(true, "did:plc:me", "did:plc:me", "audience"))
+        // A real host (or co-host, which carries the host role) is acted on.
+        assertTrue(shouldVerifyCohostRemoval(true, "did:plc:me", "did:plc:me", "host"))
+    }
+
+    @Test
+    fun `a cohost_removed is only acted on when server-sent and naming us`() {
+        // Not from the server (a participant forged it): ignore.
+        assertFalse(shouldVerifyCohostRemoval(false, "did:plc:me", "did:plc:me", "host"))
+        // From the server but naming someone else: ignore.
+        assertFalse(shouldVerifyCohostRemoval(true, "did:plc:them", "did:plc:me", "host"))
+    }
+
+    @Test
     fun `an unknown type or malformed JSON is Unknown`() {
         assertEquals(RoomDataMessage.Unknown, parseRoomDataMessage("""{"type":"something_else"}"""))
         assertEquals(RoomDataMessage.Unknown, parseRoomDataMessage("not json"))

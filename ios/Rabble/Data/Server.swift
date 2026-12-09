@@ -13,9 +13,16 @@ enum RabbleServer {
 
     private static let storageKey = "rabble.server.url"
 
-    /// The user's persisted choice, if any.
+    /// The user's persisted choice, if any. A stored value outside
+    /// `choices` is ignored so a tampered or stale value can never point
+    /// the app (and its session cookie) at an untrusted origin.
     static var chosen: URL? {
-        get { UserDefaults.standard.string(forKey: storageKey).flatMap(URL.init(string:)) }
+        get {
+            guard let raw = UserDefaults.standard.string(forKey: storageKey),
+                  let url = URL(string: raw),
+                  choices.contains(url) else { return nil }
+            return url
+        }
         set {
             if let newValue {
                 UserDefaults.standard.set(newValue.absoluteString, forKey: storageKey)

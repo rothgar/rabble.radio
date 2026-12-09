@@ -37,6 +37,15 @@ final class ServerSwitchTests: XCTestCase {
         XCTAssertEqual(UserDefaults.standard.string(forKey: "rabble.server.url"), "https://rabble.rodeo")
     }
 
+    func testStoredValueOutsideTheKnownSetIsIgnored() {
+        UserDefaults.standard.set("https://not-a-rabble-server.example",
+                                  forKey: "rabble.server.url")
+        defer { UserDefaults.standard.removeObject(forKey: "rabble.server.url") }
+        // A stored value outside the known set must fall back to the build
+        // default, not point the app (and its session) at an untrusted origin.
+        XCTAssertEqual(RabbleServer.active, RabbleServer.buildDefault)
+    }
+
     func testClearingTheChoiceRestoresTheBuildDefault() {
         RabbleServer.chosen = RabbleServer.rodeo
         RabbleServer.chosen = nil

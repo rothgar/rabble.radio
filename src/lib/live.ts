@@ -43,8 +43,8 @@ export interface EndLiveShowOptions {
    * LiveKit webhook's own auto-end, or this same route's own refusal to
    * resuscitate an over-cap session -- enforces a policy the host must not
    * be able to dodge by timing a "start" against it: it always closes the
-   * session it found, same as before. Omitted (the default), the close is
-   * unconditional.
+   * session it found, with no back-off to a concurrent start. Omitted (the
+   * default), the close is unconditional.
    */
   hostInitiated?: boolean;
 }

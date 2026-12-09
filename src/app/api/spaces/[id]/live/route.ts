@@ -17,8 +17,9 @@
 //
 // A fresh show also checks the weekly show allowance
 // (src/lib/weekly-show-limit.ts); over the limit it returns 403
-// `weekly_show_limit`. Re-going live in an open session is not a new show,
-// so it is never refused here.
+// `weekly_show_limit` with body { ok, error, message, limit, used, resetsAt }.
+// Re-going live in an open session is not a new show, so it is never refused
+// here.
 
 import { NextResponse, type NextRequest } from 'next/server';
 import {
@@ -314,7 +315,10 @@ export async function POST(
       // A session this call created must have a claimed slot before it's
       // considered live. If it can't be paid for, it's deleted outright and
       // `isLive` is never touched — the flag is only written below, once the
-      // start is committed to airing.
+      // start is committed to airing. Writing it here and rolling it back on a
+      // refusal could leave `isLive` false over an open, audible session, which
+      // stops the duration-cap and listen-limit sweeps (both gated on
+      // `isLive`) from enforcing that show at all.
       if (created && !claimedUpfront) {
         const claimedAt = new Date();
         let claim: ClaimResult;
@@ -484,10 +488,12 @@ export async function POST(
             if (!claim.claimed) {
               // A refused start writes `isLive` in no direction at all: a
               // "nothing open now, so it's safe to clear" check would race a
-              // concurrent start's session create and could clear a winner's
-              // `isLive=true`. endOverlongShows (src/lib/live.ts) cleans up a
-              // Space left `isLive=true` with nothing open; this request's job
-              // is only to refuse. Release the co-host's slot too.
+              // concurrent start's session create, and clearing here could land
+              // after a winner's `isLive=true`, taking its paid, audible show
+              // off the duration-cap and listen-limit sweeps. endOverlongShows
+              // (src/lib/live.ts) cleans up a Space left `isLive=true` with
+              // nothing open; this request's job is only to refuse. Release the
+              // co-host's slot too.
               if (coHostSlotId) await releaseCoHostWeeklySlot(coHostSlotId);
               const usage = await weeklyShowUsage(space.hostId);
               return jsonError(403, 'weekly_show_limit', weeklyShowLimitMessage(usage), {
@@ -639,7 +645,9 @@ export async function POST(
       // arbitrarily long, so a concurrent "end" may have landed while it was
       // in flight (clearing isLive, closing the session and the audience's
       // subscriptions). Reopening them here would leave the audience
-      // subscribed to a show that is over. `getLiveSession` (not
+      // subscribed to a show that is over, invisible to both sweeps
+      // (endOverlongShows, the listen-limit backstop), which only look at
+      // isLive=true, until the Space's 24-hour TTL. `getLiveSession` (not
       // getOpenSession) joins on `isLive`, which also narrows the window where
       // "end" has flipped it false but not yet closed its session.
       const freshSession = await getLiveSession(space.id);
@@ -686,8 +694,11 @@ export async function POST(
       }
 
       // setAudienceSubscriptions is a list-then-per-listener loop, not one
-      // atomic flip: an "end" that lands while it is running is skipped by it,
-      // so re-check now that the loop has returned and undo the open if the
+      // atomic flip: an "end" whose close lands while it is still walking the
+      // room skips the listeners this start hasn't reached yet (they still
+      // read canSubscribe:false, the end's own target), and this start then
+      // subscribes them right afterwards, leaving them on outside both sweeps.
+      // So re-check now that the loop has returned and undo the open if the
       // show is over in the meantime.
       const sessionAfterOpen = await getLiveSession(space.id);
       if (sessionAfterOpen?.id !== openSession?.id) {

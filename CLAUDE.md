@@ -32,8 +32,8 @@ discoboxes don't have it, so run commands plainly there.
   comment to a short note on something the code can't say (a contract, an
   external quirk, a non-obvious invariant). No issue numbers, review rounds,
   or dates in comments — git and the issues hold that history. A workaround is
-  not justified by a comment: file an issue for its root cause and point the
-  (one-line) comment at that issue, instead of writing an essay.
+  not justified by a comment: file an issue for its root cause, and keep the
+  comment to a one-line note of the workaround, instead of writing an essay.
 - Commit straight to `main` is the repo convention. A push to `main` deploys
   rabble.rodeo (development) through `.github/workflows/deploy.yml`
   (`docs/DEPLOY.md`), so the three commands above must pass before pushing.

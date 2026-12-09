@@ -142,6 +142,9 @@ export class StageError extends Error {
  * The counts are summed (not unioned) to match the atomic inserts below,
  * which count rows the same way; a co-host who also holds a stage seat is
  * counted twice, which only ever makes the cap stricter, never looser.
+ * `acceptStageInvite`'s re-check omits pending invites — by then the only
+ * thing that matters is who is actually on stage — which is why the
+ * `countPendingInvites` parameter exists.
  */
 async function stageOccupancy(spaceId: string, countPendingInvites: boolean): Promise<number> {
   const [speakers, invites, coHosts] = await Promise.all([

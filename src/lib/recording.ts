@@ -249,7 +249,7 @@ const FOLLOWING_FEED_EPISODE_LIMIT = 300;
  * Published, playable recordings across every host in `hostDids`, newest
  * first. Chunked so a listener following more than `BIND_CHUNK_SIZE` hosts
  * (silent Bluesky-follow import has no cap) doesn't cross D1's 98-bind-
- * parameter limit the way an earlier follow import did — each chunk takes
+ * parameter limit the way host-follows.ts did — each chunk takes
  * its own top `FOLLOWING_FEED_EPISODE_LIMIT`, enough to
  * guarantee the true top `FOLLOWING_FEED_EPISODE_LIMIT` across every chunk
  * survives the merge, then the merged rows are re-sorted and re-capped.

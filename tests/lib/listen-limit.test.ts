@@ -137,6 +137,26 @@ describe('removeListenLimitedListeners', () => {
     expect(mockRemoveParticipant).not.toHaveBeenCalled();
   });
 
+  it('removes an anonymous listener still in the room once their five-minute budget is used up (issue #865)', async () => {
+    mockSpaceFindMany.mockResolvedValueOnce([{ id: 'sp1', hostId: 'did:plc:host-other' }]);
+    mockGetRoomListenerIdentities.mockResolvedValueOnce(['anon:spent']);
+    mockGetListenWindowUsage.mockResolvedValueOnce({ secondsUsed: 5 * 60, oldestJoinedAt: NOW });
+    const removed = await removeListenLimitedListeners(NOW);
+    expect(removed).toBe(1);
+    expect(mockRemoveParticipant).toHaveBeenCalledWith('space-sp1', 'anon:spent');
+    // The budget spans the identity's whole life, not a weekly window.
+    expect(mockGetListenWindowUsage).toHaveBeenCalledWith('anon:spent', new Date(0), NOW);
+  });
+
+  it('leaves an anonymous listener alone while their five-minute budget holds (issue #865)', async () => {
+    mockSpaceFindMany.mockResolvedValueOnce([{ id: 'sp1', hostId: 'did:plc:host-other' }]);
+    mockGetRoomListenerIdentities.mockResolvedValueOnce(['anon:fresh']);
+    mockGetListenWindowUsage.mockResolvedValueOnce({ secondsUsed: 4 * 60, oldestJoinedAt: NOW });
+    const removed = await removeListenLimitedListeners(NOW);
+    expect(removed).toBe(0);
+    expect(mockRemoveParticipant).not.toHaveBeenCalled();
+  });
+
   it('never removes an unlimited-plan listener', async () => {
     mockSpaceFindMany.mockResolvedValueOnce([{ id: 'sp1', hostId: 'did:plc:host-other' }]);
     mockGetRoomListenerIdentities.mockResolvedValueOnce(['did:plc:pro']);

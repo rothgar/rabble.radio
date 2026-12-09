@@ -446,6 +446,7 @@
     "offAirNotify": "The host is off air right now. Get notified the moment they go live.",
     "signIn": "Sign in",
     "listenLimitReached": "You've used your listening time this week.",
+    "anonListenLimitReached": "Your five minutes of anonymous listening are up. Sign in to keep listening.",
     "listenLimitResetsAt": "Resets {date}.",
     "upgradeLink": "Upgrade for unlimited listening",
     "tipThanks": "Thanks for the tip! It can take a moment to show up as verified.",

@@ -23,6 +23,8 @@ import { limitsFor, type EffectivePlan } from '@/lib/plans';
 import { getRoomListenerIdentities, removeParticipant, roomNameForSpace } from '@/lib/livekit';
 import { isSpeaker } from '@/lib/stage';
 import { logger } from '@/lib/logger';
+import { isAnonymousIdentity } from '@/lib/anonymous';
+import { anonListenBudgetFor } from '@/lib/anon-listen-limit';
 
 /** The rolling window the weekly cap counts over. */
 export const WINDOW_MS = 7 * 24 * 60 * 60 * 1000;
@@ -97,8 +99,12 @@ export async function listenLimitStatusFor(
  * BACKSTOP_GRACE_SECONDS past their weekly limit, in case their own client
  * never disconnected them (offline, closed tab). Normally the room's own
  * notice disconnects them right at the limit, well before this runs again,
- * so this only bites when that didn't happen. One room failing to read or
- * one identity failing to remove does not stop the rest of the sweep.
+ * so this only bites when that didn't happen. Anonymous listeners are
+ * bounded by their 5-minute budget instead (issue #865): it is far shorter
+ * than any weekly window, so it always binds first, and it has no grace —
+ * a listener at or past their five minutes is removed. One room failing to
+ * read or one identity failing to remove does not stop the rest of the
+ * sweep.
  *
  * `getRoomListenerIdentities` classifies by `canPublish`, which a muted
  * stage speaker — or a self-muted host — also lacks, so neither is
@@ -121,6 +127,11 @@ export async function removeListenLimitedListeners(now: Date = new Date()): Prom
         try {
           if (identity === hostId) continue;
           if (await isSpeaker(spaceId, identity)) continue;
+          if (isAnonymousIdentity(identity)) {
+            const budget = await anonListenBudgetFor(identity, now);
+            if (budget.overLimit && (await removeParticipant(roomName, identity))) removed += 1;
+            continue;
+          }
           const status = await listenLimitStatusFor(identity, now);
           if (status.overBySeconds <= BACKSTOP_GRACE_SECONDS) continue;
           if (await removeParticipant(roomName, identity)) removed += 1;

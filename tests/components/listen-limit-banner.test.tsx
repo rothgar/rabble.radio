@@ -71,4 +71,30 @@ describe('ListenLimitBanner', () => {
     });
     expect(onLimitReached).not.toHaveBeenCalled();
   });
+
+  describe('anonymous variant (issue #865)', () => {
+    it('counts down the five-minute budget with sign-in copy', () => {
+      render(<ListenLimitBanner variant="anonymous" secondsLeft={4 * 60} />);
+      const el = screen.getByTestId('listen-limit-countdown');
+      expect(el.textContent).toBe(
+        'You have 4:00 of anonymous listening left. Sign in to keep listening.'
+      );
+      // The whole anonymous budget fits inside the warning window.
+      expect(el.getAttribute('role')).toBe('alert');
+    });
+
+    it('switches to the sign-in prompt and fires onLimitReached at zero', () => {
+      const onLimitReached = vi.fn();
+      render(
+        <ListenLimitBanner variant="anonymous" secondsLeft={3} onLimitReached={onLimitReached} />
+      );
+      act(() => {
+        vi.advanceTimersByTime(3_000);
+      });
+      expect(onLimitReached).toHaveBeenCalledTimes(1);
+      expect(screen.getByTestId('listen-limit-countdown').textContent).toBe(
+        'Your anonymous listening time is up. Sign in to keep listening.'
+      );
+    });
+  });
 });

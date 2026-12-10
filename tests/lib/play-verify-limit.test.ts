@@ -21,6 +21,7 @@ import {
   allowPlayVerifyCall,
   pruneOldPlayVerifyCalls,
   PLAY_VERIFY_LIMIT_PER_MINUTE,
+  MAX_GOOGLE_CALLS_PER_MINUTE,
 } from '@/lib/play-verify-limit';
 
 beforeEach(() => {
@@ -45,12 +46,15 @@ describe('allowPlayVerifyCall', () => {
     expect(m.executeRaw).toHaveBeenCalledTimes(1);
     const [strings, ...values] = m.executeRaw.mock.calls[0] as [TemplateStringsArray, ...unknown[]];
     const sql = strings.join('?');
-    // One statement: the insert and the count guard against it.
+    // One statement: the insert and the count guards against it.
     expect(sql).toContain('INSERT INTO "PlayVerifyCall"');
-    expect(sql).toContain('SELECT COUNT(*) FROM "PlayVerifyCall"');
-    // The limit is a bound value, not inlined, and the did is bound too.
+    // Two count guards in the one statement: the per-account count and the
+    // deployment-wide count, so neither limit can be raced past.
+    expect(sql.match(/SELECT COUNT\(\*\) FROM "PlayVerifyCall"/g)).toHaveLength(2);
+    // The limits are bound values, not inlined, and the did is bound too.
     expect(values).toContain('did:plc:alice');
     expect(values).toContain(PLAY_VERIFY_LIMIT_PER_MINUTE);
+    expect(values).toContain(MAX_GOOGLE_CALLS_PER_MINUTE);
   });
 });
 

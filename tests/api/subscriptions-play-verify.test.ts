@@ -17,7 +17,7 @@ const { m, GooglePlayConfigError, verifyCalls } = vi.hoisted(() => {
       testPurchasesAllowed: vi.fn(),
     },
     GooglePlayConfigError,
-    verifyCalls: [] as unknown[],
+    verifyCalls: [] as { did: string }[],
   };
 });
 
@@ -38,12 +38,14 @@ vi.mock('@/lib/db', () => ({
   toSqliteIso: (d: Date) => d.toISOString().replace('Z', '+00:00'),
   prisma: {
     $executeRaw: vi.fn(async (_strings: TemplateStringsArray, ...args: unknown[]) => {
-      // The last bound value is the per-minute limit the statement compares
-      // against; emulate the INSERT ... SELECT ... WHERE count < limit it
-      // stands in for.
-      const limit = args[args.length - 1] as number;
-      if (verifyCalls.length >= limit) return 0;
-      verifyCalls.push(1);
+      // The two bound numbers are the per-account and the deployment-wide
+      // per-minute limits; the did is the second bound value. Emulate the
+      // INSERT ... SELECT ... WHERE count < limit the statement stands in for.
+      const did = args[1] as string;
+      const [perAccountLimit, globalLimit] = args.filter((a) => typeof a === 'number') as [number, number];
+      if (verifyCalls.filter((c) => c.did === did).length >= perAccountLimit) return 0;
+      if (verifyCalls.length >= globalLimit) return 0;
+      verifyCalls.push({ did });
       return 1;
     }),
   },

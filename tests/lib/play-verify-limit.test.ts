@@ -60,24 +60,6 @@ describe('allowPlayVerifyCall', () => {
     expect(m.executeRaw).not.toHaveBeenCalled();
   });
 
-  it('applies the deployment-wide junk ceiling to an account that has already failed', async () => {
-    // One recent failure (below the back-off threshold) puts the account under
-    // the deployment-wide junk ceiling, which is at its limit.
-    m.failureCount
-      .mockResolvedValueOnce(1) // per-account back-off count
-      .mockResolvedValueOnce(MAX_GOOGLE_CALLS_PER_MINUTE); // global junk count
-    await expect(allowPlayVerifyCall('did:plc:alice')).resolves.toBe(false);
-    expect(m.executeRaw).not.toHaveBeenCalled();
-  });
-
-  it('lets an honest buyer through even when the junk pool is full', async () => {
-    // Zero recent failures means the junk ceiling is never consulted, so a full
-    // shared pool cannot lock this buyer out.
-    m.failureCount.mockResolvedValue(0);
-    m.executeRaw.mockResolvedValue(1);
-    await expect(allowPlayVerifyCall('did:plc:buyer')).resolves.toBe(true);
-  });
-
   it('counts and inserts in one atomic statement', async () => {
     m.executeRaw.mockResolvedValue(1);
     await allowPlayVerifyCall('did:plc:alice');
@@ -85,16 +67,15 @@ describe('allowPlayVerifyCall', () => {
     expect(m.executeRaw).toHaveBeenCalledTimes(1);
     const [strings, ...values] = m.executeRaw.mock.calls[0] as [TemplateStringsArray, ...unknown[]];
     const sql = strings.join('?');
-    // One statement: the insert guarded by the per-account count only. The
-    // deployment-wide ceiling is no longer in the statement — it is applied to
-    // junk (rejected) attempts, not to every call.
+    // One statement: the insert guarded by both the per-account count and the
+    // deployment-wide ceiling, so neither limit can be raced past.
     expect(sql).toContain('INSERT INTO "PlayVerifyCall"');
-    expect(sql.match(/SELECT COUNT\(\*\) FROM "PlayVerifyCall"/g)).toHaveLength(1);
-    // The per-account limit and the did are bound values, not inlined.
+    expect(sql.match(/SELECT COUNT\(\*\) FROM "PlayVerifyCall"/g)).toHaveLength(2);
+    // The per-account limit, the ceiling, and the did are bound values, not
+    // inlined.
     expect(values).toContain('did:plc:alice');
     expect(values).toContain(PLAY_VERIFY_LIMIT_PER_MINUTE);
-    // The old deployment-wide ceiling is no longer bound into the insert.
-    expect(values).not.toContain(MAX_GOOGLE_CALLS_PER_MINUTE);
+    expect(values).toContain(MAX_GOOGLE_CALLS_PER_MINUTE);
   });
 });
 

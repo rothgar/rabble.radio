@@ -1,10 +1,10 @@
 // tests/lib/play-verify-limit-shared-pool.test.ts
 //
-// The deployment-wide ceiling used to be one shared pool every call drew from,
-// so a fleet of ~60 accounts each spending their per-account allowance could
-// fill it and lock honest buyers out of verification (issue #901). The pool is
-// now filled only by junk — attempts Google rejected — so a real buyer, whose
-// token verifies, never counts against it and can never be locked out.
+// Buyer protection under the deployment-wide ceiling (issue #901). The ceiling
+// is a hard bound on the calls reaching Google, so a fleet of looping accounts
+// could in principle starve a real buyer out of it. Two things stop that: a
+// looping account is backed off, and an account with a recent refusal draws
+// from a smaller share of the ceiling, reserving the rest for honest buyers.
 
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
@@ -26,6 +26,7 @@ vi.mock('@/lib/db', () => ({
 import {
   allowPlayVerifyCall,
   MAX_GOOGLE_CALLS_PER_MINUTE,
+  BUYER_RESERVED_CALLS_PER_MINUTE,
   BACKOFF_FAILURE_THRESHOLD,
 } from '@/lib/play-verify-limit';
 
@@ -34,32 +35,31 @@ beforeEach(() => {
   m.executeRaw.mockResolvedValue(1);
 });
 
-describe('the shared junk pool cannot lock an honest buyer out', () => {
-  it('lets an honest buyer through while the junk pool is full', async () => {
-    // The deployment is full of junk: the pool is at its ceiling, and any
-    // account that has already failed is backed off by it.
+describe('buyer protection under the deployment-wide ceiling', () => {
+  it('lets an honest buyer through while a looping account is backed off', async () => {
+    // A looping account (several recent refusals) is backed off; an honest
+    // buyer (no refusals) is not.
     m.failureCount.mockImplementation(async (arg: { where: { did?: string } }) => {
-      const did = arg.where.did;
-      if (did) return did === 'did:plc:buyer' ? 0 : BACKOFF_FAILURE_THRESHOLD;
-      return MAX_GOOGLE_CALLS_PER_MINUTE; // the shared junk pool, at its ceiling
+      return arg.where.did === 'did:plc:attacker' ? BACKOFF_FAILURE_THRESHOLD : 0;
     });
 
-    // A looping account (prior failures) is kept out by the full pool.
     await expect(allowPlayVerifyCall('did:plc:attacker')).resolves.toBe(false);
-    // An honest buyer, whose token verifies, is never counted in the pool and
-    // gets through even though it is full.
     await expect(allowPlayVerifyCall('did:plc:buyer')).resolves.toBe(true);
   });
 
-  it('lets a whole fleet of real buyers through, however many there are', async () => {
-    // Every account here is a real buyer: its token verifies, so it has no
-    // recorded failures and never touches the junk pool.
+  it('gives an account with a recent refusal a smaller share of the ceiling', async () => {
+    // An honest buyer (no recent refusals) draws from the full ceiling.
     m.failureCount.mockResolvedValue(0);
-    const buyers = MAX_GOOGLE_CALLS_PER_MINUTE / 5; // 60, the old "lockout" size
-    for (let a = 0; a < buyers; a++) {
-      for (let i = 0; i < 5; i++) {
-        await expect(allowPlayVerifyCall(`did:plc:buyer-${a}`)).resolves.toBe(true);
-      }
-    }
+    await allowPlayVerifyCall('did:plc:buyer');
+    const [, ...buyerValues] = m.executeRaw.mock.calls[0] as [TemplateStringsArray, ...unknown[]];
+    expect(buyerValues).toContain(MAX_GOOGLE_CALLS_PER_MINUTE);
+
+    // An account with a recent refusal draws from the smaller share, so a
+    // fleet of looping accounts cannot spend the whole ceiling.
+    m.failureCount.mockResolvedValue(1);
+    await allowPlayVerifyCall('did:plc:attacker');
+    const [, ...attackerValues] = m.executeRaw.mock.calls[1] as [TemplateStringsArray, ...unknown[]];
+    expect(attackerValues).toContain(MAX_GOOGLE_CALLS_PER_MINUTE - BUYER_RESERVED_CALLS_PER_MINUTE);
+    expect(attackerValues).not.toContain(MAX_GOOGLE_CALLS_PER_MINUTE);
   });
 });

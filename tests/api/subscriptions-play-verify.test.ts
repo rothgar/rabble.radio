@@ -53,12 +53,13 @@ vi.mock('@/lib/db', () => ({
       create: m.playVerifyFailureCreate,
     },
     $executeRaw: vi.fn(async (_strings: TemplateStringsArray, ...args: unknown[]) => {
-      // The single bound number is the per-account per-minute limit; the did is
-      // the second bound value. Emulate the INSERT ... SELECT ... WHERE count <
-      // limit the statement stands in for.
+      // The two bound numbers are the per-account per-minute limit and the
+      // deployment-wide ceiling; the did is the second bound value. Emulate the
+      // INSERT ... SELECT ... WHERE the statement stands in for.
       const did = args[1] as string;
-      const perAccountLimit = (args.filter((a) => typeof a === 'number') as number[])[0];
+      const [perAccountLimit, ceiling] = args.filter((a) => typeof a === 'number') as [number, number];
       if (verifyCalls.filter((c) => c.did === did).length >= perAccountLimit) return 0;
+      if (verifyCalls.length >= ceiling) return 0;
       verifyCalls.push({ did });
       return 1;
     }),
@@ -124,12 +125,25 @@ describe('POST /api/subscriptions/play/verify', () => {
     expect(res.status).toBe(502);
   });
 
-  it('records a failure when Google rejects the token (a 4xx)', async () => {
-    m.getSubscriptionV2.mockRejectedValue(new GooglePlayApiError('not found', 404));
-    const res = await POST(post({ purchaseToken: 'tok' }));
-    expect(res.status).toBe(502);
-    expect(m.playVerifyFailureCreate).toHaveBeenCalledTimes(1);
-  });
+  it.each([400, 404, 410])(
+    'records a failure when Google says the token is not a purchase (%i)',
+    async (status) => {
+      m.getSubscriptionV2.mockRejectedValue(new GooglePlayApiError('not a purchase', status));
+      const res = await POST(post({ purchaseToken: 'tok' }));
+      expect(res.status).toBe(502);
+      expect(m.playVerifyFailureCreate).toHaveBeenCalledTimes(1);
+    }
+  );
+
+  it.each([401, 403, 429])(
+    'does not record a failure on a Google-side %i (not the buyer\'s fault)',
+    async (status) => {
+      m.getSubscriptionV2.mockRejectedValue(new GooglePlayApiError('google hiccup', status));
+      const res = await POST(post({ purchaseToken: 'tok' }));
+      expect(res.status).toBe(502);
+      expect(m.playVerifyFailureCreate).not.toHaveBeenCalled();
+    }
+  );
 
   it('does not record a failure on a Google 5xx (not the buyer\'s fault)', async () => {
     m.getSubscriptionV2.mockRejectedValue(new GooglePlayApiError('server error', 500));
@@ -155,6 +169,9 @@ describe('POST /api/subscriptions/play/verify', () => {
     const res = await POST(post({ purchaseToken: 'tok' }));
     expect(res.status).toBe(403);
     expect(m.syncPlaySubscription).not.toHaveBeenCalled();
+    // A token Google accepted but that is not this account's is still junk: a
+    // fleet sharing one token would otherwise never be counted.
+    expect(m.playVerifyFailureCreate).toHaveBeenCalledTimes(1);
   });
 
   it('400s on a purchase for an unknown product', async () => {
@@ -163,6 +180,7 @@ describe('POST /api/subscriptions/play/verify', () => {
     const res = await POST(post({ purchaseToken: 'tok' }));
     expect(res.status).toBe(400);
     expect(m.syncPlaySubscription).not.toHaveBeenCalled();
+    expect(m.playVerifyFailureCreate).toHaveBeenCalledTimes(1);
   });
 
   it('429s an account that exceeds the per-minute limit, before calling Google', async () => {
@@ -201,6 +219,7 @@ describe('POST /api/subscriptions/play/verify', () => {
     expect(res.status).toBe(403);
     expect(await res.json()).toMatchObject({ error: 'test_purchase_not_accepted' });
     expect(m.syncPlaySubscription).not.toHaveBeenCalled();
+    expect(m.playVerifyFailureCreate).toHaveBeenCalledTimes(1);
   });
 
   it('accepts a licence-tester test purchase where the deployment has opted in', async () => {

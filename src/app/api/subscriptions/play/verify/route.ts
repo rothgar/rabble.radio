@@ -54,11 +54,12 @@ export async function POST(request: NextRequest): Promise<NextResponse> {
     if (err instanceof GooglePlayConfigError) {
       return jsonError(503, 'play_disabled', 'Google Play subscriptions are not set up yet.');
     }
-    // Only a token Google actually rejected (a 4xx from the subscriptions
-    // endpoint) is junk worth backing the account off for. A Google 5xx, a
-    // network blip, or a token-mint failure is not the buyer's fault, so it is
-    // not recorded and does not feed the back-off or the junk ceiling.
-    if (err instanceof GooglePlayApiError && err.status >= 400 && err.status < 500) {
+    // Only a token Google says is not a purchase (400/404/410) is junk the
+    // buyer is responsible for. A 401/403/429 is a Google-side hiccup (our
+    // service account, our rate limit) and a 5xx, a network blip, or a
+    // token-mint failure is not the buyer's fault, so none of those are
+    // recorded and none feed the back-off or the ceiling.
+    if (err instanceof GooglePlayApiError && (err.status === 400 || err.status === 404 || err.status === 410)) {
       await recordPlayVerifyFailure(user.did);
     }
     log.warn('subscriptions.play.verify_failed', { error: err instanceof Error ? err.message : String(err) });
@@ -73,6 +74,10 @@ export async function POST(request: NextRequest): Promise<NextResponse> {
   // else's purchase token could attach it to their own plan).
   const accountId = await getOrCreatePlayAccountId(user.did);
   if (subscription.externalAccountIdentifiers?.obfuscatedExternalAccountId !== accountId) {
+    // Google accepted the token but it is not this account's: a fleet sharing
+    // one token would otherwise never be counted as junk, so record the
+    // refusal to feed the back-off and the ceiling.
+    await recordPlayVerifyFailure(user.did);
     return jsonError(403, 'purchase_account_mismatch', 'This purchase does not belong to your account.');
   }
 
@@ -81,12 +86,14 @@ export async function POST(request: NextRequest): Promise<NextResponse> {
   // than let syncPlaySubscription silently drop it — so the app is told the
   // purchase did not grant a plan instead of being told it did (issue #880).
   if (subscription.testPurchase && !testPurchasesAllowed()) {
+    await recordPlayVerifyFailure(user.did);
     return jsonError(403, 'test_purchase_not_accepted', 'This test purchase is not accepted on this deployment.');
   }
 
   const item = subscription.lineItems[0];
   const plan = item?.productId ? planForProductId(item.productId) : null;
   if (!plan) {
+    await recordPlayVerifyFailure(user.did);
     return jsonError(400, 'unknown_product', 'This purchase is not for a known plan.');
   }
 

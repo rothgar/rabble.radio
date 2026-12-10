@@ -5,7 +5,10 @@
 // and scripts/lib/google-play.mjs use), subscriptionsv2.get, and acknowledge.
 
 import { generateKeyPairSync } from 'node:crypto';
+import { readFileSync } from 'node:fs';
+import { join } from 'node:path';
 import { describe, expect, it, vi } from 'vitest';
+import { stripJsonComments } from '../helpers/jsonc';
 import {
   playConfigured,
   playSubscriptionsEnabled,
@@ -127,5 +130,24 @@ describe('acknowledgeSubscription', () => {
   it('swallows a failed acknowledge (e.g. already acknowledged) rather than throwing', async () => {
     const { fetchImpl } = fetchStub(() => new Response('already acknowledged', { status: 400 }));
     await expect(acknowledgeSubscription('purchase-token-1', 'plus', ENV, fetchImpl as unknown as typeof fetch)).resolves.toBeUndefined();
+  });
+});
+
+describe('wrangler.jsonc Play test-purchase opt-in (issue #880)', () => {
+  const config = JSON.parse(
+    stripJsonComments(readFileSync(join(__dirname, '..', '..', 'wrangler.jsonc'), 'utf8'))
+  ) as {
+    vars: Record<string, string>;
+    env?: { production?: { vars?: Record<string, string> } };
+  };
+
+  it('opts the rabble.rodeo (top-level) deployment in to test purchases', () => {
+    expect(config.vars.GOOGLE_PLAY_ALLOW_TEST_PURCHASES).toBe('true');
+  });
+
+  it('does not accept test purchases on the production (rabble.radio) environment', () => {
+    const prodVars = config.env?.production?.vars ?? {};
+    // Absent, or set to anything other than "true", keeps production closed.
+    expect(prodVars.GOOGLE_PLAY_ALLOW_TEST_PURCHASES?.trim().toLowerCase()).not.toBe('true');
   });
 });

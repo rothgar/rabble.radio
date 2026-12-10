@@ -29,6 +29,7 @@ import {
   syncAppStoreSubscription,
   type SyncAppStoreSubscriptionInput,
 } from '@/lib/app-store';
+import { stripJsonComments } from '../helpers/jsonc';
 
 // Apple's own marker OIDs (src/lib/app-store.ts#verifyAppleSignedPayload);
 // a NULL value since only the OID's presence is checked, never its content.
@@ -314,59 +315,6 @@ describe('assertAppStoreAttribution', () => {
     ).not.toThrow();
   });
 });
-
-// Strip // and /* */ comments from a JSONC document (wrangler.jsonc) without
-// touching string contents, so the result can be handed to JSON.parse.
-function stripJsonComments(src: string): string {
-  let out = '';
-  let inString = false;
-  let inLineComment = false;
-  let inBlockComment = false;
-  for (let i = 0; i < src.length; i++) {
-    const ch = src[i];
-    const next = src[i + 1];
-    if (inLineComment) {
-      if (ch === '\n') {
-        inLineComment = false;
-        out += ch;
-      }
-      continue;
-    }
-    if (inBlockComment) {
-      if (ch === '*' && next === '/') {
-        inBlockComment = false;
-        i++;
-      }
-      continue;
-    }
-    if (inString) {
-      out += ch;
-      if (ch === '\\') {
-        out += next ?? '';
-        i++;
-      } else if (ch === '"') {
-        inString = false;
-      }
-      continue;
-    }
-    if (ch === '"') {
-      inString = true;
-      out += ch;
-      continue;
-    }
-    if (ch === '/' && next === '/') {
-      inLineComment = true;
-      continue;
-    }
-    if (ch === '/' && next === '*') {
-      inBlockComment = true;
-      i++;
-      continue;
-    }
-    out += ch;
-  }
-  return out;
-}
 
 describe('wrangler.jsonc sandbox opt-in (issue #768)', () => {
   const config = JSON.parse(

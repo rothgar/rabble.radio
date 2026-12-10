@@ -19,6 +19,7 @@ import { NextResponse, type NextRequest } from 'next/server';
 import { jsonError, readJson, requireUser } from '@/lib/api';
 import { getSubscriptionV2, acknowledgeSubscription, playConfigured, planForProductId, testPurchasesAllowed, GooglePlayConfigError } from '@/lib/google-play';
 import { syncPlaySubscription, getOrCreatePlayAccountId } from '@/lib/subscriptions';
+import { allowPlayVerifyCall } from '@/lib/play-verify-limit';
 import { createLogger, correlationIdFromRequest } from '@/lib/logger';
 
 export const dynamic = 'force-dynamic';
@@ -39,6 +40,12 @@ export async function POST(request: NextRequest): Promise<NextResponse> {
     return jsonError(400, 'validation_error', 'purchaseToken is required.');
   }
   const purchaseToken = body.purchaseToken;
+
+  // Each attempt below costs a call on the shared Android Publisher quota,
+  // so an account that loops this route is refused before reaching Google.
+  if (!(await allowPlayVerifyCall(user.did))) {
+    return jsonError(429, 'rate_limited', 'Too many purchase verifications. Try again in a minute.');
+  }
 
   let subscription;
   try {

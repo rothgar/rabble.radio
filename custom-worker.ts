@@ -69,6 +69,7 @@ export default {
       '/api/users/resync-follows',
       '/api/mentions/collect',
       '/api/plan-limit-events/prune',
+      '/api/subscriptions/play/verify/prune',
     ]) {
       const request = new Request(`${base}${path}`, { method: 'POST', headers });
       ctx.waitUntil(handler.fetch(request, env, ctx));

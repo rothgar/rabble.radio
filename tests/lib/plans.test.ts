@@ -53,16 +53,8 @@ describe('subscriptionPlanFor', () => {
     expect(mockFindManySubscriptions).toHaveBeenCalledWith({
       where: {
         did: 'did:plc:a',
-        OR: [
-          {
-            status: { in: ['active', 'trialing', 'past_due', 'grace_period'] },
-            currentPeriodEnd: { gte: new Date(NOW.getTime() - 3 * 24 * 60 * 60 * 1000) },
-          },
-          {
-            status: 'billing_retry',
-            currentPeriodEnd: { gte: new Date(NOW.getTime() - 60 * 24 * 60 * 60 * 1000) },
-          },
-        ],
+        status: { in: ['active', 'trialing', 'past_due', 'grace_period'] },
+        currentPeriodEnd: { gte: new Date(NOW.getTime() - 3 * 24 * 60 * 60 * 1000) },
       },
       select: { plan: true, provider: true },
     });

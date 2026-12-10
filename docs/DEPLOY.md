@@ -316,7 +316,13 @@ dry run. Before the first real deploy:
    `did:plc:p7uix7mresfq4nfzxp3klgfa` and `did:plc:pu72ebuazc53cwafmuhll5t3`
    (already in `ADMIN_DIDS`) for TestFlight purchase tests.
    `APPLE_ALLOW_SANDBOX` stays `"false"` in production, so a Sandbox
-   purchase grants a plan only for these allowlisted DIDs.
+   purchase grants a plan only for these allowlisted DIDs. App Store
+   Connect's **Billing Grace Period** is enabled at **3 days** (matching the
+   3-day `SUBSCRIPTION_GRACE_MS` the Stripe/web path uses): when a renewal
+   payment fails, Apple keeps the subscription granted for that window while
+   it retries, and the code grants an App Store plan only during that grace
+   period (`grace_period` status) — a row in `billing_retry` grants nothing
+   on its own.
 
    `wrangler secret list --env production` shows what is set.
 

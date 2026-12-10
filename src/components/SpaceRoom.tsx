@@ -202,6 +202,15 @@ export interface SpaceRoomProps {
   /** Called after disconnecting for hitting the weekly listen limit, so the
    * parent can show the "used your listening time" message in its place. */
   onListenLimitReached?: () => void;
+  /**
+   * Seconds left on the anonymous listening budget (issue #865), from the
+   * join response — set only for anonymous listeners, for whom it replaces
+   * the weekly countdown (their budget always runs out first).
+   */
+  anonSecondsLeft?: number | null;
+  /** Called after disconnecting for exhausting the anonymous listening
+   * budget, so the parent can show the sign-in prompt in its place. */
+  onAnonLimitReached?: () => void;
 }
 
 /**
@@ -668,6 +677,10 @@ interface InnerProps {
   listenSecondsLeft: number | null;
   /** Called once the room disconnects the listener for hitting that limit. */
   onListenLimitReached?: () => void;
+  /** Seconds left on the anonymous listening budget, or null (issue #865). */
+  anonSecondsLeft?: number | null;
+  /** Called once the room disconnects the listener for exhausting it. */
+  onAnonLimitReached?: () => void;
 }
 
 function Inner({
@@ -717,6 +730,8 @@ function Inner({
   onMusicOnStageChange,
   listenSecondsLeft,
   onListenLimitReached,
+  anonSecondsLeft,
+  onAnonLimitReached,
 }: InnerProps): ReactElement {
   const t = useTranslations('SpaceRoom');
   const participants = useParticipants();
@@ -1367,7 +1382,25 @@ function Inner({
         main={
           <div className="flex flex-col gap-6">
             <ShowDurationBanner endsAt={isLive ? endsAt : null} onLimitReached={onDurationLimitReached} />
-            <ListenLimitBanner secondsLeft={listenSecondsLeft} onLimitReached={onListenLimitReached} />
+            {anonymous ? (
+              // An anonymous listener's binding constraint is their 5-minute
+              // budget (issue #865), which always runs out before the weekly
+              // limit could, so it is the only one they see. It only counts
+              // while the show is on air, matching the server: the budget is
+              // metered from go-live (recordJoin no-ops before a ShowSession
+              // opens), so counting a pre-show hold would cut a guest off
+              // early. Gating on isLive also remounts the banner at go-live,
+              // so its countdown starts then, not at join.
+              isLive ? (
+                <ListenLimitBanner
+                  variant="anonymous"
+                  secondsLeft={anonSecondsLeft ?? null}
+                  onLimitReached={onAnonLimitReached}
+                />
+              ) : null
+            ) : (
+              <ListenLimitBanner secondsLeft={listenSecondsLeft} onLimitReached={onListenLimitReached} />
+            )}
             {onAirError ? (
               <p
                 role="alert"
@@ -1477,6 +1510,8 @@ export function SpaceRoom({
   onMusicOnStageChange,
   listenSecondsLeft = null,
   onListenLimitReached,
+  anonSecondsLeft = null,
+  onAnonLimitReached,
 }: SpaceRoomProps): ReactElement {
   // The connection itself is owned by ActiveRoomProvider (mounted in the
   // root layout) so it survives navigating away from this page; this
@@ -1573,6 +1608,11 @@ export function SpaceRoom({
     leaveActiveRoom();
     onListenLimitReached?.();
   }, [leaveActiveRoom, onListenLimitReached]);
+
+  const handleAnonLimitReached = useCallback(() => {
+    leaveActiveRoom();
+    onAnonLimitReached?.();
+  }, [leaveActiveRoom, onAnonLimitReached]);
 
   useEffect(() => {
     const logState = (state: string): void => {
@@ -1835,6 +1875,8 @@ export function SpaceRoom({
         onMicError={handleError}
         listenSecondsLeft={role === 'audience' ? listenSecondsLeft : null}
         onListenLimitReached={handleListenLimitReached}
+        anonSecondsLeft={role === 'audience' ? anonSecondsLeft : null}
+        onAnonLimitReached={handleAnonLimitReached}
       />
       {hostChangeToast ? (
         <div

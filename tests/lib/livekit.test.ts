@@ -110,7 +110,6 @@ import {
   createHostToken,
   createRoom,
   generateToken,
-  getRoomAudienceSummary,
   getRoomListenerCheck,
   getRoomListenerIdentities,
   getRoomSpeakerIdentities,
@@ -489,44 +488,6 @@ describe('getRoomParticipantSummary', () => {
       Object.assign(new Error('invalid token'), { code: 'unauthenticated', status: 401 })
     );
     const summary = await getRoomParticipantSummary('space-x');
-    expect(summary).toBeNull();
-  });
-});
-
-describe('getRoomAudienceSummary', () => {
-  it('splits non-publishing participants into signed-in listeners and anonymous guests', async () => {
-    getLiveKitClient();
-    const client = lastRoomClient();
-    client.listParticipants.mockResolvedValueOnce([
-      { identity: 'did:plc:host', permission: { canPublish: true } },
-      { identity: 'did:plc:listener-1' },
-      { identity: 'did:plc:listener-2', permission: { canPublish: false } },
-      { identity: 'anon:guest-1' },
-      { identity: 'anon:guest-2', permission: { canPublish: false } },
-    ]);
-    const summary = await getRoomAudienceSummary('space-x');
-    expect(summary).toEqual({
-      signedInListeners: 2,
-      anonymousIdentities: ['anon:guest-1', 'anon:guest-2'],
-    });
-  });
-
-  it('reads a room LiveKit no longer has as an empty audience', async () => {
-    getLiveKitClient();
-    const client = lastRoomClient();
-    client.listRooms.mockResolvedValueOnce([]);
-    const summary = await getRoomAudienceSummary('space-closed');
-    expect(summary).toEqual({ signedInListeners: 0, anonymousIdentities: [] });
-    expect(client.listParticipants).not.toHaveBeenCalled();
-  });
-
-  it('returns null (fail safe) on any other LiveKit error', async () => {
-    getLiveKitClient();
-    const client = lastRoomClient();
-    client.listRooms.mockRejectedValueOnce(
-      Object.assign(new Error('invalid token'), { code: 'unauthenticated', status: 401 })
-    );
-    const summary = await getRoomAudienceSummary('space-x');
     expect(summary).toBeNull();
   });
 });

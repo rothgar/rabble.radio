@@ -24,7 +24,6 @@ import {
   S3Upload,
 } from 'livekit-server-sdk';
 import { logger, serializeError } from '@/lib/logger';
-import { isAnonymousIdentity } from '@/lib/anonymous';
 
 export type SpaceRole = 'host' | 'cohost' | 'speaker' | 'audience';
 
@@ -341,47 +340,6 @@ export async function getRoomParticipantSummary(
     // Callers fail safe on null (a show is never ended on a guess), so the
     // reason has to be visible somewhere: this is the only trace of it.
     logger.warn('livekit.participants.failed', { roomName, err: serializeError(err) });
-    return null;
-  }
-}
-
-export interface RoomAudienceSummary {
-  /** Listeners with a real (signed-in) identity: no publish rights, not `anon:`. */
-  signedInListeners: number;
-  /** Identities of the anonymous listeners currently in the room. */
-  anonymousIdentities: string[];
-}
-
-/**
- * Return a breakdown of the room's audience (listeners only — hosts and
- * speakers are never audience) by signed-in vs. anonymous listener, or `null`
- * if the LiveKit server could not be reached. Used by the join route to cap
- * anonymous listeners relative to the signed-in audience; a `null` result
- * means callers fail open rather than block a join on a guess.
- */
-export async function getRoomAudienceSummary(roomName: string): Promise<RoomAudienceSummary | null> {
-  try {
-    const client = getLiveKitClient();
-    const rooms = await client.listRooms([roomName]);
-    if (!rooms.some((r) => r.name === roomName)) {
-      return { signedInListeners: 0, anonymousIdentities: [] };
-    }
-    const participants = await client.listParticipants(roomName);
-    let signedInListeners = 0;
-    const anonymousIdentities: string[] = [];
-    for (const p of participants) {
-      const perms = (p.permission ?? {}) as { canPublish?: boolean };
-      if (perms.canPublish === true) continue;
-      if (isAnonymousIdentity(p.identity)) {
-        anonymousIdentities.push(p.identity);
-      } else {
-        signedInListeners++;
-      }
-    }
-    return { signedInListeners, anonymousIdentities };
-  } catch (err) {
-    if (isRoomNotFound(err)) return { signedInListeners: 0, anonymousIdentities: [] };
-    logger.warn('livekit.audience.failed', { roomName, err: serializeError(err) });
     return null;
   }
 }

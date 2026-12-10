@@ -137,6 +137,11 @@ interface JoinResponse {
   listenSecondsLeft?: number | null;
   /** When some of this window's usage ages out, for the limit message. */
   listenLimitResetsAt?: string | null;
+  /**
+   * Seconds left on the anonymous listening budget (issue #865), for an
+   * anonymous listener; null for a signed-in listener, who has no budget.
+   */
+  anonymousSecondsLeft?: number | null;
   /** The host's plan's cap on people on stage, host included; null = no cap. */
   maxStageSize?: number | null;
   /** The host's resolved plan, for the upgrade hint at the stage cap. */
@@ -218,6 +223,11 @@ export function SpacePageClient({
   // once it falls back to the pre-join view.
   const [listenSecondsLeft, setListenSecondsLeft] = useState<number | null>(null);
   const [listenLimitResetsAt, setListenLimitResetsAt] = useState<string | null>(null);
+  // Anonymous listening budget (issue #865): learned from the join response
+  // for an anonymous listener, null for a signed-in one. SpaceRoom counts it
+  // down and calls handleAnonLimitReached at zero so this screen can show
+  // the sign-in prompt once it falls back to the pre-join view.
+  const [anonSecondsLeft, setAnonSecondsLeft] = useState<number | null>(null);
   // Stage size cap: learned from the join response, fixed for
   // the session like maxShowMinutes above. hostPlan only matters to decide
   // whether the host's own UI shows an upgrade hint at the cap (Plus and
@@ -483,6 +493,7 @@ export function SpacePageClient({
       setEndsAtAndMinutes(body.endsAt ?? null, body.maxShowMinutes ?? null);
       setListenSecondsLeft(body.listenSecondsLeft ?? null);
       setListenLimitResetsAt(body.listenLimitResetsAt ?? null);
+      setAnonSecondsLeft(body.anonymousSecondsLeft ?? null);
       setMaxStageSize(body.maxStageSize ?? null);
       if (body.hostPlan) setHostPlan(body.hostPlan);
     } catch (err) {
@@ -499,6 +510,14 @@ export function SpacePageClient({
   const handleListenLimitReached = useCallback(() => {
     setError(t('listenLimitReached'));
     setErrorCode('weekly_listen_limit');
+  }, [t]);
+
+  // The room disconnected us for exhausting the anonymous listening budget
+  // (issue #865): show the sign-in prompt (errorCode 'anonymous_limit' drives
+  // the sign-in link below) so signing in drops them straight back in.
+  const handleAnonLimitReached = useCallback(() => {
+    setError(t('anonListenLimitReached'));
+    setErrorCode('anonymous_limit');
   }, [t]);
 
   // Claim a hostless placeholder, then join as its new host:
@@ -596,6 +615,8 @@ export function SpacePageClient({
         onEndsAtChange={setEndsAtAndMinutes}
         listenSecondsLeft={listenSecondsLeft}
         onListenLimitReached={handleListenLimitReached}
+        anonSecondsLeft={anonSecondsLeft}
+        onAnonLimitReached={handleAnonLimitReached}
         maxStageSize={maxStageSize}
         hostPlan={hostPlan}
         neverWentLive={neverWentLive}
@@ -674,7 +695,11 @@ export function SpacePageClient({
         ) : null}
         {errorCode === 'anonymous_limit' ? (
           <a
-            href={`/login?next=${encodeURIComponent(`/show/${spaceId}`)}`}
+            // ?listen=1 auto-joins on mount while the show is on air, so
+            // signing in drops them straight back into this show's audience
+            // (issue #865); off air they land on the show page and join from
+            // there.
+            href={`/login?next=${encodeURIComponent(`/show/${spaceId}?listen=1`)}`}
             className="inline-flex min-h-touch w-fit items-center justify-center rounded-[var(--radius-md)] border border-[var(--color-border-strong)] px-4 text-sm font-medium text-[var(--color-text)] pressable hover:bg-[var(--color-surface-raised)]"
             data-testid="space-signin-link"
           >
@@ -815,7 +840,11 @@ export function SpacePageClient({
             {joining ? t('connecting') : t('listen')}
           </button>
           <a
-            href={`/login?next=${encodeURIComponent(`/show/${spaceId}`)}`}
+            // ?listen=1 auto-joins on mount while the show is on air, so
+            // signing in drops the listener straight back into this show's
+            // audience (issue #865); off air they land on the show page and
+            // join from there.
+            href={`/login?next=${encodeURIComponent(`/show/${spaceId}?listen=1`)}`}
             className="inline-flex min-h-touch items-center justify-center rounded-[var(--radius-md)] border border-[var(--color-border-strong)] px-4 text-sm font-medium text-[var(--color-text)] pressable hover:bg-[var(--color-surface-raised)]"
             data-testid="space-signin-link"
           >

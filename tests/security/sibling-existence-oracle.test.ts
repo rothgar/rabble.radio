@@ -131,7 +131,6 @@ vi.mock('@/lib/livekit', () => ({
   startRecording: vi.fn(async () => null),
   createRoom: vi.fn(async () => undefined),
   generateToken: vi.fn(async () => ({ token: 't', wsUrl: 'ws://x' })),
-  getRoomAudienceSummary: vi.fn(async () => null),
   getRoomListenerCheck: vi.fn(async () => null),
   LiveKitConfigError: class LiveKitConfigError extends Error {},
 }));
@@ -221,7 +220,6 @@ vi.mock('@/lib/tags', () => ({ normalizeTags: (t: string[]) => t }));
 vi.mock('@/lib/music', () => ({ isValidMood: () => true }));
 vi.mock('@/lib/anonymous', () => ({
   isAnonymousIdentity: (id: string) => id.startsWith('anon:'),
-  anonymousListenerLimit: () => 10,
   newAnonymousIdentity: () => 'anon:uuid',
 }));
 vi.mock('@/lib/turn', () => ({ getIceServers: vi.fn(async () => undefined) }));

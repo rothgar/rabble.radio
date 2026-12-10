@@ -64,7 +64,7 @@ import { getOpenSession, recordJoin, recordLeave, type ParticipantRole } from '@
 import { expireSpace, getSpaceById, SPACE_STATUS } from '@/lib/spaces';
 import { endLiveShow } from '@/lib/live';
 import { listenLimitStatusFor } from '@/lib/listen-limit';
-import { coHostStageOverCap, isBlocked, isSpeaker, isSpeakerMuted, isSpeakerUnmuted } from '@/lib/stage';
+import { coHostStageOverCap, isBlocked, isSpeaker, isSpeakerMuted, speakerSeatMuted } from '@/lib/stage';
 import { isAcceptedCoHost, mayHostAiring } from '@/lib/cohosts';
 import { createLogger, correlationIdFromRequest } from '@/lib/logger';
 import { runInBackground } from '@/lib/background';
@@ -253,20 +253,22 @@ export async function POST(request: NextRequest): Promise<NextResponse> {
       //
       // A revoke can race a concurrent host unmute: the mute read taken at the
       // top of this handler can be stale by the time we act, so re-read the
-      // seat right before revoking. A seat the host just unmuted keeps its mic,
-      // but one removed in the meantime must not. Both a fresh unmute and a
-      // deleted seat read "not muted", so the re-read must capture presence and
-      // the mute flag together (isSpeakerUnmuted): split across an isSpeaker
-      // read and an isSpeakerMuted read, a seat deleted in between would read as
-      // "present, then not muted" and slip past the revoke.
-      const revokeSuperseded =
-        !canPublishNow && (await isSpeakerUnmuted(space.id, identity));
+      // seat right before acting. A seat the host just unmuted keeps its mic,
+      // but one removed in the meantime must not. The re-read must capture
+      // presence and the mute flag in a single query (speakerSeatMuted): split
+      // across an isSpeaker read and an isSpeakerMuted read, a seat deleted in
+      // between would read as "present, then not muted" and slip past the
+      // revoke. The same re-read decides the subscribe grant: a seat gone at
+      // the re-read is demoted to the audience rule, while a seat still there
+      // (muted or not) keeps the full grant.
+      const seatMuted = await speakerSeatMuted(space.id, identity);
+      const revokeSuperseded = !canPublishNow && seatMuted === false;
       if (!revokeSuperseded) {
         const synced = await muteParticipant(
           roomName,
           identity,
           /* muted */ !canPublishNow,
-          seated || coHost ? true : space.isLive
+          coHost || seatMuted !== null ? true : space.isLive
         );
         if (!synced) {
           log.error('livekit.webhook.permission_sync_failed', {
@@ -288,13 +290,17 @@ export async function POST(request: NextRequest): Promise<NextResponse> {
         // subscribe grant; only an actually-vacated seat demotes to the
         // audience rule.
         if (canPublishNow) {
-          const stillSeated = await isSpeaker(space.id, identity);
+          // Same single-read rule as the guard above: a seat deleted between
+          // the grant and this re-check must read as gone, not as "present,
+          // then not muted".
+          const seatMutedNow = await speakerSeatMuted(space.id, identity);
+          const stillSeated = seatMutedNow !== null;
           effectiveSeated = stillSeated;
           // A co-host holds no seat, so "still seated" is the wrong test for
           // them: re-verify they're still an accepted co-host instead (they may
           // have been removed between the read above and this grant landing).
           const stillCoHost = coHost && (await isAcceptedCoHost(space.id, identity));
-          const nowMuted = stillSeated && (await isSpeakerMuted(space.id, identity));
+          const nowMuted = stillSeated && seatMutedNow === true;
           if ((!stillSeated && !stillCoHost) || nowMuted) {
             const revoked = await muteParticipant(
               roomName,

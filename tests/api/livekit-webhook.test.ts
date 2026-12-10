@@ -26,7 +26,7 @@ const {
   mockIsBlocked,
   mockIsSpeaker,
   mockIsSpeakerMuted,
-  mockIsSpeakerUnmuted,
+  mockSpeakerSeatMuted,
   mockMayHostAiring,
   mockIsAcceptedCoHost,
   mockCoHostStageOverCap,
@@ -53,7 +53,8 @@ const {
   mockIsBlocked: vi.fn(async () => false),
   mockIsSpeaker: vi.fn(async () => false),
   mockIsSpeakerMuted: vi.fn(async () => false),
-  mockIsSpeakerUnmuted: vi.fn(async () => false),
+  // null = no seat row; true/false = present, muted or not
+  mockSpeakerSeatMuted: vi.fn(async (): Promise<boolean | null> => null),
   mockMayHostAiring: vi.fn(async () => ({ allowed: false })),
   mockIsAcceptedCoHost: vi.fn(async () => false),
   mockCoHostStageOverCap: vi.fn(async () => false),
@@ -91,7 +92,7 @@ vi.mock('@/lib/stage', () => ({
   isBlocked: mockIsBlocked,
   isSpeaker: mockIsSpeaker,
   isSpeakerMuted: mockIsSpeakerMuted,
-  isSpeakerUnmuted: mockIsSpeakerUnmuted,
+  speakerSeatMuted: mockSpeakerSeatMuted,
   coHostStageOverCap: mockCoHostStageOverCap,
 }));
 
@@ -154,7 +155,7 @@ beforeEach(() => {
   // the seat-roster mocks to a known base so every test starts clean.
   mockIsSpeaker.mockReset().mockImplementation(async () => false);
   mockIsSpeakerMuted.mockReset().mockImplementation(async () => false);
-  mockIsSpeakerUnmuted.mockReset().mockImplementation(async () => false);
+  mockSpeakerSeatMuted.mockReset().mockImplementation(async () => null);
   mockGetSpaceById.mockResolvedValue(space);
   mockGetRoomParticipantSummary.mockResolvedValue(null);
   mockGetOpenSession.mockResolvedValue(openSession);
@@ -361,10 +362,9 @@ describe('POST /api/livekit/webhook', () => {
   });
 
   it('never checks the listen limit for a seated speaker or the host', async () => {
-    // Two reads: the top-of-handler seat check and the post-grant re-read.
-    mockIsSpeaker
-      .mockResolvedValueOnce(true)
-      .mockResolvedValueOnce(true);
+    mockIsSpeaker.mockResolvedValueOnce(true);
+    // The guard's re-read and the post-grant re-check both find the seat.
+    mockSpeakerSeatMuted.mockResolvedValueOnce(false).mockResolvedValueOnce(false);
     mockReceive.mockResolvedValueOnce({
       event: 'participant_joined',
       room: { name: 'space-sp1' },
@@ -402,10 +402,11 @@ describe('POST /api/livekit/webhook', () => {
     // acceptStageInvite and the join route's seated-speaker branch mint an
     // audience-shaped token now, so a reload shows up here with
     // canPublish: false even though the roster still has them seated.
-    // Two reads: the top-of-handler seat check and the post-grant re-read.
-    mockIsSpeaker
-      .mockResolvedValueOnce(true)
-      .mockResolvedValueOnce(true);
+    mockIsSpeaker.mockResolvedValueOnce(true);
+    // The guard's re-read and the post-grant re-check both find the seat.
+    mockSpeakerSeatMuted
+      .mockResolvedValueOnce(false)
+      .mockResolvedValueOnce(false);
     mockReceive.mockResolvedValueOnce({
       event: 'participant_joined',
       room: { name: 'space-sp1' },
@@ -437,11 +438,11 @@ describe('POST /api/livekit/webhook', () => {
   });
 
   it('still revokes a host-muted seat whose kept token carries canPublish:true', async () => {
-    // Seated both when the handler first reads the roster and on the fresh
-    // re-read right before revoking.
-    mockIsSpeaker.mockResolvedValueOnce(true).mockResolvedValueOnce(true);
-    // Muted at both reads too, so the revoke stands.
-    mockIsSpeakerMuted.mockResolvedValueOnce(true).mockResolvedValueOnce(true);
+    // Seated and muted when the handler reads the roster; the guard's
+    // re-read finds the same, so the revoke stands.
+    mockIsSpeaker.mockResolvedValueOnce(true);
+    mockIsSpeakerMuted.mockResolvedValueOnce(true);
+    mockSpeakerSeatMuted.mockResolvedValueOnce(true); // re-read: present, muted
     mockReceive.mockResolvedValueOnce({
       event: 'participant_joined',
       room: { name: 'space-sp1' },
@@ -460,7 +461,7 @@ describe('POST /api/livekit/webhook', () => {
     // and unmuted, and the restored mic must survive.
     mockIsSpeaker.mockResolvedValueOnce(true); // seated
     mockIsSpeakerMuted.mockResolvedValueOnce(true); // top-of-handler read: muted
-    mockIsSpeakerUnmuted.mockResolvedValueOnce(true); // guard's re-read: unmuted
+    mockSpeakerSeatMuted.mockResolvedValueOnce(false); // guard's re-read: present, unmuted
     mockReceive.mockResolvedValueOnce({
       event: 'participant_joined',
       room: { name: 'space-sp1' },
@@ -482,7 +483,7 @@ describe('POST /api/livekit/webhook', () => {
   it('revokes a seat that is deleted while the guard runs (issue #890)', async () => {
     // Seated and muted when the handler reads the roster, so the webhook is
     // about to keep the mute. But the seat is deleted before the guard's
-    // re-read, so the single isSpeakerUnmuted read finds no row — it must not
+    // re-read, so the single speakerSeatMuted read finds no row — it must not
     // read the missing row as "present, then not muted" (a phantom unmute)
     // and let the revoke be superseded.
     mockIsSpeaker
@@ -491,7 +492,7 @@ describe('POST /api/livekit/webhook', () => {
     mockIsSpeakerMuted
       .mockResolvedValueOnce(true) // top-of-handler read: muted
       .mockResolvedValueOnce(false); // (old two-read path) guard read: row gone reads not-muted
-    mockIsSpeakerUnmuted.mockResolvedValueOnce(false); // single read: row gone
+    mockSpeakerSeatMuted.mockResolvedValueOnce(null); // single read: row gone
     mockReceive.mockResolvedValueOnce({
       event: 'participant_joined',
       room: { name: 'space-sp1' },
@@ -504,6 +505,33 @@ describe('POST /api/livekit/webhook', () => {
     expect(mockMuteParticipant).toHaveBeenCalledWith('space-sp1', 'did:plc:deleted', true, true);
   });
 
+  it('demotes a seat deleted mid-handler to the audience subscribe rule', async () => {
+    // Off air, so the audience rule (false) differs from the full subscribe
+    // grant (true) and a stale-read over-grant is observable.
+    mockGetSpaceById.mockResolvedValueOnce({ ...space, isLive: false });
+    // Seated and muted when the handler reads the roster at the top; the
+    // host deletes the seat before the guard's re-read, so the fresh single
+    // read finds no row.
+    mockIsSpeaker.mockResolvedValueOnce(true);
+    mockIsSpeakerMuted.mockResolvedValueOnce(true);
+    mockSpeakerSeatMuted.mockResolvedValueOnce(null); // row gone at the re-read
+    mockReceive.mockResolvedValueOnce({
+      event: 'participant_joined',
+      room: { name: 'space-sp1' },
+      participant: {
+        identity: 'did:plc:deleted-mid',
+        permission: { canPublish: true, canSubscribe: true },
+      },
+    });
+    const { POST } = await import('@/app/api/livekit/webhook/route');
+    const res = await POST(post({}));
+    expect(res.status).toBe(200);
+    // The revoke must not stand on the stale top-of-handler seat read: a seat
+    // that is gone at the re-read demotes to the audience rule, not the full
+    // subscribe grant.
+    expect(mockMuteParticipant).toHaveBeenCalledWith('space-sp1', 'did:plc:deleted-mid', true, false);
+  });
+
   it('does not let a stale read outlive a host mute that lands during the grant (issue #554, same race class as #553)', async () => {
     // Off air, so the revoke's canSubscribe target (audience rule vs. full
     // grant) actually distinguishes "still seated" from "seat gone" below —
@@ -511,8 +539,13 @@ describe('POST /api/livekit/webhook', () => {
     mockGetSpaceById.mockResolvedValueOnce({ ...space, isLive: false });
     // Not muted when the webhook reads the roster; the host's mute lands
     // between that read and the grant, so a re-check would find it muted.
-    mockIsSpeaker.mockResolvedValueOnce(true).mockResolvedValueOnce(true);
-    mockIsSpeakerMuted.mockResolvedValueOnce(false).mockResolvedValueOnce(true);
+    mockIsSpeaker.mockResolvedValueOnce(true);
+    mockIsSpeakerMuted.mockResolvedValueOnce(false);
+    // The guard's re-read finds the seat unmuted; by the post-grant
+    // re-check the host's mute has landed.
+    mockSpeakerSeatMuted
+      .mockResolvedValueOnce(false)
+      .mockResolvedValueOnce(true);
     mockReceive.mockResolvedValueOnce({
       event: 'participant_joined',
       room: { name: 'space-sp1' },
@@ -533,9 +566,9 @@ describe('POST /api/livekit/webhook', () => {
   it('does not let a stale roster read grant a mic after the seat was removed (issue #553)', async () => {
     // Seated when the webhook reads the roster; the host's remove lands
     // between that read and the grant, so a re-check would find no seat.
-    mockIsSpeaker
-      .mockResolvedValueOnce(true) // the webhook's read: seated
-      .mockResolvedValue(false); // a re-check would find the seat gone
+    mockIsSpeaker.mockResolvedValueOnce(true); // the webhook's read: seated
+    // The guard's re-read and the post-grant re-check both find no seat.
+    mockSpeakerSeatMuted.mockResolvedValue(null);
     mockReceive.mockResolvedValueOnce({
       event: 'participant_joined',
       room: { name: 'space-sp1' },
@@ -557,6 +590,10 @@ describe('POST /api/livekit/webhook', () => {
     // just because the show isn't live yet.
     mockGetSpaceById.mockResolvedValueOnce({ ...space, isLive: false });
     mockIsSpeaker.mockResolvedValueOnce(true);
+    // The guard's re-read and the post-grant re-check both find the seat.
+    mockSpeakerSeatMuted
+      .mockResolvedValueOnce(false)
+      .mockResolvedValueOnce(false);
     mockReceive.mockResolvedValueOnce({
       event: 'participant_joined',
       room: { name: 'space-sp1' },
@@ -726,8 +763,9 @@ describe('POST /api/livekit/webhook', () => {
   it('retries the revoke on redelivery when the seat was removed and the first revoke failed (issue #572)', async () => {
     mockIsSpeaker
       .mockResolvedValueOnce(true) // d1: roster read — seated
-      .mockResolvedValueOnce(false) // d1: post-grant re-check — seat gone
       .mockResolvedValueOnce(false); // d2: roster read — still unseated
+    // d1's post-grant re-check finds no seat
+    mockSpeakerSeatMuted.mockResolvedValue(null);
     mockMuteParticipant
       .mockResolvedValueOnce(true) // d1: restore grant succeeds
       .mockResolvedValueOnce(false); // d1: the revoke fails
@@ -753,9 +791,8 @@ describe('POST /api/livekit/webhook', () => {
   });
 
   it('records the join as a listener when the seat is removed before the join is recorded (issue #572)', async () => {
-    mockIsSpeaker
-      .mockResolvedValueOnce(true) // roster read at the top: seated
-      .mockResolvedValueOnce(false); // post-grant re-check: seat gone
+    mockIsSpeaker.mockResolvedValueOnce(true); // roster read at the top: seated
+    mockSpeakerSeatMuted.mockResolvedValue(null); // re-reads find no seat
     mockMuteParticipant
       .mockResolvedValueOnce(true) // restore grant
       .mockResolvedValueOnce(true); // the revoke (succeeds)

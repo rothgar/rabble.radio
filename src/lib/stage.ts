@@ -120,21 +120,21 @@ export async function isSpeakerMuted(spaceId: string, identity: string): Promise
 }
 
 /**
- * Whether the identity holds a seat that is present *and* not host-muted,
- * read in a single query. The webhook's revoke guard
- * (src/app/api/livekit/webhook/route.ts) needs both facts at once: reading
- * presence and the mute flag in two separate queries would let a seat deleted
- * in between read as "present, then not muted" — i.e. an unmuted seat that no
- * longer exists — and be mistaken for a host unmute that should keep the mic.
- * A single read can only ever report a seat that is still there, so a deleted
- * seat reads as "not seated" and is revoked.
+ * The identity's seat mute flag read in a single query, or `null` when the
+ * identity holds no seat. The webhook's revoke guard
+ * (src/app/api/livekit/webhook/route.ts) needs presence and the mute flag
+ * from one read: split across an isSpeaker read and an isSpeakerMuted read,
+ * a seat deleted in between would read as "present, then not muted" — a
+ * phantom unmute that both keeps a revoked mic and, worse, keeps the full
+ * subscribe grant of a seat that no longer exists. A single read can only
+ * ever report a seat that is still there.
  */
-export async function isSpeakerUnmuted(spaceId: string, identity: string): Promise<boolean> {
+export async function speakerSeatMuted(spaceId: string, identity: string): Promise<boolean | null> {
   const row = await prisma.stageSpeaker.findUnique({
     where: { spaceId_identity: { spaceId, identity } },
     select: { muted: true },
   });
-  return row !== null && row.muted === false;
+  return row === null ? null : row.muted;
 }
 
 export class StageError extends Error {

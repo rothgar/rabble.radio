@@ -6,7 +6,7 @@
 // recordings it produced. Each finished recording has a publish toggle
 // that adds it to (or removes it from) the host's podcast feed.
 
-import { useCallback, useState, type ReactElement } from 'react';
+import { useCallback, useRef, useState, type ChangeEvent, type ReactElement } from 'react';
 import { useLocale, useTranslations } from 'next-intl';
 import { Button, Card } from '@/components/ui';
 import { PaidTag } from '@/components/PaidTag';
@@ -17,6 +17,11 @@ import { PLAN_DISPLAY_NAMES } from '@/lib/plans';
 import { isRestrictedAudience, SPACE_AUDIENCE } from '@/lib/audience';
 import type { ActorSuggestion } from '@/lib/bluesky-typeahead';
 import type { PublicSpace } from '@/types';
+
+// Shared field styling for the feed-customisation inputs (issue #857), matching
+// the text inputs elsewhere in the app (see ShowDetailsForm).
+const INPUT_CLASSES =
+  'w-full rounded-sm border border-[var(--color-border-strong)] bg-[var(--color-bg)] px-3 py-2 text-body text-[var(--color-text)] placeholder:text-[var(--color-text-tertiary)] focus:border-[var(--color-accent)] focus:outline-none';
 
 export interface HostedRecording {
   id: string;
@@ -36,10 +41,14 @@ export interface HostedShowCardProps {
   /** Whether this host's plan can publish recordings to a podcast feed. */
   hasPodcastFeed?: boolean;
   /** True when the viewer is this show's owner (vs. a co-host), which decides
-   *  whether the co-host manager offers invite/remove or just leave. */
+   *  what the co-host manager offers. */
   isOwner?: boolean;
   /** The show's co-host roster, fetched server-side by the caller. */
   coHosts?: CoHostView[];
+  /** The generated-cover URL, used to restore the cover when custom art is
+   *  removed (issue #857). Computed by the caller, which knows the origin.
+   *  Optional so tests that don't exercise the reset path can omit it. */
+  generatedArtUrl?: string;
 }
 
 export function formatHosted(seconds: number): string {
@@ -277,8 +286,24 @@ function ShareLine({
   );
 }
 
-/** Toggle to turn a show's own podcast feed, scoped to just its episodes, on or off. */
-function PodcastFeedToggle({ spaceId, enabled: initialEnabled, feedUrl: initialFeedUrl, restricted }: {
+/**
+ * Toggle a show's own podcast feed on/off, plus (for Pro hosts) customise its
+ * title, description and cover art (issue #857). Turning the feed on/off is a
+ * free action; tailoring it (title/description/art) is a paid feature, so the
+ * customisation block is shown only to hosts on a plan that allows it.
+ */
+function PodcastFeedToggle({
+  spaceId,
+  enabled: initialEnabled,
+  feedUrl: initialFeedUrl,
+  restricted,
+  hasPodcastFeed,
+  title: initialTitle,
+  description: initialDescription,
+  artUrl: initialArtUrl,
+  hasCustomArt: initialHasCustomArt,
+  generatedArtUrl,
+}: {
   spaceId: string;
   enabled: boolean;
   feedUrl: string | null;
@@ -287,12 +312,37 @@ function PodcastFeedToggle({ spaceId, enabled: initialEnabled, feedUrl: initialF
    *  already-enabled feed from before the show turned restricted has nothing
    *  to share. */
   restricted: boolean;
+  /** Whether the host's plan allows customising the feed (issue #857). */
+  hasPodcastFeed: boolean;
+  /** Current effective feed <title> (override or derived default). */
+  title: string;
+  /** Current effective feed <description>. */
+  description: string;
+  /** Current cover art URL (uploaded art, else the generated cover). */
+  artUrl: string;
+  /** Whether the current cover art is an upload (vs. the generated cover). */
+  hasCustomArt: boolean;
+  /** The generated-cover URL, used to restore it when custom art is removed. */
+  generatedArtUrl: string;
 }): ReactElement {
   const t = useTranslations('HostedShowCard');
   const [enabled, setEnabled] = useState(initialEnabled);
   const [feedUrl, setFeedUrl] = useState(initialFeedUrl);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
+
+  // Customisation state (issue #857). The inputs start from the show's current
+  // effective values; saving PATCHes them as explicit overrides.
+  const [title, setTitle] = useState(initialTitle);
+  const [description, setDescription] = useState(initialDescription);
+  const [artUrl, setArtUrl] = useState(initialArtUrl);
+  const [hasCustomArt, setHasCustomArt] = useState(initialHasCustomArt);
+  const [saving, setSaving] = useState(false);
+  const [saved, setSaved] = useState(false);
+  const [saveError, setSaveError] = useState<string | null>(null);
+  const [uploading, setUploading] = useState(false);
+  const [artError, setArtError] = useState<string | null>(null);
+  const fileRef = useRef<HTMLInputElement>(null);
 
   const toggle = useCallback(async () => {
     if (busy) return;
@@ -322,9 +372,88 @@ function PodcastFeedToggle({ spaceId, enabled: initialEnabled, feedUrl: initialF
     }
   }, [busy, enabled, spaceId, t]);
 
+  const saveCustomization = useCallback(async () => {
+    if (saving) return;
+    setSaving(true);
+    setSaveError(null);
+    try {
+      const res = await fetch(`/api/spaces/${encodeURIComponent(spaceId)}`, {
+        method: 'PATCH',
+        headers: { 'content-type': 'application/json' },
+        body: JSON.stringify({ podcastTitle: title, podcastDescription: description }),
+      });
+      const body = (await res.json().catch(() => ({}))) as { error?: string; message?: string };
+      if (!res.ok) {
+        setSaveError(body.message || body.error || t('saveFailed'));
+        return;
+      }
+      setSaved(true);
+      window.setTimeout(() => setSaved(false), 2000);
+    } catch (err) {
+      setSaveError(err instanceof Error ? err.message : t('saveFailed'));
+    } finally {
+      setSaving(false);
+    }
+  }, [saving, spaceId, title, description, t]);
+
+  const onArtFilePicked = useCallback(
+    async (event: ChangeEvent<HTMLInputElement>) => {
+      const file = event.target.files?.[0];
+      event.target.value = ''; // allow re-selecting the same file
+      if (!file) return;
+      setUploading(true);
+      setArtError(null);
+      try {
+        const res = await fetch(`/api/spaces/${encodeURIComponent(spaceId)}/artwork`, {
+          method: 'PUT',
+          headers: { 'content-type': file.type },
+          body: file,
+        });
+        const body = (await res.json().catch(() => ({}))) as {
+          artUrl?: string;
+          error?: string;
+          message?: string;
+        };
+        if (!res.ok || !body.artUrl) {
+          setArtError(body.message || body.error || t('uploadFailed'));
+          return;
+        }
+        setArtUrl(body.artUrl);
+        setHasCustomArt(true);
+      } catch (err) {
+        setArtError(err instanceof Error ? err.message : t('uploadFailed'));
+      } finally {
+        setUploading(false);
+      }
+    },
+    [spaceId, t]
+  );
+
+  const resetArt = useCallback(async () => {
+    if (uploading) return;
+    setUploading(true);
+    setArtError(null);
+    try {
+      const res = await fetch(`/api/spaces/${encodeURIComponent(spaceId)}/artwork`, {
+        method: 'DELETE',
+      });
+      const body = (await res.json().catch(() => ({}))) as { error?: string; message?: string };
+      if (!res.ok) {
+        setArtError(body.message || body.error || t('resetFailed'));
+        return;
+      }
+      setArtUrl(generatedArtUrl);
+      setHasCustomArt(false);
+    } catch (err) {
+      setArtError(err instanceof Error ? err.message : t('resetFailed'));
+    } finally {
+      setUploading(false);
+    }
+  }, [uploading, spaceId, generatedArtUrl, t]);
+
   return (
     <div
-      className="flex flex-col gap-2 rounded-sm border border-[var(--color-border)] bg-[var(--color-bg)] p-3"
+      className="flex flex-col gap-3 rounded-sm border border-[var(--color-border)] bg-[var(--color-bg)] p-3"
       data-testid="hosted-show-podcast-feed"
       data-enabled={enabled ? 'true' : 'false'}
     >
@@ -362,6 +491,135 @@ function PodcastFeedToggle({ spaceId, enabled: initialEnabled, feedUrl: initialF
           copyTestId="hosted-show-podcast-feed-copy"
         />
       ) : null}
+
+      {/* Customisation (issue #857): Pro-gated. Free hosts can still turn the
+          feed on/off above, just not tailor its title, description or art. */}
+      <div className="flex flex-col gap-2 border-t border-[var(--color-border)] pt-3">
+        <span className="text-label font-semibold text-[var(--color-text)]">{t('customizeTitle')}</span>
+        {hasPodcastFeed ? (
+          <div className="flex flex-col gap-3" data-testid="podcast-customization">
+            <div className="flex flex-col gap-1">
+              <label htmlFor={`podcast-title-${spaceId}`} className="text-label text-[var(--color-text-secondary)]">
+                {t('feedTitleLabel')}
+              </label>
+              <input
+                id={`podcast-title-${spaceId}`}
+                type="text"
+                value={title}
+                maxLength={200}
+                onChange={(e) => setTitle(e.target.value)}
+                className={INPUT_CLASSES}
+                data-testid="podcast-title-input"
+              />
+            </div>
+            <div className="flex flex-col gap-1">
+              <label htmlFor={`podcast-desc-${spaceId}`} className="text-label text-[var(--color-text-secondary)]">
+                {t('feedDescriptionLabel')}
+              </label>
+              <textarea
+                id={`podcast-desc-${spaceId}`}
+                value={description}
+                maxLength={2000}
+                rows={3}
+                onChange={(e) => setDescription(e.target.value)}
+                className={`${INPUT_CLASSES} min-h-20 resize-y`}
+                data-testid="podcast-description-input"
+              />
+            </div>
+            <div className="flex items-center gap-2">
+              <Button
+                type="button"
+                variant="primary"
+                size="sm"
+                disabled={saving}
+                onClick={() => {
+                  void saveCustomization();
+                }}
+                data-testid="podcast-save-customization"
+              >
+                {saving ? t('saving') : t('saveChanges')}
+              </Button>
+              {saved ? (
+                <span
+                  className="text-caption text-[var(--color-success-text)]"
+                  data-testid="podcast-saved"
+                  aria-live="polite"
+                >
+                  {t('saved')}
+                </span>
+              ) : null}
+            </div>
+            {saveError ? (
+              <span role="alert" className="text-caption text-[var(--color-live-text)]" data-testid="podcast-save-error">
+                {saveError}
+              </span>
+            ) : null}
+
+            <div className="flex flex-col gap-2">
+              <span className="text-caption text-[var(--color-text-secondary)]">{t('coverArt')}</span>
+              <div className="flex items-center gap-3">
+                {/* eslint-disable-next-line @next/next/no-img-element */}
+                <img
+                  src={artUrl}
+                  alt=""
+                  className="h-16 w-16 rounded-sm object-cover"
+                  data-testid="podcast-cover-preview"
+                />
+                <div className="flex flex-col gap-1">
+                  <input
+                    ref={fileRef}
+                    type="file"
+                    accept="image/png,image/jpeg"
+                    className="hidden"
+                    onChange={(e) => void onArtFilePicked(e)}
+                    data-testid="podcast-art-file"
+                  />
+                  <Button
+                    type="button"
+                    variant="secondary"
+                    size="sm"
+                    disabled={uploading}
+                    onClick={() => fileRef.current?.click()}
+                    data-testid="podcast-upload-art"
+                  >
+                    {uploading ? t('working') : t('uploadCover')}
+                  </Button>
+                  {hasCustomArt ? (
+                    <Button
+                      type="button"
+                      variant="ghost"
+                      size="sm"
+                      disabled={uploading}
+                      onClick={() => {
+                        void resetArt();
+                      }}
+                      data-testid="podcast-reset-art"
+                    >
+                      {t('resetCover')}
+                    </Button>
+                  ) : null}
+                </div>
+              </div>
+              {artError ? (
+                <span role="alert" className="text-caption text-[var(--color-live-text)]" data-testid="podcast-art-error">
+                  {artError}
+                </span>
+              ) : null}
+            </div>
+          </div>
+        ) : (
+          <div className="flex flex-col gap-2" data-testid="podcast-customization-locked">
+            <p className="text-caption text-[var(--color-text-secondary)]">{t('upgradeToCustomize')}</p>
+            <a
+              href="/plans"
+              className="text-caption text-[var(--color-accent-2-700)] hover:underline"
+              data-testid="podcast-upgrade-link"
+            >
+              {t('seePlans')}
+            </a>
+          </div>
+        )}
+      </div>
     </div>
   );
 }
@@ -635,6 +893,7 @@ export function HostedShowCard({
   hasPodcastFeed = true,
   isOwner = false,
   coHosts = [],
+  generatedArtUrl = '',
 }: HostedShowCardProps): ReactElement {
   const t = useTranslations('HostedShowCard');
   const restricted = isRestrictedAudience(space.audience ?? SPACE_AUDIENCE.PUBLIC);
@@ -701,6 +960,12 @@ export function HostedShowCard({
           enabled={space.podcastFeedEnabled}
           feedUrl={space.podcastFeedUrl}
           restricted={restricted}
+          hasPodcastFeed={hasPodcastFeed}
+          title={space.podcastTitle ?? ''}
+          description={space.podcastDescription ?? ''}
+          artUrl={space.podcastArtUrl ?? ''}
+          hasCustomArt={space.podcastHasCustomArt ?? false}
+          generatedArtUrl={generatedArtUrl}
         />
       ) : null}
 

@@ -182,6 +182,10 @@ interface PatchBody {
   musicOnStage?: unknown;
   /** Turn this show's own podcast feed on or off. */
   podcastFeedEnabled?: unknown;
+  /** Host's override for the feed's <title>; null clears it (issue #857). */
+  podcastTitle?: unknown;
+  /** Host's override for the feed's <description>; null clears it. */
+  podcastDescription?: unknown;
   /** Who may join (issue #331, multi-select issue #675): "public" or a
    *  comma-joined, OR'd set of "followers", "following" and "invited". */
   audience?: unknown;
@@ -211,6 +215,8 @@ export async function PATCH(
     musicMood?: string | null;
     musicOnStage?: boolean;
     podcastFeedEnabled?: boolean;
+    podcastTitle?: string | null;
+    podcastDescription?: string | null;
     audience?: string;
   } = {};
   let inviteDids: Array<{ did: string; handle: string | null }> | undefined;
@@ -245,6 +251,31 @@ export async function PATCH(
     if (body.podcastFeedEnabled !== undefined) {
       check(typeof body.podcastFeedEnabled === 'boolean', 'podcastFeedEnabled must be a boolean.');
       patch.podcastFeedEnabled = body.podcastFeedEnabled;
+    }
+    if (body.podcastTitle !== undefined) {
+      check(
+        body.podcastTitle === null || typeof body.podcastTitle === 'string',
+        'podcastTitle must be a string or null.'
+      );
+      check(
+        !(typeof body.podcastTitle === 'string' && body.podcastTitle.trim().length > 200),
+        'podcastTitle must be 200 characters or fewer.'
+      );
+      patch.podcastTitle = body.podcastTitle as string | null;
+    }
+    if (body.podcastDescription !== undefined) {
+      check(
+        body.podcastDescription === null || typeof body.podcastDescription === 'string',
+        'podcastDescription must be a string or null.'
+      );
+      check(
+        !(
+          typeof body.podcastDescription === 'string' &&
+          body.podcastDescription.trim().length > 2000
+        ),
+        'podcastDescription must be 2000 characters or fewer.'
+      );
+      patch.podcastDescription = body.podcastDescription as string | null;
     }
     if (body.audience !== undefined) {
       check(
@@ -293,11 +324,24 @@ export async function PATCH(
   if (
     !isOwner &&
     (patch.description !== undefined ||
+      patch.podcastTitle !== undefined ||
+      patch.podcastDescription !== undefined ||
       patch.audience !== undefined ||
       patch.podcastFeedEnabled !== undefined ||
       inviteDids !== undefined)
   ) {
     return jsonError(403, 'forbidden', 'Only the show owner can change that setting.');
+  }
+  // Customising the feed's title/description is a paid feature (issue #857),
+  // gated on the same plan limit as publishing episodes to the feed. A lapsed
+  // Pro host keeps what they already set; only *editing* is refused.
+  if (patch.podcastTitle !== undefined || patch.podcastDescription !== undefined) {
+    const canCustomize = await limitsFor(user.did)
+      .then((l) => l.hasPodcastFeed)
+      .catch(() => false);
+    if (!canCustomize) {
+      return jsonError(403, PLAN_REQUIRED, PAID_FEATURE_MESSAGES.podcastPublish);
+    }
   }
   if (
     patch.audience !== undefined &&

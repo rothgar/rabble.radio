@@ -82,6 +82,7 @@ import {
   getHostedSpaces,
   isDefaultShowTitle,
   reopenSpace,
+  resolvePodcastCustomization,
   setSpaceLive,
   updateSpace,
   expireStaleSpaces,
@@ -979,6 +980,66 @@ describe('setCalendarEvent', () => {
   });
 });
 
+describe('resolvePodcastCustomization (issue #857)', () => {
+  it('derives every value when the host has set no override', () => {
+    const result = resolvePodcastCustomization(
+      makeSpaceRow({ title: 'Friday jams', description: null, podcastFeedEnabled: true, tags: [] }) as never,
+      'https://rabble.example'
+    );
+    expect(result.title).toBe('Friday jams — Alice on Rabble Radio');
+    expect(result.description).toBe('Friday jams, hosted by Alice on Rabble Radio.');
+    expect(result.artUrl).toBe(
+      'https://rabble.example/podcast/alice.bsky.social/show/sp1/artwork'
+    );
+    expect(result.pageUrl).toBe('https://rabble.example/podcast/alice.bsky.social/show/sp1');
+  });
+
+  it('falls back the description to the show\'s own description before deriving one', () => {
+    const result = resolvePodcastCustomization(
+      makeSpaceRow({ description: 'A weekly chat about synths', tags: [] }) as never,
+      'https://rabble.example'
+    );
+    expect(result.description).toBe('A weekly chat about synths');
+  });
+
+  it('prefers the host\'s title and description overrides over any fallback', () => {
+    const result = resolvePodcastCustomization(
+      makeSpaceRow({
+        title: 'Friday jams',
+        description: 'A weekly chat about synths',
+        podcastTitle: 'The Synth Hour',
+        podcastDescription: 'Synths, every Friday.',
+        tags: [],
+      }) as never,
+      'https://rabble.example'
+    );
+    expect(result.title).toBe('The Synth Hour');
+    expect(result.description).toBe('Synths, every Friday.');
+  });
+
+  it('points artUrl at the uploaded art when the host has one', () => {
+    const result = resolvePodcastCustomization(
+      makeSpaceRow({ podcastArtKey: 'artwork/sp1/abc123.png', tags: [] }) as never,
+      'https://rabble.example'
+    );
+    expect(result.artUrl).toBe('https://rabble.example/artwork/sp1/abc123.png');
+  });
+
+  it('is null exactly when the feed is off', () => {
+    const off = resolvePodcastCustomization(
+      makeSpaceRow({ podcastFeedEnabled: false, tags: [] }) as never,
+      'https://rabble.example'
+    );
+    expect(off.pageUrl).toBeNull();
+
+    const on = resolvePodcastCustomization(
+      makeSpaceRow({ podcastFeedEnabled: true, tags: [] }) as never,
+      'https://rabble.example'
+    );
+    expect(on.pageUrl).not.toBeNull();
+  });
+});
+
 describe('toPublicSpace', () => {
   it('omits the per-show feed URL when the feed is disabled', () => {
     const space = toPublicSpace(
@@ -1038,6 +1099,25 @@ describe('toPublicSpace', () => {
       'https://rabble.example'
     );
     expect(hostless.host.isSystem).toBe(true);
+  });
+
+  it('exposes the resolved podcast customization fields (issue #857)', () => {
+    const generated = toPublicSpace(
+      makeSpaceRow({ title: 'Friday jams', tags: [] }) as never,
+      'https://rabble.example'
+    );
+    expect(generated.podcastTitle).toBe('Friday jams — Alice on Rabble Radio');
+    expect(generated.podcastArtUrl).toBe(
+      'https://rabble.example/podcast/alice.bsky.social/show/sp1/artwork'
+    );
+    expect(generated.podcastHasCustomArt).toBe(false);
+
+    const uploaded = toPublicSpace(
+      makeSpaceRow({ podcastArtKey: 'artwork/sp1/abc123.png', tags: [] }) as never,
+      'https://rabble.example'
+    );
+    expect(uploaded.podcastArtUrl).toBe('https://rabble.example/artwork/sp1/abc123.png');
+    expect(uploaded.podcastHasCustomArt).toBe(true);
   });
 
   it('carries tipsEnabled from src/lib/payments (issue #416)', () => {

@@ -28,6 +28,8 @@ const USER_FACING_ATTRS = new Set(['alt', 'aria-label', 'title', 'placeholder'])
  */
 const ALLOW: Record<string, string[]> = {
   'src/components/ui/Logo.tsx': ['R'],
+  // The generated cover's wordmark is brand text, not translatable prose.
+  'src/app/podcast/[handle]/show/[id]/artwork/route.tsx': ['rabble', 'radio'],
 };
 
 function listFiles(dir: string): string[] {

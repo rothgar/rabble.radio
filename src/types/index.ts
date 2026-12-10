@@ -156,6 +156,20 @@ export interface PublicSpace {
   podcastFeedEnabled: boolean;
   /** This show's own feed URL, scoped to just its published recordings; null when disabled. */
   podcastFeedUrl: string | null;
+  // Podcast-customisation fields (issue #857). toPublicSpace always populates
+  // these, but they're optional so partial fixtures (tests, minimal views)
+  // remain valid; the one consumer (HostedShowCard) treats them as possibly
+  // absent.
+  /** Resolved feed <title>: the host's override, else the derived "<show> — <host> on Rabble Radio". */
+  podcastTitle?: string;
+  /** Resolved feed <description>: the host's override, else the show's, else a derived blurb. */
+  podcastDescription?: string;
+  /** Absolute URL of the cover art: the uploaded art, else the generated cover. */
+  podcastArtUrl?: string;
+  /** True when the host has uploaded custom cover art (vs. the generated cover). */
+  podcastHasCustomArt?: boolean;
+  /** The show's podcast landing page; null exactly when the feed is off. */
+  podcastPageUrl?: string | null;
   /** True once Stripe is configured (STRIPE_SECRET_KEY set); gates the Tip button. */
   tipsEnabled: boolean;
   /** Signed-in viewers: the host is someone they follow on Bluesky. */

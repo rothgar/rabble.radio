@@ -615,7 +615,21 @@
     "coHostLockedMessage": "共同ホストへの招待は有料プランの機能です。",
     "leaveShow": "退出",
     "leaveConfirm": "このショーから退出しますか？もう共同ホストではなくなります。",
-    "leaveFailed": "ショーから退出できませんでした。"
+    "leaveFailed": "ショーから退出できませんでした。",
+    "customizeTitle": "フィードをカスタマイズ",
+    "feedTitleLabel": "フィードのタイトル",
+    "feedDescriptionLabel": "フィードの説明",
+    "saveChanges": "変更を保存",
+    "saving": "保存中…",
+    "saved": "保存しました",
+    "saveFailed": "変更を保存できませんでした。",
+    "coverArt": "カバーアート",
+    "uploadCover": "カバーをアップロード",
+    "resetCover": "デフォルトに戻す",
+    "uploadFailed": "カバーをアップロードできませんでした。",
+    "resetFailed": "カバーをリセットできませんでした。",
+    "upgradeToCustomize": "フィードのタイトル・説明・カバーのカスタマイズにはアップグレードが必要です。",
+    "seePlans": "プランを見る"
   },
   "SpeakerCard": {
     "speakerActions": "スピーカーの操作",

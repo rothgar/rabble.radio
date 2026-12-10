@@ -40,7 +40,7 @@ function testPurchaseSubscription(overrides: Partial<PlaySubscriptionV2> = {}): 
     subscriptionState: 'SUBSCRIPTION_STATE_ACTIVE',
     lineItems: [{ productId: 'plus', expiryTime: '2027-01-04T12:00:00.000Z', autoRenewingPlan: { autoRenewEnabled: true } }],
     acknowledgementState: 'ACKNOWLEDGEMENT_STATE_ACKNOWLEDGED',
-    testPurchase: true,
+    testPurchase: {},
     ...overrides,
   } as PlaySubscriptionV2;
 }

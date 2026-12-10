@@ -145,7 +145,7 @@ describe('POST /api/subscriptions/play/rtdn', () => {
       lineItems: [{ productId: 'plus' }],
       externalAccountIdentifiers: { obfuscatedExternalAccountId: 'account-1' },
       acknowledgementState: 'ACKNOWLEDGEMENT_STATE_ACKNOWLEDGED',
-      testPurchase: true,
+      testPurchase: {},
     });
     const res = await POST(
       post(notificationBody({ subscriptionNotification: { notificationType: 4, purchaseToken: 'token-1' } }))
@@ -153,7 +153,7 @@ describe('POST /api/subscriptions/play/rtdn', () => {
     expect(res.status).toBe(200);
     // The route forwards the subscription (testPurchase flag intact) to the
     // sync, which is where the opt-in gate decides whether it grants a plan.
-    expect(m.syncPlaySubscription).toHaveBeenCalledWith('did:plc:alice', 'token-1', expect.objectContaining({ testPurchase: true }), expect.any(Date));
+    expect(m.syncPlaySubscription).toHaveBeenCalledWith('did:plc:alice', 'token-1', expect.objectContaining({ testPurchase: {} }), expect.any(Date));
   });
 
   it('acknowledges a purchase Play still reports unacknowledged (a new subscription that reached RTDN before the app\'s own verify call)', async () => {

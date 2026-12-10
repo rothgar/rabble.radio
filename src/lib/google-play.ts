@@ -148,10 +148,12 @@ export interface PlaySubscriptionV2 {
   linkedPurchaseToken?: string;
   externalAccountIdentifiers?: { obfuscatedExternalAccountId?: string };
   latestOrderId?: string;
-  /** True when this purchase was made by a Play Console licence tester (a $0
-   * test purchase). Only meaningful where the deployment has opted in to
-   * accepting them (testPurchasesAllowed); see issue #880. */
-  testPurchase?: boolean;
+  /** Present (as an empty object) iff this is a licence-tester $0 test
+   * purchase; absent for a real purchase. The Play API models this as the
+   * presence of an empty TestPurchase object, so only its presence is
+   * meaningful, never its contents. Only honoured where the deployment has
+   * opted in (testPurchasesAllowed); see issue #880. */
+  testPurchase?: object;
 }
 
 /** Whether this deployment opts in to accepting a licence tester's $0 test

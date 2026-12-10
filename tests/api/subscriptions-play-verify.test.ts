@@ -131,7 +131,7 @@ describe('POST /api/subscriptions/play/verify', () => {
 
   it('403s a licence-tester test purchase where the deployment has not opted in', async () => {
     m.testPurchasesAllowed.mockReturnValue(false);
-    m.getSubscriptionV2.mockResolvedValue(subscription({ testPurchase: true }));
+    m.getSubscriptionV2.mockResolvedValue(subscription({ testPurchase: {} }));
     const res = await POST(post({ purchaseToken: 'tok' }));
     expect(res.status).toBe(403);
     expect(await res.json()).toMatchObject({ error: 'test_purchase_not_accepted' });
@@ -140,7 +140,7 @@ describe('POST /api/subscriptions/play/verify', () => {
 
   it('accepts a licence-tester test purchase where the deployment has opted in', async () => {
     m.testPurchasesAllowed.mockReturnValue(true);
-    m.getSubscriptionV2.mockResolvedValue(subscription({ testPurchase: true }));
+    m.getSubscriptionV2.mockResolvedValue(subscription({ testPurchase: {} }));
     const res = await POST(post({ purchaseToken: 'tok' }));
     expect(res.status).toBe(200);
     expect(await res.json()).toEqual({ ok: true, plan: 'plus' });

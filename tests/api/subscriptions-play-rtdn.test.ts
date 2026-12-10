@@ -139,6 +139,23 @@ describe('POST /api/subscriptions/play/rtdn', () => {
     expect(m.syncPlaySubscription).toHaveBeenCalledWith('did:plc:alice', 'token-1', expect.objectContaining({ subscriptionState: 'SUBSCRIPTION_STATE_EXPIRED' }), expect.any(Date));
   });
 
+  it('passes a licence-tester test purchase through to the sync (which applies the opt-in gate)', async () => {
+    m.getSubscriptionV2.mockResolvedValue({
+      subscriptionState: 'SUBSCRIPTION_STATE_ACTIVE',
+      lineItems: [{ productId: 'plus' }],
+      externalAccountIdentifiers: { obfuscatedExternalAccountId: 'account-1' },
+      acknowledgementState: 'ACKNOWLEDGEMENT_STATE_ACKNOWLEDGED',
+      testPurchase: true,
+    });
+    const res = await POST(
+      post(notificationBody({ subscriptionNotification: { notificationType: 4, purchaseToken: 'token-1' } }))
+    );
+    expect(res.status).toBe(200);
+    // The route forwards the subscription (testPurchase flag intact) to the
+    // sync, which is where the opt-in gate decides whether it grants a plan.
+    expect(m.syncPlaySubscription).toHaveBeenCalledWith('did:plc:alice', 'token-1', expect.objectContaining({ testPurchase: true }), expect.any(Date));
+  });
+
   it('acknowledges a purchase Play still reports unacknowledged (a new subscription that reached RTDN before the app\'s own verify call)', async () => {
     m.getSubscriptionV2.mockResolvedValue({
       subscriptionState: 'SUBSCRIPTION_STATE_ACTIVE',

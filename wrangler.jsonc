@@ -76,6 +76,11 @@
     "GOOGLE_PLAY_PACKAGE_NAME": "radio.rabble.android",
     "GOOGLE_PLAY_PRODUCT_PLUS": "radio.rabble.plus.monthly",
     "GOOGLE_PLAY_PRODUCT_PRO": "radio.rabble.pro.monthly",
+    // Opt this (development) deployment in to accepting a licence tester's
+    // $0 Play test purchase. Deliberately NOT set on the production
+    // (rabble.radio) environment below, so a test purchase can never grant a
+    // plan there (issue #880). Mirrors APPLE_ALLOW_SANDBOX below.
+    "GOOGLE_PLAY_ALLOW_TEST_PURCHASES": "true",
     // Opt this (development) deployment in to accepting Sandbox (free) App
     // Store transactions. Deliberately NOT set on the production
     // (rabble.radio) environment below, so a Sandbox purchase can never grant
@@ -146,6 +151,13 @@
         "GOOGLE_PLAY_PACKAGE_NAME": "radio.rabble.android",
         "GOOGLE_PLAY_PRODUCT_PLUS": "radio.rabble.plus.monthly",
         "GOOGLE_PLAY_PRODUCT_PRO": "radio.rabble.pro.monthly",
+        // Explicitly keep this (production) deployment OUT of accepting a
+        // licence tester's $0 Play test purchase. Wrangler does not merge
+        // top-level vars into an environment's vars, so this is redundant
+        // with simply omitting the key above -- but it makes the intent
+        // explicit and keeps production closed even if that behaviour ever
+        // changed (issue #880). Mirrors APPLE_ALLOW_SANDBOX below.
+        "GOOGLE_PLAY_ALLOW_TEST_PURCHASES": "false",
         // Explicitly opt this (production) deployment OUT of Sandbox
         // transactions. Wrangler does not merge top-level vars into an
         // environment's vars, so this is redundant with simply omitting the

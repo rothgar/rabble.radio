@@ -29,7 +29,7 @@
 import { prisma } from '@/lib/db';
 import { logger } from '@/lib/logger';
 import { getStripeClient, readEnv, tipsEnabled, PaymentsConfigError } from '@/lib/payments';
-import { planForProductId, type PlaySubscriptionV2 } from '@/lib/google-play';
+import { planForProductId, testPurchasesAllowed, type PlaySubscriptionV2 } from '@/lib/google-play';
 import type { Plan } from '@/lib/plans';
 import type Stripe from 'stripe';
 
@@ -634,6 +634,16 @@ export async function syncPlaySubscription(
   eventCreatedAt: Date,
   env: Record<string, string | undefined> = process.env
 ): Promise<void> {
+  // A licence tester's $0 test purchase only grants a plan where the
+  // deployment has opted in (GOOGLE_PLAY_ALLOW_TEST_PURCHASES). Anywhere
+  // else it is dropped, so a test purchase can never grant a real plan on a
+  // deployment that has not opted in (issue #880) — the same fail-closed
+  // discipline as APPLE_ALLOW_SANDBOX for App Store Sandbox transactions.
+  if (subscription.testPurchase && !testPurchasesAllowed(env)) {
+    logger.warn('subscriptions.play.test_purchase_ignored', { did, purchaseToken, eventCreatedAt });
+    return;
+  }
+
   const item = subscription.lineItems[0];
   const plan = item?.productId ? planForProductId(item.productId, env) : null;
   if (!plan) {

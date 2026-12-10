@@ -20,6 +20,11 @@
 //     same value as CI's variable of the same name.
 //   GOOGLE_PLAY_PRODUCT_PLUS/_PRO   The subscription product ids Plus/Pro
 //     were created under in Play Console.
+//   GOOGLE_PLAY_ALLOW_TEST_PURCHASES  Set to "true" on a deployment to accept
+//     a licence tester's $0 test purchase (Play's `testPurchase`). Set on
+//     rabble.rodeo only; deliberately off in production so a test purchase
+//     can never grant a real plan on rabble.radio (issue #880). Mirrors
+//     APPLE_ALLOW_SANDBOX (src/lib/app-store.ts).
 // Play subscriptions are off (getSubscriptionV2/acknowledgeSubscription throw
 // GooglePlayConfigError) until the service account and package name are both set.
 
@@ -143,6 +148,21 @@ export interface PlaySubscriptionV2 {
   linkedPurchaseToken?: string;
   externalAccountIdentifiers?: { obfuscatedExternalAccountId?: string };
   latestOrderId?: string;
+  /** True when this purchase was made by a Play Console licence tester (a $0
+   * test purchase). Only meaningful where the deployment has opted in to
+   * accepting them (testPurchasesAllowed); see issue #880. */
+  testPurchase?: boolean;
+}
+
+/** Whether this deployment opts in to accepting a licence tester's $0 test
+ * purchase, by setting GOOGLE_PLAY_ALLOW_TEST_PURCHASES to "true"
+ * (case-insensitive). Mirrors APPLE_ALLOW_SANDBOX (src/lib/app-store.ts):
+ * set on the rabble.rodeo development deployment only, deliberately off in
+ * production, so a licence tester's test purchase can never grant a real plan
+ * on rabble.radio (issue #880). Fails closed — unset, empty, or any value
+ * other than "true" means test purchases are refused. */
+export function testPurchasesAllowed(env: Record<string, string | undefined> = process.env): boolean {
+  return readEnv('GOOGLE_PLAY_ALLOW_TEST_PURCHASES', env)?.toLowerCase() === 'true';
 }
 
 /** Verify a purchase token with the Android Publisher API; throws GooglePlayConfigError until the service account and package name are set. */

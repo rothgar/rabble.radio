@@ -17,7 +17,7 @@
 
 import { NextResponse, type NextRequest } from 'next/server';
 import { jsonError, readJson, requireUser } from '@/lib/api';
-import { getSubscriptionV2, acknowledgeSubscription, playConfigured, planForProductId, GooglePlayConfigError } from '@/lib/google-play';
+import { getSubscriptionV2, acknowledgeSubscription, playConfigured, planForProductId, testPurchasesAllowed, GooglePlayConfigError } from '@/lib/google-play';
 import { syncPlaySubscription, getOrCreatePlayAccountId } from '@/lib/subscriptions';
 import { createLogger, correlationIdFromRequest } from '@/lib/logger';
 
@@ -60,6 +60,14 @@ export async function POST(request: NextRequest): Promise<NextResponse> {
   const accountId = await getOrCreatePlayAccountId(user.did);
   if (subscription.externalAccountIdentifiers?.obfuscatedExternalAccountId !== accountId) {
     return jsonError(403, 'purchase_account_mismatch', 'This purchase does not belong to your account.');
+  }
+
+  // A licence tester's $0 test purchase is only honoured where this deployment
+  // has opted in (GOOGLE_PLAY_ALLOW_TEST_PURCHASES). Refuse it here — rather
+  // than let syncPlaySubscription silently drop it — so the app is told the
+  // purchase did not grant a plan instead of being told it did (issue #880).
+  if (subscription.testPurchase && !testPurchasesAllowed()) {
+    return jsonError(403, 'test_purchase_not_accepted', 'This test purchase is not accepted on this deployment.');
   }
 
   const item = subscription.lineItems[0];

@@ -14,6 +14,7 @@ const { m, GooglePlayConfigError } = vi.hoisted(() => {
       planForProductId: vi.fn(),
       syncPlaySubscription: vi.fn(async () => undefined),
       getOrCreatePlayAccountId: vi.fn(),
+      testPurchasesAllowed: vi.fn(),
     },
     GooglePlayConfigError,
   };
@@ -25,6 +26,7 @@ vi.mock('@/lib/google-play', () => ({
   getSubscriptionV2: m.getSubscriptionV2,
   acknowledgeSubscription: m.acknowledgeSubscription,
   planForProductId: m.planForProductId,
+  testPurchasesAllowed: m.testPurchasesAllowed,
   GooglePlayConfigError,
 }));
 vi.mock('@/lib/subscriptions', () => ({
@@ -60,6 +62,9 @@ beforeEach(() => {
   m.getCurrentUser.mockResolvedValue(VIEWER);
   m.getOrCreatePlayAccountId.mockResolvedValue('account-1');
   m.planForProductId.mockReturnValue('plus');
+  // Fail closed by default: a deployment that has not opted in refuses test
+  // purchases. Individual tests opt in explicitly where they need to.
+  m.testPurchasesAllowed.mockReturnValue(false);
 });
 
 describe('POST /api/subscriptions/play/verify', () => {
@@ -122,5 +127,23 @@ describe('POST /api/subscriptions/play/verify', () => {
     const res = await POST(post({ purchaseToken: 'tok' }));
     expect(res.status).toBe(200);
     expect(m.acknowledgeSubscription).not.toHaveBeenCalled();
+  });
+
+  it('403s a licence-tester test purchase where the deployment has not opted in', async () => {
+    m.testPurchasesAllowed.mockReturnValue(false);
+    m.getSubscriptionV2.mockResolvedValue(subscription({ testPurchase: true }));
+    const res = await POST(post({ purchaseToken: 'tok' }));
+    expect(res.status).toBe(403);
+    expect(await res.json()).toMatchObject({ error: 'test_purchase_not_accepted' });
+    expect(m.syncPlaySubscription).not.toHaveBeenCalled();
+  });
+
+  it('accepts a licence-tester test purchase where the deployment has opted in', async () => {
+    m.testPurchasesAllowed.mockReturnValue(true);
+    m.getSubscriptionV2.mockResolvedValue(subscription({ testPurchase: true }));
+    const res = await POST(post({ purchaseToken: 'tok' }));
+    expect(res.status).toBe(200);
+    expect(await res.json()).toEqual({ ok: true, plan: 'plus' });
+    expect(m.syncPlaySubscription).toHaveBeenCalled();
   });
 });

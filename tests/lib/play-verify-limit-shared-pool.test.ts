@@ -47,19 +47,20 @@ describe('buyer protection under the deployment-wide ceiling', () => {
     await expect(allowPlayVerifyCall('did:plc:buyer')).resolves.toBe(true);
   });
 
-  it('gives an account with a recent refusal a smaller share of the ceiling', async () => {
-    // An honest buyer (no recent refusals) draws from the full ceiling.
+  it('decides each account\'s share inside the insert by its cleanliness', async () => {
+    // The buyer-reserved share is enforced inside the INSERT: a CASE gives the
+    // full ceiling only to an account with no recent refusal and no prior call,
+    // and the reduced share to everyone else. Both ceiling values are bound;
+    // the CASE picks at run time, so the decision is atomic with the insert.
     m.failureCount.mockResolvedValue(0);
     await allowPlayVerifyCall('did:plc:buyer');
-    const [, ...buyerValues] = m.executeRaw.mock.calls[0] as [TemplateStringsArray, ...unknown[]];
-    expect(buyerValues).toContain(MAX_GOOGLE_CALLS_PER_MINUTE);
-
-    // An account with a recent refusal draws from the smaller share, so a
-    // fleet of looping accounts cannot spend the whole ceiling.
-    m.failureCount.mockResolvedValue(1);
-    await allowPlayVerifyCall('did:plc:attacker');
-    const [, ...attackerValues] = m.executeRaw.mock.calls[1] as [TemplateStringsArray, ...unknown[]];
-    expect(attackerValues).toContain(MAX_GOOGLE_CALLS_PER_MINUTE - BUYER_RESERVED_CALLS_PER_MINUTE);
-    expect(attackerValues).not.toContain(MAX_GOOGLE_CALLS_PER_MINUTE);
+    const [strings, ...values] = m.executeRaw.mock.calls[0] as [TemplateStringsArray, ...unknown[]];
+    const sql = strings.join('?');
+    expect(sql).toContain('CASE');
+    // The CASE keys on the refusal count, so a recently refused account is
+    // steered to the reduced share.
+    expect(sql).toContain('"PlayVerifyFailure"');
+    expect(values).toContain(MAX_GOOGLE_CALLS_PER_MINUTE);
+    expect(values).toContain(MAX_GOOGLE_CALLS_PER_MINUTE - BUYER_RESERVED_CALLS_PER_MINUTE);
   });
 });

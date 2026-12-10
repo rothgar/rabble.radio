@@ -51,7 +51,7 @@ const BACKOFF_WINDOW_MS = 10 * 60_000;
 
 /**
  * Record one verify attempt for `did` and report whether it may proceed to
- * Google. Two mechanisms keep a fleet of looping accounts from starving an
+ * Google. Three mechanisms keep a fleet of looping accounts from starving an
  * honest buyer:
  *
  *  1. An account that keeps being refused is backed off, so a looping account
@@ -59,6 +59,11 @@ const BACKOFF_WINDOW_MS = 10 * 60_000;
  *  2. The deployment-wide ceiling is a hard bound on the calls reaching
  *     Google. An account with a recent refusal draws from a smaller share of
  *     it, reserving the rest for accounts with no recent refused attempt.
+ *  3. The buyer-reserved share of the ceiling (the top of the bound, above
+ *     the reduced share) is drawn only by an account making its first call in
+ *     the back-off window with no recent refusal. An account with a prior call
+ *     in the window — a looping account — is always held to the reduced share,
+ *     so it can never draw the reserved share.
  *
  * The per-account limit and the deployment-wide ceiling are enforced in one
  * atomic INSERT, so concurrent calls cannot race past either (D1 has no
@@ -81,15 +86,13 @@ export async function allowPlayVerifyCall(did: string, now: Date = new Date()): 
     return false;
   }
 
-  // The deployment-wide ceiling is hard: it bounds the calls reaching Google
-  // however many accounts take part. An account with a recent refusal draws
-  // from a smaller share of it, reserving the rest for accounts with no
-  // recent refused attempt.
-  const ceiling =
-    recentFailures > 0
-      ? MAX_GOOGLE_CALLS_PER_MINUTE - BUYER_RESERVED_CALLS_PER_MINUTE
-      : MAX_GOOGLE_CALLS_PER_MINUTE;
-
+  // The ceiling an account may draw from is decided inside the INSERT itself,
+  // not by a prior count: an account that is both clean (no recent refusal)
+  // and making its first call in the back-off window draws from the full
+  // ceiling, every other account draws from the reduced share. Deciding it in
+  // the same statement as the insert (rather than a separate count) closes the
+  // race where a fleet of fresh accounts could each claim the buyer-reserved
+  // share before any of their calls was on record.
   const id = globalThis.crypto?.randomUUID?.() ?? Math.random().toString(36).slice(2);
   const inserted = await prisma.$executeRaw`
     INSERT INTO "PlayVerifyCall" ("id", "did", "createdAt")
@@ -101,7 +104,16 @@ export async function allowPlayVerifyCall(did: string, now: Date = new Date()): 
     AND (
       SELECT COUNT(*) FROM "PlayVerifyCall"
       WHERE "createdAt" >= ${toSqliteIso(since)}
-    ) < ${ceiling}
+    ) < CASE
+      WHEN (
+        (SELECT COUNT(*) FROM "PlayVerifyFailure"
+          WHERE "did" = ${did} AND "createdAt" >= ${toSqliteIso(backoffSince)}) = 0
+        AND (SELECT COUNT(*) FROM "PlayVerifyCall"
+             WHERE "did" = ${did} AND "createdAt" >= ${toSqliteIso(backoffSince)}) = 0
+      )
+      THEN ${MAX_GOOGLE_CALLS_PER_MINUTE}
+      ELSE ${MAX_GOOGLE_CALLS_PER_MINUTE - BUYER_RESERVED_CALLS_PER_MINUTE}
+    END
   `;
   return inserted > 0;
 }

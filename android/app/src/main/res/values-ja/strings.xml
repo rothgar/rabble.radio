@@ -359,6 +359,7 @@
     <string name="plans_error_load">プランを読み込めませんでした。もう一度お試しください。</string>
     <string name="plans_purchase_error">購入を完了できませんでした。もう一度お試しください。</string>
     <string name="plans_verifying">購入を確認しています…</string>
+    <string name="plans_plan_on_its_way">プランの反映を進めています。しばらくお待ちください。</string>
     <string name="plans_see_plans">プランを見る</string>
 
     <plurals name="session_count">

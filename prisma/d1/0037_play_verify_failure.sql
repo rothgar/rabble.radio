@@ -7,9 +7,10 @@
 --   * an account with enough recent refusals is backed off, so a looping
 --     account stops holding a slot in the per-account limit;
 --   * an account with a recent refusal is capped at a lower share of the
---     deployment-wide ceiling, reserving the top of it for accounts with no
---     recent refusal (honest buyers), so a fleet of looping accounts cannot
---     starve a real buyer out of verification.
+--     deployment-wide ceiling, reserving the top of it for accounts making
+--     their first call in the window with no recent refusal (honest buyers),
+--     so a fleet of looping accounts cannot starve a real buyer out of
+--     verification.
 CREATE TABLE "PlayVerifyFailure" (
   "id" TEXT NOT NULL PRIMARY KEY,
   "did" TEXT NOT NULL,

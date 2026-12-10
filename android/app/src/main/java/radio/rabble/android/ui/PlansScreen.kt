@@ -41,8 +41,10 @@ import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import com.android.billingclient.api.ProductDetails
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import radio.rabble.android.R
+import radio.rabble.android.data.ApiException
 import radio.rabble.android.data.CurrentPlan
 import radio.rabble.android.data.Diagnostics
 import radio.rabble.android.data.PlanOption
@@ -51,6 +53,39 @@ import radio.rabble.android.data.PlansInfo
 import radio.rabble.android.data.RabbleApi
 
 private val DISPLAY_ORDER = listOf("free", "plus", "pro")
+
+// A 429 from the verify endpoint means the server is briefly rate-limited, not
+// that the purchase failed. A buyer who has just paid must never see a failure
+// for that, so the token is kept and retried on a back-off instead of surfaced
+// as an error (issue #907).
+private const val VERIFY_RETRY_DELAY_MS = 10_000L
+private const val VERIFY_MAX_ATTEMPTS = 30
+
+/**
+ * Verify a Play purchase, retrying while the server rate-limits it (HTTP 429).
+ * A 429 is a transient "try again shortly", so it is retried after a back-off
+ * and [onRateLimited] is invoked to reassure the buyer; any other [ApiException]
+ * is rethrown for the caller to surface. Returns whether the purchase was
+ * verified, or false if the rate limit never lifted within the retry budget.
+ */
+private suspend fun RabbleApi.verifyPlayPurchaseWithRetry(
+    purchaseToken: String,
+    onRateLimited: () -> Unit,
+): Boolean {
+    var attempt = 0
+    while (true) {
+        try {
+            verifyPlayPurchase(purchaseToken)
+            return true
+        } catch (e: ApiException) {
+            if (e.status != 429) throw e
+            if (attempt >= VERIFY_MAX_ATTEMPTS) return false
+            onRateLimited()
+            attempt++
+            delay(VERIFY_RETRY_DELAY_MS)
+        }
+    }
+}
 
 sealed interface PlansState {
     data object Loading : PlansState
@@ -96,7 +131,10 @@ fun PlansScreen(api: RabbleApi, onBack: () -> Unit) {
                 is PlayBilling.Result.Purchased -> {
                     scope.launch {
                         try {
-                            api.verifyPlayPurchase(result.purchaseToken)
+                            val verified = api.verifyPlayPurchaseWithRetry(result.purchaseToken) {
+                                notice = context.getString(R.string.plans_plan_on_its_way)
+                            }
+                            if (verified) notice = null
                             load()
                         } catch (e: Exception) {
                             notice = e.message ?: context.getString(R.string.plans_purchase_error)

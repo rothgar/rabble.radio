@@ -66,14 +66,19 @@ vi.mock('@/lib/db', () => ({
       }),
     },
     $executeRaw: vi.fn(async (_s: TemplateStringsArray, ...args: unknown[]) => {
-      // Emulate the atomic INSERT ... SELECT ... WHERE: the per-account limit
-      // and the deployment-wide ceiling are the two bound numbers.
+      // Emulate the atomic INSERT ... SELECT ... WHERE. The bound numbers are
+      // the per-account limit, the full ceiling, and the reduced ceiling; the
+      // SQL's CASE picks the full ceiling only for a clean account (no prior
+      // call and no recorded refusal).
       const did = args[1] as string;
-      const [perAccountLimit, ceiling] = args.filter((a) => typeof a === 'number') as [number, number];
-      if ((state.callsByDid[did] ?? 0) >= perAccountLimit) return 0;
+      const [perAccountLimit, fullCeiling, reducedCeiling] = args.filter((a) => typeof a === 'number') as [number, number, number];
+      const priorCalls = state.callsByDid[did] ?? 0;
+      const clean = priorCalls === 0 && (state.perAccountFailures[did] ?? 0) === 0;
+      const ceiling = clean ? fullCeiling : reducedCeiling;
+      if (priorCalls >= perAccountLimit) return 0;
       const totalCalls = Object.values(state.callsByDid).reduce((a, b) => a + b, 0);
       if (totalCalls >= ceiling) return 0;
-      state.callsByDid[did] = (state.callsByDid[did] ?? 0) + 1;
+      state.callsByDid[did] = priorCalls + 1;
       return 1;
     }),
   },

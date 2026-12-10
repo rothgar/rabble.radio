@@ -29,6 +29,13 @@ import kotlin.coroutines.resume
  * subscriber made on a device that then lost its network before sending the
  * token never gets permanently acknowledged on nothing.
  */
+/**
+ * Play Billing 7+ throws from build() unless one-time products are enabled,
+ * even though this app only sells subscriptions.
+ */
+internal fun pendingPurchasesParams(): PendingPurchasesParams =
+    PendingPurchasesParams.newBuilder().enableOneTimeProducts().build()
+
 class PlayBilling(context: Context) {
     sealed interface Result {
         data class Purchased(val purchaseToken: String, val productId: String) : Result
@@ -54,7 +61,7 @@ class PlayBilling(context: Context) {
                 else -> updates.trySend(Result.Failed(billingResult.debugMessage))
             }
         }
-        .enablePendingPurchases(PendingPurchasesParams.newBuilder().build())
+        .enablePendingPurchases(pendingPurchasesParams())
         .build()
 
     private var connected = false

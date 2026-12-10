@@ -53,12 +53,16 @@ vi.mock('@/lib/db', () => ({
       create: m.playVerifyFailureCreate,
     },
     $executeRaw: vi.fn(async (_strings: TemplateStringsArray, ...args: unknown[]) => {
-      // The two bound numbers are the per-account per-minute limit and the
-      // deployment-wide ceiling; the did is the second bound value. Emulate the
-      // INSERT ... SELECT ... WHERE the statement stands in for.
+      // Emulate the atomic INSERT ... SELECT ... WHERE. The bound numbers are
+      // the per-account limit, the full ceiling, and the reduced ceiling; the
+      // SQL's CASE picks the full ceiling only for a clean account (no prior
+      // call, no refusal). Refusals are always 0 here, so cleanliness is just
+      // "no prior call".
       const did = args[1] as string;
-      const [perAccountLimit, ceiling] = args.filter((a) => typeof a === 'number') as [number, number];
-      if (verifyCalls.filter((c) => c.did === did).length >= perAccountLimit) return 0;
+      const [perAccountLimit, fullCeiling, reducedCeiling] = args.filter((a) => typeof a === 'number') as [number, number, number];
+      const priorCalls = verifyCalls.filter((c) => c.did === did).length;
+      const ceiling = priorCalls === 0 ? fullCeiling : reducedCeiling;
+      if (priorCalls >= perAccountLimit) return 0;
       if (verifyCalls.length >= ceiling) return 0;
       verifyCalls.push({ did });
       return 1;

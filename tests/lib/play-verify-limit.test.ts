@@ -31,6 +31,7 @@ import {
   pruneOldPlayVerifyCalls,
   PLAY_VERIFY_LIMIT_PER_MINUTE,
   MAX_GOOGLE_CALLS_PER_MINUTE,
+  BUYER_RESERVED_CALLS_PER_MINUTE,
   BACKOFF_FAILURE_THRESHOLD,
 } from '@/lib/play-verify-limit';
 
@@ -70,12 +71,28 @@ describe('allowPlayVerifyCall', () => {
     // One statement: the insert guarded by both the per-account count and the
     // deployment-wide ceiling, so neither limit can be raced past.
     expect(sql).toContain('INSERT INTO "PlayVerifyCall"');
-    expect(sql.match(/SELECT COUNT\(\*\) FROM "PlayVerifyCall"/g)).toHaveLength(2);
+    // Three count subqueries: the per-account limit, the deployment-wide
+    // ceiling, and the prior-call check inside the ceiling CASE.
+    expect(sql.match(/SELECT COUNT\(\*\) FROM "PlayVerifyCall"/g)).toHaveLength(3);
     // The per-account limit, the ceiling, and the did are bound values, not
     // inlined.
     expect(values).toContain('did:plc:alice');
     expect(values).toContain(PLAY_VERIFY_LIMIT_PER_MINUTE);
     expect(values).toContain(MAX_GOOGLE_CALLS_PER_MINUTE);
+  });
+
+  it('decides the ceiling inside the insert (full share only for a clean first call)', async () => {
+    m.executeRaw.mockResolvedValue(1);
+    await allowPlayVerifyCall('did:plc:alice');
+    const [strings, ...values] = m.executeRaw.mock.calls[0] as [TemplateStringsArray, ...unknown[]];
+    const sql = strings.join('?');
+    // The ceiling is chosen inside the INSERT by a CASE: the full (buyer-
+    // reserved) share for a clean first call, the reduced share otherwise.
+    // Both values are bound; the CASE picks at run time, so the decision and
+    // the insert are one atomic statement.
+    expect(sql).toContain('CASE');
+    expect(values).toContain(MAX_GOOGLE_CALLS_PER_MINUTE);
+    expect(values).toContain(MAX_GOOGLE_CALLS_PER_MINUTE - BUYER_RESERVED_CALLS_PER_MINUTE);
   });
 });
 

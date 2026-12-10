@@ -901,7 +901,8 @@ model PlayVerifyCall {
 /// an account with enough recent refusals is backed off (it stops holding a
 /// slot in the per-account limit), and an account with a recent refusal is
 /// capped at a lower share of the deployment-wide ceiling, reserving the top of
-/// it for accounts with no recent refusal (honest buyers).
+/// it for accounts making their first call in the window with no recent
+/// refusal (honest buyers).
 model PlayVerifyFailure {
   id        String   @id @default(cuid())
   did       String

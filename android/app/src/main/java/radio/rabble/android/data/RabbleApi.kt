@@ -132,7 +132,7 @@ class RabbleApi(
     /** The signed-in user's hosted and joined shows. */
     suspend fun myShows(): MyShows = MyShows.fromJson(request(get("/api/me/shows")))
 
-    /** A host's own public page: profile, shows, episodes and stations. */
+    /** A host's own public page: profile, shows, podcast cards and stations. */
     suspend fun hostPage(hostDid: String): HostPage = HostPage.fromJson(request(get("/api/hosts/$hostDid")))
 
     /** Host only: delete a whole show, its recordings and S3 objects. */

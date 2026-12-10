@@ -74,7 +74,7 @@
     <string name="host_page_live_now">配信中</string>
     <string name="host_page_upcoming">今後の番組</string>
     <string name="host_page_past_shows">過去の番組</string>
-    <string name="host_page_episodes">エピソード</string>
+    <string name="host_page_podcasts">ポッドキャスト</string>
     <string name="host_page_podcast_feed">ポッドキャストフィード</string>
     <string name="host_page_stations">ステーション</string>
     <string name="host_page_following">%1$s をフォロー中</string>
@@ -375,5 +375,8 @@
     </plurals>
     <plurals name="share_count">
         <item quantity="other">%1$d件の共有</item>
+    </plurals>
+    <plurals name="host_page_podcast_episodes">
+        <item quantity="other">%1$d件のエピソード</item>
     </plurals>
 </resources>

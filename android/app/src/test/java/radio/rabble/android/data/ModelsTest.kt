@@ -523,7 +523,7 @@ class ModelsTest {
         "isSelf":false,
         "following":true,
         "shows":[{"id":"show-1","title":"Friday Jam","host":{"did":"did:plc:alice","handle":"alice.bsky.social"}}],
-        "episodes":[{"id":"rec-1","startedAt":"2025-01-01T00:00:00.000Z","spaceId":"show-1","spaceTitle":"Friday Jam"}],
+        "podcastShows":[{"spaceId":"show-1","title":"Friday Jam","description":"A weekly music show","artUrl":"https://example.com/art.png","pageUrl":"https://rabble.radio/show/show-1","episodeCount":3,"latestAt":"2025-01-01T00:00:00.000Z"}],
         "stationTags":["Music"],
         "feedUrl":"https://rabble.radio/podcast/alice.bsky.social/feed.xml"
     }"""
@@ -540,10 +540,13 @@ class ModelsTest {
         assertTrue(page.following)
         assertEquals(1, page.shows.size)
         assertEquals("show-1", page.shows[0].id)
-        assertEquals(1, page.episodes.size)
-        assertEquals("rec-1", page.episodes[0].id)
-        assertEquals("show-1", page.episodes[0].spaceId)
-        assertEquals("Friday Jam", page.episodes[0].spaceTitle)
+        assertEquals(1, page.podcastShows.size)
+        assertEquals("show-1", page.podcastShows[0].spaceId)
+        assertEquals("Friday Jam", page.podcastShows[0].title)
+        assertEquals("A weekly music show", page.podcastShows[0].description)
+        assertEquals("https://rabble.radio/show/show-1", page.podcastShows[0].pageUrl)
+        assertEquals(3, page.podcastShows[0].episodeCount)
+        assertEquals("2025-01-01T00:00:00.000Z", page.podcastShows[0].latestAt)
         assertEquals(listOf("Music"), page.stationTags)
         assertEquals("https://rabble.radio/podcast/alice.bsky.social/feed.xml", page.feedUrl)
     }
@@ -562,15 +565,15 @@ class ModelsTest {
     }
 
     @Test
-    fun `HostPage defaults missing shows, episodes and stationTags to empty lists`() {
+    fun `HostPage defaults missing shows, podcastShows and stationTags to empty lists`() {
         val o = JSONObject(fullHostPageJson).apply {
             remove("shows")
-            remove("episodes")
+            remove("podcastShows")
             remove("stationTags")
         }
         val page = HostPage.fromJson(o)
         assertEquals(emptyList<Show>(), page.shows)
-        assertEquals(emptyList<HostEpisode>(), page.episodes)
+        assertEquals(emptyList<HostShowPodcast>(), page.podcastShows)
         assertEquals(emptyList<String>(), page.stationTags)
     }
 
@@ -583,6 +586,28 @@ class ModelsTest {
         val host = HostProfile.fromJson(o)
         assertFalse(host.isSupporter)
         assertNull(host.planBadge)
+    }
+
+    @Test
+    fun `HostShowPodcast parses a card and defaults a missing pageUrl to null`() {
+        val withPage = HostShowPodcast.fromJson(
+            JSONObject(
+                """{"spaceId":"s1","title":"T","description":"D","artUrl":"https://example.com/a.png","pageUrl":"https://rabble.radio/show/s1","episodeCount":5,"latestAt":"2025-01-01T00:00:00.000Z"}"""
+            )
+        )
+        assertEquals("s1", withPage.spaceId)
+        assertEquals("T", withPage.title)
+        assertEquals("D", withPage.description)
+        assertEquals("https://example.com/a.png", withPage.artUrl)
+        assertEquals("https://rabble.radio/show/s1", withPage.pageUrl)
+        assertEquals(5, withPage.episodeCount)
+        assertEquals("2025-01-01T00:00:00.000Z", withPage.latestAt)
+
+        val noPage = HostShowPodcast.fromJson(
+            JSONObject("""{"spaceId":"s2","title":"T","description":"D","artUrl":"https://example.com/a.png","episodeCount":1,"latestAt":"2025-01-01T00:00:00.000Z"}""")
+        )
+        assertNull(noPage.pageUrl)
+        assertEquals(1, noPage.episodeCount)
     }
 
     // Me

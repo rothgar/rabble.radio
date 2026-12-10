@@ -74,7 +74,7 @@
     <string name="host_page_live_now">Live now</string>
     <string name="host_page_upcoming">Upcoming</string>
     <string name="host_page_past_shows">Past shows</string>
-    <string name="host_page_episodes">Episodes</string>
+    <string name="host_page_podcasts">Podcasts</string>
     <string name="host_page_podcast_feed">Podcast feed</string>
     <string name="host_page_stations">Stations</string>
     <string name="host_page_following">Following %1$s</string>
@@ -381,5 +381,9 @@
     <plurals name="share_count">
         <item quantity="one">%1$d share</item>
         <item quantity="other">%1$d shares</item>
+    </plurals>
+    <plurals name="host_page_podcast_episodes">
+        <item quantity="one">%1$d episode</item>
+        <item quantity="other">%1$d episodes</item>
     </plurals>
 </resources>

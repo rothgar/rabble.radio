@@ -1,5 +1,9 @@
 package radio.rabble.android.ui
 
+import android.content.ActivityNotFoundException
+import android.content.Intent
+import android.net.Uri
+import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -12,12 +16,14 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.defaultMinSize
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.grid.GridCells
 import androidx.compose.foundation.lazy.grid.GridItemSpan
 import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
 import androidx.compose.foundation.lazy.grid.items
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.filled.NotificationsActive
@@ -39,14 +45,20 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import coil3.compose.AsyncImage
 import radio.rabble.android.R
 import radio.rabble.android.data.Diagnostics
-import radio.rabble.android.data.HostEpisode
 import radio.rabble.android.data.HostPage
+import radio.rabble.android.data.HostShowPodcast
 import radio.rabble.android.data.Me
 import radio.rabble.android.data.RabbleApi
 import radio.rabble.android.data.SessionStore
@@ -61,9 +73,10 @@ sealed interface HostPageState {
  * A host's own public page (mirroring the web's
  * `/hosts/<handle>`): avatar, display name, handle, a follow button,
  * their live show, upcoming scheduled shows, past shows with a replay,
- * published podcast episodes and the stations they've hosted in. Reached
- * from a host's name/avatar on a show card or the show screen's host row,
- * keyed by DID since the apps already know it from the show they came from.
+ * their published shows as podcast cards and the stations they've hosted in.
+ * Reached from a host's name/avatar on a show card or the show screen's host
+ * row, keyed by DID since the apps already know it from the show they came
+ * from.
  */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -138,7 +151,7 @@ private fun HostPageBody(
         .filter { !it.isLive && it.status != "scheduled" }
         .sortedByDescending { it.lastLiveAt ?: it.updatedAt }
     val hasContent = live.isNotEmpty() || upcoming.isNotEmpty() || past.isNotEmpty() ||
-        page.episodes.isNotEmpty() || page.stationTags.isNotEmpty()
+        page.podcastShows.isNotEmpty() || page.stationTags.isNotEmpty()
 
     Box(Modifier.fillMaxSize().padding(padding), contentAlignment = Alignment.TopCenter) {
         LazyVerticalGrid(
@@ -177,12 +190,12 @@ private fun HostPageBody(
                 item(span = { GridItemSpan(maxLineSpan) }) { SectionLabel(stringResource(R.string.host_page_past_shows)) }
                 items(past, key = { "past-" + it.id }) { show -> ShowCard(show, api, signedIn, viewerDid, onOpenShow) }
             }
-            if (page.episodes.isNotEmpty()) {
+            if (page.podcastShows.isNotEmpty()) {
                 item(span = { GridItemSpan(maxLineSpan) }) {
                     val feedUrl = page.feedUrl
                     val context = LocalContext.current
                     Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
-                        SectionLabel(stringResource(R.string.host_page_episodes))
+                        SectionLabel(stringResource(R.string.host_page_podcasts))
                         if (feedUrl != null) {
                             Box(Modifier.defaultMinSize(minHeight = 44.dp).clickable { shareFeedUrl(context, feedUrl) }, contentAlignment = Alignment.CenterEnd) {
                                 Text(
@@ -194,7 +207,7 @@ private fun HostPageBody(
                         }
                     }
                 }
-                items(page.episodes, key = { "ep-" + it.id }) { episode -> HostEpisodeRow(episode, onOpenShow) }
+                items(page.podcastShows, key = { "pod-" + it.spaceId }) { show -> PodcastShowCard(show, onOpenShow) }
             }
             if (page.stationTags.isNotEmpty()) {
                 item(span = { GridItemSpan(maxLineSpan) }) { SectionLabel(stringResource(R.string.host_page_stations)) }
@@ -266,17 +279,69 @@ private fun shareFeedUrl(context: android.content.Context, url: String) {
     context.startActivity(android.content.Intent.createChooser(send, context.getString(R.string.share_feed_chooser_title)))
 }
 
+/**
+ * One of a host's shows as a podcast card: cover art, title, a two-line-
+ * clamped description and "N episodes · <latest date>". Opens the show's
+ * own feed page in a browser when it has one, otherwise the show screen —
+ * mirroring the web host page's per-show cards.
+ */
 @Composable
-private fun HostEpisodeRow(episode: HostEpisode, onOpenShow: (String) -> Unit) {
-    Card {
-        Row(
-            Modifier.fillMaxWidth().clickable { onOpenShow(episode.spaceId) },
-            horizontalArrangement = Arrangement.SpaceBetween,
-            verticalAlignment = Alignment.CenterVertically,
-        ) {
-            Text(episode.spaceTitle, style = MaterialTheme.typography.bodyMedium, fontWeight = FontWeight.Medium, maxLines = 1, modifier = Modifier.weight(1f))
-            Spacer(Modifier.width(8.dp))
-            Text(formatWhen(episode.startedAt), color = RabbleColors.TextTertiary, style = MaterialTheme.typography.labelSmall, maxLines = 1)
+private fun PodcastShowCard(show: HostShowPodcast, onOpenShow: (String) -> Unit) {
+    val context = LocalContext.current
+    Card(
+        Modifier.clickable(role = Role.Button) {
+            val url = show.pageUrl
+            if (url != null) {
+                try {
+                    context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(url)))
+                } catch (e: ActivityNotFoundException) {
+                    // No browser installed; nothing more to do.
+                }
+            } else {
+                onOpenShow(show.spaceId)
+            }
+        },
+    ) {
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            Box(
+                Modifier
+                    .size(64.dp)
+                    .clip(RoundedCornerShape(8.dp))
+                    .background(RabbleColors.SurfaceRaised),
+            ) {
+                if (show.artUrl.isNotEmpty()) {
+                    AsyncImage(
+                        model = show.artUrl,
+                        contentDescription = null,
+                        contentScale = ContentScale.Crop,
+                        modifier = Modifier.fillMaxSize(),
+                    )
+                }
+            }
+            Spacer(Modifier.width(12.dp))
+            Column(Modifier.weight(1f)) {
+                Text(
+                    show.title,
+                    style = MaterialTheme.typography.titleMedium,
+                    fontWeight = FontWeight.SemiBold,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                )
+                Text(
+                    show.description,
+                    color = RabbleColors.TextSecondary,
+                    style = MaterialTheme.typography.bodySmall,
+                    maxLines = 2,
+                    overflow = TextOverflow.Ellipsis,
+                )
+                Text(
+                    pluralStringResource(R.plurals.host_page_podcast_episodes, show.episodeCount, show.episodeCount) +
+                        " · " +
+                        formatWhen(show.latestAt),
+                    color = RabbleColors.TextTertiary,
+                    style = MaterialTheme.typography.labelSmall,
+                )
+            }
         }
     }
 }

@@ -347,22 +347,33 @@ data class HostProfile(
     }
 }
 
-/** One of a host's published podcast episodes, from GET /api/hosts/[did]. */
-data class HostEpisode(
-    val id: String,
-    val startedAt: String,
+/**
+ * One of a host's shows rendered as a podcast card, mirroring the web host
+ * page's per-show cards: the show's resolved feed title, description and
+ * cover art, how many episodes it has, and when its newest one aired.
+ * [pageUrl] is null when the show has no feed of its own.
+ */
+data class HostShowPodcast(
     val spaceId: String,
-    val spaceTitle: String,
+    val title: String,
+    val description: String,
+    val artUrl: String,
+    val pageUrl: String?,
+    val episodeCount: Int,
+    val latestAt: String,
 ) {
     companion object {
-        fun fromJson(o: JSONObject) = HostEpisode(
-            id = o.getString("id"),
-            startedAt = o.optString("startedAt", ""),
+        fun fromJson(o: JSONObject) = HostShowPodcast(
             spaceId = o.getString("spaceId"),
-            spaceTitle = o.getString("spaceTitle"),
+            title = o.optString("title", ""),
+            description = o.optString("description", ""),
+            artUrl = o.optString("artUrl", ""),
+            pageUrl = o.optNullableString("pageUrl"),
+            episodeCount = o.optInt("episodeCount", 0),
+            latestAt = o.optString("latestAt", ""),
         )
 
-        fun listFromJson(arr: JSONArray): List<HostEpisode> =
+        fun listFromJson(arr: JSONArray): List<HostShowPodcast> =
             (0 until arr.length()).map { fromJson(arr.getJSONObject(it)) }
     }
 }
@@ -371,14 +382,14 @@ data class HostEpisode(
  * A host's own public page (mirroring the web's
  * `/hosts/<handle>`): their profile, follow state, shows (bucketed
  * on-device into live/upcoming/past the same way the web page does),
- * published episodes and the stations they've hosted in.
+ * their published shows as podcast cards and the stations they've hosted in.
  */
 data class HostPage(
     val host: HostProfile,
     val isSelf: Boolean = false,
     val following: Boolean = false,
     val shows: List<Show> = emptyList(),
-    val episodes: List<HostEpisode> = emptyList(),
+    val podcastShows: List<HostShowPodcast> = emptyList(),
     val stationTags: List<String> = emptyList(),
     val feedUrl: String? = null,
 ) {
@@ -388,7 +399,7 @@ data class HostPage(
             isSelf = o.optBoolean("isSelf", false),
             following = o.optBoolean("following", false),
             shows = o.optJSONArray("shows")?.let { Show.listFromJson(it) } ?: emptyList(),
-            episodes = o.optJSONArray("episodes")?.let { HostEpisode.listFromJson(it) } ?: emptyList(),
+            podcastShows = o.optJSONArray("podcastShows")?.let { HostShowPodcast.listFromJson(it) } ?: emptyList(),
             stationTags = o.optJSONArray("stationTags")?.toStringList() ?: emptyList(),
             feedUrl = o.optNullableString("feedUrl"),
         )

@@ -253,12 +253,14 @@ export async function POST(request: NextRequest): Promise<NextResponse> {
       //
       // A revoke can race a concurrent host unmute: the mute read taken at the
       // top of this handler can be stale by the time we act, so re-read the
-      // mute state right before revoking. If the seat was unmuted in the
-      // meantime the mic is legitimate and must survive — the mirror image of
-      // the post-grant re-check below, which revokes a grant a concurrent
-      // mute has since superseded.
+      // roster and the mute state right before revoking. A seat that was
+      // unmuted in the meantime keeps its mic, but one that was removed in the
+      // meantime must not — and both read "not muted", so the isSpeaker re-read
+      // (not just isSpeakerMuted) is what tells the two apart.
       const revokeSuperseded =
-        !canPublishNow && seated && !(await isSpeakerMuted(space.id, identity));
+        !canPublishNow &&
+        (await isSpeaker(space.id, identity)) &&
+        !(await isSpeakerMuted(space.id, identity));
       if (!revokeSuperseded) {
         const synced = await muteParticipant(
           roomName,

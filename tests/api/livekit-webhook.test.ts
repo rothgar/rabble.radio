@@ -428,9 +428,10 @@ describe('POST /api/livekit/webhook', () => {
   });
 
   it('still revokes a host-muted seat whose kept token carries canPublish:true', async () => {
-    mockIsSpeaker.mockResolvedValueOnce(true);
-    // Muted both when the handler first reads the roster and on the fresh
-    // re-read right before revoking, so the revoke stands.
+    // Seated both when the handler first reads the roster and on the fresh
+    // re-read right before revoking.
+    mockIsSpeaker.mockResolvedValueOnce(true).mockResolvedValueOnce(true);
+    // Muted at both reads too, so the revoke stands.
     mockIsSpeakerMuted.mockResolvedValueOnce(true).mockResolvedValueOnce(true);
     mockReceive.mockResolvedValueOnce({
       event: 'participant_joined',
@@ -448,9 +449,8 @@ describe('POST /api/livekit/webhook', () => {
     // muted:true; the host's unmute (D1 write + LiveKit grant) lands before
     // the webhook acts, so a fresh re-read of the mute state finds the seat
     // unmuted and the restored mic must survive.
-    mockIsSpeaker.mockResolvedValueOnce(true);
-    // First read (top of the handler) sees the seat muted; a fresh re-read
-    // right before revoking finds the seat unmuted.
+    // Seated at both reads; muted on the first, unmuted on the re-read.
+    mockIsSpeaker.mockResolvedValueOnce(true).mockResolvedValueOnce(true);
     mockIsSpeakerMuted.mockResolvedValueOnce(true).mockResolvedValue(false);
     mockReceive.mockResolvedValueOnce({
       event: 'participant_joined',

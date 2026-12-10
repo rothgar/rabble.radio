@@ -1,4 +1,5 @@
 import SwiftUI
+import UIKit
 
 /// A host's own public page (mirroring the web's
 /// `/hosts/<handle>`): avatar, display name, handle, a follow button,
@@ -71,7 +72,7 @@ struct HostView: View {
         let live = page.shows.filter { $0.isLive }
         let upcoming = page.shows.filter { !$0.isLive && $0.status == "scheduled" }.sorted { ($0.scheduledAt ?? "") < ($1.scheduledAt ?? "") }
         let past = page.shows.filter { !$0.isLive && $0.status != "scheduled" }.sorted { ($0.lastLiveAt ?? $0.updatedAt) > ($1.lastLiveAt ?? $1.updatedAt) }
-        let hasContent = !live.isEmpty || !upcoming.isEmpty || !past.isEmpty || !page.episodes.isEmpty || !page.stationTags.isEmpty
+        let hasContent = !live.isEmpty || !upcoming.isEmpty || !past.isEmpty || !page.podcastShows.isEmpty || !page.stationTags.isEmpty
 
         ScrollView {
             LazyVStack(alignment: .leading, spacing: 12) {
@@ -95,9 +96,9 @@ struct HostView: View {
                     SectionLabel(text: Text("Past shows"))
                     showGrid(past)
                 }
-                if !page.episodes.isEmpty {
+                if !page.podcastShows.isEmpty {
                     HStack {
-                        SectionLabel(text: Text("Episodes"))
+                        SectionLabel(text: Text("Podcasts"))
                         Spacer()
                         if let feedUrlString = page.feedUrl, let feedUrl = URL(string: feedUrlString) {
                             ShareLink(item: feedUrl, subject: Text("Podcast feed")) {
@@ -105,8 +106,8 @@ struct HostView: View {
                             }
                         }
                     }
-                    LazyVGrid(columns: showCardGridColumns, alignment: .leading, spacing: 12) {
-                        ForEach(page.episodes) { episode in episodeRow(episode) }
+                    ForEach(page.podcastShows) { show in
+                        podcastCard(show)
                     }
                 }
                 if !page.stationTags.isEmpty {
@@ -178,18 +179,59 @@ struct HostView: View {
         .card()
     }
 
-    private func episodeRow(_ episode: HostEpisode) -> some View {
+    /// One of the host's shows as a podcast card: cover art, title, a
+    /// two-line-clamped description and "N episodes · <latest date>". Opens
+    /// the show's own feed page in a browser when it has one, otherwise the
+    /// show screen — mirroring the web host page's per-show cards.
+    private func podcastCard(_ show: HostShowPodcast) -> some View {
         Button {
-            nav.goToShow(id: episode.spaceId, title: episode.spaceTitle, hostingShow: env.hostingShow)
+            // Only hand a server-provided URL to the OS if it's an https URL;
+            // anything else falls back to opening the show in-app.
+            if let pageUrl = show.pageUrl, let url = URL(string: pageUrl), url.scheme == "https" {
+                UIApplication.shared.open(url)
+            } else {
+                nav.goToShow(id: show.spaceId, title: show.title, hostingShow: env.hostingShow)
+            }
         } label: {
-            HStack {
-                Text(episode.spaceTitle).font(RabbleFont.style(.body, .medium)).lineLimit(1).foregroundStyle(RabbleColors.text)
-                Spacer(minLength: 8)
-                Text(formatWhen(episode.startedAt)).font(RabbleFont.style(.caption)).foregroundStyle(RabbleColors.textTertiary).lineLimit(1)
+            HStack(spacing: 12) {
+                podcastCover(artUrl: show.artUrl)
+                VStack(alignment: .leading, spacing: 3) {
+                    Text(show.title)
+                        .font(RabbleFont.style(.headline))
+                        .foregroundStyle(RabbleColors.text)
+                        .lineLimit(1)
+                    Text(show.description)
+                        .font(RabbleFont.style(.caption))
+                        .foregroundStyle(RabbleColors.textSecondary)
+                        .lineLimit(2, reservesSpace: true)
+                    Text("\(show.episodeCount) \(String(localized: show.episodeCount == 1 ? "episode" : "episodes")) · \(formatWhen(show.latestAt))")
+                        .font(RabbleFont.style(.caption2))
+                        .foregroundStyle(RabbleColors.textTertiary)
+                        .lineLimit(1)
+                }
+                .frame(maxWidth: .infinity, alignment: .leading)
             }
             .card()
         }
         .buttonStyle(.plain)
+    }
+
+    /// The card's cover art: the show's resolved podcast art over a muted
+    /// placeholder, which shows while it loads or when it has none.
+    private func podcastCover(artUrl: String) -> some View {
+        ZStack {
+            RoundedRectangle(cornerRadius: 8, style: .continuous)
+                .fill(RabbleColors.surfaceRaised)
+            if !artUrl.isEmpty, let url = URL(string: artUrl) {
+                AsyncImage(url: url) { phase in
+                    if let image = phase.image {
+                        image.resizable().scaledToFill()
+                    }
+                }
+            }
+        }
+        .frame(width: 64, height: 64)
+        .clipShape(RoundedRectangle(cornerRadius: 8, style: .continuous))
     }
 
     /// [HostPage]'s profile carries a field [PublicHost] doesn't (isSupporter)

@@ -389,38 +389,49 @@ struct HostProfile: Decodable, Hashable {
     }
 }
 
-/// One of a host's published podcast episodes, from GET /api/hosts/[did].
-struct HostEpisode: Decodable, Identifiable, Hashable {
-    let id: String
-    var startedAt: String = ""
+/// One of a host's shows rendered as a podcast card on their public page
+/// (mirroring the web host page's per-show cards): the show's resolved feed
+/// title, description and cover art, how many episodes it has, and when its
+/// newest one aired. `pageUrl` is nil when the show has no feed of its own.
+struct HostShowPodcast: Decodable, Identifiable, Hashable {
     let spaceId: String
-    var spaceTitle: String = ""
+    var title: String = ""
+    var description: String = ""
+    var artUrl: String = ""
+    var pageUrl: String?
+    var episodeCount: Int = 0
+    var latestAt: String = ""
 
-    enum CodingKeys: String, CodingKey { case id, startedAt, spaceId, spaceTitle }
+    var id: String { spaceId }
+
+    enum CodingKeys: String, CodingKey { case spaceId, title, description, artUrl, pageUrl, episodeCount, latestAt }
 
     init(from decoder: Decoder) throws {
         let c = try decoder.container(keyedBy: CodingKeys.self)
-        id = try c.decode(String.self, forKey: .id)
-        startedAt = c.opt(.startedAt, "")
         spaceId = try c.decode(String.self, forKey: .spaceId)
-        spaceTitle = c.opt(.spaceTitle, "")
+        title = c.opt(.title, "")
+        description = c.opt(.description, "")
+        artUrl = c.opt(.artUrl, "")
+        pageUrl = c.optional(.pageUrl)
+        episodeCount = c.opt(.episodeCount, 0)
+        latestAt = c.opt(.latestAt, "")
     }
 }
 
 /// A host's own public page (mirroring the web's
 /// `/hosts/<handle>`): their profile, follow state, shows (bucketed
 /// on-device into live/upcoming/past the same way the web page does),
-/// published episodes and the stations they've hosted in.
+/// their shows as podcast cards and the stations they've hosted in.
 struct HostPage: Decodable {
     let host: HostProfile
     var isSelf: Bool = false
     var following: Bool = false
     var shows: [Show] = []
-    var episodes: [HostEpisode] = []
+    var podcastShows: [HostShowPodcast] = []
     var stationTags: [String] = []
     var feedUrl: String?
 
-    enum CodingKeys: String, CodingKey { case host, isSelf, following, shows, episodes, stationTags, feedUrl }
+    enum CodingKeys: String, CodingKey { case host, isSelf, following, shows, podcastShows, stationTags, feedUrl }
 
     init(from decoder: Decoder) throws {
         let c = try decoder.container(keyedBy: CodingKeys.self)
@@ -428,7 +439,7 @@ struct HostPage: Decodable {
         isSelf = c.opt(.isSelf, false)
         following = c.opt(.following, false)
         shows = c.opt(.shows, [])
-        episodes = c.opt(.episodes, [])
+        podcastShows = c.opt(.podcastShows, [])
         stationTags = c.opt(.stationTags, [])
         feedUrl = c.optional(.feedUrl)
     }

@@ -69,6 +69,13 @@
     // `wrangler secret put` (docs/DEPLOY.md).
     "APPLE_PRODUCT_PLUS": "radio.rabble.plus.monthly",
     "APPLE_PRODUCT_PRO": "radio.rabble.pro.monthly",
+    // Google Play subscription product ids (issue #484), same listing for
+    // both rabble.rodeo and rabble.radio (one Play listing, no test mode).
+    // The GOOGLE_PLAY_BILLING_SERVICE_ACCOUNT_JSON secret is still set with
+    // `wrangler secret put` (docs/DEPLOY.md).
+    "GOOGLE_PLAY_PACKAGE_NAME": "radio.rabble.android",
+    "GOOGLE_PLAY_PRODUCT_PLUS": "radio.rabble.plus.monthly",
+    "GOOGLE_PLAY_PRODUCT_PRO": "radio.rabble.pro.monthly",
     // Opt this (development) deployment in to accepting Sandbox (free) App
     // Store transactions. Deliberately NOT set on the production
     // (rabble.radio) environment below, so a Sandbox purchase can never grant
@@ -134,6 +141,11 @@
         // the top-level vars.
         "APPLE_PRODUCT_PLUS": "radio.rabble.plus.monthly",
         "APPLE_PRODUCT_PRO": "radio.rabble.pro.monthly",
+        // Google Play subscription product ids (issue #484); see the
+        // top-level vars.
+        "GOOGLE_PLAY_PACKAGE_NAME": "radio.rabble.android",
+        "GOOGLE_PLAY_PRODUCT_PLUS": "radio.rabble.plus.monthly",
+        "GOOGLE_PLAY_PRODUCT_PRO": "radio.rabble.pro.monthly",
         // Explicitly opt this (production) deployment OUT of Sandbox
         // transactions. Wrangler does not merge top-level vars into an
         // environment's vars, so this is redundant with simply omitting the

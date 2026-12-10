@@ -250,45 +250,60 @@ export async function POST(request: NextRequest): Promise<NextResponse> {
       // someone staying on stage, so it keeps the default `true` (hosts and
       // speakers hear each other during the pre-show hold, same as the join
       // route); only the revoke direction demotes to the audience rule.
-      const synced = await muteParticipant(
-        roomName,
-        identity,
-        /* muted */ !canPublishNow,
-        seated || coHost ? true : space.isLive
-      );
-      if (!synced) {
-        log.error('livekit.webhook.permission_sync_failed', { spaceId: space.id, identity, seated });
-        return NextResponse.json({ error: 'permission_sync_failed' }, { status: 502 });
-      }
-
-      // The grant above restored the mic from the `canPublishNow` read taken
-      // at the top of this handler. A concurrent remove/kick/block/leave can
-      // have deleted the seat (issue #553), or the host can have muted it
-      // (issue #554), between that read and this grant taking effect, so
-      // re-read both and revoke behind a stale restore rather than let it
-      // outlive either. canSubscribe still follows whether the seat itself
-      // is gone, not just the mute: a speaker muted in this window is still
-      // seated, so — like the normal sync path above — they keep the full
-      // subscribe grant; only an actually-vacated seat demotes to the
-      // audience rule.
-      if (canPublishNow) {
-        const stillSeated = await isSpeaker(space.id, identity);
-        effectiveSeated = stillSeated;
-        // A co-host holds no seat, so "still seated" is the wrong test for
-        // them: re-verify they're still an accepted co-host instead (they may
-        // have been removed between the read above and this grant landing).
-        const stillCoHost = coHost && (await isAcceptedCoHost(space.id, identity));
-        const nowMuted = stillSeated && (await isSpeakerMuted(space.id, identity));
-        if ((!stillSeated && !stillCoHost) || nowMuted) {
-          const revoked = await muteParticipant(
-            roomName,
+      //
+      // A revoke can race a concurrent host unmute: the mute read taken at the
+      // top of this handler can be stale by the time we act, so re-read the
+      // mute state right before revoking. If the seat was unmuted in the
+      // meantime the mic is legitimate and must survive — the mirror image of
+      // the post-grant re-check below, which revokes a grant a concurrent
+      // mute has since superseded.
+      const revokeSuperseded =
+        !canPublishNow && seated && !(await isSpeakerMuted(space.id, identity));
+      if (!revokeSuperseded) {
+        const synced = await muteParticipant(
+          roomName,
+          identity,
+          /* muted */ !canPublishNow,
+          seated || coHost ? true : space.isLive
+        );
+        if (!synced) {
+          log.error('livekit.webhook.permission_sync_failed', {
+            spaceId: space.id,
             identity,
-            /* muted */ true,
-            stillSeated || stillCoHost ? true : space.isLive
-          );
-          if (!revoked) {
-            log.error('livekit.webhook.permission_revoke_failed', { spaceId: space.id, identity });
-            return NextResponse.json({ error: 'permission_sync_failed' }, { status: 502 });
+            seated,
+          });
+          return NextResponse.json({ error: 'permission_sync_failed' }, { status: 502 });
+        }
+
+        // The grant above restored the mic from the `canPublishNow` read taken
+        // at the top of this handler. A concurrent remove/kick/block/leave can
+        // have deleted the seat (issue #553), or the host can have muted it
+        // (issue #554), between that read and this grant taking effect, so
+        // re-read both and revoke behind a stale restore rather than let it
+        // outlive either. canSubscribe still follows whether the seat itself
+        // is gone, not just the mute: a speaker muted in this window is still
+        // seated, so — like the normal sync path above — they keep the full
+        // subscribe grant; only an actually-vacated seat demotes to the
+        // audience rule.
+        if (canPublishNow) {
+          const stillSeated = await isSpeaker(space.id, identity);
+          effectiveSeated = stillSeated;
+          // A co-host holds no seat, so "still seated" is the wrong test for
+          // them: re-verify they're still an accepted co-host instead (they may
+          // have been removed between the read above and this grant landing).
+          const stillCoHost = coHost && (await isAcceptedCoHost(space.id, identity));
+          const nowMuted = stillSeated && (await isSpeakerMuted(space.id, identity));
+          if ((!stillSeated && !stillCoHost) || nowMuted) {
+            const revoked = await muteParticipant(
+              roomName,
+              identity,
+              /* muted */ true,
+              stillSeated || stillCoHost ? true : space.isLive
+            );
+            if (!revoked) {
+              log.error('livekit.webhook.permission_revoke_failed', { spaceId: space.id, identity });
+              return NextResponse.json({ error: 'permission_sync_failed' }, { status: 502 });
+            }
           }
         }
       }

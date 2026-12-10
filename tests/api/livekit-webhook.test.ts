@@ -429,7 +429,9 @@ describe('POST /api/livekit/webhook', () => {
 
   it('still revokes a host-muted seat whose kept token carries canPublish:true', async () => {
     mockIsSpeaker.mockResolvedValueOnce(true);
-    mockIsSpeakerMuted.mockResolvedValueOnce(true);
+    // Muted both when the handler first reads the roster and on the fresh
+    // re-read right before revoking, so the revoke stands.
+    mockIsSpeakerMuted.mockResolvedValueOnce(true).mockResolvedValueOnce(true);
     mockReceive.mockResolvedValueOnce({
       event: 'participant_joined',
       room: { name: 'space-sp1' },
@@ -439,6 +441,33 @@ describe('POST /api/livekit/webhook', () => {
     const res = await POST(post({}));
     expect(res.status).toBe(200);
     expect(mockMuteParticipant).toHaveBeenCalledWith('space-sp1', 'did:plc:muted-seated', true, true);
+  });
+
+  it('does not revoke a mic the host just unmuted when the mute read is superseded', async () => {
+    // A participant_joined webhook queued while the seat was muted reads
+    // muted:true; the host's unmute (D1 write + LiveKit grant) lands before
+    // the webhook acts, so a fresh re-read of the mute state finds the seat
+    // unmuted and the restored mic must survive.
+    mockIsSpeaker.mockResolvedValueOnce(true);
+    // First read (top of the handler) sees the seat muted; a fresh re-read
+    // right before revoking finds the seat unmuted.
+    mockIsSpeakerMuted.mockResolvedValueOnce(true).mockResolvedValue(false);
+    mockReceive.mockResolvedValueOnce({
+      event: 'participant_joined',
+      room: { name: 'space-sp1' },
+      participant: { identity: 'did:plc:unmuted', permission: { canPublish: true } },
+    });
+    const { POST } = await import('@/app/api/livekit/webhook/route');
+    const res = await POST(post({}));
+    expect(res.status).toBe(200);
+    // The restored mic must survive: no revoke may follow a fresh read that
+    // finds the seat unmuted.
+    expect(mockMuteParticipant).not.toHaveBeenCalledWith(
+      'space-sp1',
+      'did:plc:unmuted',
+      true,
+      expect.anything(),
+    );
   });
 
   it('does not let a stale read outlive a host mute that lands during the grant (issue #554, same race class as #553)', async () => {

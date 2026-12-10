@@ -3411,7 +3411,29 @@
         }
       }
     },
-    "Episodes": {
+    "Podcasts": {
+      "extractionState": "manual",
+      "localizations": {
+        "ja": {
+          "stringUnit": {
+            "state": "needs_review",
+            "value": "ポッドキャスト"
+          }
+        }
+      }
+    },
+    "episode": {
+      "extractionState": "manual",
+      "localizations": {
+        "ja": {
+          "stringUnit": {
+            "state": "needs_review",
+            "value": "エピソード"
+          }
+        }
+      }
+    },
+    "episodes": {
       "extractionState": "manual",
       "localizations": {
         "ja": {

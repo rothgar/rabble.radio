@@ -171,4 +171,71 @@ final class ModelsDecodingTests: XCTestCase {
         """.utf8))
         XCTAssertEqual(response.token, "123e4567-e89b-12d3-a456-426614174000")
     }
+
+    // MARK: - HostPage podcast cards
+
+    private func decodeHostPage(_ json: String) throws -> HostPage {
+        try JSONDecoder().decode(HostPage.self, from: Data(json.utf8))
+    }
+
+    func testHostPageDecodesPodcastShows() throws {
+        let page = try decodeHostPage("""
+        {
+          "host": { "did": "did:plc:a", "handle": "a" },
+          "podcastShows": [
+            {
+              "spaceId": "s1",
+              "title": "My Show",
+              "description": "A show about things",
+              "artUrl": "https://rabble.radio/art/1.png",
+              "pageUrl": "https://rabble.radio/podcast/a/show/s1",
+              "episodeCount": 3,
+              "latestAt": "2026-01-01T00:00:00.000Z"
+            },
+            {
+              "spaceId": "s2",
+              "title": "No Feed Show",
+              "description": "No feed of its own",
+              "artUrl": "https://rabble.radio/art/2.png",
+              "pageUrl": null,
+              "episodeCount": 1,
+              "latestAt": "2026-01-02T00:00:00.000Z"
+            }
+          ]
+        }
+        """)
+        XCTAssertEqual(page.podcastShows.count, 2)
+        XCTAssertEqual(page.podcastShows[0].spaceId, "s1")
+        XCTAssertEqual(page.podcastShows[0].title, "My Show")
+        XCTAssertEqual(page.podcastShows[0].description, "A show about things")
+        XCTAssertEqual(page.podcastShows[0].pageUrl, "https://rabble.radio/podcast/a/show/s1")
+        XCTAssertEqual(page.podcastShows[0].episodeCount, 3)
+        XCTAssertEqual(page.podcastShows[1].pageUrl, nil)
+        XCTAssertEqual(page.podcastShows[1].episodeCount, 1)
+    }
+
+    func testHostShowPodcastDefaultsWhenFieldsMissing() throws {
+        let page = try decodeHostPage("""
+        {
+          "host": { "did": "did:plc:a", "handle": "a" },
+          "podcastShows": [ { "spaceId": "s1" } ]
+        }
+        """)
+        XCTAssertEqual(page.podcastShows.count, 1)
+        let card = page.podcastShows[0]
+        XCTAssertEqual(card.spaceId, "s1")
+        XCTAssertEqual(card.title, "")
+        XCTAssertEqual(card.description, "")
+        XCTAssertEqual(card.artUrl, "")
+        XCTAssertNil(card.pageUrl)
+        XCTAssertEqual(card.episodeCount, 0)
+        XCTAssertEqual(card.latestAt, "")
+    }
+
+    func testHostPagePodcastShowsDefaultsToEmptyWhenAbsent() throws {
+        let page = try decodeHostPage("""
+        { "host": { "did": "did:plc:a", "handle": "a" } }
+        """)
+        XCTAssertEqual(page.podcastShows.count, 0)
+    }
 }

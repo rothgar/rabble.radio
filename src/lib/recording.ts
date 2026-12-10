@@ -254,9 +254,10 @@ export interface HostShowPodcast {
  */
 export async function getHostShowPodcasts(
   hostDid: string,
-  origin?: string | null
+  origin?: string | null,
+  preFetchedEpisodes?: PublishedEpisode[]
 ): Promise<HostShowPodcast[]> {
-  const episodes = await getPublishedEpisodesForHost(hostDid);
+  const episodes = preFetchedEpisodes ?? (await getPublishedEpisodesForHost(hostDid));
   if (episodes.length === 0) return [];
 
   const aggregate = new Map<string, { count: number; latest: Date }>();

@@ -176,12 +176,19 @@ describe('GET /api/hosts/[did]', () => {
     m.getBlockedDids.mockResolvedValue(new Set(['did:plc:alice']));
     const res = await GET(req(), params());
     expect(res.status).toBe(200);
-    const body = (await res.json()) as { shows: unknown[]; episodes: unknown[]; stationTags: unknown[] };
+    const body = (await res.json()) as {
+      shows: unknown[];
+      episodes: unknown[];
+      podcastShows: unknown[];
+      stationTags: unknown[];
+    };
     expect(body.shows).toEqual([]);
     expect(body.episodes).toEqual([]);
+    expect(body.podcastShows).toEqual([]);
     expect(body.stationTags).toEqual([]);
     expect(m.getSpacesForHost).not.toHaveBeenCalled();
     expect(m.getPublishedEpisodesForHost).not.toHaveBeenCalled();
+    expect(m.getHostShowPodcasts).not.toHaveBeenCalled();
   });
 
   it('shows a blocked viewer their own real content (self is never blocked)', async () => {

@@ -72,8 +72,9 @@ export async function GET(
     spaceTitle: e.space.title,
   }));
   // Per-show podcast cards (issue #886): the same grouping the web host page
-  // renders, so the apps can draw one card per show.
-  const podcastShows = blocked ? [] : await getHostShowPodcasts(host.did, origin);
+  // renders, so the apps can draw one card per show. Reuses the episode rows
+  // fetched above rather than re-querying.
+  const podcastShows = blocked ? [] : await getHostShowPodcasts(host.did, origin, episodeRows);
 
   const stationTags = YOUTUBE_CATEGORIES.filter((tag) => shows.some((s) => s.tags.includes(tag)));
   const feedUrl =

@@ -3,7 +3,7 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { NextRequest } from 'next/server';
 
-const { m, GooglePlayConfigError } = vi.hoisted(() => {
+const { m, GooglePlayConfigError, verifyCalls } = vi.hoisted(() => {
   class GooglePlayConfigError extends Error {}
   return {
     m: {
@@ -17,6 +17,7 @@ const { m, GooglePlayConfigError } = vi.hoisted(() => {
       testPurchasesAllowed: vi.fn(),
     },
     GooglePlayConfigError,
+    verifyCalls: [] as unknown[],
   };
 });
 
@@ -32,6 +33,20 @@ vi.mock('@/lib/google-play', () => ({
 vi.mock('@/lib/subscriptions', () => ({
   syncPlaySubscription: m.syncPlaySubscription,
   getOrCreatePlayAccountId: m.getOrCreatePlayAccountId,
+}));
+vi.mock('@/lib/db', () => ({
+  toSqliteIso: (d: Date) => d.toISOString().replace('Z', '+00:00'),
+  prisma: {
+    $executeRaw: vi.fn(async (_strings: TemplateStringsArray, ...args: unknown[]) => {
+      // The last bound value is the per-minute limit the statement compares
+      // against; emulate the INSERT ... SELECT ... WHERE count < limit it
+      // stands in for.
+      const limit = args[args.length - 1] as number;
+      if (verifyCalls.length >= limit) return 0;
+      verifyCalls.push(1);
+      return 1;
+    }),
+  },
 }));
 
 import { POST } from '@/app/api/subscriptions/play/verify/route';
@@ -58,6 +73,7 @@ function subscription(overrides: Record<string, unknown> = {}) {
 
 beforeEach(() => {
   vi.clearAllMocks();
+  verifyCalls.length = 0;
   m.playConfigured.mockReturnValue(true);
   m.getCurrentUser.mockResolvedValue(VIEWER);
   m.getOrCreatePlayAccountId.mockResolvedValue('account-1');
@@ -111,6 +127,19 @@ describe('POST /api/subscriptions/play/verify', () => {
     const res = await POST(post({ purchaseToken: 'tok' }));
     expect(res.status).toBe(400);
     expect(m.syncPlaySubscription).not.toHaveBeenCalled();
+  });
+
+  it('429s an account that exceeds the per-minute limit, before calling Google', async () => {
+    m.getSubscriptionV2.mockResolvedValue(subscription());
+    // 30 calls in one minute: well above any sane per-minute limit, so at
+    // least some of them must be refused before reaching Google.
+    const statuses: number[] = [];
+    for (let i = 0; i < 30; i++) {
+      const res = await POST(post({ purchaseToken: `tok-${i}` }));
+      statuses.push(res.status);
+    }
+    expect(statuses).toContain(429);
+    expect(m.getSubscriptionV2.mock.calls.length).toBeLessThan(30);
   });
 
   it('syncs, acknowledges a pending purchase, and returns the plan', async () => {

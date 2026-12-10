@@ -879,3 +879,16 @@ model PlanLimitEvent {
   @@index([subjectDid, createdAt])
   @@index([kind, createdAt])
 }
+
+/// One row per POST /api/subscriptions/play/verify attempt, written before
+/// the call to Google. The route counts an account's rows in the last
+/// minute and refuses (429) the ones past the limit, so one account
+/// looping the route cannot spend the shared Android Publisher quota that
+/// every real verification and RTDN sync depends on.
+model PlayVerifyCall {
+  id        String   @id @default(cuid())
+  did       String
+  createdAt DateTime @default(now())
+
+  @@index([did, createdAt])
+}

@@ -1385,12 +1385,19 @@ function Inner({
             {anonymous ? (
               // An anonymous listener's binding constraint is their 5-minute
               // budget (issue #865), which always runs out before the weekly
-              // limit could, so it is the only one they see.
-              <ListenLimitBanner
-                variant="anonymous"
-                secondsLeft={anonSecondsLeft ?? null}
-                onLimitReached={onAnonLimitReached}
-              />
+              // limit could, so it is the only one they see. It only counts
+              // while the show is on air, matching the server: the budget is
+              // metered from go-live (recordJoin no-ops before a ShowSession
+              // opens), so counting a pre-show hold would cut a guest off
+              // early. Gating on isLive also remounts the banner at go-live,
+              // so its countdown starts then, not at join.
+              isLive ? (
+                <ListenLimitBanner
+                  variant="anonymous"
+                  secondsLeft={anonSecondsLeft ?? null}
+                  onLimitReached={onAnonLimitReached}
+                />
+              ) : null
             ) : (
               <ListenLimitBanner secondsLeft={listenSecondsLeft} onLimitReached={onListenLimitReached} />
             )}

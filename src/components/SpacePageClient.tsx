@@ -695,8 +695,10 @@ export function SpacePageClient({
         ) : null}
         {errorCode === 'anonymous_limit' ? (
           <a
-            // ?listen=1 auto-joins on mount, so signing in drops them straight
-            // back into this show's audience (issue #865).
+            // ?listen=1 auto-joins on mount while the show is on air, so
+            // signing in drops them straight back into this show's audience
+            // (issue #865); off air they land on the show page and join from
+            // there.
             href={`/login?next=${encodeURIComponent(`/show/${spaceId}?listen=1`)}`}
             className="inline-flex min-h-touch w-fit items-center justify-center rounded-[var(--radius-md)] border border-[var(--color-border-strong)] px-4 text-sm font-medium text-[var(--color-text)] pressable hover:bg-[var(--color-surface-raised)]"
             data-testid="space-signin-link"
@@ -838,9 +840,10 @@ export function SpacePageClient({
             {joining ? t('connecting') : t('listen')}
           </button>
           <a
-            // ?listen=1 auto-joins on mount, so signing in from the prompt
-            // drops the listener straight back into this show's audience
-            // (issue #865).
+            // ?listen=1 auto-joins on mount while the show is on air, so
+            // signing in drops the listener straight back into this show's
+            // audience (issue #865); off air they land on the show page and
+            // join from there.
             href={`/login?next=${encodeURIComponent(`/show/${spaceId}?listen=1`)}`}
             className="inline-flex min-h-touch items-center justify-center rounded-[var(--radius-md)] border border-[var(--color-border-strong)] px-4 text-sm font-medium text-[var(--color-text)] pressable hover:bg-[var(--color-surface-raised)]"
             data-testid="space-signin-link"

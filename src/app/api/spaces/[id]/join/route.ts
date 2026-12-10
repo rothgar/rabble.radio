@@ -52,7 +52,7 @@ import { getIceServers, type IceServer } from '@/lib/turn';
 import { getOpenSession, recordJoin } from '@/lib/metrics';
 import { isShowHost, mayHostAiring } from '@/lib/cohosts';
 import { showLimitsFor } from '@/lib/show-limits';
-import { BACKSTOP_GRACE_SECONDS, listenLimitStatusFor } from '@/lib/listen-limit';
+import { listenLimitStatusFor, ttlSecondsFor } from '@/lib/listen-limit';
 import { recordPlanLimitEvent } from '@/lib/plan-limit-events';
 import { badgeForPlan, resolvePlan, subscriptionPlanFor } from '@/lib/plans';
 import type { EffectivePlan, PlanBadge } from '@/lib/plans';
@@ -251,6 +251,27 @@ export async function POST(
     }
   }
 
+  // The anonymous listening budget (issue #865): an anonymous identity may
+  // listen for ANONYMOUS_LISTEN_BUDGET_SECONDS in total, across every show,
+  // before it must sign in. The budget belongs to the identity (the
+  // rabble_anon_id cookie), not the show, so moving shows never resets it;
+  // clearing the cookie mints a fresh identity and with it a fresh budget.
+  // Checked before the weekly limit below so an exhausted guest — including
+  // a pre-#865 identity whose rolling usage already trips the weekly cap —
+  // sees the sign-in prompt, not the upgrade prompt.
+  let anonSecondsLeft: number | null = null;
+  if (anonymous) {
+    const budget = await anonListenBudgetFor(user.did);
+    if (budget.overLimit) {
+      return jsonError(
+        403,
+        'anonymous_limit',
+        "You've used up your five minutes of anonymous listening. Sign in to keep listening."
+      );
+    }
+    anonSecondsLeft = budget.secondsLeft;
+  }
+
   // Weekly listen limit (issue #480): a Free listener — signed in or
   // anonymous — gets 4 hours in the audience per rolling 7 days. A listener
   // invited to stage is never checked or refused for this. Anyone else's
@@ -271,24 +292,6 @@ export async function POST(
         resetsAt: listenLimit.resetsAt?.toISOString() ?? null,
       });
     }
-  }
-
-  // The anonymous listening budget (issue #865): an anonymous identity may
-  // listen for ANONYMOUS_LISTEN_BUDGET_SECONDS in total, across every show,
-  // before it must sign in. The budget belongs to the identity (the
-  // rabble_anon_id cookie), not the show, so moving shows never resets it;
-  // clearing the cookie mints a fresh identity and with it a fresh budget.
-  let anonSecondsLeft: number | null = null;
-  if (anonymous) {
-    const budget = await anonListenBudgetFor(user.did);
-    if (budget.overLimit) {
-      return jsonError(
-        403,
-        'anonymous_limit',
-        "You've used up your five minutes of anonymous listening. Sign in to keep listening."
-      );
-    }
-    anonSecondsLeft = budget.secondsLeft;
   }
 
   try {
@@ -377,11 +380,13 @@ export async function POST(
   // straight to LiveKit.
   let ttlSeconds: number | undefined;
   if (listenLimit?.secondsLeft != null) {
-    ttlSeconds = Math.min(60 * 60, listenLimit.secondsLeft + BACKSTOP_GRACE_SECONDS);
+    ttlSeconds = ttlSecondsFor(listenLimit.secondsLeft);
   }
   if (anonSecondsLeft != null) {
-    const anonTtl = Math.min(60 * 60, anonSecondsLeft + BACKSTOP_GRACE_SECONDS);
-    ttlSeconds = ttlSeconds === undefined ? anonTtl : Math.min(ttlSeconds, anonTtl);
+    ttlSeconds =
+      ttlSeconds === undefined
+        ? ttlSecondsFor(anonSecondsLeft)
+        : Math.min(ttlSeconds, ttlSecondsFor(anonSecondsLeft));
   }
 
   try {

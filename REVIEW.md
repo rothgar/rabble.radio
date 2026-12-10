@@ -124,6 +124,17 @@ code, and mistakes already made there.
   round 1). Any further field added to `on_air_changed` that reaches a
   privileged action (not just a flag the UI merely displays) needs this
   checked again, not assumed to be as safe as `onAir` itself.
+- A client-side countdown of a server-metered budget must start when the
+  server starts metering, not when the listener joins or the component
+  mounts. The anonymous 5-minute budget (issue #865) is metered from
+  go-live — `recordJoin` no-ops until a `ShowSession` opens (see the
+  pre-show note under `src/app/api/spaces/[id]/live/route.ts`) — so the
+  anon `ListenLimitBanner` is gated on `isLive`, exactly like
+  `ShowDurationBanner`: counting a pre-show hold against the budget would
+  cut a guest off early even though the server would still admit them on
+  rejoin. If you add another banner that counts down a server-metered
+  allowance, start its clock on the same signal that starts the metering,
+  not on mount.
 
 ## src/lib/livekit.ts (participant permission defaults)
 

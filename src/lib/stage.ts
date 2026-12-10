@@ -34,7 +34,7 @@ import {
 import { pushHostFollowersOnAir } from '@/lib/push';
 import { prisma } from '@/lib/db';
 import { limitsFor, planBadgeFor } from '@/lib/plans';
-import { BACKSTOP_GRACE_SECONDS, listenLimitStatusFor } from '@/lib/listen-limit';
+import { listenLimitStatusFor, ttlSecondsFor } from '@/lib/listen-limit';
 import { recordPlanLimitEvent } from '@/lib/plan-limit-events';
 
 export interface StageParticipantSummary {
@@ -721,9 +721,7 @@ export async function leaveStage(
   // join route's; this is the same hole via leaveStage).
   const listenLimit = await listenLimitStatusFor(input.userDid);
   const ttlSeconds =
-    listenLimit.secondsLeft != null
-      ? Math.min(60 * 60, listenLimit.secondsLeft + BACKSTOP_GRACE_SECONDS)
-      : undefined;
+    listenLimit.secondsLeft != null ? ttlSecondsFor(listenLimit.secondsLeft) : undefined;
 
   const { token, wsUrl } = await generateToken({
     room: space.roomName,

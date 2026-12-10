@@ -80,6 +80,7 @@ const {
 vi.mock('@/lib/listen-limit', () => ({
   listenLimitStatusFor: mockListenLimitStatusFor,
   BACKSTOP_GRACE_SECONDS: 5 * 60,
+  ttlSecondsFor: (secondsLeft: number) => Math.min(60 * 60, secondsLeft + 5 * 60),
 }));
 
 vi.mock('@/lib/plan-limit-events', () => ({

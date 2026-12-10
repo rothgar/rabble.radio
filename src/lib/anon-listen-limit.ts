@@ -7,7 +7,9 @@
 // the show, so moving shows never resets it; clearing the cookie mints a
 // fresh identity and with it a fresh budget. It is deliberately coarser than
 // the weekly listen limit (src/lib/listen-limit.ts), which also applies to
-// anonymous listeners but can never bind first (5 minutes << 4 hours).
+// anonymous listeners; the join route checks this budget before the weekly
+// cap, so an exhausted guest always sees the sign-in prompt, never the
+// weekly limit's upgrade prompt.
 //
 // Usage is measured the same way the weekly limit measures it
 // (src/lib/metrics.ts#getListenWindowUsage): ShowParticipation listening

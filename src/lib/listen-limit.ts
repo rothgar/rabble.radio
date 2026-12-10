@@ -1,11 +1,11 @@
 // src/lib/listen-limit.ts
 //
-// The weekly listening limit (issue #480): a Free listener — signed in or
-// anonymous (the `rabble_anon_id` cookie identity) — gets 4 hours in the
-// audience per rolling 7 days (PLAN_LIMITS.free.maxListenSecondsPerWeek,
-// src/lib/plans.ts); Plus, Pro and admins are unlimited. Stage time and a
-// host's own shows never count (src/lib/metrics.ts#getListenWindowUsage,
-// the same accounting issue #477 built). Enforced in two places:
+// The weekly listening limit (issue #480): a signed-in Free listener gets 4
+// hours in the audience per rolling 7 days
+// (PLAN_LIMITS.free.maxListenSecondsPerWeek, src/lib/plans.ts); Plus, Pro
+// and admins are unlimited. Stage time and a host's own shows never count
+// (src/lib/metrics.ts#getListenWindowUsage, the same accounting issue #477
+// built). Enforced in two places:
 //
 //   - POST /api/spaces/[id]/join refuses a listener already over the limit
 //     and tells everyone else how long they have left.
@@ -13,6 +13,10 @@
 //     removes a Free listener who is still in a room more than
 //     BACKSTOP_GRACE_SECONDS past their limit, in case their own client
 //     never disconnected them.
+//
+// Anonymous listeners are NOT bound by this weekly cap: they are governed by
+// the 5-minute budget in src/lib/anon-listen-limit.ts (issue #865) instead,
+// and the backstop above removes them on that budget rather than this one.
 //
 // A listener invited to stage is never refused or removed for this: callers
 // only check this for the audience role.
@@ -32,6 +36,17 @@ export const WINDOW_MS = 7 * 24 * 60 * 60 * 1000;
 /** The cron backstop's grace period past the limit before it removes someone
  * whose own client never disconnected them. */
 export const BACKSTOP_GRACE_SECONDS = 5 * 60;
+
+/**
+ * The token TTL for a listener with `secondsLeft` of listening time left:
+ * what is left plus the backstop's grace, capped at one hour (issues #535,
+ * #580). The one home for this formula — the join route and leaveStage both
+ * mint tokens with it, so a change to the ceiling or the grace lands in one
+ * place.
+ */
+export function ttlSecondsFor(secondsLeft: number): number {
+  return Math.min(60 * 60, secondsLeft + BACKSTOP_GRACE_SECONDS);
+}
 
 export interface ListenLimitStatus {
   /** The listener's weekly cap, in seconds, or null when their plan is unlimited. */

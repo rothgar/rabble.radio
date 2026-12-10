@@ -131,7 +131,6 @@ vi.mock('@/lib/livekit', () => ({
   startRecording: vi.fn(async () => null),
   createRoom: vi.fn(async () => undefined),
   generateToken: vi.fn(async () => ({ token: 't', wsUrl: 'ws://x' })),
-  getRoomAudienceSummary: vi.fn(async () => null),
   getRoomListenerCheck: vi.fn(async () => null),
   LiveKitConfigError: class LiveKitConfigError extends Error {},
 }));

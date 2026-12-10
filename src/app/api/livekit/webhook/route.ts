@@ -64,7 +64,14 @@ import { getOpenSession, recordJoin, recordLeave, type ParticipantRole } from '@
 import { expireSpace, getSpaceById, SPACE_STATUS } from '@/lib/spaces';
 import { endLiveShow } from '@/lib/live';
 import { listenLimitStatusFor } from '@/lib/listen-limit';
-import { coHostStageOverCap, isBlocked, isSpeaker, isSpeakerMuted, isSpeakerUnmuted } from '@/lib/stage';
+import {
+  coHostStageOverCap,
+  isBlocked,
+  isSpeaker,
+  isSpeakerMuted,
+  isSpeakerUnmuted,
+  speakerSeatMuted,
+} from '@/lib/stage';
 import { isAcceptedCoHost, mayHostAiring } from '@/lib/cohosts';
 import { createLogger, correlationIdFromRequest } from '@/lib/logger';
 import { runInBackground } from '@/lib/background';
@@ -288,13 +295,18 @@ export async function POST(request: NextRequest): Promise<NextResponse> {
         // subscribe grant; only an actually-vacated seat demotes to the
         // audience rule.
         if (canPublishNow) {
-          const stillSeated = await isSpeaker(space.id, identity);
+          // One read for both facts: presence and mute read in separate
+          // queries would let a seat deleted in between read as "present,
+          // then not muted" and keep the grant on a vacated seat (issue
+          // #896).
+          const seatNow = await speakerSeatMuted(space.id, identity);
+          const stillSeated = seatNow !== null;
           effectiveSeated = stillSeated;
           // A co-host holds no seat, so "still seated" is the wrong test for
           // them: re-verify they're still an accepted co-host instead (they may
           // have been removed between the read above and this grant landing).
           const stillCoHost = coHost && (await isAcceptedCoHost(space.id, identity));
-          const nowMuted = stillSeated && (await isSpeakerMuted(space.id, identity));
+          const nowMuted = seatNow === true;
           if ((!stillSeated && !stillCoHost) || nowMuted) {
             const revoked = await muteParticipant(
               roomName,

@@ -137,6 +137,23 @@ export async function isSpeakerUnmuted(spaceId: string, identity: string): Promi
   return row !== null && row.muted === false;
 }
 
+/**
+ * The seat's full state in a single read: `null` when the identity holds no
+ * seat, otherwise whether the seat is host-muted. Unlike isSpeakerUnmuted, a
+ * deleted seat and a present-but-muted seat stay distinguishable, so the
+ * webhook's post-grant re-check (src/app/api/livekit/webhook/route.ts) can
+ * derive both "still seated" and "now muted" from one read: a seat deleted
+ * between two separate reads would otherwise read as "present, then not
+ * muted" and keep a grant that a vacated seat must not keep.
+ */
+export async function speakerSeatMuted(spaceId: string, identity: string): Promise<boolean | null> {
+  const row = await prisma.stageSpeaker.findUnique({
+    where: { spaceId_identity: { spaceId, identity } },
+    select: { muted: true },
+  });
+  return row === null ? null : row.muted;
+}
+
 export class StageError extends Error {
   status: number;
   code: string;

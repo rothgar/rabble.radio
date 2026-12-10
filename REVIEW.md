@@ -218,7 +218,7 @@ code, and mistakes already made there.
   must stay behind that same end-of-wait re-derivation, not run as soon as
   `roomStaysEmpty` resolves.
 
-## src/app/api/livekit/webhook/route.ts (participant_joined revoke guard needs one atomic read)
+## src/app/api/livekit/webhook/route.ts (seat presence + mute must come from one atomic read)
 
 - The revoke guard's "did the host just unmute this seat" check must read a
   seat's presence and its `muted` flag in a single query (`isSpeakerUnmuted`,
@@ -228,6 +228,13 @@ code, and mistakes already made there.
   unmute — and the revoke that should have fired for the deleted seat is
   skipped instead (issue #890). Any future change to this guard that
   reintroduces two reads in place of `isSpeakerUnmuted` reopens that race.
+- The post-grant re-check after a restore grant has the same constraint: it
+  must take both "still seated" and "now muted" from one read
+  (`speakerSeatMuted`, `src/lib/stage.ts`), not from a presence read plus a
+  separate mute read. A seat deleted between the two reads reads "present,
+  then not muted", and the just-restored grant survives on a vacated seat
+  (issue #896). Splitting the re-check back into `isSpeaker` +
+  `isSpeakerMuted` reopens that race.
 
 ## src/lib/spaces.ts (findDefaultHostedSpace)
 

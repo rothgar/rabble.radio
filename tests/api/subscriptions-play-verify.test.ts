@@ -37,14 +37,17 @@ vi.mock('@/lib/subscriptions', () => ({
 vi.mock('@/lib/db', () => ({
   toSqliteIso: (d: Date) => d.toISOString().replace('Z', '+00:00'),
   prisma: {
+    playVerifyFailure: {
+      count: vi.fn(async () => 0), // no recorded failures: no back-off, no junk ceiling
+      create: vi.fn(async () => ({})),
+    },
     $executeRaw: vi.fn(async (_strings: TemplateStringsArray, ...args: unknown[]) => {
-      // The two bound numbers are the per-account and the deployment-wide
-      // per-minute limits; the did is the second bound value. Emulate the
-      // INSERT ... SELECT ... WHERE count < limit the statement stands in for.
+      // The single bound number is the per-account per-minute limit; the did is
+      // the second bound value. Emulate the INSERT ... SELECT ... WHERE count <
+      // limit the statement stands in for.
       const did = args[1] as string;
-      const [perAccountLimit, globalLimit] = args.filter((a) => typeof a === 'number') as [number, number];
+      const perAccountLimit = (args.filter((a) => typeof a === 'number') as number[])[0];
       if (verifyCalls.filter((c) => c.did === did).length >= perAccountLimit) return 0;
-      if (verifyCalls.length >= globalLimit) return 0;
       verifyCalls.push({ did });
       return 1;
     }),

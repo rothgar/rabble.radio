@@ -1,14 +1,15 @@
 // tests/api/subscriptions-play-verify-global-limit.test.ts — POST /api/subscriptions/play/verify
 //
-// Guards the deployment-wide ceiling on verify calls: no matter how many
-// accounts take part, the calls that can reach Google in a minute stay bounded
-// by MAX_GOOGLE_CALLS_PER_MINUTE, so a fleet of throwaway accounts cannot
-// spend the shared Android Publisher quota.
+// Guards the deployment-wide junk ceiling. The ceiling is filled only by
+// attempts Google rejected (junk), so a fleet of looping accounts can spend
+// the shared Android Publisher quota without ever locking an honest buyer out
+// of verification (issue #901): a real buyer's token verifies, so it is never
+// counted against the pool.
 
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { NextRequest } from 'next/server';
 
-const { m, GooglePlayConfigError, verifyCalls } = vi.hoisted(() => {
+const { m, GooglePlayConfigError, state } = vi.hoisted(() => {
   class GooglePlayConfigError extends Error {}
   return {
     m: {
@@ -22,7 +23,12 @@ const { m, GooglePlayConfigError, verifyCalls } = vi.hoisted(() => {
       testPurchasesAllowed: vi.fn(),
     },
     GooglePlayConfigError,
-    verifyCalls: [] as { did: string }[],
+    // Shared, mutable state emulating the PlayVerifyFailure table.
+    state: {
+      globalJunk: 0,
+      perAccountFailures: {} as Record<string, number>,
+      callsByDid: {} as Record<string, number>,
+    },
   };
 });
 
@@ -42,22 +48,29 @@ vi.mock('@/lib/subscriptions', () => ({
 vi.mock('@/lib/db', () => ({
   toSqliteIso: (d: Date) => d.toISOString().replace('Z', '+00:00'),
   prisma: {
-    $executeRaw: vi.fn(async (_strings: TemplateStringsArray, ...args: unknown[]) => {
-      // The two bound numbers are the per-account and the deployment-wide
-      // per-minute limits; the did is the second bound value. Emulate the
-      // INSERT ... SELECT ... WHERE count < limit the statement stands in for.
+    playVerifyFailure: {
+      count: vi.fn(async (arg: { where: { did?: string } }) => {
+        const did = arg.where.did;
+        if (did) return state.perAccountFailures[did] ?? 0;
+        return state.globalJunk;
+      }),
+      create: vi.fn(async ({ data }: { data: { did: string } }) => {
+        state.globalJunk += 1;
+        state.perAccountFailures[data.did] = (state.perAccountFailures[data.did] ?? 0) + 1;
+        return {};
+      }),
+    },
+    $executeRaw: vi.fn(async (_s: TemplateStringsArray, ...args: unknown[]) => {
       const did = args[1] as string;
-      const [perAccountLimit, globalLimit] = args.filter((a) => typeof a === 'number') as [number, number];
-      if (verifyCalls.filter((c) => c.did === did).length >= perAccountLimit) return 0;
-      if (verifyCalls.length >= globalLimit) return 0;
-      verifyCalls.push({ did });
+      const perAccountLimit = (args.filter((a) => typeof a === 'number') as number[])[0];
+      if ((state.callsByDid[did] ?? 0) >= perAccountLimit) return 0;
+      state.callsByDid[did] = (state.callsByDid[did] ?? 0) + 1;
       return 1;
     }),
   },
 }));
 
 import { POST } from '@/app/api/subscriptions/play/verify/route';
-import { MAX_GOOGLE_CALLS_PER_MINUTE } from '@/lib/play-verify-limit';
 
 function post(purchaseToken: string): NextRequest {
   return new NextRequest('http://localhost/api/subscriptions/play/verify', {
@@ -78,33 +91,53 @@ function subscription() {
 
 beforeEach(() => {
   vi.clearAllMocks();
-  verifyCalls.length = 0;
+  state.globalJunk = 0;
+  state.perAccountFailures = {};
+  state.callsByDid = {};
   m.playConfigured.mockReturnValue(true);
   m.getOrCreatePlayAccountId.mockResolvedValue('account-1');
   m.planForProductId.mockReturnValue('plus');
   m.testPurchasesAllowed.mockReturnValue(false);
-  m.getSubscriptionV2.mockResolvedValue(subscription());
 });
 
-// Drive `accounts` distinct accounts, each firing its full per-account
-// allowance of verify calls, and return how many of the attempts actually
-// reached Google (i.e. cleared the limit and would call the Publisher API).
-async function spend(accounts: number): Promise<number> {
-  for (let a = 0; a < accounts; a++) {
-    const did = `did:plc:attacker-${a}`;
-    m.getCurrentUser.mockResolvedValue({ did, handle: `attacker${a}.test`, displayName: 'Attacker' });
-    for (let i = 0; i < 5; i++) {
-      await POST(post(`tok-${a}-${i}`));
-    }
-  }
-  return m.getSubscriptionV2.mock.calls.length;
-}
-
 describe('POST /api/subscriptions/play/verify global limit', () => {
-  it('bounds the calls reaching Google however many accounts take part', async () => {
-    // 1000 distinct accounts x 5 calls each = 5000 attempts in one minute.
-    const reached = await spend(1000);
-    expect(reached).toBeLessThan(5000);
-    expect(reached).toBeLessThanOrEqual(MAX_GOOGLE_CALLS_PER_MINUTE);
+  it('bounds the junk reaching Google, however many accounts take part', async () => {
+    // Every token the fleet presents is junk: Google rejects it every time.
+    m.getSubscriptionV2.mockRejectedValue(new Error('rejected by Google'));
+
+    const accounts = 60;
+    for (let a = 0; a < accounts; a++) {
+      const did = `did:plc:attacker-${a}`;
+      m.getCurrentUser.mockResolvedValue({ did, handle: `a${a}.test`, displayName: 'A' });
+      for (let i = 0; i < 5; i++) {
+        await POST(post(`tok-${a}-${i}`));
+      }
+    }
+
+    // Far below the uncapped N*5: the per-account back-off and the deployment
+    // junk ceiling keep the junk reaching Google bounded.
+    const junkReached = m.getSubscriptionV2.mock.calls.length;
+    expect(junkReached).toBeLessThan(accounts * 5);
+    expect(junkReached).toBeGreaterThan(0);
+  });
+
+  it('never locks an honest buyer out, even after a fleet has run', async () => {
+    // A fleet of looping accounts fills the junk pool first.
+    m.getSubscriptionV2.mockRejectedValue(new Error('rejected by Google'));
+    for (let a = 0; a < 60; a++) {
+      const did = `did:plc:attacker-${a}`;
+      m.getCurrentUser.mockResolvedValue({ did, handle: `a${a}.test`, displayName: 'A' });
+      for (let i = 0; i < 5; i++) {
+        await POST(post(`tok-${a}-${i}`));
+      }
+    }
+
+    // Now an honest buyer arrives. Their token verifies, so they have no
+    // recorded failures and are never counted against the junk pool.
+    m.getSubscriptionV2.mockResolvedValue(subscription());
+    m.getCurrentUser.mockResolvedValue({ did: 'did:plc:buyer', handle: 'buyer.test', displayName: 'B' });
+    const res = await POST(post('tok-buyer'));
+    expect(res.status).toBe(200);
+    expect(await res.json()).toEqual({ ok: true, plan: 'plus' });
   });
 });

@@ -2921,7 +2921,10 @@ to edge.
   provider (Google Play, issue #482's "in their own issues") adds its own
   active-but-not-current-period statuses, check each one's `currentPeriodEnd`
   semantics against the branch it would join, rather than assuming every
-  provider's grace window is Stripe's 3 days.
+  provider's grace window is Stripe's 3 days. (As of issue #767 the
+  `billing_retry` branch and `APP_STORE_BILLING_RETRY_GRACE_MS` were removed:
+  a `billing_retry` row no longer grants a plan at all — only `grace_period`
+  does — so the "longer branch" above is historical.)
 
 ## src/lib/subscriptions.ts (syncPlaySubscription must retire the row behind linkedPurchaseToken even when it isn't the row being reused)
 

@@ -35,6 +35,7 @@ const m = vi.hoisted(() => {
     topicUpdateMany: marker('topicStats.updateMany'),
     topicFindMany: vi.fn(),
     userFindMany: vi.fn(),
+    showHostFindMany: vi.fn(),
     transaction: vi.fn(async (ops: unknown[]) => ops),
     executeRaw: vi.fn(),
     warn: vi.fn(),
@@ -83,6 +84,7 @@ vi.mock('@/lib/db', () => ({
       findMany: m.topicFindMany,
     },
     user: { findMany: m.userFindMany },
+    showHost: { findMany: m.showHostFindMany },
     $transaction: m.transaction,
     $executeRaw: m.executeRaw,
   },
@@ -159,6 +161,7 @@ const ops = (calls: { mock: { results: { value: unknown }[] } }) =>
 beforeEach(() => {
   vi.clearAllMocks();
   m.partCount.mockResolvedValue(0);
+  m.showHostFindMany.mockResolvedValue([]);
 });
 
 describe('startShowSession', () => {
@@ -313,12 +316,29 @@ describe('recordJoin', () => {
         listenSince: T0,
       },
     });
+    // Every host (owner plus co-hosts) is left out of the peak count.
     expect(m.partCount).toHaveBeenCalledWith({
-      where: { sessionId: 'sess1', leftAt: null, NOT: { identity: 'did:plc:host' } },
+      where: { sessionId: 'sess1', leftAt: null, NOT: { identity: { in: ['did:plc:host'] } } },
     });
     expect(m.sessionUpdate).toHaveBeenCalledWith({
       where: { id: 'sess1' },
       data: { peakListeners: 2 },
+    });
+  });
+
+  it('leaves co-hosts out of the peak listener count (issue #864)', async () => {
+    m.sessionFindFirst.mockResolvedValueOnce(session({ peakListeners: 1 }));
+    m.partFindUnique.mockResolvedValueOnce(null);
+    m.partCount.mockResolvedValueOnce(2);
+    m.showHostFindMany.mockResolvedValueOnce([{ did: 'did:plc:cohost' }]);
+    await recordJoin({ spaceId: 'sp1', identity: 'anon:abc', role: 'listener', now: T0 });
+    // The owner and the accepted co-host are both excluded from the peak.
+    expect(m.partCount).toHaveBeenCalledWith({
+      where: {
+        sessionId: 'sess1',
+        leftAt: null,
+        NOT: { identity: { in: ['did:plc:host', 'did:plc:cohost'] } },
+      },
     });
   });
 
@@ -715,6 +735,41 @@ describe('endShowSession', () => {
       uniqueListeners: 3,
       guestCount: 1,
     });
+  });
+
+  it('leaves a co-host out of the listener and guest counts (issue #864)', async () => {
+    const now = at(3600);
+    m.sessionFindFirst.mockResolvedValueOnce(session({ reactionCount: 0, likeCount: 0 }));
+    m.spaceFindUnique.mockResolvedValueOnce({ audience: 'public' });
+    // did:plc:cohost is an accepted co-host of this space, so it is a host,
+    // not a guest or a listener.
+    m.showHostFindMany.mockResolvedValueOnce([{ did: 'did:plc:cohost' }]);
+    const host = participation({ id: 'ph', identity: 'did:plc:host', role: 'host', stageSince: T0, listenSince: null });
+    const cohost = participation({ id: 'pc', identity: 'did:plc:cohost', role: 'speaker', stageSince: T0, listenSince: null });
+    const guest = participation({ id: 'pg', identity: 'did:plc:guest', role: 'speaker', stageSince: T0, listenSince: null });
+    const listener = participation({ id: 'pl', identity: 'did:plc:bob' });
+    m.partFindMany.mockResolvedValueOnce([host, cohost, guest, listener]);
+
+    const result = await endShowSession({ spaceId: 'sp1', now });
+
+    // The co-host and the owner are hosts, not listeners: only the guest and
+    // the plain listener count. The co-host is neither a guest nor a listener.
+    expect(result).toMatchObject({ uniqueListeners: 2, guestCount: 1 });
+    const sent = m.transaction.mock.calls[0][0] as { op: string; args: Record<string, unknown> }[];
+    const close = sent.find((o) => o.op === 'showSession.update');
+    expect(close).toMatchObject({ args: { data: { uniqueListeners: 2, guestCount: 1 } } });
+
+    // The co-host gets no leaderboard row at all: not a guest row, and not the
+    // owner's hosting row either.
+    const cohostRows = sent.filter(
+      (o) => o.op === 'hostTopicStats.upsert' && (o.args.create as { hostDid: string }).hostDid === 'did:plc:cohost'
+    );
+    expect(cohostRows).toHaveLength(0);
+    // The real guest still gets its guest rows.
+    const guestRows = sent.filter(
+      (o) => o.op === 'hostTopicStats.upsert' && (o.args.create as { hostDid: string }).hostDid === 'did:plc:guest'
+    );
+    expect(guestRows.length).toBeGreaterThan(0);
   });
 
   it('skips the per-host and per-topic leaderboard rows for a restricted show (issue #331)', async () => {

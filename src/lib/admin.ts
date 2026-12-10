@@ -350,6 +350,10 @@ async function joinUserProfiles(
  * Top hosts by hours (own shows, up to `now` for an open one, plus guest
  * stage time elsewhere) within `window`. "Shows" counts only sessions they
  * hosted, matching the "shows hosted" column in `getUserStatsForAdmin`.
+ *
+ * A session counts as hosted by its owner *and* by each accepted co-host of
+ * its Space (issue #864); a co-host's own-show stage time is hosting, not
+ * guest stage time, so it is excluded from the guest branch below.
  */
 export async function getHostingLeaderboard(
   window: StatsWindow,
@@ -371,6 +375,17 @@ export async function getHostingLeaderboard(
       WHERE "startedAt" >= ${startIso} AND "startedAt" < ${nowIso}
       GROUP BY "hostDid"
       UNION ALL
+      SELECT sh."did" AS did,
+        SUM(CASE WHEN s."endedAt" IS NULL
+          THEN CAST((julianday(${nowIso}) - julianday(s."startedAt")) * 86400 AS INTEGER)
+          ELSE s."durationSeconds" END) AS seconds,
+        COUNT(*) AS shows
+      FROM "ShowHost" sh
+      JOIN "ShowSession" s ON s."spaceId" = sh."spaceId"
+      WHERE sh."status" = 'accepted'
+        AND s."startedAt" >= ${startIso} AND s."startedAt" < ${nowIso}
+      GROUP BY sh."did"
+      UNION ALL
       SELECT p."identity" AS did,
         SUM(p."stageSeconds" + CASE WHEN p."stageSince" IS NOT NULL
           THEN CAST((julianday(${nowIso}) - julianday(p."stageSince")) * 86400 AS INTEGER)
@@ -378,7 +393,9 @@ export async function getHostingLeaderboard(
         0 AS shows
       FROM "ShowParticipation" p
       JOIN "ShowSession" s ON s."id" = p."sessionId"
-      WHERE s."hostDid" != p."identity" AND p."role" != 'listener'
+      WHERE s."hostDid" != p."identity"
+        AND NOT EXISTS (SELECT 1 FROM "ShowHost" sh WHERE sh."spaceId" = s."spaceId" AND sh."did" = p."identity" AND sh."status" = 'accepted')
+        AND p."role" != 'listener'
         AND s."startedAt" >= ${startIso} AND s."startedAt" < ${nowIso}
       GROUP BY p."identity"
     )
@@ -412,6 +429,7 @@ export async function getListeningLeaderboard(
     FROM "ShowParticipation" p
     JOIN "ShowSession" s ON s."id" = p."sessionId"
     WHERE s."hostDid" != p."identity" AND p."anonymous" = 0
+      AND NOT EXISTS (SELECT 1 FROM "ShowHost" sh WHERE sh."spaceId" = s."spaceId" AND sh."did" = p."identity" AND sh."status" = 'accepted')
       AND s."startedAt" >= ${startIso} AND s."startedAt" < ${nowIso}
     GROUP BY p."identity"
     ORDER BY seconds DESC
@@ -455,7 +473,9 @@ export async function getPlatformStatsTotals(
           ELSE 0 END), 0) AS anon
       FROM "ShowParticipation" p
       JOIN "ShowSession" s ON s."id" = p."sessionId"
-      WHERE s."hostDid" != p."identity" AND s."startedAt" >= ${startIso} AND s."startedAt" < ${nowIso}
+      WHERE s."hostDid" != p."identity"
+        AND NOT EXISTS (SELECT 1 FROM "ShowHost" sh WHERE sh."spaceId" = s."spaceId" AND sh."did" = p."identity" AND sh."status" = 'accepted')
+        AND s."startedAt" >= ${startIso} AND s."startedAt" < ${nowIso}
     `,
     prisma.$queryRaw<{ hasRows: unknown }[]>`SELECT EXISTS(SELECT 1 FROM "ShowParticipation") AS hasRows`,
   ]);
@@ -503,13 +523,29 @@ export async function getUserStatsForAdmin(now: Date = new Date()): Promise<Map<
       lastActive.lastActiveAt AS lastActiveAt
     FROM "User" u
     LEFT JOIN (
-      SELECT "hostDid" AS did,
-        SUM(CASE WHEN "endedAt" IS NULL
-          THEN CAST((julianday(${nowIso}) - julianday("startedAt")) * 86400 AS INTEGER)
-          ELSE "durationSeconds" END) AS seconds,
-        COUNT(*) AS shows
-      FROM "ShowSession"
-      GROUP BY "hostDid"
+      -- Hosting = the owner's own sessions plus every session of a space the
+      -- user is an accepted co-host of (issue #864): a co-host's time on a show
+      -- they co-host is hosting, not guesting or listening.
+      SELECT did, SUM(seconds) AS seconds, SUM(shows) AS shows FROM (
+        SELECT "hostDid" AS did,
+          SUM(CASE WHEN "endedAt" IS NULL
+            THEN CAST((julianday(${nowIso}) - julianday("startedAt")) * 86400 AS INTEGER)
+            ELSE "durationSeconds" END) AS seconds,
+          COUNT(*) AS shows
+        FROM "ShowSession"
+        GROUP BY "hostDid"
+        UNION ALL
+        SELECT sh."did" AS did,
+          SUM(CASE WHEN s."endedAt" IS NULL
+            THEN CAST((julianday(${nowIso}) - julianday(s."startedAt")) * 86400 AS INTEGER)
+            ELSE s."durationSeconds" END) AS seconds,
+          COUNT(*) AS shows
+        FROM "ShowHost" sh
+        JOIN "ShowSession" s ON s."spaceId" = sh."spaceId"
+        WHERE sh."status" = 'accepted'
+        GROUP BY sh."did"
+      ) AS host_rows
+      GROUP BY did
     ) hosted ON hosted.did = u."did"
     LEFT JOIN (
       SELECT p."identity" AS did,
@@ -518,7 +554,9 @@ export async function getUserStatsForAdmin(now: Date = new Date()): Promise<Map<
           ELSE 0 END) AS seconds
       FROM "ShowParticipation" p
       JOIN "ShowSession" s ON s."id" = p."sessionId"
-      WHERE s."hostDid" != p."identity" AND p."role" != 'listener'
+      WHERE s."hostDid" != p."identity"
+        AND NOT EXISTS (SELECT 1 FROM "ShowHost" sh WHERE sh."spaceId" = s."spaceId" AND sh."did" = p."identity" AND sh."status" = 'accepted')
+        AND p."role" != 'listener'
       GROUP BY p."identity"
     ) guested ON guested.did = u."did"
     LEFT JOIN (
@@ -529,6 +567,7 @@ export async function getUserStatsForAdmin(now: Date = new Date()): Promise<Map<
       FROM "ShowParticipation" p
       JOIN "ShowSession" s ON s."id" = p."sessionId"
       WHERE s."hostDid" != p."identity"
+        AND NOT EXISTS (SELECT 1 FROM "ShowHost" sh WHERE sh."spaceId" = s."spaceId" AND sh."did" = p."identity" AND sh."status" = 'accepted')
       GROUP BY p."identity"
     ) listened ON listened.did = u."did"
     LEFT JOIN (

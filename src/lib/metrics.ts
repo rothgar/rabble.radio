@@ -25,6 +25,7 @@ import { isAnonymousIdentity } from '@/lib/anonymous';
 import { logger } from '@/lib/logger';
 import { flushSpaceReactions } from '@/lib/reaction-buffer';
 import { SPACE_AUDIENCE } from '@/lib/audience';
+import { classifyTier, isHostTier, type Tier } from '@/lib/tiers';
 import type { Prisma, ShowSession } from '@prisma/client';
 
 /** An open session with its tag rows flattened to strings. */
@@ -73,6 +74,20 @@ function swallow(event: string, fields: Record<string, unknown>): (err: unknown)
     logger.warn(event, { ...fields, err });
     return undefined;
   };
+}
+
+/**
+ * The accepted co-host DIDs for a space (issue #864). Combined with the
+ * owner (`ShowSession.hostDid`) these are the show's hosts, the people a
+ * metric must leave out of its listener and guest counts: a co-host's time on
+ * a show they co-host is hosting, not guesting or listening.
+ */
+async function getCoHostDids(spaceId: string): Promise<Set<string>> {
+  const rows = await prisma.showHost.findMany({
+    where: { spaceId, status: 'accepted' },
+    select: { did: true },
+  });
+  return new Set(rows.map((r) => r.did));
 }
 
 // ---------------------------------------------------------------------------
@@ -402,8 +417,19 @@ export async function endShowSession(
     const everyone = await prisma.showParticipation.findMany({
       where: { sessionId: session.id },
     });
-    const listeners = everyone.filter((p) => p.identity !== session.hostDid);
-    const guests = listeners.filter((p) => !p.anonymous && asRole(p.role) !== 'listener');
+    // Classify every participant into a tier (issue #864). The owner and the
+    // co-hosts are the show's hosts and are left out of the listener and
+    // guest counts below: a co-host's time on a show they co-host is hosting,
+    // not listening or guesting.
+    const coHostDids = await getCoHostDids(session.spaceId);
+    const tierOf = (p: (typeof everyone)[number]): Tier =>
+      classifyTier({
+        isOwner: p.identity === session.hostDid,
+        isCoHost: coHostDids.has(p.identity),
+        onStage: asRole(p.role) !== 'listener',
+      });
+    const listeners = everyone.filter((p) => !isHostTier(tierOf(p)));
+    const guests = listeners.filter((p) => tierOf(p) === 'guest' && !p.anonymous);
     const durationSeconds = secondsBetween(session.startedAt, now);
     const uniqueListeners = listeners.length;
     const topics = session.tags.filter((t) => t.length > 0);
@@ -616,8 +642,11 @@ export async function recordJoin(input: JoinInput): Promise<void> {
         },
       });
     }
+    // Peak listeners leaves out every host (owner and co-hosts), not just the
+    // owner (issue #864): a co-host on their own show is hosting, not listening.
+    const hostDids = [session.hostDid, ...(await getCoHostDids(session.spaceId))];
     const present = await prisma.showParticipation.count({
-      where: { sessionId: session.id, leftAt: null, NOT: { identity: session.hostDid } },
+      where: { sessionId: session.id, leftAt: null, NOT: { identity: { in: hostDids } } },
     });
     if (present > session.peakListeners) {
       await prisma.showSession.update({

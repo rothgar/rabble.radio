@@ -55,7 +55,7 @@ export interface ListenLimitStatus {
 }
 
 /**
- * Resolve a listener's (or anonymous guest's) weekly listen-limit status.
+ * Resolve a listener's (or anonymous listener's) weekly listen-limit status.
  * `limitsFor` resolves Free for an `anon:` identity exactly as it does for
  * any signed-in listener with no row — there's no `User` for either to
  * find, so both land on the same plan lookup.

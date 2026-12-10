@@ -2908,6 +2908,28 @@ to edge.
   semantics against the branch it would join, rather than assuming every
   provider's grace window is Stripe's 3 days.
 
+## src/lib/subscriptions.ts (syncPlaySubscription must retire the row behind linkedPurchaseToken even when it isn't the row being reused)
+
+- The did-first lookup that finds which row to write (own row, else the row
+  at `linkedPurchaseToken`, else a fresh one) only ever retires that
+  *replaced* token's row when the did-based lookup missed and the
+  linked-token lookup is the one that found a row to reuse. When this did
+  already has its own Play row, the lookup stops there and never looks at
+  `linkedPurchaseToken` at all — so a plan change whose prior token belongs
+  to a *different* did's active row (a device-level token handed to the
+  wrong account, or an adversarial client naming someone else's token as
+  `oldPurchaseToken`) left that other did's row granting its plan
+  indefinitely, with nothing to ever expire it (security audit). Fixed by
+  retiring any `provider: 'play'` row at `linkedPurchaseToken` to
+  `'canceled'` unconditionally whenever one is named and the main write
+  went through, independent of which branch resolved `existing` — this is
+  the one invariant a response's `linkedPurchaseToken` always means
+  ("this token replaces that one"), so acting on it can never depend on
+  which did it turns out to belong to. A future write path keyed by a
+  similar "replaces this other identifier" field from any provider should
+  retire the replaced row the same way, not only when it happens to be the
+  row already being reused.
+
 ## src/lib/app-store.ts (a verified Apple signature alone doesn't prove the transaction is ours)
 
 - `verifyAppleSignedPayload` proves Apple signed a JWS; it does not prove

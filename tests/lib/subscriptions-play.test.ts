@@ -218,6 +218,43 @@ describe('syncPlaySubscription', () => {
     expect(mockCreateSubscription).not.toHaveBeenCalled();
   });
 
+  it("retires the linked token's row even when it belongs to a different did than the one being updated (security audit)", async () => {
+    mockFindFirstSubscription.mockResolvedValueOnce({ id: 'row-bob', status: 'active', lastEventAt: T1, externalId: 'token-bob-old' }); // Bob's own row, found by did alone
+    mockUpdateManySubscription.mockResolvedValueOnce({ count: 1 }); // main write to Bob's row
+    const { syncPlaySubscription } = await import('@/lib/subscriptions');
+    await syncPlaySubscription(
+      'did:plc:bob',
+      'token-bob-new',
+      playSubscription({ linkedPurchaseToken: 'token-alice' }),
+      T2,
+      ENV
+    );
+    expect(mockFindFirstSubscription).toHaveBeenCalledTimes(1); // never reached the linkedPurchaseToken fallback lookup
+    expect(mockUpdateManySubscription).toHaveBeenCalledTimes(2);
+    expect(mockUpdateManySubscription).toHaveBeenNthCalledWith(1, {
+      where: expect.objectContaining({ id: 'row-bob' }),
+      data: expect.objectContaining({ did: 'did:plc:bob', externalId: 'token-bob-new' }),
+    });
+    expect(mockUpdateManySubscription).toHaveBeenNthCalledWith(2, {
+      where: { provider: 'play', externalId: 'token-alice', status: { notIn: ['canceled', 'incomplete_expired'] } },
+      data: { status: 'canceled', cancelAtPeriodEnd: true, lastEventAt: T2 },
+    });
+  });
+
+  it('never retires the linked token\'s row when the main write was itself dropped as stale', async () => {
+    mockFindFirstSubscription.mockResolvedValueOnce({ id: 'row-bob', status: 'active', lastEventAt: T2, externalId: 'token-bob-old' });
+    mockUpdateManySubscription.mockResolvedValueOnce({ count: 0 }); // guard rejects: event older than lastEventAt
+    const { syncPlaySubscription } = await import('@/lib/subscriptions');
+    await syncPlaySubscription(
+      'did:plc:bob',
+      'token-bob-new',
+      playSubscription({ linkedPurchaseToken: 'token-alice' }),
+      T1,
+      ENV
+    );
+    expect(mockUpdateManySubscription).toHaveBeenCalledTimes(1); // only the (rejected) main write; no retire call
+  });
+
   it('duplicate: redelivering the same (idempotent) state writes it again harmlessly', async () => {
     mockFindFirstSubscription.mockResolvedValue({ id: 'row-1', status: 'active', lastEventAt: T1, externalId: 'token-1' });
     mockUpdateManySubscription.mockResolvedValueOnce({ count: 1 });

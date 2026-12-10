@@ -667,32 +667,48 @@ export async function syncPlaySubscription(
       ? await prisma.subscription.findFirst({ where: { provider: 'play', externalId: subscription.linkedPurchaseToken }, select: { id: true } })
       : null);
 
+  let wrote: boolean;
   if (!existing) {
     try {
       await prisma.subscription.create({ data: { ...data, provider: 'play', externalId: purchaseToken } });
+      wrote = true;
     } catch (err) {
       if (!isUniqueConstraintError(err)) throw err;
       // Lost a create race to a concurrent delivery for the same token; the
       // row exists now (with that same token), so the same-token branch
       // alone covers it.
       const retried = await prisma.subscription.updateMany({ where: { did, provider: 'play', ...sameTokenContinuation }, data });
-      if (retried.count === 0) {
+      wrote = retried.count > 0;
+      if (!wrote) {
         logger.warn('subscriptions.play.ignored_stale_or_terminal_event', { did, purchaseToken, eventCreatedAt });
       }
     }
-    return;
+  } else {
+    // `id` is this row's one invariant identity; the guard itself re-checks
+    // status/externalId/lastEventAt as the DB finds them at write time, not
+    // as `existing` found them a moment ago.
+    const guardedWhere = isTerminalPayload
+      ? { id: existing.id, ...sameTokenContinuation }
+      : { id: existing.id, OR: [sameTokenContinuation, { externalId: { not: purchaseToken } }] };
+
+    const applied = await prisma.subscription.updateMany({ where: guardedWhere, data: { ...data, externalId: purchaseToken } });
+    wrote = applied.count > 0;
+    if (!wrote) {
+      logger.warn('subscriptions.play.ignored_stale_or_terminal_event', { did, purchaseToken, eventCreatedAt });
+    }
   }
 
-  // `id` is this row's one invariant identity; the guard itself re-checks
-  // status/externalId/lastEventAt as the DB finds them at write time, not
-  // as `existing` found them a moment ago.
-  const guardedWhere = isTerminalPayload
-    ? { id: existing.id, ...sameTokenContinuation }
-    : { id: existing.id, OR: [sameTokenContinuation, { externalId: { not: purchaseToken } }] };
-
-  const applied = await prisma.subscription.updateMany({ where: guardedWhere, data: { ...data, externalId: purchaseToken } });
-  if (applied.count === 0) {
-    logger.warn('subscriptions.play.ignored_stale_or_terminal_event', { did, purchaseToken, eventCreatedAt });
+  // linkedPurchaseToken names the purchase this one replaced — possibly on
+  // a *different* did's row (security audit, issue #484): the did-first
+  // lookup above only reaches that row when this did has none of its own,
+  // so a plan change whose prior token belongs to another account's active
+  // row must still retire it here, or that other account keeps granting
+  // the plan its replaced token no longer backs until it lapses on its own.
+  if (wrote && subscription.linkedPurchaseToken) {
+    await prisma.subscription.updateMany({
+      where: { provider: 'play', externalId: subscription.linkedPurchaseToken, status: notTerminal },
+      data: { status: 'canceled', cancelAtPeriodEnd: true, lastEventAt: eventCreatedAt },
+    });
   }
 }
 

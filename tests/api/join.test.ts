@@ -9,6 +9,7 @@ import { makeSpace } from '../helpers/factories';
 import { jsonRequest } from '../helpers/request';
 import { mockSession, prismaStub } from '../helpers/mocks';
 import { ANONYMOUS_LISTEN_BUDGET_SECONDS } from '@/lib/anon-listen-limit';
+import { identityForSecret } from '@/lib/anonymous';
 import type { ListenLimitStatus } from '@/lib/listen-limit';
 
 // The route is imported dynamically inside each test below, so these
@@ -252,16 +253,19 @@ describe('POST /api/spaces/[id]/join', () => {
     );
   });
 
-  it('reuses the anonymous identity from the rabble_anon_id cookie, and sets it back', async () => {
+  it('reuses the anonymous identity derived from the rabble_anon_id cookie, and sets it back', async () => {
     mockGetCurrentUser.mockResolvedValueOnce(null);
     mockGetSpaceById.mockResolvedValueOnce(makeSpace());
     const { POST } = await import('@/app/api/spaces/[id]/join/route');
     const req = new NextRequest('http://localhost/api/spaces/sp1/join', { method: 'POST' });
-    req.cookies.set('rabble_anon_id', 'anon:existing-uuid');
+    const secret = '0123456789abcdef0123456789abcdef';
+    req.cookies.set('rabble_anon_id', secret);
     const res = await POST(req, { params: Promise.resolve({ id: 'sp1' }) });
     const body = await res.json();
-    expect(body.identity).toBe('anon:existing-uuid');
-    expect(res.cookies.get('rabble_anon_id')?.value).toBe('anon:existing-uuid');
+    // The identity is a one-way hash of the cookie secret, not the secret
+    // itself (issue #874).
+    expect(body.identity).toBe('anon:3eb1bd439947eb762998e566ccc2e099c791118b2f40579cc4f7da2b5061b7f9');
+    expect(res.cookies.get('rabble_anon_id')?.value).toBe(secret);
   });
 
   it('ignores a malformed rabble_anon_id cookie and mints a fresh identity', async () => {
@@ -284,7 +288,11 @@ describe('POST /api/spaces/[id]/join', () => {
       params: Promise.resolve({ id: 'sp1' }),
     });
     const body = await res.json();
-    expect(res.cookies.get('rabble_anon_id')?.value).toBe(body.identity);
+    // The cookie holds the secret, not the identity: the identity is a
+    // one-way hash of it (issue #874).
+    const secret = res.cookies.get('rabble_anon_id')?.value;
+    expect(secret).toMatch(/^[0-9a-f]{32}$/);
+    expect(body.identity).toBe(await identityForSecret(secret!));
   });
 
   it('never grants host to an anonymous caller even if the host DID were guessable', async () => {
@@ -910,11 +918,12 @@ describe('POST /api/spaces/[id]/join', () => {
       });
       const { POST } = await import('@/app/api/spaces/[id]/join/route');
       const req = new NextRequest('http://localhost/api/spaces/sp1/join', { method: 'POST' });
-      req.cookies.set('rabble_anon_id', 'anon:over-limit');
+      const secret = 'fedcba9876543210fedcba9876543210';
+      req.cookies.set('rabble_anon_id', secret);
       const res = await POST(req, { params: Promise.resolve({ id: 'sp1' }) });
       expect(res.status).toBe(403);
       expect((await res.json()).error).toBe('weekly_listen_limit');
-      expect(mockListenLimitStatusFor).toHaveBeenCalledWith('anon:over-limit');
+      expect(mockListenLimitStatusFor).toHaveBeenCalledWith(await identityForSecret(secret));
     });
 
     it('never checks or refuses the host or a stage speaker', async () => {

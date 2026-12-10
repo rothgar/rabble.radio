@@ -291,6 +291,62 @@ internal fun nextLimitReachedMinutes(current: Int?, maxShowMinutes: Int?, nextOn
     else -> current
 }
 
+/**
+ * The anonymous listener's five-minute budget (issue #865) as of a
+ * on-air/off-air transition. [endsAtMillis] is the epoch millis the budget
+ * runs out, or null when there is no countdown to run (not an anonymous
+ * listener, or off air). [offAirSinceMillis] records when the show last went
+ * off air so the next on-air transition can push the deadline forward by the
+ * gap — the budget is only metered while on air (matching the server, which
+ * closes the listener's listen interval when the show goes off air), so no
+ * budget is used during the gap and the countdown must not run down in it.
+ * [nowMillis] is injected so the result is testable without a live clock.
+ */
+internal data class AnonBudget(
+    val endsAtMillis: Long?,
+    val offAirSinceMillis: Long?,
+)
+
+internal fun anonBudget(
+    anonymous: Boolean,
+    budgetSeconds: Int?,
+    prevOnAir: Boolean,
+    nextOnAir: Boolean,
+    prevEndsAtMillis: Long?,
+    prevOffAirSinceMillis: Long?,
+    nowMillis: Long,
+): AnonBudget {
+    if (!anonymous || budgetSeconds == null) return AnonBudget(null, null)
+    val budgetMillis = budgetSeconds * 1000L
+    return when {
+        // Went on air this transition.
+        nextOnAir && !prevOnAir -> {
+            val endsAt = when {
+                // Resuming after an off-air gap: push the frozen deadline
+                // forward by the gap — no budget was metered while off air, so
+                // the run-out slips by exactly the gap rather than restarting
+                // from the full join-time budget.
+                prevEndsAtMillis != null && prevOffAirSinceMillis != null ->
+                    prevEndsAtMillis + (nowMillis - prevOffAirSinceMillis)
+                // A deadline already exists but we have no off-air marker to
+                // advance it by; keep it rather than restart from full budget.
+                prevEndsAtMillis != null -> prevEndsAtMillis
+                // First time on air: the full budget runs from now.
+                else -> nowMillis + budgetMillis
+            }
+            AnonBudget(endsAt, null)
+        }
+        // Already on air: the deadline is a fixed instant, keep it (or (re)start
+        // it if a reconnect dropped it).
+        nextOnAir -> AnonBudget(prevEndsAtMillis ?: nowMillis + budgetMillis, null)
+        // Went off air this transition: freeze the deadline and record when,
+        // so the next on-air transition can advance it by the gap.
+        prevOnAir -> AnonBudget(prevEndsAtMillis, nowMillis)
+        // Off air and staying off air: nothing changes.
+        else -> AnonBudget(prevEndsAtMillis, prevOffAirSinceMillis)
+    }
+}
+
 /** Picks the foreground service type a connected session needs: speakers and the host capture the mic, everyone else only plays audio. */
 internal fun foregroundServiceTypeFor(publishing: Boolean): Int =
     if (publishing) {
@@ -467,6 +523,21 @@ class RoomHolder(private val app: RabbleApp) {
         lkRoom?.disconnect()
         stopSession()
         _state.value = RoomState.Failed(showId, message, code = "weekly_listen_limit", resetsAt = resetsAt)
+    }
+
+    /**
+     * The anonymous listener's five-minute budget (issue #865) just ran out:
+     * disconnect the same as [leaveForListenLimit], but land on the
+     * sign-in-prompt state a refused join would, so the listener can sign in
+     * to keep listening rather than being dropped to a generic error.
+     */
+    fun leaveForAnonLimit(showId: String, message: String) {
+        if (currentShowId != showId) return
+        currentShowId = null
+        joinJob?.cancel()
+        lkRoom?.disconnect()
+        stopSession()
+        _state.value = RoomState.Failed(showId, message, code = "anonymous_limit")
     }
 
     fun onMicPermissionGranted() {
@@ -649,23 +720,51 @@ class RoomHolder(private val app: RabbleApp) {
         val micOn = enableMic && MicPreference.isEnabled(app) && hasMicPermission()
         if (micOn) room.localParticipant.setMicrophoneEnabled(true)
         val previous = _state.value as? RoomState.Connected
-        _state.value = RoomState.Connected(
-            showId = showId,
-            join = join,
-            title = sessionTitle,
-            micOn = micOn,
-            onAir = previous?.onAir ?: showIsLive,
-            scheduled = previous?.scheduled ?: showScheduled,
-            endsAt = parseIsoMillis(join.endsAt) ?: previous?.endsAt,
-            maxShowMinutes = join.maxShowMinutes ?: previous?.maxShowMinutes,
-            limitReachedMinutes = previous?.limitReachedMinutes,
-            listenLimitEndsAt = previous?.listenLimitEndsAt
-                ?: join.listenSecondsLeft?.let { System.currentTimeMillis() + it * 1000L },
+        _state.value = withAnonDeadline(
+            prevOnAir = previous?.onAir ?: false,
+            RoomState.Connected(
+                showId = showId,
+                join = join,
+                title = sessionTitle,
+                micOn = micOn,
+                onAir = previous?.onAir ?: showIsLive,
+                scheduled = previous?.scheduled ?: showScheduled,
+                endsAt = parseIsoMillis(join.endsAt) ?: previous?.endsAt,
+                maxShowMinutes = join.maxShowMinutes ?: previous?.maxShowMinutes,
+                limitReachedMinutes = previous?.limitReachedMinutes,
+                listenLimitEndsAt = previous?.listenLimitEndsAt
+                    ?: join.listenSecondsLeft?.let { System.currentTimeMillis() + it * 1000L },
+                anonLimitEndsAt = previous?.anonLimitEndsAt,
+                anonOffAirSinceMs = previous?.anonOffAirSinceMs,
+            ),
         )
         if (previous == null) outputMuted = false
         applyMuteToAllRemoteAudio()
         refreshMembers()
         updateForegroundService()
+    }
+
+    /**
+     * Applies the anonymous-listen-budget deadline (issue #865) to [next]
+     * based on the on-air transition from [prevOnAir]. The budget is only
+     * metered while the show is on air (matching the server), so the
+     * countdown runs while on air and is frozen across off-air gaps; a
+     * signed-in listener has no budget and is returned untouched.
+     */
+    private fun withAnonDeadline(prevOnAir: Boolean, next: RoomState.Connected): RoomState.Connected {
+        val budget = anonBudget(
+            anonymous = next.join.anonymous,
+            budgetSeconds = next.join.anonymousSecondsLeft,
+            prevOnAir = prevOnAir,
+            nextOnAir = next.onAir,
+            prevEndsAtMillis = next.anonLimitEndsAt,
+            prevOffAirSinceMillis = next.anonOffAirSinceMs,
+            nowMillis = System.currentTimeMillis(),
+        )
+        return next.copy(
+            anonLimitEndsAt = budget.endsAtMillis,
+            anonOffAirSinceMs = budget.offAirSinceMillis,
+        )
     }
 
     private fun startStagePoll(showId: String) {
@@ -799,10 +898,13 @@ class RoomHolder(private val app: RabbleApp) {
         when (val msg = parseRoomDataMessage(String(event.data))) {
             is RoomDataMessage.OnAirChanged -> updateConnected {
                 val nextOnAir = msg.onAir ?: it.onAir
-                it.copy(
-                    onAir = nextOnAir,
-                    scheduled = it.scheduled && !nextOnAir,
-                    limitReachedMinutes = nextLimitReachedMinutes(it.limitReachedMinutes, it.maxShowMinutes, nextOnAir, msg.reason),
+                withAnonDeadline(
+                    prevOnAir = it.onAir,
+                    it.copy(
+                        onAir = nextOnAir,
+                        scheduled = it.scheduled && !nextOnAir,
+                        limitReachedMinutes = nextLimitReachedMinutes(it.limitReachedMinutes, it.maxShowMinutes, nextOnAir, msg.reason),
+                    ),
                 )
             }
             is RoomDataMessage.SpaceUpdated -> {

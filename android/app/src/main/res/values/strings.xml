@@ -254,6 +254,8 @@
     <string name="listen_limit_reached">You\'ve used your listening time this week.</string>
     <string name="listen_limit_resets_at">Resets %1$s.</string>
     <string name="listen_limit_upgrade_link">Upgrade for unlimited listening</string>
+    <string name="anon_listen_remaining">You have %1$s of anonymous listening left. Sign in to keep listening.</string>
+    <string name="anon_listen_reached">Your anonymous listening time is up. Sign in to keep listening.</string>
     <string name="show_mute_mic">Mute mic</string>
     <string name="show_unmute_mic">Unmute mic</string>
     <string name="show_step_down">Step down</string>

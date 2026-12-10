@@ -78,6 +78,46 @@ class RoomHolderTest {
         assertNull(nextLimitReachedMinutes(current = null, maxShowMinutes = 75, nextOnAir = false, reason = null))
     }
 
+    // anonBudget
+
+    @Test
+    fun `anonBudget is null for a signed-in listener with no budget`() {
+        assertEquals(AnonBudget(null, null), anonBudget(anonymous = false, budgetSeconds = 300, prevOnAir = false, nextOnAir = true, prevEndsAtMillis = null, prevOffAirSinceMillis = null, nowMillis = 1_000_000L))
+    }
+
+    @Test
+    fun `anonBudget is null when an anonymous listener has no budget`() {
+        assertEquals(AnonBudget(null, null), anonBudget(anonymous = true, budgetSeconds = null, prevOnAir = false, nextOnAir = true, prevEndsAtMillis = null, prevOffAirSinceMillis = null, nowMillis = 1_000_000L))
+    }
+
+    @Test
+    fun `anonBudget starts the countdown from the full budget when the show first goes on air`() {
+        assertEquals(AnonBudget(1_300_000L, null), anonBudget(anonymous = true, budgetSeconds = 300, prevOnAir = false, nextOnAir = true, prevEndsAtMillis = null, prevOffAirSinceMillis = null, nowMillis = 1_000_000L))
+    }
+
+    @Test
+    fun `anonBudget keeps the running deadline while already on air`() {
+        assertEquals(AnonBudget(42L, null), anonBudget(anonymous = true, budgetSeconds = 300, prevOnAir = true, nextOnAir = true, prevEndsAtMillis = 42L, prevOffAirSinceMillis = null, nowMillis = 1_000_000L))
+    }
+
+    @Test
+    fun `anonBudget restarts the countdown when the deadline was lost while on air`() {
+        assertEquals(AnonBudget(1_300_000L, null), anonBudget(anonymous = true, budgetSeconds = 300, prevOnAir = true, nextOnAir = true, prevEndsAtMillis = null, prevOffAirSinceMillis = null, nowMillis = 1_000_000L))
+    }
+
+    @Test
+    fun `anonBudget freezes the deadline and records the off-air time when the show goes off air`() {
+        assertEquals(AnonBudget(42L, 1_000_000L), anonBudget(anonymous = true, budgetSeconds = 300, prevOnAir = true, nextOnAir = false, prevEndsAtMillis = 42L, prevOffAirSinceMillis = null, nowMillis = 1_000_000L))
+    }
+
+    @Test
+    fun `anonBudget advances the frozen deadline by the off-air gap when the show comes back on air`() {
+        // Went off air at 1_000_000 with a deadline of 1_300_000; back on air at
+        // 1_060_000 (a 60s gap) pushes the run-out to 1_360_000 rather than
+        // restarting from the full join-time budget.
+        assertEquals(AnonBudget(1_360_000L, null), anonBudget(anonymous = true, budgetSeconds = 300, prevOnAir = false, nextOnAir = true, prevEndsAtMillis = 1_300_000L, prevOffAirSinceMillis = 1_000_000L, nowMillis = 1_060_000L))
+    }
+
     @Test
     fun `parses stage_removed, stage_invite, stage_role_changed and stage_invite_declined by identity`() {
         assertEquals(RoomDataMessage.StageRemoved("did:plc:a"), parseRoomDataMessage("""{"type":"stage_removed","identity":"did:plc:a"}"""))

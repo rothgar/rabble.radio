@@ -365,7 +365,8 @@
     "loadErrorHttp": "番組を読み込めませんでした (HTTP {status}).",
     "loadError": "番組を読み込めませんでした。",
     "scheduledFor": "配信予定:",
-    "shareThisShow": "この番組を共有"
+    "shareThisShow": "この番組を共有",
+    "podcastPage": "ポッドキャストページ"
   },
   "ReplayPlayer": {
     "replayBadge": "アーカイブ",
@@ -981,5 +982,15 @@
   },
   "LiveStatus": {
     "description": "Rabble Radioで配信中"
+  },
+  "PodcastShowPage": {
+    "episodesHeading": "エピソード",
+    "episodesCount": "{count} 話",
+    "subscribeHeading": "購読",
+    "appsNeedInstalled": "下のアプリ用リンクは、Appleデバイスにアプリをインストールしている必要があります。",
+    "noEpisodes": "まだエピソードはありません",
+    "noEpisodesHint": "ホストが公開したエピソードがここに表示されます。",
+    "audioFallback": "このブラウザでは再生できません。",
+    "download": "ダウンロード"
   }
 }

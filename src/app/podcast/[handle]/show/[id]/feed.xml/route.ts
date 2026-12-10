@@ -15,7 +15,7 @@
 import { NextResponse, type NextRequest } from 'next/server';
 import { getSpaceById, defaultPublicOrigin, resolvePodcastCustomization } from '@/lib/spaces';
 import { getPublishedEpisodesForSpace, type PublishedEpisode } from '@/lib/recording';
-import { feedAuthorName, renderFeed, type FeedHost } from '@/lib/podcast-feed';
+import { feedAuthorName, renderFeed, safeDecode, type FeedHost } from '@/lib/podcast-feed';
 import { isRestrictedAudience } from '@/lib/audience';
 
 export const dynamic = 'force-dynamic';
@@ -38,19 +38,6 @@ export interface FeedShow {
   imageUrl: string;
 }
 
-/**
- * `decodeURIComponent` throws a `URIError` on a malformed percent sequence
- * instead of returning an invalid string, so decode through this instead of
- * calling it directly — an unparseable id is just another not-found one.
- */
-function safeDecode(value: string | undefined): string {
-  try {
-    return decodeURIComponent(value ?? '').trim();
-  } catch {
-    return '';
-  }
-}
-
 /** Render the feed document. Exported so tests can check it without Prisma. */
 export function renderShowPodcastFeed(
   host: FeedHost,
@@ -62,7 +49,9 @@ export function renderShowPodcastFeed(
   return renderFeed(
     {
       title: show.title,
-      link: `${origin}/show/${encodeURIComponent(show.id)}`,
+      // The channel link is the show's podcast page, not the room: it is the
+      // page about this feed (issue #885), and it 404s with the feed.
+      link: `${origin}/podcast/${encodeURIComponent(host.handle)}/show/${encodeURIComponent(show.id)}`,
       feedUrl: `${origin}/podcast/${encodeURIComponent(host.handle)}/show/${encodeURIComponent(show.id)}/feed.xml`,
       description: show.description,
       authorName: name,

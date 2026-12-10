@@ -365,7 +365,8 @@
     "loadErrorHttp": "Failed to load the show (HTTP {status}).",
     "loadError": "Failed to load the show.",
     "scheduledFor": "Scheduled for",
-    "shareThisShow": "Share this show"
+    "shareThisShow": "Share this show",
+    "podcastPage": "Podcast page"
   },
   "ReplayPlayer": {
     "replayBadge": "Replay",
@@ -981,5 +982,15 @@
   },
   "LiveStatus": {
     "description": "Live now on Rabble Radio"
+  },
+  "PodcastShowPage": {
+    "episodesHeading": "Episodes",
+    "episodesCount": "{count, plural, one {# episode} other {# episodes}}",
+    "subscribeHeading": "Subscribe",
+    "appsNeedInstalled": "The app links below need the matching app installed on your Apple device.",
+    "noEpisodes": "No episodes yet",
+    "noEpisodesHint": "Episodes the host publishes will appear here.",
+    "audioFallback": "Your browser can't play this audio.",
+    "download": "Download"
   }
 }

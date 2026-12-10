@@ -9,6 +9,7 @@
 import { useCallback, useRef, useState, type ChangeEvent, type ReactElement } from 'react';
 import { useLocale, useTranslations } from 'next-intl';
 import { Button, Card } from '@/components/ui';
+import { ShareLine } from '@/components/ShareLine';
 import { PaidTag } from '@/components/PaidTag';
 import { HandleInput } from '@/components/HandleInput';
 import { StartShowButton } from '@/components/StartShowButton';
@@ -241,48 +242,6 @@ function RecordingRow({
         ) : null}
       </div>
     </li>
-  );
-}
-
-/** A URL with a copy button; this is what hosts share. */
-function ShareLine({
-  url,
-  testId = 'hosted-show-share',
-  urlTestId = 'hosted-show-share-url',
-  copyTestId = 'hosted-show-copy',
-}: {
-  url: string;
-  testId?: string;
-  urlTestId?: string;
-  copyTestId?: string;
-}): ReactElement {
-  const t = useTranslations('HostedShowCard');
-  const [copied, setCopied] = useState(false);
-  const copy = useCallback(async () => {
-    try {
-      await navigator.clipboard.writeText(url);
-      setCopied(true);
-      setTimeout(() => setCopied(false), 2000);
-    } catch {
-      // Clipboard blocked: the URL is selectable text right there.
-    }
-  }, [url]);
-  return (
-    <div
-      className="flex items-center gap-2 rounded-sm border border-[var(--color-border)] bg-[var(--color-bg)] px-3 py-2"
-      data-testid={testId}
-    >
-      <a
-        href={url}
-        className="min-w-0 flex-1 truncate text-caption text-[var(--color-accent-2-700)] hover:underline"
-        data-testid={urlTestId}
-      >
-        {url}
-      </a>
-      <Button type="button" variant="ghost" size="sm" onClick={() => void copy()} data-testid={copyTestId}>
-        {copied ? t('copied') : t('copyLink')}
-      </Button>
-    </div>
   );
 }
 

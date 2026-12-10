@@ -498,6 +498,15 @@ export default function SpacePage(): ReactElement {
                 {view.shareableUrl}
               </code>
               <ShareButtons spaceId={view.id} shareableUrl={view.shareableUrl} title={view.title} />
+              {view.podcastPageUrl ? (
+                <a
+                  href={view.podcastPageUrl}
+                  className="inline-flex min-h-touch items-center text-sm text-[var(--color-accent-2-700)] hover:underline"
+                  data-testid="show-podcast-link"
+                >
+                  {t('podcastPage')}
+                </a>
+              ) : null}
             </section>
           </>
         )}

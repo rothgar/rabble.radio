@@ -215,8 +215,9 @@ export async function POST(request: NextRequest): Promise<NextResponse> {
     // the publish check alone leaves it untouched and its canSubscribe:true
     // keeps the off-air stage audible while every real listener is held
     // off. For a non-host without a seat, an audience-rule disagreement
-    // syncs as well; a reconnect already in sync (the common case) skips
-    // the LiveKit call entirely.
+    // syncs as well; an in-sync reconnect still re-checks the live speaker
+    // list, because a kept token can hold a canPublish the snapshot can't
+    // see (issue #572).
     // A co-host (issue #682) holds no StageSpeaker seat, so `seated` is never
     // true for them and the seat-based restore above would never restore
     // their mic. Their token carries no canPublish of its own (issue #764),

@@ -443,6 +443,21 @@ describe('deriveAppStoreStatus', () => {
     expect(result.currentPeriodEnd).toEqual(new Date(now.getTime() + 86_400_000));
   });
 
+  it('grace_period wins over billing_retry when Apple reports both (issue #767)', () => {
+    const result = deriveAppStoreStatus(
+      { ...base, expiresDate: now.getTime() - 1000 },
+      {
+        originalTransactionId: 'otx_1',
+        autoRenewStatus: 1,
+        isInBillingRetryPeriod: true,
+        gracePeriodExpiresDate: now.getTime() + 86_400_000,
+      },
+      now
+    );
+    expect(result.status).toBe('grace_period');
+    expect(result.currentPeriodEnd).toEqual(new Date(now.getTime() + 86_400_000));
+  });
+
   it('expired: past expiresDate with no renewal info (App Store Server API unavailable)', () => {
     const result = deriveAppStoreStatus({ ...base, expiresDate: now.getTime() - 1000 }, null, now);
     expect(result).toEqual({ status: 'expired', currentPeriodEnd: new Date(now.getTime() - 1000), cancelAtPeriodEnd: false });

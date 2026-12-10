@@ -455,16 +455,8 @@ describe('activeStripeSubscriptionFor', () => {
       where: {
         did: 'did:plc:alice',
         provider: 'stripe',
-        OR: [
-          {
-            status: { in: ['active', 'trialing', 'past_due', 'grace_period'] },
-            currentPeriodEnd: { gte: new Date(T1.getTime() - 3 * 24 * 60 * 60 * 1000) },
-          },
-          {
-            status: 'billing_retry',
-            currentPeriodEnd: { gte: new Date(T1.getTime() - 60 * 24 * 60 * 60 * 1000) },
-          },
-        ],
+        status: { in: ['active', 'trialing', 'past_due', 'grace_period'] },
+        currentPeriodEnd: { gte: new Date(T1.getTime() - 3 * 24 * 60 * 60 * 1000) },
       },
     });
   });
@@ -474,25 +466,17 @@ describe('activePlanWhere', () => {
   it('does not match a row with no known period end (issue #534: fail closed, not open-ended)', async () => {
     const { activePlanWhere } = await import('@/lib/subscriptions');
     expect(activePlanWhere(T1)).toEqual({
-      OR: [
-        {
-          status: { in: ['active', 'trialing', 'past_due', 'grace_period'] },
-          currentPeriodEnd: { gte: new Date(T1.getTime() - 3 * 24 * 60 * 60 * 1000) },
-        },
-        {
-          status: 'billing_retry',
-          currentPeriodEnd: { gte: new Date(T1.getTime() - 60 * 24 * 60 * 60 * 1000) },
-        },
-      ],
+      status: { in: ['active', 'trialing', 'past_due', 'grace_period'] },
+      currentPeriodEnd: { gte: new Date(T1.getTime() - 3 * 24 * 60 * 60 * 1000) },
     });
   });
 
-  it('grants the plan for an App Store row in billing_retry past the 3-day Stripe-webhook grace window but inside Apple\'s own retry window (issue #483 review)', async () => {
+  it('grants nothing for an App Store row in billing_retry (issue #767: only grace_period grants)', async () => {
     const { activePlanWhere } = await import('@/lib/subscriptions');
     const where = activePlanWhere(T1);
-    const fourDaysPastExpiry = new Date(T1.getTime() - 4 * 24 * 60 * 60 * 1000);
-    const billingRetryBranch = where.OR.find((branch) => branch.status === 'billing_retry');
-    expect(billingRetryBranch?.currentPeriodEnd.gte.getTime()).toBeLessThan(fourDaysPastExpiry.getTime());
+    // billing_retry is not a granting status: it is absent from the status
+    // list, so a row in that state matches no branch and grants no plan.
+    expect(where.status.in).not.toContain('billing_retry');
   });
 });
 

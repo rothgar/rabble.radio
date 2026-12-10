@@ -387,11 +387,15 @@ export function deriveAppStoreStatus(
   if (transaction.revocationDate) {
     return { status: 'revoked', currentPeriodEnd, cancelAtPeriodEnd };
   }
-  if (renewal?.isInBillingRetryPeriod) {
-    return { status: 'billing_retry', currentPeriodEnd, cancelAtPeriodEnd };
-  }
+  // The grace period is checked before billing_retry on purpose: during the
+  // Billing Grace Period Apple may still report isInBillingRetryPeriod, and a
+  // customer inside that window keeps access — so an active
+  // gracePeriodExpiresDate must win over the retry flag (issue #767).
   if (renewal?.gracePeriodExpiresDate && now <= new Date(renewal.gracePeriodExpiresDate)) {
     return { status: 'grace_period', currentPeriodEnd: new Date(renewal.gracePeriodExpiresDate), cancelAtPeriodEnd };
+  }
+  if (renewal?.isInBillingRetryPeriod) {
+    return { status: 'billing_retry', currentPeriodEnd, cancelAtPeriodEnd };
   }
   if (currentPeriodEnd && currentPeriodEnd <= now) {
     return { status: 'expired', currentPeriodEnd, cancelAtPeriodEnd };

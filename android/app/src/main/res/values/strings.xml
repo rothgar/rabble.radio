@@ -360,6 +360,7 @@
     <string name="plans_error_load">Could not load plans. Please try again.</string>
     <string name="plans_purchase_error">Could not complete the purchase. Please try again.</string>
     <string name="plans_verifying">Confirming your purchase…</string>
+    <string name="plans_plan_on_its_way">Your plan is on its way. This can take a moment.</string>
     <string name="plans_see_plans">See plans</string>
 
     <plurals name="session_count">

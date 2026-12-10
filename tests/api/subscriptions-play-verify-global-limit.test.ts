@@ -127,13 +127,15 @@ describe('POST /api/subscriptions/play/verify global limit', () => {
     expect(reached).toBeGreaterThan(0);
   });
 
-  it('never locks an honest buyer out, even after a fleet of junk has run', async () => {
+  it('an honest buyer still gets through after a fleet of looping junk has run', async () => {
     // A fleet of looping accounts, each presenting a token Google rejects.
     // 100 accounts x 3 effective calls (backed off after 3) = 300 potential
     // calls, which presses the 200 ceiling a refused account draws from;
     // without the buyer-reserved share the fleet would fill the whole ceiling
     // and lock the buyer out, so this only passes with the reservation in
-    // place.
+    // place. The reservation binds accounts that already have a recorded
+    // refusal (the looping accounts here); a fleet of *fresh* first-attempts
+    // is a documented, accepted limitation (see REVIEW.md, play-verify-limit).
     m.getSubscriptionV2.mockRejectedValue(new GooglePlayApiError('rejected by Google', 404));
     for (let a = 0; a < 100; a++) {
       const did = `did:plc:attacker-${a}`;

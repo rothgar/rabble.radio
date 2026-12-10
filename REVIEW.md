@@ -3245,3 +3245,31 @@ to edge.
   share (full vs. reduced) an account draws from and drive the back-off; they
   do not themselves spend the ceiling — the ceiling is enforced on the
   `PlayVerifyCall` rows in the atomic INSERT.
+- The same drift reached the prune route's header:
+  `src/app/api/subscriptions/play/verify/prune/route.ts` advertised a
+  "PlayVerifyCall"-only sweep of "one minute of traffic," but
+  `pruneOldPlayVerifyCalls` covers both tables over the back-off window. It is
+  a third copy of the same mechanism description, so re-check that header too
+  when the tables covered or the prune horizon change.
+- The buyer-reserved share only binds accounts that already have a recorded
+  refusal in the window: an account with no recent refusal draws the full
+  ceiling, so a fleet of *fresh* accounts (no prior refusal) each making a
+  first attempt can fill the ceiling in a minute and 429 an honest buyer. That
+  is accepted, not a bug to close by reserving slots for zero-refusal accounts
+  (that would just move the hole). What bounds a *looping* fleet is two things: the validation gate stops
+  malformed / oversized / `.` / `..` tokens from ever spending a Google call
+  (they 400 before the call is made), and the back-off caps any account that
+  does get through — a recorded refusal moves it to the reduced share, and
+  three put it in full back-off. A well-formed but nonexistent token passes
+  the gate and spends a real Google call (recorded as a refusal), so a fleet
+  of such tokens is bounded only by that back-off, not by the gate. The
+  `subscriptions-play-verify-global-limit` test's "buyer still gets through"
+  case covers the looping-fleet case this reservation is for.
+- The route's error triage rests on "a real purchase always verifies": a
+  Google 400/404/410 is treated as the buyer's fault and recorded as a
+  refusal. Android Publisher can 404 a freshly minted token for a short window
+  after purchase, so a genuine new buyer who hits that three times inside the
+  back-off window is backed off and can't verify anything until it clears.
+  RTDN still delivers the plan, so it is a delayed in-app confirmation, not a
+  lost purchase — accepted. If that 404 window ever grows, revisit the back-off
+  threshold rather than trusting "real purchases always verify."

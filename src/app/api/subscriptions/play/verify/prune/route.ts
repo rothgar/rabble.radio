@@ -2,11 +2,11 @@
 //
 // POST /api/subscriptions/play/verify/prune
 //
-// Retention sweep for PlayVerifyCall: a row is only meaningful inside the
-// rate-limit window, so the sweep drops the old ones and the table stays at
-// the size of one minute of traffic. Called by the Worker's cron trigger
-// (custom-worker.ts) every five minutes; outside callers get 403
-// (src/lib/cron.ts).
+// Retention sweep for PlayVerifyCall and PlayVerifyFailure: a row is only
+// meaningful inside the back-off window, so the sweep drops rows older than
+// that and each table stays at the size of the back-off window's traffic.
+// Called by the Worker's cron trigger (custom-worker.ts) every five minutes;
+// outside callers get 403 (src/lib/cron.ts).
 //
 // Response: { pruned: number }
 

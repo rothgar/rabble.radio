@@ -651,7 +651,9 @@ describe('POST /api/livekit/webhook', () => {
     mockGetSpaceById.mockResolvedValueOnce({ ...space, isLive: false });
     mockIsSpeaker.mockResolvedValueOnce(true);
     mockIsSpeakerMuted.mockResolvedValueOnce(false); // unmuted at the top read
-    mockSpeakerSeatMuted.mockResolvedValueOnce(true); // guard re-read: present, now muted
+    mockSpeakerSeatMuted
+      .mockResolvedValueOnce(true) // guard re-read: present, now muted
+      .mockResolvedValueOnce(true); // post-revoke re-check: still present
     mockReceive.mockResolvedValueOnce({
       event: 'participant_joined',
       room: { name: 'space-sp1' },
@@ -662,6 +664,15 @@ describe('POST /api/livekit/webhook', () => {
     expect(res.status).toBe(200);
     // Revoked, but a still-seated speaker keeps the full subscribe grant.
     expect(mockMuteParticipant).toHaveBeenCalledWith('space-sp1', 'did:plc:muted-mid', true, true);
+    // The post-revoke re-check found the seat still present, so no demotion to
+    // the audience rule (which would be a mute with canSubscribe:false, since
+    // the space is off air here).
+    expect(mockMuteParticipant).not.toHaveBeenCalledWith(
+      'space-sp1',
+      'did:plc:muted-mid',
+      true,
+      false,
+    );
   });
 
   it('demotes a seat deleted after the fail-safe revoke when the guard re-read found it present (issue #902)', async () => {

@@ -25,12 +25,15 @@ import { createLogger, correlationIdFromRequest } from '@/lib/logger';
 export const dynamic = 'force-dynamic';
 export const runtime = 'nodejs';
 
-// A real Google Play purchase token is a few hundred characters long. Anything
-// longer is not a token: it would fail inside the Google call at the transport
-// level (a plain Error, not a GooglePlayApiError), so no refusal would ever be
-// recorded for it and the slot it spent would buy no back-off. It is rejected
-// in POST before it can spend a slot or a call on the shared quota.
-const MAX_PURCHASE_TOKEN_LENGTH = 1024;
+// A real Google Play purchase token is a short string of alphanumerics (plus a
+// little punctuation). Anything outside this shape — a lone surrogate, control
+// characters, a path fragment like "." or "..", or a token longer than a real
+// one — is rejected in POST before it can spend a slot or a call on the shared
+// quota. Left unchecked such a token would fail inside the Google call at the
+// transport level (a plain Error, not a GooglePlayApiError), so no refusal
+// would ever be recorded and a fleet of such accounts could hold the whole
+// quota for free.
+const PURCHASE_TOKEN_PATTERN = /^[A-Za-z0-9._-]{1,1024}$/;
 
 export async function POST(request: NextRequest): Promise<NextResponse> {
   const log = createLogger({ correlationId: correlationIdFromRequest(request) });
@@ -47,11 +50,11 @@ export async function POST(request: NextRequest): Promise<NextResponse> {
     return jsonError(400, 'validation_error', 'purchaseToken is required.');
   }
   const purchaseToken = body.purchaseToken;
-  // Reject an oversized token before it spends a slot or a call: it would fail
-  // at the transport level inside the Google call, where it records no refusal
-  // and the slot it spent buys no back-off.
-  if (purchaseToken.length > MAX_PURCHASE_TOKEN_LENGTH) {
-    return jsonError(400, 'validation_error', 'purchaseToken is too long.');
+  // Reject anything that is not a plausible token before it spends a slot or a
+  // call on the shared quota. "." and ".." are refused explicitly: the URL
+  // parser would resolve them to a different Publisher path.
+  if (purchaseToken === '.' || purchaseToken === '..' || !PURCHASE_TOKEN_PATTERN.test(purchaseToken)) {
+    return jsonError(400, 'validation_error', 'purchaseToken is not a valid purchase token.');
   }
 
   // Each attempt below costs a call on the shared Android Publisher quota,
@@ -67,12 +70,19 @@ export async function POST(request: NextRequest): Promise<NextResponse> {
     if (err instanceof GooglePlayConfigError) {
       return jsonError(503, 'play_disabled', 'Google Play subscriptions are not set up yet.');
     }
-    // Only a token Google says is not a purchase (400/404/410) is junk the
-    // buyer is responsible for. A 401/403/429 is a Google-side hiccup (our
-    // service account, our rate limit) and a 5xx, a network blip, or a
-    // token-mint failure is not the buyer's fault, so none of those are
-    // recorded and none feed the back-off or the ceiling.
-    if (err instanceof GooglePlayApiError && (err.status === 400 || err.status === 404 || err.status === 410)) {
+    if (err instanceof GooglePlayApiError) {
+      // Google answered. Only a token Google says is not a purchase (400/404/
+      // 410) is junk the buyer is responsible for; a 401/403/429 is a Google-
+      // side hiccup (our service account, our rate limit) and a 5xx a Google-
+      // side failure, so none of those are recorded.
+      if (err.status === 400 || err.status === 404 || err.status === 410) {
+        await recordPlayVerifyFailure(user.did);
+      }
+    } else if (err instanceof URIError) {
+      // A token that cannot be encoded (e.g. a lone surrogate) throws here,
+      // before the request is ever sent to Google. That is the buyer's
+      // responsibility, so record a refusal and back the account off instead
+      // of letting it hold a slot in the shared quota for free.
       await recordPlayVerifyFailure(user.did);
     }
     log.warn('subscriptions.play.verify_failed', { error: err instanceof Error ? err.message : String(err) });

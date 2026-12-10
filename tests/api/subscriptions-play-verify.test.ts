@@ -158,6 +158,17 @@ describe('POST /api/subscriptions/play/verify', () => {
     expect(m.playVerifyFailureCreate).not.toHaveBeenCalled();
   });
 
+  it('records a failure when the token cannot be encoded (thrown before the request is sent)', async () => {
+    // A token that cannot be encoded (e.g. a lone surrogate) throws a
+    // URIError from encodeURIComponent before any request reaches Google.
+    // That is the buyer's responsibility, so it is recorded and backs the
+    // account off — unlike a network/infra error, which is not.
+    m.getSubscriptionV2.mockRejectedValue(new URIError('URI malformed'));
+    const res = await POST(post({ purchaseToken: 'tok' }));
+    expect(res.status).toBe(502);
+    expect(m.playVerifyFailureCreate).toHaveBeenCalledTimes(1);
+  });
+
   it('503s when verification throws GooglePlayConfigError', async () => {
     m.getSubscriptionV2.mockRejectedValue(new GooglePlayConfigError('no key'));
     const res = await POST(post({ purchaseToken: 'tok' }));

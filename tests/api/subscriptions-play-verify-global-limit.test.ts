@@ -190,4 +190,34 @@ describe('POST /api/subscriptions/play/verify global limit', () => {
     expect(res.status).toBe(200);
     expect(await res.json()).toEqual({ ok: true, plan: 'plus' });
   });
+
+  it('rejects a lone-surrogate token at validation so a fleet cannot fill the ceiling', async () => {
+    // A lone surrogate is not valid UTF-16: encodeURIComponent throws a
+    // URIError (a plain Error, not a GooglePlayApiError) before the request
+    // reaches Google, so no refusal would be recorded and a fleet of such
+    // accounts would hold the whole ceiling for free. It must be rejected at
+    // validation instead.
+    const loneSurrogate = String.fromCharCode(0xd800);
+    // If it ever did reach Google it would fail at the transport level, not as
+    // a GooglePlayApiError — this is what the pre-fix path saw.
+    m.getSubscriptionV2.mockRejectedValue(new Error('URIError: URI malformed'));
+    for (let a = 0; a < 60; a++) {
+      const did = `did:plc:attacker-${a}`;
+      m.getCurrentUser.mockResolvedValue({ did, handle: `a${a}.test`, displayName: 'A' });
+      for (let i = 0; i < 5; i++) {
+        const res = await POST(post(loneSurrogate));
+        expect(res.status).toBe(400);
+      }
+    }
+    // Nothing reached Google, so no slot was spent and the ceiling is intact.
+    expect(m.getSubscriptionV2).not.toHaveBeenCalled();
+
+    // An honest buyer still gets through: the fleet of malformed tokens
+    // consumed no share of the ceiling.
+    m.getSubscriptionV2.mockResolvedValue(subscription());
+    m.getCurrentUser.mockResolvedValue({ did: 'did:plc:buyer', handle: 'buyer.test', displayName: 'B' });
+    const res = await POST(post('tok-buyer'));
+    expect(res.status).toBe(200);
+    expect(await res.json()).toEqual({ ok: true, plan: 'plus' });
+  });
 });

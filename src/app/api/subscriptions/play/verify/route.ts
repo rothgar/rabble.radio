@@ -25,6 +25,13 @@ import { createLogger, correlationIdFromRequest } from '@/lib/logger';
 export const dynamic = 'force-dynamic';
 export const runtime = 'nodejs';
 
+// A real Google Play purchase token is a few hundred characters long. Anything
+// longer is not a token: it would fail inside the Google call at the transport
+// level (a plain Error, not a GooglePlayApiError), so no refusal would ever be
+// recorded for it and the slot it spent would buy no back-off. It is rejected
+// in POST before it can spend a slot or a call on the shared quota.
+const MAX_PURCHASE_TOKEN_LENGTH = 1024;
+
 export async function POST(request: NextRequest): Promise<NextResponse> {
   const log = createLogger({ correlationId: correlationIdFromRequest(request) });
   if (!playConfigured()) {
@@ -40,6 +47,12 @@ export async function POST(request: NextRequest): Promise<NextResponse> {
     return jsonError(400, 'validation_error', 'purchaseToken is required.');
   }
   const purchaseToken = body.purchaseToken;
+  // Reject an oversized token before it spends a slot or a call: it would fail
+  // at the transport level inside the Google call, where it records no refusal
+  // and the slot it spent buys no back-off.
+  if (purchaseToken.length > MAX_PURCHASE_TOKEN_LENGTH) {
+    return jsonError(400, 'validation_error', 'purchaseToken is too long.');
+  }
 
   // Each attempt below costs a call on the shared Android Publisher quota,
   // so an account that loops this route is refused before reaching Google.

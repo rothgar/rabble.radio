@@ -160,4 +160,34 @@ describe('POST /api/subscriptions/play/verify global limit', () => {
     const refused = await POST(post('tok-refused'));
     expect(refused.status).toBe(429);
   });
+
+  it('rejects an oversized token at validation so a fleet cannot fill the ceiling', async () => {
+    // A token longer than any real purchase token is rejected at validation,
+    // before it can reach Google or spend a slot. Without that check it would
+    // fail at the transport level (a plain Error, not a GooglePlayApiError),
+    // record no refusal, and a fleet of such accounts would fill the whole
+    // ceiling and starve an honest buyer.
+    const oversized = 'x'.repeat(2048);
+    // If it ever did reach Google it would fail at the transport level, not as
+    // a GooglePlayApiError — this is what the pre-fix path saw.
+    m.getSubscriptionV2.mockRejectedValue(new Error('request entity too large'));
+    for (let a = 0; a < 60; a++) {
+      const did = `did:plc:attacker-${a}`;
+      m.getCurrentUser.mockResolvedValue({ did, handle: `a${a}.test`, displayName: 'A' });
+      for (let i = 0; i < 5; i++) {
+        const res = await POST(post(oversized));
+        expect(res.status).toBe(400);
+      }
+    }
+    // Nothing reached Google, so no slot was spent and the ceiling is intact.
+    expect(m.getSubscriptionV2).not.toHaveBeenCalled();
+
+    // An honest buyer still gets through: the oversized tokens consumed no
+    // share of the ceiling.
+    m.getSubscriptionV2.mockResolvedValue(subscription());
+    m.getCurrentUser.mockResolvedValue({ did: 'did:plc:buyer', handle: 'buyer.test', displayName: 'B' });
+    const res = await POST(post('tok-buyer'));
+    expect(res.status).toBe(200);
+    expect(await res.json()).toEqual({ ok: true, plan: 'plus' });
+  });
 });

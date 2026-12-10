@@ -64,7 +64,7 @@ import { getOpenSession, recordJoin, recordLeave, type ParticipantRole } from '@
 import { expireSpace, getSpaceById, SPACE_STATUS } from '@/lib/spaces';
 import { endLiveShow } from '@/lib/live';
 import { listenLimitStatusFor } from '@/lib/listen-limit';
-import { coHostStageOverCap, isBlocked, isSpeaker, isSpeakerMuted } from '@/lib/stage';
+import { coHostStageOverCap, isBlocked, isSpeaker, isSpeakerMuted, isSpeakerUnmuted } from '@/lib/stage';
 import { isAcceptedCoHost, mayHostAiring } from '@/lib/cohosts';
 import { createLogger, correlationIdFromRequest } from '@/lib/logger';
 import { runInBackground } from '@/lib/background';
@@ -253,14 +253,14 @@ export async function POST(request: NextRequest): Promise<NextResponse> {
       //
       // A revoke can race a concurrent host unmute: the mute read taken at the
       // top of this handler can be stale by the time we act, so re-read the
-      // roster and the mute state right before revoking. A seat that was
-      // unmuted in the meantime keeps its mic, but one that was removed in the
-      // meantime must not — and both read "not muted", so the isSpeaker re-read
-      // (not just isSpeakerMuted) is what tells the two apart.
+      // seat right before revoking. A seat the host just unmuted keeps its mic,
+      // but one removed in the meantime must not. Both a fresh unmute and a
+      // deleted seat read "not muted", so the re-read must capture presence and
+      // the mute flag together (isSpeakerUnmuted): split across an isSpeaker
+      // read and an isSpeakerMuted read, a seat deleted in between would read as
+      // "present, then not muted" and slip past the revoke.
       const revokeSuperseded =
-        !canPublishNow &&
-        (await isSpeaker(space.id, identity)) &&
-        !(await isSpeakerMuted(space.id, identity));
+        !canPublishNow && (await isSpeakerUnmuted(space.id, identity));
       if (!revokeSuperseded) {
         const synced = await muteParticipant(
           roomName,

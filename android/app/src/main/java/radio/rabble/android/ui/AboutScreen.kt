@@ -50,7 +50,7 @@ private const val KOFI_URL = "https://ko-fi.com/jgarr"
 
 /**
  * The "About" row on My shows: app name, version, and the Ko-fi support link.
- * Tapping the version line seven times reveals the server switch (issue #569).
+ * Tapping the version line seven times reveals the server switch.
  */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable

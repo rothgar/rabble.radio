@@ -1,5 +1,5 @@
 [Unit]
-Description=Every five minutes: watch discoboxes for Claude usage limits
+Description=Every five minutes: watch the discobox factory (scripts/box-watch.mjs)
 
 [Timer]
 OnBootSec=2m

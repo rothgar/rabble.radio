@@ -24,11 +24,26 @@
 // Claude Code's own `fallbackModel` chain does not help here: it skips
 // rate-limit and billing errors by design, and a usage limit is one.
 //
+// The same tick also runs the factory's health checks (box-watch-checks.mjs),
+// so no model has to poll for them:
+//   - answers the change-effort confirmation on any box with 1;
+//   - types `continue` into a box stopped on a revoked or expired Claude
+//     token (the credential was replaced), and reports it if that didn't help;
+//   - starts the manager (BOXWATCH_MANAGER) if it is stopped;
+//   - reports a question picker left open on a box for 10 minutes, a pending
+//     discobox secret request, disk under BOXWATCH_DISK_MIN_GB free (and asks
+//     the manager to pause launches), and two quiet hours with ready work and
+//     fewer than two workers.
+// Reports go, once each, to the owner's watcher session in Sesh
+// (`sesh send BOXWATCH_SESH_SESSION`), which relays decisions to the owner;
+// without that variable they are only logged.
+//
 // Environment: DISCOBOX (cli), BOXWATCH_REPO (rothgar/rabble.radio),
 // BOXWATCH_GATEWAY (https://ai.gerbil-dragon.ts.net), BOXWATCH_LLM_MODEL
 // (qwen3.8-flash-next, the classifier), BOXWATCH_FALLBACK_MODEL (unset = park
 // the box), BOXWATCH_FALLBACK_EFFORT (medium), BOXWATCH_STATE
-// (~/.local/state/rabble-boxwatch).
+// (~/.local/state/rabble-boxwatch), BOXWATCH_MANAGER (the manager box),
+// BOXWATCH_SESH_SESSION (unset = log reports only), BOXWATCH_DISK_MIN_GB (40).
 
 import { execFile, spawn } from 'node:child_process';
 import { promisify } from 'node:util';
@@ -36,6 +51,7 @@ import { mkdir, readFile, writeFile } from 'node:fs/promises';
 import { homedir } from 'node:os';
 import path from 'node:path';
 import { findBlockers, planBlocked } from './box-watch-blocked.mjs';
+import { authError, dueFindings, openQuestion, stalled } from './box-watch-checks.mjs';
 import { dialogAnswer } from './box-watch-dialogs.mjs';
 import { hasLimitBanner } from './box-watch-limit.mjs';
 import { parseReset } from './box-watch-reset.mjs';
@@ -58,6 +74,11 @@ const ISSUE_TITLE = 'Claude usage limit reached';
 const LABEL = 'ops';
 const MARK = '<!-- box-watch -->';
 const SCREEN_LINES = 60;
+const MANAGER = process.env.BOXWATCH_MANAGER ?? 'sbx_vvtkgphfw4xnbbss';
+const SESH_SESSION = process.env.BOXWATCH_SESH_SESSION ?? '';
+const DISK_MIN_GB = Number(process.env.BOXWATCH_DISK_MIN_GB ?? 40);
+const QUESTION_WAIT_MS = 10 * 60000;
+const AUTH_RETRY_MS = 10 * 60000;
 
 // "You've hit your session limit · resets 3:45pm", "… weekly limit · resets Mon 12:00am (America/Los_Angeles)",
 // "… Opus limit · resets 3pm". Matched on the trimmed screen.
@@ -346,6 +367,61 @@ async function blockedSweep(state, boxes) {
   }
 }
 
+// ------------------------------------------------------------ factory checks
+async function factoryChecks(boxes, findings) {
+  // A box that is up reports runtime state "ready" (or "running"); its agent
+  // session's execStatus is "running" while Claude Code is alive in it.
+  const manager = boxes.find((b) => b.id === MANAGER);
+  if (!manager || !['ready', 'running'].includes(manager.state)) {
+    log(`manager ${MANAGER} is ${manager?.state ?? 'not listed'}; starting it`);
+    if (!dryRun) {
+      try { await sh(DISCOBOX, ['start', MANAGER], { timeout: 120000 }); }
+      catch (e) { log(`starting the manager failed: ${e.message.split('\n')[0]}`); }
+    }
+    findings.push({ key: 'manager-stopped', msg: `The manager (${MANAGER}) was ${manager?.state ?? 'missing'}; box-watch started it. Brief it on why it stopped.` });
+  } else if (!manager.running) {
+    findings.push({ key: 'manager-exited', delayMs: 10 * 60000, msg: `The manager's box (${MANAGER}) is up but Claude Code in it has not been running for 10 minutes; restart its session and brief it.` });
+  }
+
+  try {
+    const avail = Number((await sh('df', ['-B1', '--output=avail', '/'])).trim().split('\n').pop());
+    const gb = Math.floor(avail / 1024 ** 3);
+    if (gb < DISK_MIN_GB) findings.push({ key: 'disk', msg: `Disk is down to ${gb}G free (under ${DISK_MIN_GB}G); box-watch asked the manager to pause launches.` });
+  } catch (e) { dbg(`df failed: ${e.message.split('\n')[0]}`); }
+
+  try {
+    const out = await sh(DISCOBOX, ['secret', 'request', 'list'], { timeout: 60000 });
+    for (const line of out.split('\n').slice(1)) {
+      const cols = line.trim().split(/\s{2,}/);
+      if (!/\bpending\b/.test(line) || !cols[0]?.startsWith('sreq_')) continue;
+      findings.push({ key: `secret:${cols[0]}`, msg: `Secret request ${cols[0]} is pending (${cols.slice(1, 3).join(', ')}, from ${cols.find((c) => c.startsWith('sbx_')) ?? 'a box'}). Never approve it without the owner.` });
+    }
+  } catch (e) { dbg(`secret request list failed: ${e.message.split('\n')[0]}`); }
+
+  try {
+    const last = await gh(['pr', 'list', '--repo', REPO, '--state', 'all', '--limit', '20', '--json', 'updatedAt', '--jq', 'map(.updatedAt) | max']);
+    const ready = Number(await gh(['issue', 'list', '--repo', REPO, '--label', READY_LABEL, '--state', 'open', '--json', 'number', '--jq', 'length']));
+    const workingWorkers = boxes.filter((b) => b.id !== MANAGER && b.running).length;
+    const lastActivityAt = last ? Date.parse(last) : null;
+    if (stalled({ lastActivityAt, readyIssues: ready, workingWorkers, now })) {
+      findings.push({ key: 'stall', msg: `No PR activity since ${last} with ${ready} ready issue${ready === 1 ? '' : 's'} and ${workingWorkers} worker${workingWorkers === 1 ? '' : 's'} working; ask the manager why.` });
+    }
+  } catch (e) { dbg(`stall check failed: ${e.message.split('\n')[0]}`); }
+}
+
+// Report each finding once, to the watcher session in Sesh.
+async function reportFindings(state, findings) {
+  const due = new Set(dueFindings(state.findings, findings, now));
+  const lines = findings.filter((f) => due.has(f.key)).map((f) => f.msg);
+  if (due.has('disk')) await type(MANAGER, `box-watch: disk is under ${DISK_MIN_GB}G free on the factory host. Pause new launches until the owner says otherwise.`);
+  if (!lines.length) return;
+  for (const l of lines) log(`report: ${l}`);
+  if (!SESH_SESSION || dryRun) return;
+  const text = `box-watch (rabble.radio factory) needs you:\n${lines.map((l) => `- ${l}`).join('\n')}`;
+  try { await sh('sesh', ['send', '--detach', SESH_SESSION, text], { timeout: 60000 }); }
+  catch (e) { log(`sesh send failed: ${e.message.split('\n')[0]}`); }
+}
+
 // ---------------------------------------------------------------------- state
 async function loadState() {
   try { return JSON.parse(await readFile(STATE_FILE, 'utf8')); } catch { return { boxes: {} }; }
@@ -362,9 +438,43 @@ const boxes = await liveBoxes();
 const now = Date.now();
 log(`${boxes.length} live box${boxes.length === 1 ? '' : 'es'}${dryRun ? ' (dry run)' : ''}`);
 
+state.findings ??= {};
+state.authNudged ??= {};
+/** @type {{ key: string, delayMs?: number, msg: string }[]} */
+const findings = [];
+
 for (const box of boxes) {
   const text = await screen(box.id);
   const entry = state.boxes[box.id];
+
+  const dialog = dialogAnswer(text);
+  if (dialog) {
+    log(`${box.id} (${box.name}): answering the ${dialog.name} dialog`);
+    if (!dryRun) await sh(DISCOBOX, ['send', box.id, dialog.key]);
+  }
+
+  if (authError(text)) {
+    const nudged = state.authNudged[box.id];
+    if (!nudged) {
+      log(`${box.id} (${box.name}): stopped on a Claude credential error, typing continue`);
+      await type(box.id, 'continue');
+      state.authNudged[box.id] = now;
+    } else if (now - nudged > AUTH_RETRY_MS) {
+      findings.push({ key: `auth:${box.id}`, msg: `${box.name} (${box.id}) is still stopped on a Claude credential error after a \`continue\`; check the \`anthropic\` secret.` });
+    }
+  } else {
+    delete state.authNudged[box.id];
+  }
+
+  const q = openQuestion(text);
+  if (q) {
+    findings.push({
+      key: `question:${box.id}:${q.question.slice(0, 80)}`,
+      delayMs: QUESTION_WAIT_MS,
+      msg: `${box.name} (${box.id}) has been waiting on a question for 10 minutes: "${q.question}"${q.options.length ? ` Options: ${q.options.map((o, i) => `${i + 1}. ${o}`).join('; ')}.` : ''}`,
+    });
+  }
+
   let limited = null;
   const m = text.match(LIMIT_RE);
   if (m) {
@@ -431,6 +541,8 @@ for (const [id, entry] of Object.entries(state.boxes)) {
 }
 
 await blockedSweep(state, boxes);
+await factoryChecks(boxes, findings);
+await reportFindings(state, findings);
 
 // Close the issue once no box is limited.
 const open = Object.keys(state.boxes).length;

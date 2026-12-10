@@ -434,6 +434,38 @@ or a box is tagged `blocked` on an issue nobody labelled, it says so once on
 an `ops` issue, "Blocked work needs the owner", and closes that issue when
 nothing is left. It never archives a box.
 
+### Factory health
+
+The tick also replaces the hourly check a Claude session used to run
+(rules in `scripts/box-watch-checks.mjs`), so no model polls the factory:
+
+- It answers the "Change effort level?" confirmation on any box with 1, the
+  only dialog it ever answers.
+- A box stopped on "OAuth token revoked" or "Please run /login" (the
+  `anthropic` secret was replaced) gets one `continue`. It's reported if it's
+  still stopped 10 minutes later.
+- It starts the manager (`BOXWATCH_MANAGER`) if its box isn't up.
+- It reports these, once each:
+  - a question picker left open on any box for 10 minutes, with the question
+    and its options;
+  - a pending `discobox secret request`;
+  - less than `BOXWATCH_DISK_MIN_GB` (40) free on `/`, when it also asks the
+    manager to pause launches;
+  - two hours without PR activity while `status/ready` work waits and fewer
+    than two workers run;
+  - the manager's Claude Code session not running for 10 minutes.
+
+Reports go to the owner's watcher session in Sesh: `sesh send` to
+`BOXWATCH_SESH_SESSION`, set in `~/.config/rabble-boxwatch.env`, which the
+unit reads. That session answers technical questions, relays product
+decisions and secret requests to the owner, and never approves a secret.
+Without the variable, box-watch only logs the reports to its journal
+(`journalctl --user -u rabble-boxwatch`). Its findings live in the same state
+file, under `findings`.
+
+The timer runs the checkout at `~/src/rabble.radio`. Pull it after changing
+these scripts, or the timer keeps running the old code.
+
 ## Routing experiment: Switchyard in front of Aperture
 
 [NVIDIA-NeMo/Switchyard](https://github.com/NVIDIA-NeMo/Switchyard) sits in

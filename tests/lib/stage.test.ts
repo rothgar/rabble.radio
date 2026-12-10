@@ -756,6 +756,52 @@ describe('acceptStageInvite', () => {
     // accept's stale grant.
     expect(mockMuteParticipant.mock.calls.at(-1)).toEqual(['space-sp1', 'did:plc:listener', true, false]);
   });
+
+  it('records the stage change as off-stage when the seat is removed before the re-check (issue #572)', async () => {
+    const stage = await import('@/lib/stage');
+    const metrics = await import('@/lib/metrics');
+    fakeDb.reset();
+    await seedPendingInvite();
+
+    // Hold acceptStageInvite between the seat insert and the grant so the
+    // host's remove can land in between (the interleaving of #572).
+    let releaseAccept: () => void;
+    const gated = new Promise<void>((resolve) => (releaseAccept = resolve));
+    const realExecuteRaw = fakeDb.prisma.$executeRaw.bind(fakeDb.prisma);
+    fakeDb.prisma.$executeRaw = async (
+      strings: TemplateStringsArray,
+      ...values: unknown[]
+    ) => {
+      const result = await realExecuteRaw(strings, ...values);
+      if (strings.join('?').includes('INTO "StageSpeaker"')) {
+        await gated;
+      }
+      return result;
+    };
+
+    const accepting = stage.acceptStageInvite({ spaceId: 'sp1', userDid: 'did:plc:listener' });
+    await vi.waitFor(async () => {
+      expect(await fakeDb.prisma.stageSpeaker.findMany({ where: {} })).toHaveLength(1);
+    });
+
+    // The host removes the speaker while the grant is still in flight.
+    await stage.removeFromStage({
+      spaceId: 'sp1',
+      hostDid: 'did:plc:host123',
+      targetIdentity: 'did:plc:listener',
+    });
+
+    releaseAccept!();
+    await accepting;
+
+    // The seat is gone, so the stage-change metric must record off-stage, not
+    // the stale on-stage read taken before the removal.
+    expect(metrics.recordStageChange).toHaveBeenLastCalledWith({
+      spaceId: 'sp1',
+      identity: 'did:plc:listener',
+      onStage: false,
+    });
+  });
 });
 
 describe('acceptStageInvite stage size cap (issue #485)', () => {

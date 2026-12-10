@@ -352,7 +352,10 @@ describe('POST /api/livekit/webhook', () => {
   });
 
   it('never checks the listen limit for a seated speaker or the host', async () => {
-    mockIsSpeaker.mockResolvedValueOnce(true);
+    // Two reads: the top-of-handler seat check and the post-grant re-read.
+    mockIsSpeaker
+      .mockResolvedValueOnce(true)
+      .mockResolvedValueOnce(true);
     mockReceive.mockResolvedValueOnce({
       event: 'participant_joined',
       room: { name: 'space-sp1' },
@@ -390,7 +393,10 @@ describe('POST /api/livekit/webhook', () => {
     // acceptStageInvite and the join route's seated-speaker branch mint an
     // audience-shaped token now, so a reload shows up here with
     // canPublish: false even though the roster still has them seated.
-    mockIsSpeaker.mockResolvedValueOnce(true);
+    // Two reads: the top-of-handler seat check and the post-grant re-read.
+    mockIsSpeaker
+      .mockResolvedValueOnce(true)
+      .mockResolvedValueOnce(true);
     mockReceive.mockResolvedValueOnce({
       event: 'participant_joined',
       room: { name: 'space-sp1' },
@@ -652,6 +658,53 @@ describe('POST /api/livekit/webhook', () => {
       mockIsSpeakerMuted.mockImplementation(async () => false);
       mockReceive.mockReset();
     }
+  });
+
+  it('retries the revoke on redelivery when the seat was removed and the first revoke failed (issue #572)', async () => {
+    mockIsSpeaker
+      .mockResolvedValueOnce(true) // d1: roster read — seated
+      .mockResolvedValueOnce(false) // d1: post-grant re-check — seat gone
+      .mockResolvedValueOnce(false); // d2: roster read — still unseated
+    mockMuteParticipant
+      .mockResolvedValueOnce(true) // d1: restore grant succeeds
+      .mockResolvedValueOnce(false); // d1: the revoke fails
+    mockGetRoomSpeakerIdentities.mockResolvedValueOnce(['did:plc:removed']);
+    mockReceive
+      .mockResolvedValueOnce({
+        event: 'participant_joined',
+        room: { name: 'space-sp1' },
+        participant: { identity: 'did:plc:removed', permission: { canPublish: false, canSubscribe: true } },
+      })
+      .mockResolvedValueOnce({
+        event: 'participant_joined',
+        room: { name: 'space-sp1' },
+        participant: { identity: 'did:plc:removed', permission: { canPublish: false, canSubscribe: true } },
+      });
+    const { POST } = await import('@/app/api/livekit/webhook/route');
+    const first = await POST(post({}));
+    expect(first.status).toBe(502);
+    const before = mockMuteParticipant.mock.calls.filter((c) => c[2] === true).length;
+    await POST(post({}));
+    const after = mockMuteParticipant.mock.calls.filter((c) => c[2] === true).length;
+    expect(after).toBeGreaterThan(before);
+  });
+
+  it('records the join as a listener when the seat is removed before the join is recorded (issue #572)', async () => {
+    mockIsSpeaker
+      .mockResolvedValueOnce(true) // roster read at the top: seated
+      .mockResolvedValueOnce(false); // post-grant re-check: seat gone
+    mockMuteParticipant
+      .mockResolvedValueOnce(true) // restore grant
+      .mockResolvedValueOnce(true); // the revoke (succeeds)
+    mockReceive.mockResolvedValueOnce({
+      event: 'participant_joined',
+      room: { name: 'space-sp1' },
+      participant: { identity: 'did:plc:removed', permission: { canPublish: false, canSubscribe: true } },
+    });
+    const { POST } = await import('@/app/api/livekit/webhook/route');
+    const res = await POST(post({}));
+    expect(res.status).toBe(200);
+    expect(mockRecordJoin).toHaveBeenCalledWith({ spaceId: 'sp1', identity: 'did:plc:removed', role: 'listener' });
   });
 
   it('records leaves', async () => {

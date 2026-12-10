@@ -23,6 +23,10 @@
 // reconnect, revoked for anything else still carrying it), with an
 // unseated connection's subscribe permission synced to the audience rule
 // so a demoted speaker's kept token cannot go on hearing an off-air stage.
+// An unseated non-host is additionally checked against the room's live
+// speaker list: a kept token from an earlier restore can still carry
+// canPublish on the connection even when the event's own snapshot reads
+// false, so the roster alone can't clear it (issue #572).
 // A seated speaker the host has muted (StageSpeaker.muted, issue #554) is
 // the one exception to the restore: the mute must survive the reconnect, so
 // their seat still keeps the full subscribe grant but not the mic.
@@ -211,8 +215,9 @@ export async function POST(request: NextRequest): Promise<NextResponse> {
     // the publish check alone leaves it untouched and its canSubscribe:true
     // keeps the off-air stage audible while every real listener is held
     // off. For a non-host without a seat, an audience-rule disagreement
-    // syncs as well; a reconnect already in sync (the common case) skips
-    // the LiveKit call entirely.
+    // syncs as well; an in-sync reconnect still re-checks the live speaker
+    // list, because a kept token can hold a canPublish the snapshot can't
+    // see (issue #572).
     // A co-host (issue #682) holds no StageSpeaker seat, so `seated` is never
     // true for them and the seat-based restore above would never restore
     // their mic. Their token carries no canPublish of its own (issue #764),
@@ -232,6 +237,10 @@ export async function POST(request: NextRequest): Promise<NextResponse> {
       !(await coHostStageOverCap(space)) &&
       (await mayHostAiring(space, identity)).allowed;
     const canPublishNow = (seated && !(await isSpeakerMuted(space.id, identity))) || coHost;
+    // Track the freshest read of this identity's seat so the join role below
+    // reflects a post-grant re-read rather than the (possibly stale) top-of-
+    // handler read (issue #572).
+    let effectiveSeated = seated;
     if (
       !isHost &&
       (canPublishNow !== canPublish || (!seated && !coHost && canSubscribe !== space.isLive))
@@ -264,6 +273,7 @@ export async function POST(request: NextRequest): Promise<NextResponse> {
       // audience rule.
       if (canPublishNow) {
         const stillSeated = await isSpeaker(space.id, identity);
+        effectiveSeated = stillSeated;
         // A co-host holds no seat, so "still seated" is the wrong test for
         // them: re-verify they're still an accepted co-host instead (they may
         // have been removed between the read above and this grant landing).
@@ -298,10 +308,27 @@ export async function POST(request: NextRequest): Promise<NextResponse> {
           return NextResponse.json({ error: 'permission_sync_failed' }, { status: 502 });
         }
       }
+    } else if (!isHost && !seated && !coHost) {
+      // An unseated non-host, non-co-host whose snapshot already matches the
+      // roster (canPublish false, subscribe matching the audience rule) is the
+      // common listener case — but a kept token from an earlier restore can
+      // still carry canPublish:true on the live connection even though the
+      // snapshot reads false (issue #572). The snapshot can't tell those
+      // apart; the room's live speaker list can. Revoke if this identity
+      // actually holds publish rights right now (fail safe if LiveKit can't be
+      // reached).
+      const speakers = await getRoomSpeakerIdentities(roomName);
+      if (speakers === null || speakers.includes(identity)) {
+        const revoked = await muteParticipant(roomName, identity, true, space.isLive);
+        if (!revoked) {
+          log.error('livekit.webhook.permission_revoke_failed', { spaceId: space.id, identity });
+          return NextResponse.json({ error: 'permission_sync_failed' }, { status: 502 });
+        }
+      }
     }
 
     const role: ParticipantRole =
-      isHost || coHost ? 'host' : canPublish || seated ? 'speaker' : 'listener';
+      isHost || coHost ? 'host' : canPublish || effectiveSeated ? 'speaker' : 'listener';
     await recordJoin({ spaceId: space.id, identity, role });
   } else {
     await recordLeave({ spaceId: space.id, identity });

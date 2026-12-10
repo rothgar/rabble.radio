@@ -10,25 +10,12 @@ import { NextResponse, type NextRequest } from 'next/server';
 import { getPublishedEpisodesForHost, type PublishedEpisode } from '@/lib/recording';
 import { defaultPublicOrigin } from '@/lib/spaces';
 import { isResolutionTimeout, resolveHostByIdentifier } from '@/lib/hosts';
-import { feedAuthorName, renderFeed, type FeedHost } from '@/lib/podcast-feed';
+import { feedAuthorName, renderFeed, safeDecode, type FeedHost } from '@/lib/podcast-feed';
 
 export const dynamic = 'force-dynamic';
 export const runtime = 'nodejs';
 
 export type { FeedHost };
-
-/**
- * `decodeURIComponent` throws a `URIError` on a malformed percent sequence
- * instead of returning an invalid string, so decode through this instead of
- * calling it directly — an unparseable handle is just another not-found one.
- */
-function safeDecode(value: string | undefined): string {
-  try {
-    return decodeURIComponent(value ?? '').trim();
-  } catch {
-    return '';
-  }
-}
 
 /** Render the feed document. Exported so tests can check it without Prisma. */
 export function renderPodcastFeed(

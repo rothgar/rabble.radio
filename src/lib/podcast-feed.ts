@@ -8,6 +8,22 @@
 
 import type { PublishedEpisode } from '@/lib/recording';
 
+/**
+ * Decode a URL path segment for lookup. `decodeURIComponent` throws a
+ * `URIError` on a malformed percent sequence (e.g. a bare `%`) instead of
+ * returning an invalid string, so the feed routes and the show page decode
+ * their path segments through this — an unparseable segment is just another
+ * not-found one.
+ */
+export function safeDecode(value: string | undefined): string {
+  if (!value) return '';
+  try {
+    return decodeURIComponent(value).trim();
+  } catch {
+    return '';
+  }
+}
+
 export interface FeedHost {
   did: string;
   handle: string;

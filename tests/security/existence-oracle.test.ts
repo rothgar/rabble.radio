@@ -115,8 +115,15 @@ vi.mock('@/lib/cohosts', () => ({
   isShowHost: vi.fn(async () => false),
   getPendingCoHostInvites: vi.fn(async () => []),
 }));
+vi.mock('next/navigation', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('next/navigation')>()),
+  notFound: vi.fn(() => {
+    throw new Error('NEXT_NOT_FOUND');
+  }),
+}));
 vi.mock('@/lib/plans', () => ({
   planBadgesFor: vi.fn(async () => new Map()),
+  planBadgeFor: vi.fn(async () => null),
   planFor: vi.fn(async () => ({ plan: 'free' })),
   limitsFor: vi.fn(async () => ({ canRecord: false })),
   PLAN_DISPLAY_NAMES: { free: 'Free', plus: 'Plus', pro: 'Pro', admin: 'Admin' },
@@ -138,6 +145,7 @@ import { POST as postShares } from '@/app/api/spaces/[id]/shares/route';
 import { GET as getStage } from '@/app/api/spaces/[id]/stage/route';
 import { GET as getRecording, POST as postRecording } from '@/app/api/spaces/[id]/recording/route';
 import { POST as postReport } from '@/app/api/reports/route';
+import PodcastShowPage from '@/app/podcast/[handle]/show/[id]/page';
 import { GET as getMeShows } from '@/app/api/me/shows/route';
 
 const VIEWER = { did: 'did:plc:listener', handle: 'listener.bsky.social' };
@@ -435,5 +443,25 @@ describe('gated and missing shows cost the caller the same D1 round trips (#790)
     const gated = await call('sp1');
     expect(gated.status).toBe(404);
     expect(d1Queries()).toBe(missingQueries);
+  });
+});
+
+describe('the podcast page 404s with its feed (issue #885)', () => {
+  const renderPage = (id = 'sp1') =>
+    PodcastShowPage({ params: Promise.resolve({ handle: 'alice.bsky.social', id }) });
+
+  it('404s for an unknown show', async () => {
+    mockGetSpaceById.mockResolvedValue(null);
+    await expect(renderPage()).rejects.toThrow('NEXT_NOT_FOUND');
+  });
+
+  it('404s when the show has not turned its feed on', async () => {
+    mockGetSpaceById.mockResolvedValue(makeSpace({ podcastFeedEnabled: false }));
+    await expect(renderPage()).rejects.toThrow('NEXT_NOT_FOUND');
+  });
+
+  it('404s a restricted show even with its feed on (issue #679)', async () => {
+    mockGetSpaceById.mockResolvedValue(makeSpace({ podcastFeedEnabled: true, audience: 'invited' }));
+    await expect(renderPage()).rejects.toThrow('NEXT_NOT_FOUND');
   });
 });

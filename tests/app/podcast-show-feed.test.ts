@@ -89,7 +89,11 @@ describe('renderShowPodcastFeed', () => {
     const xml = renderShowPodcastFeed(host, show, [episode()], 'https://rabble.rodeo');
     expect(xml.startsWith('<?xml version="1.0" encoding="UTF-8"?>')).toBe(true);
     expect(xml).toContain('<title>Friday jams — Alice on Rabble Radio</title>');
-    expect(xml).toContain('<link>https://rabble.rodeo/show/sp1</link>');
+    // The channel <link> is the show's podcast page (issue #885); the
+    // per-episode <link>s still point at the show's room page.
+    expect(xml).toContain(
+      '<link>https://rabble.rodeo/podcast/alice.bsky.social/show/sp1</link>'
+    );
     expect(xml).toContain(
       'href="https://rabble.rodeo/podcast/alice.bsky.social/show/sp1/feed.xml" rel="self"'
     );

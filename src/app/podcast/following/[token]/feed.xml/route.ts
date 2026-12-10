@@ -14,7 +14,7 @@ import { prisma } from '@/lib/db';
 import { getAllFollowedHostDids } from '@/lib/host-follows';
 import { getPublishedEpisodesForFollowedHosts, type PublishedEpisode } from '@/lib/recording';
 import { defaultPublicOrigin } from '@/lib/spaces';
-import { feedAuthorName, renderFeed, type FeedHost } from '@/lib/podcast-feed';
+import { feedAuthorName, renderFeed, safeDecode, type FeedHost } from '@/lib/podcast-feed';
 
 export const dynamic = 'force-dynamic';
 export const runtime = 'nodejs';
@@ -41,16 +41,6 @@ export function renderFollowingFeed(
     episodes,
     origin
   );
-}
-
-/** `decodeURIComponent` throws on a malformed percent sequence (e.g. a bare `%`); see REVIEW.md. */
-function safeDecode(value: string | undefined): string {
-  if (!value) return '';
-  try {
-    return decodeURIComponent(value).trim();
-  } catch {
-    return '';
-  }
 }
 
 export async function GET(

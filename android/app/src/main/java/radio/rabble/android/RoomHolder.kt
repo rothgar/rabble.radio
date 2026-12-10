@@ -292,31 +292,58 @@ internal fun nextLimitReachedMinutes(current: Int?, maxShowMinutes: Int?, nextOn
 }
 
 /**
- * Epoch millis the anonymous listener's five-minute budget (issue #865) runs
- * out, or null when there is no countdown to run. The budget is only metered
- * while the show is on air (matching the server, which meters it from
- * go-live), so it is set when the show goes on air and cleared when it goes
- * off. [anonymous] is false (or [budgetSeconds] null) for signed-in
- * listeners, who have no such budget. [nowMillis] is injected so the result
- * is testable without a live clock.
+ * The anonymous listener's five-minute budget (issue #865) as of a
+ * on-air/off-air transition. [endsAtMillis] is the epoch millis the budget
+ * runs out, or null when there is no countdown to run (not an anonymous
+ * listener, or off air). [offAirSinceMillis] records when the show last went
+ * off air so the next on-air transition can push the deadline forward by the
+ * gap — the budget is only metered while on air (matching the server, which
+ * closes the listener's listen interval when the show goes off air), so no
+ * budget is used during the gap and the countdown must not run down in it.
+ * [nowMillis] is injected so the result is testable without a live clock.
  */
-internal fun anonLimitEndsAtMillis(
+internal data class AnonBudget(
+    val endsAtMillis: Long?,
+    val offAirSinceMillis: Long?,
+)
+
+internal fun anonBudget(
     anonymous: Boolean,
     budgetSeconds: Int?,
     prevOnAir: Boolean,
     nextOnAir: Boolean,
-    existingDeadline: Long?,
+    prevEndsAtMillis: Long?,
+    prevOffAirSinceMillis: Long?,
     nowMillis: Long,
-): Long? {
-    if (!anonymous || budgetSeconds == null) return null
+): AnonBudget {
+    if (!anonymous || budgetSeconds == null) return AnonBudget(null, null)
+    val budgetMillis = budgetSeconds * 1000L
     return when {
-        // Just went on air: start the countdown from the full remaining budget.
-        nextOnAir && !prevOnAir -> nowMillis + budgetSeconds * 1000L
-        // Already on air: keep the running deadline, or (re)start it if a
-        // reconnect dropped it.
-        nextOnAir -> existingDeadline ?: (nowMillis + budgetSeconds * 1000L)
-        // Off air: the budget isn't metered, so there is no live countdown.
-        else -> null
+        // Went on air this transition.
+        nextOnAir && !prevOnAir -> {
+            val endsAt = when {
+                // Resuming after an off-air gap: push the frozen deadline
+                // forward by the gap — no budget was metered while off air, so
+                // the run-out slips by exactly the gap rather than restarting
+                // from the full join-time budget.
+                prevEndsAtMillis != null && prevOffAirSinceMillis != null ->
+                    prevEndsAtMillis + (nowMillis - prevOffAirSinceMillis)
+                // A deadline already exists but we have no off-air marker to
+                // advance it by; keep it rather than restart from full budget.
+                prevEndsAtMillis != null -> prevEndsAtMillis
+                // First time on air: the full budget runs from now.
+                else -> nowMillis + budgetMillis
+            }
+            AnonBudget(endsAt, null)
+        }
+        // Already on air: the deadline is a fixed instant, keep it (or (re)start
+        // it if a reconnect dropped it).
+        nextOnAir -> AnonBudget(prevEndsAtMillis ?: nowMillis + budgetMillis, null)
+        // Went off air this transition: freeze the deadline and record when,
+        // so the next on-air transition can advance it by the gap.
+        prevOnAir -> AnonBudget(prevEndsAtMillis, nowMillis)
+        // Off air and staying off air: nothing changes.
+        else -> AnonBudget(prevEndsAtMillis, prevOffAirSinceMillis)
     }
 }
 
@@ -708,6 +735,7 @@ class RoomHolder(private val app: RabbleApp) {
                 listenLimitEndsAt = previous?.listenLimitEndsAt
                     ?: join.listenSecondsLeft?.let { System.currentTimeMillis() + it * 1000L },
                 anonLimitEndsAt = previous?.anonLimitEndsAt,
+                anonOffAirSinceMs = previous?.anonOffAirSinceMs,
             ),
         )
         if (previous == null) outputMuted = false
@@ -719,22 +747,25 @@ class RoomHolder(private val app: RabbleApp) {
     /**
      * Applies the anonymous-listen-budget deadline (issue #865) to [next]
      * based on the on-air transition from [prevOnAir]. The budget is only
-     * metered while the show is on air (matching the server, which meters it
-     * from go-live), so the countdown starts when the show goes on air and is
-     * cleared when it goes off air. A signed-in listener has no budget and is
-     * returned untouched.
+     * metered while the show is on air (matching the server), so the
+     * countdown runs while on air and is frozen across off-air gaps; a
+     * signed-in listener has no budget and is returned untouched.
      */
-    private fun withAnonDeadline(prevOnAir: Boolean, next: RoomState.Connected): RoomState.Connected =
-        next.copy(
-            anonLimitEndsAt = anonLimitEndsAtMillis(
-                anonymous = next.join.anonymous,
-                budgetSeconds = next.join.anonymousSecondsLeft,
-                prevOnAir = prevOnAir,
-                nextOnAir = next.onAir,
-                existingDeadline = next.anonLimitEndsAt,
-                nowMillis = System.currentTimeMillis(),
-            ),
+    private fun withAnonDeadline(prevOnAir: Boolean, next: RoomState.Connected): RoomState.Connected {
+        val budget = anonBudget(
+            anonymous = next.join.anonymous,
+            budgetSeconds = next.join.anonymousSecondsLeft,
+            prevOnAir = prevOnAir,
+            nextOnAir = next.onAir,
+            prevEndsAtMillis = next.anonLimitEndsAt,
+            prevOffAirSinceMillis = next.anonOffAirSinceMs,
+            nowMillis = System.currentTimeMillis(),
         )
+        return next.copy(
+            anonLimitEndsAt = budget.endsAtMillis,
+            anonOffAirSinceMs = budget.offAirSinceMillis,
+        )
+    }
 
     private fun startStagePoll(showId: String) {
         if (pollJob?.isActive == true) return

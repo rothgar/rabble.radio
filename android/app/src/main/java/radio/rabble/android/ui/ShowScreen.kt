@@ -284,6 +284,13 @@ sealed interface RoomState {
          */
         val anonLimitEndsAt: Long? = null,
         /**
+         * When the show last went off air (issue #865), so the anonymous
+         * budget deadline can be pushed forward by the off-air gap when it
+         * comes back on air — no budget is metered while off air, so the
+         * countdown must not run down during the gap. Null while on air.
+         */
+        val anonOffAirSinceMs: Long? = null,
+        /**
          * Set once the server told us we were removed as a co-host.
          * Overrides the (possibly stale) show's co-host list so the
          * "you are a host" UI clears without a refetch.

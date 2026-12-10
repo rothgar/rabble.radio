@@ -762,7 +762,11 @@ describe('hosting and listening leaderboards and stats (issue #477)', () => {
 
       const board = await getHostingLeaderboard('7d', now);
 
+      // Three branches (owner, co-host, guest) each bind now/start/now, then the limit.
       expect(valuesOf(mockQueryRaw.mock.calls[0])).toEqual([
+        nowIso,
+        sevenDaysIso,
+        nowIso,
         nowIso,
         sevenDaysIso,
         nowIso,
@@ -789,6 +793,9 @@ describe('hosting and listening leaderboards and stats (issue #477)', () => {
       mockQueryRaw.mockResolvedValueOnce([]);
       await getHostingLeaderboard('30d', now, 500);
       expect(valuesOf(mockQueryRaw.mock.calls[0])).toEqual([
+        nowIso,
+        thirtyDaysIso,
+        nowIso,
         nowIso,
         thirtyDaysIso,
         nowIso,

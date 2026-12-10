@@ -22,8 +22,8 @@
 // its listener cap (issue #476, src/lib/show-limits.ts) gets 403
 // `{ error: 'show_full' }` instead of a token; someone already in the room
 // is always readmitted regardless of the count, and the check fails open
-// if LiveKit can't be read. This runs alongside the anonymous-guest ratio
-// cap (issue #474, below): an anonymous guest must clear both.
+// if LiveKit can't be read. This runs alongside the anonymous-listener
+// ratio cap (issue #474, below): an anonymous listener must clear both.
 //
 // Returns:
 //   { token, wsUrl, role, roomName, identity, handle, displayName, avatarUrl, anonymous, onAir, endsAt, maxShowMinutes, listenSecondsLeft, listenLimitResetsAt }
@@ -266,11 +266,11 @@ export async function POST(
     }
   }
 
-  // Anonymous guests cost the same LiveKit connection-minutes as signed-in
+  // Anonymous listeners cost the same LiveKit connection-minutes as signed-in
   // listeners but never interact, so cap how many a show admits relative to
-  // its signed-in audience (issue #474). A guest already in the room (a
-  // reconnect or token refresh) is always let back in. If the room can't be
-  // read, fail open: a cost limit must not break listening.
+  // its signed-in audience (issue #474). An anonymous listener already in the
+  // room (a reconnect or token refresh) is always let back in. If the room
+  // can't be read, fail open: a cost limit must not break listening.
   if (anonymous) {
     const audience = await getRoomAudienceSummary(roomName);
     if (audience && !audience.anonymousIdentities.includes(user.did)) {

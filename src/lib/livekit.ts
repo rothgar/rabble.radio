@@ -348,13 +348,13 @@ export async function getRoomParticipantSummary(
 export interface RoomAudienceSummary {
   /** Listeners with a real (signed-in) identity: no publish rights, not `anon:`. */
   signedInListeners: number;
-  /** Identities of the anonymous guests currently in the room. */
+  /** Identities of the anonymous listeners currently in the room. */
   anonymousIdentities: string[];
 }
 
 /**
  * Return a breakdown of the room's audience (listeners only — hosts and
- * speakers are never audience) by signed-in vs. anonymous guest, or `null`
+ * speakers are never audience) by signed-in vs. anonymous listener, or `null`
  * if the LiveKit server could not be reached. Used by the join route to cap
  * anonymous listeners relative to the signed-in audience; a `null` result
  * means callers fail open rather than block a join on a guess.

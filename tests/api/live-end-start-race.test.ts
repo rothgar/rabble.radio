@@ -107,6 +107,12 @@ const { db, prisma, mocks, limits } = vi.hoisted(() => {
         return [];
       },
     },
+    showHost: {
+      findMany: async () => {
+        await tick();
+        return [];
+      },
+    },
     showAiring: {
       count: async ({ where }: { where: { hostDid: string; startedAt: { gte: Date } } }) => {
         return db.airings.filter(

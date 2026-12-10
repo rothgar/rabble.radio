@@ -317,6 +317,22 @@ export async function POST(request: NextRequest): Promise<NextResponse> {
               return NextResponse.json({ error: 'permission_sync_failed' }, { status: 502 });
             }
           }
+        } else if (canPublishNow) {
+          // The top-of-handler read said this speaker should publish, but the
+          // guard's re-read found the seat gone or newly muted. Fail safe:
+          // revoke rather than leave a possibly-stale mic in place. A seat that
+          // is still present (muted) keeps the full subscribe grant; a gone
+          // seat drops to the audience rule.
+          const revoked = await muteParticipant(
+            roomName,
+            identity,
+            true,
+            seatMuted !== null ? true : space.isLive
+          );
+          if (!revoked) {
+            log.error('livekit.webhook.permission_revoke_failed', { spaceId: space.id, identity });
+            return NextResponse.json({ error: 'permission_sync_failed' }, { status: 502 });
+          }
         } else if (!canPublishNow) {
           // Revoke direction: a seat that was present (muted) at the guard's
           // re-read may be deleted before this revoke lands, so re-read and

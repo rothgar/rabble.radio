@@ -561,6 +561,37 @@ describe('POST /api/livekit/webhook', () => {
     expect(mockMuteParticipant).toHaveBeenCalledWith('space-sp1', 'did:plc:late-deleted', true, false);
   });
 
+  it('demotes a roster-branch seat deleted after the revoke lands (issue #902)', async () => {
+    // Off air, so the audience rule (false) differs from the full subscribe
+    // grant (true). Seated and muted (so canPublishNow is false) with a
+    // matching snapshot, so the handler takes the muted-seat roster branch;
+    // the seat is present when that branch reads it but deleted before the
+    // revoke lands, so the post-revoke re-check must demote it.
+    mockGetSpaceById.mockResolvedValueOnce({ ...space, isLive: false });
+    mockIsSpeaker.mockResolvedValueOnce(true);
+    mockIsSpeakerMuted.mockResolvedValueOnce(true); // muted -> canPublishNow false
+    mockSpeakerSeatMuted
+      .mockResolvedValueOnce(true) // roster-branch read: present
+      .mockResolvedValueOnce(null); // post-revoke re-check: gone
+    mockGetRoomSpeakerIdentities.mockResolvedValueOnce(['did:plc:roster-race']);
+    mockReceive.mockResolvedValueOnce({
+      event: 'participant_joined',
+      room: { name: 'space-sp1' },
+      participant: {
+        identity: 'did:plc:roster-race',
+        permission: { canPublish: false, canSubscribe: true },
+      },
+    });
+    const { POST } = await import('@/app/api/livekit/webhook/route');
+    const res = await POST(post({}));
+    expect(res.status).toBe(200);
+    // The roster revoke goes out with the full subscribe grant (the seat was
+    // present at the read), then the post-revoke re-check demotes it to the
+    // audience rule once it finds the seat gone.
+    expect(mockMuteParticipant).toHaveBeenNthCalledWith(1, 'space-sp1', 'did:plc:roster-race', true, true);
+    expect(mockMuteParticipant).toHaveBeenNthCalledWith(2, 'space-sp1', 'did:plc:roster-race', true, false);
+  });
+
   it('re-checks after a revoke when the seat is deleted right after the guard re-read (issue #902)', async () => {
     // Off air, so the demotion target (audience rule) differs from the full
     // subscribe grant.
@@ -631,6 +662,34 @@ describe('POST /api/livekit/webhook', () => {
     expect(res.status).toBe(200);
     // Revoked, but a still-seated speaker keeps the full subscribe grant.
     expect(mockMuteParticipant).toHaveBeenCalledWith('space-sp1', 'did:plc:muted-mid', true, true);
+  });
+
+  it('demotes a seat deleted after the fail-safe revoke when the guard re-read found it present (issue #902)', async () => {
+    // Off air, so the audience rule (false) differs from the full subscribe
+    // grant (true). Seated and unmuted at the top (canPublishNow true), with a
+    // snapshot that reads canPublish:false so the handler enters the sync
+    // block; the guard's re-read finds the seat present but muted, so no mic
+    // is granted and the fail-safe revoke runs. The seat is then deleted before
+    // that revoke lands, so the post-revoke re-check must demote it.
+    mockGetSpaceById.mockResolvedValueOnce({ ...space, isLive: false });
+    mockIsSpeaker.mockResolvedValueOnce(true);
+    mockIsSpeakerMuted.mockResolvedValueOnce(false); // unmuted at the top read
+    mockSpeakerSeatMuted
+      .mockResolvedValueOnce(true) // guard re-read: present, muted
+      .mockResolvedValueOnce(null); // post-revoke re-check: gone
+    mockReceive.mockResolvedValueOnce({
+      event: 'participant_joined',
+      room: { name: 'space-sp1' },
+      participant: { identity: 'did:plc:fail-safe-gone', permission: { canPublish: false } },
+    });
+    const { POST } = await import('@/app/api/livekit/webhook/route');
+    const res = await POST(post({}));
+    expect(res.status).toBe(200);
+    // The fail-safe revoke goes out with the full subscribe grant (the seat was
+    // present at the re-read), then the post-revoke re-check demotes it to the
+    // audience rule once it finds the seat gone.
+    expect(mockMuteParticipant).toHaveBeenNthCalledWith(1, 'space-sp1', 'did:plc:fail-safe-gone', true, true);
+    expect(mockMuteParticipant).toHaveBeenNthCalledWith(2, 'space-sp1', 'did:plc:fail-safe-gone', true, false);
   });
 
   it('does not let a stale read outlive a host mute that lands during the grant (issue #554, same race class as #553)', async () => {

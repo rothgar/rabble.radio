@@ -333,6 +333,20 @@ export async function POST(request: NextRequest): Promise<NextResponse> {
             log.error('livekit.webhook.permission_revoke_failed', { spaceId: space.id, identity });
             return NextResponse.json({ error: 'permission_sync_failed' }, { status: 502 });
           }
+          // A seat present (muted) at the re-read can still be deleted before
+          // this revoke lands, so re-read and demote it to the audience rule if
+          // it is (issue #902). A seat already gone was revoked with the
+          // audience rule above, so only a present seat needs the re-check.
+          if (seatMuted !== null) {
+            const seatMutedAfter = await speakerSeatMuted(space.id, identity);
+            if (seatMutedAfter === null) {
+              const demoted = await muteParticipant(roomName, identity, true, space.isLive);
+              if (!demoted) {
+                log.error('livekit.webhook.permission_revoke_failed', { spaceId: space.id, identity });
+                return NextResponse.json({ error: 'permission_sync_failed' }, { status: 502 });
+              }
+            }
+          }
         } else if (!canPublishNow) {
           // Revoke direction: a seat that was present (muted) at the guard's
           // re-read may be deleted before this revoke lands, so re-read and
@@ -374,6 +388,20 @@ export async function POST(request: NextRequest): Promise<NextResponse> {
         if (!revoked) {
           log.error('livekit.webhook.permission_revoke_failed', { spaceId: space.id, identity });
           return NextResponse.json({ error: 'permission_sync_failed' }, { status: 502 });
+        }
+        // A seat present at the read above can still be deleted before this
+        // revoke lands, so re-read and demote it to the audience rule if it is
+        // (issue #902). A seat already gone was revoked with the audience rule
+        // above, so only a present seat needs the re-check.
+        if (seatMutedNow !== null) {
+          const seatMutedAfter = await speakerSeatMuted(space.id, identity);
+          if (seatMutedAfter === null) {
+            const demoted = await muteParticipant(roomName, identity, true, space.isLive);
+            if (!demoted) {
+              log.error('livekit.webhook.permission_revoke_failed', { spaceId: space.id, identity });
+              return NextResponse.json({ error: 'permission_sync_failed' }, { status: 502 });
+            }
+          }
         }
       }
     } else if (!isHost && !seated && !coHost) {

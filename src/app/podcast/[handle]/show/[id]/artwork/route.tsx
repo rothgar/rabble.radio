@@ -72,11 +72,10 @@ async function fetchFrauncesFont(origin: string): Promise<ArrayBuffer | null> {
   }
 }
 
-export default async function Image({
-  params,
-}: {
-  params: Promise<{ handle: string; id: string }>;
-}): Promise<ImageResponse> {
+export async function GET(
+  _request: Request,
+  { params }: { params: Promise<{ handle: string; id: string }> }
+): Promise<ImageResponse> {
   const { id } = await params;
   const origin = resolveAppOrigin();
   const [fraunces, title] = await Promise.all([fetchFrauncesFont(origin), fetchShowTitle(id)]);

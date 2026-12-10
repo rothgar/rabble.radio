@@ -69,6 +69,15 @@ export async function PUT(
     .split(';')[0]
     .trim()
     .toLowerCase();
+
+  // Reject on the declared length before buffering: a lying/missing header
+  // still gets caught by the byte-length check below, but this avoids
+  // holding a large body in memory just to then throw it away.
+  const declaredLength = Number(request.headers.get('content-length'));
+  if (Number.isFinite(declaredLength) && declaredLength > MAX_ARTWORK_BYTES) {
+    return validationError('Image must be 5 MB or smaller.');
+  }
+
   const buffer = await request.arrayBuffer();
   const bytes = new Uint8Array(buffer);
 

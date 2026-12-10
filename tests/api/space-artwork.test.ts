@@ -149,6 +149,22 @@ describe('PUT /api/spaces/[id]/artwork', () => {
     });
   });
 
+  it('400s on an oversized declared Content-Length without reading the body', async () => {
+    // A real NextRequest can't carry a Content-Length that disagrees with its
+    // actual body (the fetch spec forbids setting it by hand), so this stubs
+    // just the two members the route touches to prove the early-rejection
+    // path never calls arrayBuffer() — the thing it exists to avoid.
+    const arrayBuffer = vi.fn();
+    const req = {
+      headers: new Headers({ 'content-type': 'image/png', 'content-length': String(10 * 1024 * 1024) }),
+      arrayBuffer,
+    } as unknown as NextRequest;
+    const res = await PUT(req, ctx);
+    expect(res.status).toBe(400);
+    expect(arrayBuffer).not.toHaveBeenCalled();
+    expect(m.bucket.put).not.toHaveBeenCalled();
+  });
+
   it('400s when the declared Content-Type does not match the bytes', async () => {
     // Bytes are a PNG but the client claims image/jpeg.
     const res = await PUT(put(png(1400, 1400), { contentType: 'image/jpeg' }), ctx);

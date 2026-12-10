@@ -499,7 +499,7 @@ function PodcastFeedToggle({
         {hasPodcastFeed ? (
           <div className="flex flex-col gap-3" data-testid="podcast-customization">
             <div className="flex flex-col gap-1">
-              <label htmlFor={`podcast-title-${spaceId}`} className="text-caption text-[var(--color-text-secondary)]">
+              <label htmlFor={`podcast-title-${spaceId}`} className="text-label text-[var(--color-text-secondary)]">
                 {t('feedTitleLabel')}
               </label>
               <input
@@ -513,7 +513,7 @@ function PodcastFeedToggle({
               />
             </div>
             <div className="flex flex-col gap-1">
-              <label htmlFor={`podcast-desc-${spaceId}`} className="text-caption text-[var(--color-text-secondary)]">
+              <label htmlFor={`podcast-desc-${spaceId}`} className="text-label text-[var(--color-text-secondary)]">
                 {t('feedDescriptionLabel')}
               </label>
               <textarea
@@ -540,7 +540,11 @@ function PodcastFeedToggle({
                 {saving ? t('saving') : t('saveChanges')}
               </Button>
               {saved ? (
-                <span className="text-caption text-[var(--color-success-text)]" data-testid="podcast-saved">
+                <span
+                  className="text-caption text-[var(--color-success-text)]"
+                  data-testid="podcast-saved"
+                  aria-live="polite"
+                >
                   {t('saved')}
                 </span>
               ) : null}

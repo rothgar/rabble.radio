@@ -254,6 +254,8 @@
     <string name="listen_limit_reached">今週の視聴時間を使い切りました。</string>
     <string name="listen_limit_resets_at">%1$s にリセットされます。</string>
     <string name="listen_limit_upgrade_link">無制限に聴くにはアップグレード</string>
+    <string name="anon_listen_remaining">匿名視聴の残りは%1$sです。聴き続けるにはサインインしてください。</string>
+    <string name="anon_listen_reached">匿名視聴の時間が切れました。聴き続けるにはサインインしてください。</string>
     <string name="show_mute_mic">ミュート</string>
     <string name="show_unmute_mic">ミュート解除</string>
     <string name="show_step_down">ステージを降りる</string>

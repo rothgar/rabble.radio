@@ -277,6 +277,13 @@ sealed interface RoomState {
          */
         val listenLimitEndsAt: Long? = null,
         /**
+         * Epoch millis the anonymous listener's five-minute budget (issue
+         * #865) runs out, or null when not an anonymous listener or the show
+         * is off air (the budget is only metered while on air, matching the
+         * server). Set when the show goes on air, cleared when it goes off.
+         */
+        val anonLimitEndsAt: Long? = null,
+        /**
          * Set once the server told us we were removed as a co-host.
          * Overrides the (possibly stale) show's co-host list so the
          * "you are a host" UI clears without a refetch.
@@ -611,6 +618,12 @@ fun ShowScreen(app: RabbleApp, showId: String, sessionVersion: Int, onLogin: () 
         app.roomHolder.leaveForListenLimit(showId, context.getString(R.string.listen_limit_reached), current.join.listenLimitResetsAt)
     }
 
+    /** Audience only: the anonymous five-minute budget (issue #865) just ran out — disconnect, landing on the sign-in prompt a refused join would show. */
+    fun leaveForAnonLimit() {
+        if (room !is RoomState.Connected) return
+        app.roomHolder.leaveForAnonLimit(showId, context.getString(R.string.anon_listen_reached))
+    }
+
     fun react(emoji: String) {
         val current = room as? RoomState.Connected ?: return
         spawnReaction(emoji, current.join.identity)
@@ -630,6 +643,18 @@ fun ShowScreen(app: RabbleApp, showId: String, sessionVersion: Int, onLogin: () 
         if (autoJoin && !autoJoined && state is ShowState.Ready && room == RoomState.Idle) {
             autoJoined = true
             joinShow()
+        }
+    }
+
+    // A listener bounced for the anonymous budget (issue #865) lands in a
+    // Failed(anonymous_limit) state with a sign-in prompt; once they sign in,
+    // drop them straight back into this show's audience — the app's equivalent
+    // of the web's ?listen=1 auto-join after the sign-in redirect. Keyed on
+    // [state] too so it waits until the show has loaded before re-joining.
+    LaunchedEffect(signedIn, state) {
+        if (signedIn && state is ShowState.Ready) {
+            val bounced = app.roomHolder.state.value
+            if (bounced is RoomState.Failed && bounced.code == "anonymous_limit") joinShow()
         }
     }
 
@@ -862,6 +887,7 @@ fun ShowScreen(app: RabbleApp, showId: String, sessionVersion: Int, onLogin: () 
                             onJoin = ::joinShow,
                             onDurationLimitReached = ::endShowForDurationLimit,
                             onListenLimitReached = ::leaveForListenLimit,
+                            onAnonLimitReached = ::leaveForAnonLimit,
                             onLogin = onLogin,
                             onOpenMe = onOpenMe,
                         )
@@ -1282,6 +1308,7 @@ private fun RoomPanel(
     onJoin: () -> Unit,
     onDurationLimitReached: () -> Unit,
     onListenLimitReached: () -> Unit,
+    onAnonLimitReached: () -> Unit,
     onLogin: () -> Unit,
     onOpenMe: () -> Unit,
 ) {
@@ -1321,6 +1348,14 @@ private fun RoomPanel(
                             }
                             OutlinedButton(onClick = onOpenMe, modifier = Modifier.fillMaxWidth().height(44.dp)) {
                                 Text(stringResource(R.string.listen_limit_upgrade_link))
+                            }
+                        }
+                        // Anonymous listener whose five-minute budget is used up
+                        // (issue #865): the message above explains it, this is the
+                        // way back in. Signing in re-joins the same show's audience.
+                        if (room.code == "anonymous_limit" && !signedIn) {
+                            Button(onClick = onLogin, modifier = Modifier.fillMaxWidth().height(48.dp)) {
+                                Text(stringResource(R.string.action_sign_in))
                             }
                         }
                     }
@@ -1469,7 +1504,17 @@ private fun RoomPanel(
                         )
                     }
                     if (!onStage) {
-                        ListenLimitBanner(endsAtMillis = room.listenLimitEndsAt, onLimitReached = onListenLimitReached)
+                        if (room.join.anonymous) {
+                            // An anonymous listener's binding constraint is their
+                            // five-minute budget (issue #865), not the weekly cap:
+                            // it's metered only while on air, so the banner (and
+                            // its countdown) shows only then.
+                            if (room.onAir) {
+                                AnonListenLimitBanner(endsAtMillis = room.anonLimitEndsAt, onLimitReached = onAnonLimitReached)
+                            }
+                        } else {
+                            ListenLimitBanner(endsAtMillis = room.listenLimitEndsAt, onLimitReached = onListenLimitReached)
+                        }
                     }
                     if (!room.onAir) {
                         if (room.join.role == "host" && room.limitReachedMinutes != null) {
@@ -1926,6 +1971,37 @@ private fun ListenLimitBanner(endsAtMillis: Long?, onLimitReached: (() -> Unit)?
         if (remaining > 0) stringResource(R.string.listen_limit_remaining, formatRemaining(remaining)) else stringResource(R.string.listen_limit_reached),
         color = if (warning) RabbleColors.LiveText else RabbleColors.TextSecondary,
         fontWeight = if (warning) FontWeight.SemiBold else FontWeight.Normal,
+    )
+}
+
+/**
+ * The anonymous listener's five-minute budget countdown (issue #865). Unlike
+ * [ListenLimitBanner] it is always inside its own (five-minute) warning window,
+ * so it is always shown in the warning style; it fires [onLimitReached] once,
+ * at zero, so the client can drop the listener onto the sign-in prompt.
+ * Mirrors the `anonymous` variant of ListenLimitBanner.tsx.
+ */
+@Composable
+private fun AnonListenLimitBanner(endsAtMillis: Long?, onLimitReached: (() -> Unit)? = null) {
+    if (endsAtMillis == null) return
+    var now by remember(endsAtMillis) { mutableStateOf(System.currentTimeMillis()) }
+    val latestOnLimitReached by rememberUpdatedState(onLimitReached)
+    LaunchedEffect(endsAtMillis) {
+        var fired = false
+        while (true) {
+            now = System.currentTimeMillis()
+            if (!fired && now >= endsAtMillis) {
+                fired = true
+                latestOnLimitReached?.invoke()
+            }
+            delay(1000)
+        }
+    }
+    val remaining = endsAtMillis - now
+    Text(
+        if (remaining > 0) stringResource(R.string.anon_listen_remaining, formatRemaining(remaining)) else stringResource(R.string.anon_listen_reached),
+        color = RabbleColors.LiveText,
+        fontWeight = FontWeight.SemiBold,
     )
 }
 

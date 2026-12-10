@@ -78,6 +78,38 @@ class RoomHolderTest {
         assertNull(nextLimitReachedMinutes(current = null, maxShowMinutes = 75, nextOnAir = false, reason = null))
     }
 
+    // anonLimitEndsAtMillis
+
+    @Test
+    fun `anonLimitEndsAtMillis is null for a signed-in listener with no budget`() {
+        assertNull(anonLimitEndsAtMillis(anonymous = false, budgetSeconds = 300, prevOnAir = false, nextOnAir = true, existingDeadline = null, nowMillis = 1_000_000L))
+    }
+
+    @Test
+    fun `anonLimitEndsAtMillis is null when an anonymous listener has no budget`() {
+        assertNull(anonLimitEndsAtMillis(anonymous = true, budgetSeconds = null, prevOnAir = false, nextOnAir = true, existingDeadline = null, nowMillis = 1_000_000L))
+    }
+
+    @Test
+    fun `anonLimitEndsAtMillis starts the countdown from the full budget when the show goes on air`() {
+        assertEquals(1_300_000L, anonLimitEndsAtMillis(anonymous = true, budgetSeconds = 300, prevOnAir = false, nextOnAir = true, existingDeadline = null, nowMillis = 1_000_000L))
+    }
+
+    @Test
+    fun `anonLimitEndsAtMillis keeps the running deadline while already on air`() {
+        assertEquals(42L, anonLimitEndsAtMillis(anonymous = true, budgetSeconds = 300, prevOnAir = true, nextOnAir = true, existingDeadline = 42L, nowMillis = 1_000_000L))
+    }
+
+    @Test
+    fun `anonLimitEndsAtMillis restarts the countdown when the deadline was lost while on air`() {
+        assertEquals(1_300_000L, anonLimitEndsAtMillis(anonymous = true, budgetSeconds = 300, prevOnAir = true, nextOnAir = true, existingDeadline = null, nowMillis = 1_000_000L))
+    }
+
+    @Test
+    fun `anonLimitEndsAtMillis clears the countdown when the show goes off air`() {
+        assertNull(anonLimitEndsAtMillis(anonymous = true, budgetSeconds = 300, prevOnAir = true, nextOnAir = false, existingDeadline = 42L, nowMillis = 1_000_000L))
+    }
+
     @Test
     fun `parses stage_removed, stage_invite, stage_role_changed and stage_invite_declined by identity`() {
         assertEquals(RoomDataMessage.StageRemoved("did:plc:a"), parseRoomDataMessage("""{"type":"stage_removed","identity":"did:plc:a"}"""))

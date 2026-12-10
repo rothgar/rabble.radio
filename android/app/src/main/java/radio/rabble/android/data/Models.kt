@@ -622,6 +622,12 @@ data class JoinResponse(
     val listenSecondsLeft: Int? = null,
     /** ISO string of when some of the usage ages out of the rolling window, alongside [listenSecondsLeft]. */
     val listenLimitResetsAt: String? = null,
+    /**
+     * Seconds of the anonymous listening budget (issue #865) left at join
+     * time, so the client can count down to the sign-in prompt from the
+     * right value. Null for signed-in listeners, who have no such budget.
+     */
+    val anonymousSecondsLeft: Int? = null,
 ) {
     companion object {
         fun fromJson(o: JSONObject) = JoinResponse(
@@ -644,6 +650,7 @@ data class JoinResponse(
             hostPlan = o.optNullableString("hostPlan"),
             listenSecondsLeft = if (o.has("listenSecondsLeft") && !o.isNull("listenSecondsLeft")) o.optInt("listenSecondsLeft") else null,
             listenLimitResetsAt = o.optNullableString("listenLimitResetsAt"),
+            anonymousSecondsLeft = if (o.has("anonymousSecondsLeft") && !o.isNull("anonymousSecondsLeft")) o.optInt("anonymousSecondsLeft") else null,
         )
     }
 }

@@ -291,6 +291,35 @@ internal fun nextLimitReachedMinutes(current: Int?, maxShowMinutes: Int?, nextOn
     else -> current
 }
 
+/**
+ * Epoch millis the anonymous listener's five-minute budget (issue #865) runs
+ * out, or null when there is no countdown to run. The budget is only metered
+ * while the show is on air (matching the server, which meters it from
+ * go-live), so it is set when the show goes on air and cleared when it goes
+ * off. [anonymous] is false (or [budgetSeconds] null) for signed-in
+ * listeners, who have no such budget. [nowMillis] is injected so the result
+ * is testable without a live clock.
+ */
+internal fun anonLimitEndsAtMillis(
+    anonymous: Boolean,
+    budgetSeconds: Int?,
+    prevOnAir: Boolean,
+    nextOnAir: Boolean,
+    existingDeadline: Long?,
+    nowMillis: Long,
+): Long? {
+    if (!anonymous || budgetSeconds == null) return null
+    return when {
+        // Just went on air: start the countdown from the full remaining budget.
+        nextOnAir && !prevOnAir -> nowMillis + budgetSeconds * 1000L
+        // Already on air: keep the running deadline, or (re)start it if a
+        // reconnect dropped it.
+        nextOnAir -> existingDeadline ?: (nowMillis + budgetSeconds * 1000L)
+        // Off air: the budget isn't metered, so there is no live countdown.
+        else -> null
+    }
+}
+
 /** Picks the foreground service type a connected session needs: speakers and the host capture the mic, everyone else only plays audio. */
 internal fun foregroundServiceTypeFor(publishing: Boolean): Int =
     if (publishing) {
@@ -467,6 +496,21 @@ class RoomHolder(private val app: RabbleApp) {
         lkRoom?.disconnect()
         stopSession()
         _state.value = RoomState.Failed(showId, message, code = "weekly_listen_limit", resetsAt = resetsAt)
+    }
+
+    /**
+     * The anonymous listener's five-minute budget (issue #865) just ran out:
+     * disconnect the same as [leaveForListenLimit], but land on the
+     * sign-in-prompt state a refused join would, so the listener can sign in
+     * to keep listening rather than being dropped to a generic error.
+     */
+    fun leaveForAnonLimit(showId: String, message: String) {
+        if (currentShowId != showId) return
+        currentShowId = null
+        joinJob?.cancel()
+        lkRoom?.disconnect()
+        stopSession()
+        _state.value = RoomState.Failed(showId, message, code = "anonymous_limit")
     }
 
     fun onMicPermissionGranted() {
@@ -649,24 +693,48 @@ class RoomHolder(private val app: RabbleApp) {
         val micOn = enableMic && MicPreference.isEnabled(app) && hasMicPermission()
         if (micOn) room.localParticipant.setMicrophoneEnabled(true)
         val previous = _state.value as? RoomState.Connected
-        _state.value = RoomState.Connected(
-            showId = showId,
-            join = join,
-            title = sessionTitle,
-            micOn = micOn,
-            onAir = previous?.onAir ?: showIsLive,
-            scheduled = previous?.scheduled ?: showScheduled,
-            endsAt = parseIsoMillis(join.endsAt) ?: previous?.endsAt,
-            maxShowMinutes = join.maxShowMinutes ?: previous?.maxShowMinutes,
-            limitReachedMinutes = previous?.limitReachedMinutes,
-            listenLimitEndsAt = previous?.listenLimitEndsAt
-                ?: join.listenSecondsLeft?.let { System.currentTimeMillis() + it * 1000L },
+        _state.value = withAnonDeadline(
+            prevOnAir = previous?.onAir ?: false,
+            RoomState.Connected(
+                showId = showId,
+                join = join,
+                title = sessionTitle,
+                micOn = micOn,
+                onAir = previous?.onAir ?: showIsLive,
+                scheduled = previous?.scheduled ?: showScheduled,
+                endsAt = parseIsoMillis(join.endsAt) ?: previous?.endsAt,
+                maxShowMinutes = join.maxShowMinutes ?: previous?.maxShowMinutes,
+                limitReachedMinutes = previous?.limitReachedMinutes,
+                listenLimitEndsAt = previous?.listenLimitEndsAt
+                    ?: join.listenSecondsLeft?.let { System.currentTimeMillis() + it * 1000L },
+                anonLimitEndsAt = previous?.anonLimitEndsAt,
+            ),
         )
         if (previous == null) outputMuted = false
         applyMuteToAllRemoteAudio()
         refreshMembers()
         updateForegroundService()
     }
+
+    /**
+     * Applies the anonymous-listen-budget deadline (issue #865) to [next]
+     * based on the on-air transition from [prevOnAir]. The budget is only
+     * metered while the show is on air (matching the server, which meters it
+     * from go-live), so the countdown starts when the show goes on air and is
+     * cleared when it goes off air. A signed-in listener has no budget and is
+     * returned untouched.
+     */
+    private fun withAnonDeadline(prevOnAir: Boolean, next: RoomState.Connected): RoomState.Connected =
+        next.copy(
+            anonLimitEndsAt = anonLimitEndsAtMillis(
+                anonymous = next.join.anonymous,
+                budgetSeconds = next.join.anonymousSecondsLeft,
+                prevOnAir = prevOnAir,
+                nextOnAir = next.onAir,
+                existingDeadline = next.anonLimitEndsAt,
+                nowMillis = System.currentTimeMillis(),
+            ),
+        )
 
     private fun startStagePoll(showId: String) {
         if (pollJob?.isActive == true) return
@@ -799,10 +867,13 @@ class RoomHolder(private val app: RabbleApp) {
         when (val msg = parseRoomDataMessage(String(event.data))) {
             is RoomDataMessage.OnAirChanged -> updateConnected {
                 val nextOnAir = msg.onAir ?: it.onAir
-                it.copy(
-                    onAir = nextOnAir,
-                    scheduled = it.scheduled && !nextOnAir,
-                    limitReachedMinutes = nextLimitReachedMinutes(it.limitReachedMinutes, it.maxShowMinutes, nextOnAir, msg.reason),
+                withAnonDeadline(
+                    prevOnAir = it.onAir,
+                    it.copy(
+                        onAir = nextOnAir,
+                        scheduled = it.scheduled && !nextOnAir,
+                        limitReachedMinutes = nextLimitReachedMinutes(it.limitReachedMinutes, it.maxShowMinutes, nextOnAir, msg.reason),
+                    ),
                 )
             }
             is RoomDataMessage.SpaceUpdated -> {

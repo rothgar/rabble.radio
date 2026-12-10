@@ -824,7 +824,8 @@ class ModelsTest {
         "iceServers":[{"urls":["turn:turn.rabble.radio:443"],"username":"u","credential":"c"}],
         "endsAt":"2026-12-04T13:15:00.000Z","maxShowMinutes":75,
         "maxStageSize":3,"hostPlan":"free",
-        "listenSecondsLeft":120,"listenLimitResetsAt":"2026-12-10T00:00:00.000Z"
+        "listenSecondsLeft":120,"listenLimitResetsAt":"2026-12-10T00:00:00.000Z",
+        "anonymousSecondsLeft":275
     }"""
 
     private fun joinResponseJsonWithout(key: String): JSONObject =
@@ -850,6 +851,7 @@ class ModelsTest {
         assertEquals("free", join.hostPlan)
         assertEquals(120, join.listenSecondsLeft)
         assertEquals("2026-12-10T00:00:00.000Z", join.listenLimitResetsAt)
+        assertEquals(275, join.anonymousSecondsLeft)
     }
 
     @Test
@@ -945,6 +947,22 @@ class ModelsTest {
     @Test
     fun `JoinResponse defaults a missing listenLimitResetsAt to null`() {
         assertNull(JoinResponse.fromJson(joinResponseJsonWithout("listenLimitResetsAt")).listenLimitResetsAt)
+    }
+
+    @Test
+    fun `JoinResponse parses anonymousSecondsLeft`() {
+        assertEquals(275, JoinResponse.fromJson(JSONObject(fullJoinResponseJson)).anonymousSecondsLeft)
+    }
+
+    @Test
+    fun `JoinResponse defaults a missing anonymousSecondsLeft to null`() {
+        assertNull(JoinResponse.fromJson(joinResponseJsonWithout("anonymousSecondsLeft")).anonymousSecondsLeft)
+    }
+
+    @Test
+    fun `JoinResponse defaults a null anonymousSecondsLeft to null`() {
+        val json = JSONObject(fullJoinResponseJson).put("anonymousSecondsLeft", JSONObject.NULL)
+        assertNull(JoinResponse.fromJson(json).anonymousSecondsLeft)
     }
 
     // OnAirResult

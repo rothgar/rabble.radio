@@ -2953,6 +2953,12 @@ to edge.
   `did`) rather than the database's own unique constraint needs either a
   matching DB constraint or an explicit reconciliation step on the race —
   not just a read-then-create.
+- A test that pins the terminal write's safety against a concurrent
+  plan-change sync must pin the write's *shape* — the token-keyed
+  conditional update, and that the terminal path performs no read — not a
+  simulated interleaving between a read and a write: the guard lives in the
+  database's `WHERE` clause, which the mocks never evaluate, so a faked
+  read-then-write interleaving passes without exercising the guard at all.
 
 ## src/lib/app-store.ts (a verified Apple signature alone doesn't prove the transaction is ours)
 

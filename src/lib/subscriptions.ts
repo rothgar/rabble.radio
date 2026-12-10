@@ -613,14 +613,13 @@ function mapPlayState(state: string): string {
  * across a did's sequential purchases — re-subscribing after a lapse, or an
  * upgrade/downgrade the linkedPurchaseToken lookup below didn't catch,
  * mints a token the row has never seen. A terminal payload (EXPIRED/
- * REVOKED) names its own token unambiguously, so it is applied straight to
- * whichever row currently holds that token (`Subscription_did_play_key`'s
- * partial unique index keeps that to at most one live row per did, but a
- * row written before that index existed, or one still mid-retry below, can
- * still have a stranded sibling) rather than through whichever row a
- * did-based lookup happens to pick — gating it on the wrong row's id
- * dropped the event silently and left the other row granting forever
- * (security audit). A non-terminal payload instead keys on the did, the one
+ * REVOKED) names its own token unambiguously, so it is applied as a
+ * conditional update keyed on that token alone: it reaches whichever row
+ * currently holds the token — including a stranded sibling a did-based
+ * lookup would never pick — and can never hit a row a concurrent
+ * plan-change sync has since moved onto a new token. A zero count falls
+ * through to the same create-or-drop handling as a first purchase. A
+ * non-terminal payload instead keys on the did, the one
  * thing that is actually invariant for us: a continuation of the row's
  * *current* token (never move out of terminal, never apply an event older
  * than the one already recorded) or a *different* token, a fresh purchase
@@ -662,20 +661,22 @@ export async function syncPlaySubscription(
   let wrote: boolean;
   if (isTerminalPayload) {
     // Applied by token alone — see the function's own doc comment above.
-    const row = await prisma.subscription.findFirst({ where: { provider: 'play', externalId: purchaseToken }, select: { id: true } });
-    if (!row) {
+    const applied = await prisma.subscription.updateMany({ where: { provider: 'play', externalId: purchaseToken, status: notTerminal }, data });
+    if (applied.count > 0) {
+      wrote = true;
+    } else {
       try {
         await prisma.subscription.create({ data: { ...data, provider: 'play', externalId: purchaseToken } });
         wrote = true;
       } catch (err) {
         if (!isUniqueConstraintError(err)) throw err;
-        // Lost a create race to a concurrent delivery for this exact token.
+        // A row already holds this token (terminal, or a concurrent delivery
+        // just created it), or this did has a live Play row on another token:
+        // re-apply the guarded update by token; drop only if it still matches
+        // nothing.
         const retried = await prisma.subscription.updateMany({ where: { provider: 'play', externalId: purchaseToken, status: notTerminal }, data });
         wrote = retried.count > 0;
       }
-    } else {
-      const applied = await prisma.subscription.updateMany({ where: { id: row.id, status: notTerminal }, data });
-      wrote = applied.count > 0;
     }
     if (!wrote) {
       logger.warn('subscriptions.play.ignored_stale_or_terminal_event', { did, purchaseToken, eventCreatedAt });

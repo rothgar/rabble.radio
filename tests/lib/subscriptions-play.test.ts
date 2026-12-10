@@ -178,30 +178,27 @@ describe('syncPlaySubscription', () => {
   });
 
   it('expire: terminal, matching Stripe\'s terminal "canceled" so it is never resurrected', async () => {
-    mockFindFirstSubscription.mockResolvedValueOnce(null);
+    mockUpdateManySubscription.mockResolvedValueOnce({ count: 0 }); // no row holds this token yet
     const { syncPlaySubscription } = await import('@/lib/subscriptions');
     await syncPlaySubscription('did:plc:alice', 'token-1', playSubscription({ subscriptionState: 'SUBSCRIPTION_STATE_EXPIRED' }), T1, ENV);
     expect(mockCreateSubscription).toHaveBeenCalledWith(expect.objectContaining({ data: expect.objectContaining({ status: 'canceled' }) }));
   });
 
   it('revoke: terminal the same way expire is', async () => {
-    mockFindFirstSubscription.mockResolvedValueOnce(null);
+    mockUpdateManySubscription.mockResolvedValueOnce({ count: 0 }); // no row holds this token yet
     const { syncPlaySubscription } = await import('@/lib/subscriptions');
     await syncPlaySubscription('did:plc:alice', 'token-1', playSubscription({ subscriptionState: 'SUBSCRIPTION_STATE_REVOKED' }), T1, ENV);
     expect(mockCreateSubscription).toHaveBeenCalledWith(expect.objectContaining({ data: expect.objectContaining({ status: 'canceled' }) }));
   });
 
   it('applies a terminal event by token alone, reaching a stranded sibling row a did-based lookup would never pick (security audit)', async () => {
-    mockFindFirstSubscription.mockResolvedValueOnce({ id: 'row-stranded', status: 'active', lastEventAt: T1, externalId: 'token-stranded' }); // found by token, not by did
     mockUpdateManySubscription.mockResolvedValueOnce({ count: 1 });
     const { syncPlaySubscription } = await import('@/lib/subscriptions');
     await syncPlaySubscription('did:plc:alice', 'token-stranded', playSubscription({ subscriptionState: 'SUBSCRIPTION_STATE_EXPIRED' }), T2, ENV);
-    expect(mockFindFirstSubscription).toHaveBeenCalledWith({
-      where: { provider: 'play', externalId: 'token-stranded' },
-      select: { id: true },
-    });
+    // Keyed on the token alone — no did, no row id — so it reaches a row a
+    // did-based lookup would never pick.
     expect(mockUpdateManySubscription).toHaveBeenCalledWith({
-      where: { id: 'row-stranded', status: { notIn: ['canceled', 'incomplete_expired'] } },
+      where: { provider: 'play', externalId: 'token-stranded', status: { notIn: ['canceled', 'incomplete_expired'] } },
       data: expect.objectContaining({ status: 'canceled' }),
     });
   });
@@ -235,8 +232,8 @@ describe('syncPlaySubscription', () => {
   });
 
   it('a late terminal event for a token the row has already moved past never claws back a newer purchase', async () => {
-    mockFindFirstSubscription.mockResolvedValueOnce({ id: 'row-1', status: 'active', lastEventAt: T2, externalId: 'token-2' });
-    mockUpdateManySubscription.mockResolvedValueOnce({ count: 0 }); // terminal payload naming a superseded token: never matches
+    mockUpdateManySubscription.mockResolvedValue({ count: 0 }); // the row no longer holds token-1
+    mockCreateSubscription.mockRejectedValueOnce({ code: 'P2002' }); // the did's row now holds the newer token
     const { syncPlaySubscription } = await import('@/lib/subscriptions');
     await syncPlaySubscription(
       'did:plc:alice',
@@ -245,7 +242,40 @@ describe('syncPlaySubscription', () => {
       T1,
       ENV
     );
-    expect(mockCreateSubscription).not.toHaveBeenCalled();
+    // Every write is keyed on the stale token itself: the row holding the
+    // newer token is never matched, let alone written.
+    expect(mockUpdateManySubscription).toHaveBeenCalledTimes(2);
+    expect(mockUpdateManySubscription).toHaveBeenNthCalledWith(1, {
+      where: { provider: 'play', externalId: 'token-1', status: { notIn: ['canceled', 'incomplete_expired'] } },
+      data: expect.objectContaining({ status: 'canceled' }),
+    });
+    expect(mockUpdateManySubscription).toHaveBeenNthCalledWith(2, {
+      where: { provider: 'play', externalId: 'token-1', status: { notIn: ['canceled', 'incomplete_expired'] } },
+      data: expect.objectContaining({ status: 'canceled' }),
+    });
+  });
+
+  it('a terminal event for the old token never cancels a row a concurrent sync has moved to the new token', async () => {
+    const { syncPlaySubscription } = await import('@/lib/subscriptions');
+    mockUpdateManySubscription.mockResolvedValue({ count: 1 });
+    await syncPlaySubscription(
+      'did:plc:alice',
+      'token-t',
+      playSubscription({ subscriptionState: 'SUBSCRIPTION_STATE_EXPIRED' }),
+      T2,
+      ENV
+    );
+    // The terminal path performs no read, so a concurrent sync cannot move
+    // the row between a read and a write: the write is a single conditional
+    // update keyed on the token itself.
+    expect(mockFindFirstSubscription).not.toHaveBeenCalled();
+    const terminalWrite = (
+      mockUpdateManySubscription.mock.calls as unknown as Array<[{ where: unknown; data: { status?: string } }]>
+    )
+      .map(([args]) => args)
+      .find((call) => call.data?.status === 'canceled');
+    expect(terminalWrite).toBeDefined();
+    expect(terminalWrite?.where).toEqual(expect.objectContaining({ externalId: 'token-t' }));
   });
 
   it("retires the linked token's row even when it belongs to a different did than the one being updated (security audit)", async () => {

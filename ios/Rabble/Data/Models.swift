@@ -633,11 +633,15 @@ struct JoinResponse: Decodable {
     /// ISO string of when some of this window's usage ages out, for the
     /// disconnect message; nil along with `listenSecondsLeft`.
     var listenLimitResetsAt: String?
+    /// Seconds left on the anonymous listening budget (issue #865): set only
+    /// for an anonymous listener, nil for a signed-in one. Drives the room's
+    /// anonymous-budget countdown and the sign-in-to-continue prompt.
+    var anonymousSecondsLeft: Int?
     /// The local joiner's own avatar-ring mark, or nil for
     /// Pirate and for an anonymous listener (always nil).
     var planBadge: PlanBadge?
 
-    enum CodingKeys: String, CodingKey { case token, wsUrl, role, roomName, identity, handle, displayName, avatarUrl, anonymous, iceServers, endsAt, maxShowMinutes, maxStageSize, hostPlan, listenSecondsLeft, listenLimitResetsAt, planBadge }
+    enum CodingKeys: String, CodingKey { case token, wsUrl, role, roomName, identity, handle, displayName, avatarUrl, anonymous, iceServers, endsAt, maxShowMinutes, maxStageSize, hostPlan, listenSecondsLeft, listenLimitResetsAt, anonymousSecondsLeft, planBadge }
 
     init(from decoder: Decoder) throws {
         let c = try decoder.container(keyedBy: CodingKeys.self)
@@ -657,6 +661,7 @@ struct JoinResponse: Decodable {
         hostPlan = c.optional(.hostPlan)
         listenSecondsLeft = c.optional(.listenSecondsLeft)
         listenLimitResetsAt = c.optional(.listenLimitResetsAt)
+        anonymousSecondsLeft = c.optional(.anonymousSecondsLeft)
         planBadge = c.optional(.planBadge)
     }
 

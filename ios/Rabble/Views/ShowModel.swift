@@ -107,6 +107,13 @@ struct ConnectedRoom {
     /// ISO string of when some of this window's usage ages out, for the
     /// disconnect message; nil along with `listenLimitAt`.
     var listenLimitResetsAt: String?
+    /// Deadline of the anonymous listening budget (issue #865). The server
+    /// meters the budget from go-live (its `recordJoin` no-ops until a
+    /// `ShowSession` opens), so this is anchored to the first moment the room
+    /// is on air — `go-live + anonymousSecondsLeft` — not to when we
+    /// connected. Carried across reconnects like `listenLimitAt`. Nil for a
+    /// signed-in listener (no anonymous budget) and while the show is off air.
+    var anonBudgetAt: Date?
     /// Set once the server told us we were removed as a co-host.
     /// Overrides the (possibly stale) show's co-host list so the "you are a
     /// host" UI clears without a refetch.
@@ -198,6 +205,12 @@ final class ShowModel: ObservableObject {
     private var lkRoom: Room!
     private var delegate: RoomEvents!
     private var autoJoined = false
+    /// Set when the anonymous listening budget (issue #865) runs out and the
+    /// listener is cut off: the next sign-in re-joins this show so they land
+    /// back in the audience instead of a dead end. Cleared once that re-join
+    /// fires; a fresh visit to the show starts with a fresh model, so a stale
+    /// flag never leaks across visits.
+    private var pendingRejoinAfterSignIn = false
     private var reconnecting = false
     private var pollTask: Task<Void, Never>?
     private var interruptionObserver: NSObjectProtocol?
@@ -291,6 +304,13 @@ final class ShowModel: ObservableObject {
             autoJoined = true
             joinShow()
         }
+        // The anonymous budget ran out and cut us off (issue #865): the first
+        // sign-in after that drops the listener straight back into the
+        // audience, mirroring the web's sign-in-and-return-to-the-show.
+        if pendingRejoinAfterSignIn, env.session.hasSession {
+            pendingRejoinAfterSignIn = false
+            joinShow()
+        }
     }
 
     // MARK: Room lifecycle
@@ -330,16 +350,22 @@ final class ShowModel: ObservableObject {
             }
         }
         let previous = room.connected
+        // The show is on air if it was when we last looked, or (first connect)
+        // the show says it is live now. The anon-budget anchor below keys off
+        // this: the budget is metered from go-live, not from when we connect.
+        let onAirNow = previous?.onAir ?? (show?.isLive ?? false)
         room = .connected(ConnectedRoom(
             join: join,
             micOn: micOn,
-            onAir: previous?.onAir ?? (show?.isLive ?? false),
+            onAir: onAirNow,
             scheduled: previous?.scheduled ?? (show?.status == "scheduled"),
             endsAt: parseISODate(join.endsAt) ?? previous?.endsAt,
             maxShowMinutes: join.maxShowMinutes ?? previous?.maxShowMinutes,
             limitReachedMinutes: previous?.limitReachedMinutes,
             listenLimitAt: previous?.listenLimitAt ?? join.listenSecondsLeft.map { Date().addingTimeInterval(TimeInterval($0)) },
-            listenLimitResetsAt: join.listenLimitResetsAt
+            listenLimitResetsAt: join.listenLimitResetsAt,
+            anonBudgetAt: previous?.anonBudgetAt
+                ?? (onAirNow ? join.anonymousSecondsLeft.map { Date().addingTimeInterval(TimeInterval($0)) } : nil)
         ))
         syncHostingShow()
         refreshMembers()
@@ -606,6 +632,17 @@ final class ShowModel: ObservableObject {
         leave()
         room = .failed(resetsAt.map { String(localized: "You've used your listening time this week. Resets \(formatWhen($0)).") }
             ?? String(localized: "You've used your listening time this week."))
+    }
+
+    /// Audience only: the anonymous listening budget (issue #865) just ran
+    /// out. Disconnect — the server refuses the join and drops the token the
+    /// same way — then hold the listener at a sign-in prompt. The next
+    /// sign-in re-joins them into this same show's audience (see `load`).
+    func disconnectForAnonBudget() {
+        guard room.connected != nil else { return }
+        leave()
+        pendingRejoinAfterSignIn = true
+        room = .failed(String(localized: "Your five minutes of anonymous listening is up. Sign in to keep listening."))
     }
 
     func setMusicMood(_ mood: String?) {
@@ -940,6 +977,12 @@ final class ShowModel: ObservableObject {
                 $0.onAir = nextOnAir
                 $0.scheduled = $0.scheduled && !nextOnAir
                 $0.limitReachedMinutes = nextLimitReachedMinutes(current: $0.limitReachedMinutes, maxShowMinutes: $0.maxShowMinutes, nextOnAir: nextOnAir, reason: reason)
+                // The server starts metering the anonymous budget when the show
+                // goes on air, so anchor its deadline the first time that
+                // happens (a pre-show joiner's clock must not run during the hold).
+                if nextOnAir, $0.anonBudgetAt == nil, let secs = $0.join.anonymousSecondsLeft {
+                    $0.anonBudgetAt = Date().addingTimeInterval(TimeInterval(secs))
+                }
             }
         case "space_updated":
             guard var s = show else { return }

@@ -825,6 +825,12 @@ private struct RoomPanel: View {
         if !room.onStage, let listenLimitAt = room.listenLimitAt {
             ListenLimitBanner(limitAt: listenLimitAt, onLimitReached: { model.disconnectForListenLimit() })
         }
+        // Gated on onAir like the web's anon banner: the server meters the
+        // budget from go-live, so it must not count (or show) during a pre-show
+        // hold or an off-air lull.
+        if !room.onStage, room.onAir, let anonBudgetAt = room.anonBudgetAt {
+            AnonBudgetBanner(limitAt: anonBudgetAt, onLimitReached: { model.disconnectForAnonBudget() })
+        }
         if !room.onAir {
             if room.isHost, let limitReachedMinutes = room.limitReachedMinutes {
                 Text("Your show reached its \(limitReachedMinutes)-minute limit.")
@@ -904,6 +910,44 @@ private struct ListenLimitBanner: View {
             if remaining <= Self.countdown {
                 let warning = remaining <= Self.warning
                 Text(remaining > 0 ? "You have \(formatCountdown(remaining)) of listening time left this week" : "You've used your listening time this week.")
+                    .font(RabbleFont.style(.caption))
+                    .fontWeight(warning ? .semibold : .regular)
+                    .foregroundStyle(warning ? RabbleColors.liveText : RabbleColors.textSecondary)
+            }
+        }
+        .onReceive(Timer.publish(every: 1, on: .main, in: .common).autoconnect()) { date in
+            now = date
+            if !fired, limitAt <= date {
+                fired = true
+                onLimitReached()
+            }
+        }
+    }
+}
+
+/// Anonymous listening budget countdown (issue #865). The 5-minute budget is
+/// always inside the 10-minute window, so this is always in its warning style,
+/// mirroring the web's `ListenLimitBanner` with `variant="anonymous"`.
+/// `onLimitReached` fires once at zero, cutting the listener off and holding
+/// them at the sign-in prompt (ShowModel.disconnectForAnonBudget).
+private struct AnonBudgetBanner: View {
+    let limitAt: Date
+    let onLimitReached: () -> Void
+
+    @State private var now = Date()
+    @State private var fired = false
+
+    private static let countdown: TimeInterval = 10 * 60
+    private static let warning: TimeInterval = 5 * 60
+
+    var body: some View {
+        let remaining = limitAt.timeIntervalSince(now)
+        Group {
+            if remaining <= Self.countdown {
+                let warning = remaining <= Self.warning
+                Text(remaining > 0
+                     ? "You have \(formatCountdown(remaining)) of anonymous listening left. Sign in to keep listening."
+                     : "Your anonymous listening time is up. Sign in to keep listening.")
                     .font(RabbleFont.style(.caption))
                     .fontWeight(warning ? .semibold : .regular)
                     .foregroundStyle(warning ? RabbleColors.liveText : RabbleColors.textSecondary)

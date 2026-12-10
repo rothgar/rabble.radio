@@ -1324,6 +1324,39 @@ describe('muteSpeaker (security audit, issue #485)', () => {
     expect(order).toEqual(['db-write', 'livekit-revoke']);
   });
 
+  it('does not grant the mic until the D1 unmute has landed, so a racing webhook cannot revoke it (issue #650)', async () => {
+    const stage = await import('@/lib/stage');
+    fakeDb.reset();
+    await seedSpeaker('did:plc:speaker1');
+    // The speaker is currently muted; the host is now unmuting them.
+    await fakeDb.prisma.stageSpeaker.update({
+      where: { spaceId_identity: { spaceId: 'sp1', identity: 'did:plc:speaker1' } },
+      data: { muted: true },
+    });
+
+    // Capture what D1 says at the exact moment the LiveKit grant is issued.
+    let d1MutedAtGrant: boolean | undefined;
+    mockMuteParticipant.mockImplementationOnce(async () => {
+      const row = await fakeDb.prisma.stageSpeaker.findUnique({
+        where: { spaceId_identity: { spaceId: 'sp1', identity: 'did:plc:speaker1' } },
+      });
+      d1MutedAtGrant = row?.muted === true;
+      return true;
+    });
+
+    await stage.muteSpeaker({
+      spaceId: 'sp1',
+      hostDid: 'did:plc:host123',
+      targetIdentity: 'did:plc:speaker1',
+      muted: false,
+    });
+
+    // The mic must not be granted while D1 still reads muted: a
+    // participant_joined webhook landing in that gap reads the stale mute and
+    // revokes the mic the host just restored (issue #650).
+    expect(d1MutedAtGrant).toBe(false);
+  });
+
   it('does not try to persist a mute for the host, who has no seat to persist it on', async () => {
     const stage = await import('@/lib/stage');
     fakeDb.reset();

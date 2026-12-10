@@ -2929,6 +2929,30 @@ to edge.
   similar "replaces this other identifier" field from any provider should
   retire the replaced row the same way, not only when it happens to be the
   row already being reused.
+- A second, related gap in the same did-first design: two concurrent
+  *first* purchases for one did (two devices, a duplicate tap), each with
+  no row for this did yet and a different token, both read "no row" and
+  both create one — `Subscription`'s own unique index is on `(provider,
+  externalId)`, which two different tokens never collide on, so nothing
+  stopped a second row forming. Once formed, a terminal event (EXPIRED/
+  REVOKED) for the stranded row matched no branch (it was gated on
+  `existing.id`, and the did-based lookup only ever returns *one* of the
+  two rows) and was silently dropped, and a later non-terminal event for it
+  could try to move the *other* row onto its token and hit the unique
+  index as an unhandled error (security audit). Fixed on both sides: a
+  terminal payload is now applied by `(provider: 'play', externalId:
+  purchaseToken)` alone, never through a did-based pick, so it always
+  reaches whichever row actually holds that token; and a new partial
+  unique index, `Subscription_did_play_key` on `(did) WHERE provider =
+  'play'` (`prisma/d1/0035_subscription_play_did_unique.sql` — Prisma's
+  schema language has no partial-index syntax, so it isn't in
+  `schema.prisma`), caps a did at one live Play row going forward, with the
+  losing `create`'s `P2002` re-reading and reconciling against whichever
+  row won rather than assuming it was this token's own. A write path for
+  any provider that keys row identity by an application-level field (here,
+  `did`) rather than the database's own unique constraint needs either a
+  matching DB constraint or an explicit reconciliation step on the race —
+  not just a read-then-create.
 
 ## src/lib/app-store.ts (a verified Apple signature alone doesn't prove the transaction is ours)
 

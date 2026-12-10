@@ -133,6 +133,21 @@ describe('syncPlaySubscription', () => {
     });
   });
 
+  it('a concurrent first purchase for the same did under a different token reconciles against whichever row won the race, not a lost duplicate (security audit)', async () => {
+    mockFindFirstSubscription
+      .mockResolvedValueOnce(null) // by did: no row yet, same as the losing concurrent call saw
+      .mockResolvedValueOnce({ id: 'row-winner', status: 'active', lastEventAt: T1, externalId: 'token-winner' }); // re-read after losing the create race
+    mockCreateSubscription.mockRejectedValueOnce({ code: 'P2002' }); // the partial unique index on did fires, not (provider, externalId)
+    mockUpdateManySubscription.mockResolvedValueOnce({ count: 1 });
+    const { syncPlaySubscription } = await import('@/lib/subscriptions');
+    await syncPlaySubscription('did:plc:alice', 'token-mine', playSubscription(), T1, ENV);
+    expect(mockCreateSubscription).toHaveBeenCalledTimes(1);
+    expect(mockUpdateManySubscription).toHaveBeenCalledWith({
+      where: expect.objectContaining({ id: 'row-winner' }),
+      data: expect.objectContaining({ did: 'did:plc:alice', externalId: 'token-mine' }),
+    });
+  });
+
   it('cancel: SUBSCRIPTION_STATE_CANCELED still grants (status active) but records cancelAtPeriodEnd', async () => {
     mockFindFirstSubscription.mockResolvedValueOnce(null);
     const { syncPlaySubscription } = await import('@/lib/subscriptions');
@@ -174,6 +189,21 @@ describe('syncPlaySubscription', () => {
     const { syncPlaySubscription } = await import('@/lib/subscriptions');
     await syncPlaySubscription('did:plc:alice', 'token-1', playSubscription({ subscriptionState: 'SUBSCRIPTION_STATE_REVOKED' }), T1, ENV);
     expect(mockCreateSubscription).toHaveBeenCalledWith(expect.objectContaining({ data: expect.objectContaining({ status: 'canceled' }) }));
+  });
+
+  it('applies a terminal event by token alone, reaching a stranded sibling row a did-based lookup would never pick (security audit)', async () => {
+    mockFindFirstSubscription.mockResolvedValueOnce({ id: 'row-stranded', status: 'active', lastEventAt: T1, externalId: 'token-stranded' }); // found by token, not by did
+    mockUpdateManySubscription.mockResolvedValueOnce({ count: 1 });
+    const { syncPlaySubscription } = await import('@/lib/subscriptions');
+    await syncPlaySubscription('did:plc:alice', 'token-stranded', playSubscription({ subscriptionState: 'SUBSCRIPTION_STATE_EXPIRED' }), T2, ENV);
+    expect(mockFindFirstSubscription).toHaveBeenCalledWith({
+      where: { provider: 'play', externalId: 'token-stranded' },
+      select: { id: true },
+    });
+    expect(mockUpdateManySubscription).toHaveBeenCalledWith({
+      where: { id: 'row-stranded', status: { notIn: ['canceled', 'incomplete_expired'] } },
+      data: expect.objectContaining({ status: 'canceled' }),
+    });
   });
 
   it('never moves a row out of a terminal status', async () => {

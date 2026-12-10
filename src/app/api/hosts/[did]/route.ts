@@ -20,7 +20,7 @@ import { getBlockedDids } from '@/lib/blocks';
 import { hasHostFollow } from '@/lib/host-follows';
 import { isSystemHost } from '@/lib/system-host';
 import { planBadgeFor } from '@/lib/plans';
-import { getPublishedEpisodesForHost } from '@/lib/recording';
+import { getHostShowPodcasts, getPublishedEpisodesForHost } from '@/lib/recording';
 import { getSpacesForHost, originFromRequest, toPublicSpace } from '@/lib/spaces';
 import { decoratePublicSpaces } from '@/lib/space-extras';
 import { YOUTUBE_CATEGORIES } from '@/lib/tags';
@@ -71,6 +71,10 @@ export async function GET(
     spaceId: e.space.id,
     spaceTitle: e.space.title,
   }));
+  // Per-show podcast cards (issue #886): the same grouping the web host page
+  // renders, so the apps can draw one card per show. Reuses the episode rows
+  // fetched above rather than re-querying.
+  const podcastShows = blocked ? [] : await getHostShowPodcasts(host.did, origin, episodeRows);
 
   const stationTags = YOUTUBE_CATEGORIES.filter((tag) => shows.some((s) => s.tags.includes(tag)));
   const feedUrl =
@@ -90,6 +94,7 @@ export async function GET(
       following,
       shows,
       episodes,
+      podcastShows,
       stationTags,
       feedUrl,
     },

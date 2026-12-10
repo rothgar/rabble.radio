@@ -24,6 +24,7 @@ import {
   getSignedDownloadUrl,
   getStorageConfig,
 } from '@/lib/storage';
+import { resolvePodcastCustomization, spaceInclude, withTags } from '@/lib/spaces';
 
 export type RecordingStatus = 'starting' | 'available' | 'failed' | 'expired';
 
@@ -221,6 +222,77 @@ export async function getPublishedEpisodesForHost(
     include: publishedEpisodeInclude,
   });
   return rows.map((r) => rowToPublishedEpisode(r as unknown as Parameters<typeof rowToPublishedEpisode>[0]));
+}
+
+/**
+ * One show of a host, rendered as a podcast card: the resolved feed
+ * title/description/cover plus how many episodes it has and when its newest
+ * one aired. The single source for the host page's per-show cards and the
+ * apps' host payload (issue #886).
+ */
+export interface HostShowPodcast {
+  /** The show (space) this card represents. */
+  spaceId: string;
+  /** Resolved feed <title>: the host's override, else the derived default. */
+  title: string;
+  /** Resolved feed <description>: override, else the show's, else derived. */
+  description: string;
+  /** Absolute URL of the cover art (uploaded art, else the generated cover). */
+  artUrl: string;
+  /** The show's podcast landing page; null when it has no feed of its own. */
+  pageUrl: string | null;
+  /** Number of published, playable episodes for this show. */
+  episodeCount: number;
+  /** ISO date of the show's newest published episode. */
+  latestAt: string;
+}
+
+/**
+ * Every show of a host that has at least one published, playable episode, as
+ * a podcast card, newest episode first. One card per show: an episode of a
+ * show with no feed of its own still counts, so it can't vanish (issue #886).
+ */
+export async function getHostShowPodcasts(
+  hostDid: string,
+  origin?: string | null,
+  preFetchedEpisodes?: PublishedEpisode[]
+): Promise<HostShowPodcast[]> {
+  const episodes = preFetchedEpisodes ?? (await getPublishedEpisodesForHost(hostDid));
+  if (episodes.length === 0) return [];
+
+  const aggregate = new Map<string, { count: number; latest: Date }>();
+  for (const episode of episodes) {
+    const entry =
+      aggregate.get(episode.space.id) ?? { count: 0, latest: episode.recording.startedAt };
+    entry.count += 1;
+    if (episode.recording.startedAt > entry.latest) entry.latest = episode.recording.startedAt;
+    aggregate.set(episode.space.id, entry);
+  }
+
+  const rows = await prisma.space.findMany({
+    where: { id: { in: [...aggregate.keys()] } },
+    include: spaceInclude,
+  });
+  const byId = new Map(rows.map((row) => [row.id, withTags(row)]));
+
+  const cards: HostShowPodcast[] = [];
+  for (const [spaceId, agg] of aggregate) {
+    const space = byId.get(spaceId);
+    // A show deleted after its episodes were published can't be linked to.
+    if (!space) continue;
+    const pod = resolvePodcastCustomization(space, origin ?? null);
+    cards.push({
+      spaceId,
+      title: pod.title,
+      description: pod.description,
+      artUrl: pod.artUrl,
+      pageUrl: pod.pageUrl,
+      episodeCount: agg.count,
+      latestAt: agg.latest.toISOString(),
+    });
+  }
+  cards.sort((a, b) => b.latestAt.localeCompare(a.latestAt));
+  return cards;
 }
 
 /** Published, playable recordings for one show's own podcast feed, newest

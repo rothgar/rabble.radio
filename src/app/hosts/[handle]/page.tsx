@@ -26,7 +26,7 @@ import {
   toPublicSpace,
 } from '@/lib/spaces';
 import { decoratePublicSpaces } from '@/lib/space-extras';
-import { getPublishedEpisodesForHost, type PublishedEpisode } from '@/lib/recording';
+import { getHostShowPodcasts, type HostShowPodcast } from '@/lib/recording';
 import { getCurrentUser } from '@/lib/session';
 import { getFollowedHostDids } from '@/lib/host-follows';
 import { getBlockedDids } from '@/lib/blocks';
@@ -36,7 +36,7 @@ import { YOUTUBE_CATEGORIES } from '@/lib/tags';
 import { formatLocalDateTime } from '@/lib/format';
 import { SiteHeader } from '@/components/SiteHeaderServer';
 import { Footer } from '@/components/Footer';
-import { PageLayout } from '@/components/ui';
+import { Card, PageLayout } from '@/components/ui';
 import { HostAvatarButton } from '@/components/HostAvatarButton';
 import { FollowHostButton } from '@/components/FollowHostButton';
 import { TipHostButton } from '@/components/TipHostButton';
@@ -163,13 +163,12 @@ export default async function HostPage({
 
   const stationTags = YOUTUBE_CATEGORIES.filter((tag) => shows.some((s) => s.tags.includes(tag)));
 
-  const episodes: PublishedEpisode[] = blocked
-    ? []
-    : await getPublishedEpisodesForHost(host.did);
-
   const origin = canonicalizeOrigin(defaultPublicOrigin());
+  const showCards: HostShowPodcast[] = blocked
+    ? []
+    : await getHostShowPodcasts(host.did, origin);
   const feedUrl =
-    episodes.length > 0 ? `${origin}/podcast/${encodeURIComponent(host.handle)}/feed.xml` : null;
+    showCards.length > 0 ? `${origin}/podcast/${encodeURIComponent(host.handle)}/feed.xml` : null;
   const blueskyUrl = `https://bsky.app/profile/${encodeURIComponent(host.handle)}`;
 
   const name = host.displayName?.trim() || host.handle;
@@ -177,7 +176,7 @@ export default async function HostPage({
     live.length > 0 ||
     upcoming.length > 0 ||
     past.length > 0 ||
-    episodes.length > 0 ||
+    showCards.length > 0 ||
     stationTags.length > 0;
 
   const returnPath = profileHref(decoded);
@@ -268,10 +267,12 @@ export default async function HostPage({
               </section>
             ) : null}
 
-            {episodes.length > 0 ? (
-              <section className="flex flex-col gap-3" data-testid="host-episodes-section">
+            {showCards.length > 0 ? (
+              <section className="flex flex-col gap-3" data-testid="host-podcasts-section">
                 <div className="flex items-center justify-between gap-3">
-                  <h2 className="text-heading font-semibold text-[var(--color-text)]">{t('episodes')}</h2>
+                  <h2 className="text-heading font-semibold text-[var(--color-text)]">
+                    {t('podcasts')}
+                  </h2>
                   {feedUrl ? (
                     <a
                       href={feedUrl}
@@ -282,23 +283,37 @@ export default async function HostPage({
                     </a>
                   ) : null}
                 </div>
-                <ul className="flex flex-col gap-2" data-testid="host-episodes-list">
-                  {episodes.map((episode) => (
-                    <li
-                      key={episode.recording.id}
-                      className="flex flex-wrap items-center justify-between gap-2 rounded-lg border border-[var(--color-border)] bg-[var(--color-surface)] p-3"
-                      data-testid="host-episode"
-                    >
-                      <a
-                        href={`/show/${encodeURIComponent(episode.space.id)}`}
-                        className="truncate text-sm font-medium text-[var(--color-text)] hover:underline"
-                        data-testid="host-episode-link"
+                <ul className="flex flex-col gap-3" data-testid="host-podcasts-list">
+                  {showCards.map((card) => (
+                    <li key={card.spaceId}>
+                      <Card
+                        href={card.pageUrl ?? `/show/${encodeURIComponent(card.spaceId)}`}
+                        interactive
+                        className="flex items-center gap-3"
+                        data-testid={`host-podcast-card-${card.spaceId}`}
                       >
-                        {episode.space.title}
-                      </a>
-                      <span className="shrink-0 text-xs text-[var(--color-text-tertiary)]">
-                        {formatLocalDateTime(episode.recording.startedAt.toISOString(), viewer?.locale)}
-                      </span>
+                        {/* eslint-disable-next-line @next/next/no-img-element */}
+                        <img
+                          src={card.artUrl}
+                          alt=""
+                          width={64}
+                          height={64}
+                          className="h-16 w-16 shrink-0 rounded-md object-cover"
+                          data-testid="host-podcast-art"
+                        />
+                        <div className="min-w-0 flex-1">
+                          <h3 className="truncate text-title font-semibold text-[var(--color-text)]">
+                            {card.title}
+                          </h3>
+                          <p className="line-clamp-2 text-caption text-[var(--color-text-secondary)]">
+                            {card.description}
+                          </p>
+                          <p className="text-caption text-[var(--color-text-tertiary)]">
+                            {t('episodeCount', { count: card.episodeCount })} ·{' '}
+                            {formatLocalDateTime(card.latestAt, viewer?.locale)}
+                          </p>
+                        </div>
+                      </Card>
                     </li>
                   ))}
                 </ul>

@@ -14,7 +14,7 @@ const m = vi.hoisted(() => ({
   isResolutionTimeout: vi.fn(),
   getSpacesForHost: vi.fn(),
   decoratePublicSpaces: vi.fn(),
-  getPublishedEpisodesForHost: vi.fn(),
+  getHostShowPodcasts: vi.fn(),
   getCurrentUser: vi.fn(),
   getFollowedHostDids: vi.fn(),
   getBlockedDids: vi.fn(),
@@ -39,7 +39,7 @@ vi.mock('@/lib/spaces', () => ({
   defaultPublicOrigin: () => 'https://rabble.rodeo',
 }));
 vi.mock('@/lib/space-extras', () => ({ decoratePublicSpaces: m.decoratePublicSpaces }));
-vi.mock('@/lib/recording', () => ({ getPublishedEpisodesForHost: m.getPublishedEpisodesForHost }));
+vi.mock('@/lib/recording', () => ({ getHostShowPodcasts: m.getHostShowPodcasts }));
 vi.mock('@/lib/session', () => ({ getCurrentUser: m.getCurrentUser }));
 vi.mock('@/lib/host-follows', () => ({ getFollowedHostDids: m.getFollowedHostDids }));
 vi.mock('@/lib/blocks', () => ({ getBlockedDids: m.getBlockedDids }));
@@ -113,7 +113,7 @@ beforeEach(() => {
   m.planBadgeFor.mockResolvedValue(null);
   m.getSpacesForHost.mockResolvedValue([]);
   m.decoratePublicSpaces.mockImplementation(async (spaces: PublicSpace[]) => spaces);
-  m.getPublishedEpisodesForHost.mockResolvedValue([]);
+  m.getHostShowPodcasts.mockResolvedValue([]);
 });
 
 describe('/hosts/[handle] page', () => {
@@ -164,16 +164,40 @@ describe('/hosts/[handle] page', () => {
     expect(screen.queryByTestId('host-page-empty')).toBeNull();
   });
 
-  it('shows published episodes with a link to the podcast feed', async () => {
+  it('shows one card per show, linking to its podcast page or show page', async () => {
     m.resolveHostByIdentifier.mockResolvedValue({ user: host(), redirectHandle: null });
-    m.getPublishedEpisodesForHost.mockResolvedValue([
+    m.getHostShowPodcasts.mockResolvedValue([
       {
-        recording: { id: 'rec1', startedAt: new Date('2025-01-01T00:00:00Z') },
-        space: { id: 'sp1', title: 'Published show', description: null, tags: [] },
+        spaceId: 'sp1',
+        title: 'Named show',
+        description: 'A show with its own feed',
+        artUrl: 'https://rabble.rodeo/podcast/alice.bsky.social/show/sp1/artwork',
+        pageUrl: 'https://rabble.rodeo/podcast/alice.bsky.social/show/sp1',
+        episodeCount: 3,
+        latestAt: '2025-01-01T00:00:00.000Z',
+      },
+      {
+        spaceId: 'sp2',
+        title: 'Feedless show',
+        description: 'A show with no feed of its own',
+        artUrl: 'https://rabble.rodeo/podcast/alice.bsky.social/show/sp2/artwork',
+        pageUrl: null,
+        episodeCount: 1,
+        latestAt: '2025-02-01T00:00:00.000Z',
       },
     ]);
     await renderHost('alice.bsky.social');
-    expect(screen.getByTestId('host-episodes-section')).toBeInTheDocument();
+    expect(screen.getByTestId('host-podcasts-section')).toBeInTheDocument();
+    // A show with its own feed links to its podcast page…
+    expect(screen.getByTestId('host-podcast-card-sp1')).toHaveAttribute(
+      'href',
+      'https://rabble.rodeo/podcast/alice.bsky.social/show/sp1'
+    );
+    // …while a show without one falls back to its show page.
+    expect(screen.getByTestId('host-podcast-card-sp2')).toHaveAttribute(
+      'href',
+      '/show/sp2'
+    );
     expect(screen.getByTestId('host-podcast-feed-link')).toHaveAttribute(
       'href',
       'https://rabble.rodeo/podcast/alice.bsky.social/feed.xml'
@@ -194,7 +218,7 @@ describe('/hosts/[handle] page', () => {
     await renderHost('alice.bsky.social');
     expect(screen.getByTestId('host-page-empty')).toBeInTheDocument();
     expect(m.getSpacesForHost).not.toHaveBeenCalled();
-    expect(m.getPublishedEpisodesForHost).not.toHaveBeenCalled();
+    expect(m.getHostShowPodcasts).not.toHaveBeenCalled();
   });
 
   it('links to the privacy policy from the footer', async () => {

@@ -91,6 +91,7 @@ fun HomeScreen(
     onCreateShow: () -> Unit,
     onLogin: () -> Unit,
     onOpenMe: () -> Unit,
+    onOpenPlans: () -> Unit,
 ) {
     val context = LocalContext.current
     var state by remember { mutableStateOf<HomeState>(HomeState.Loading) }
@@ -187,6 +188,7 @@ fun HomeScreen(
                 onOpenHost = onOpenHost,
                 onCreateShow = onCreateShow,
                 onLogin = onLogin,
+                onOpenPlans = onOpenPlans,
                 searchQuery = searchQuery,
                 onSearchQueryChange = { searchQuery = it },
                 searchResults = searchResults,
@@ -213,6 +215,7 @@ private fun HomeContent(
     onOpenHost: (String) -> Unit,
     onCreateShow: () -> Unit,
     onLogin: () -> Unit,
+    onOpenPlans: () -> Unit,
     searchQuery: String,
     onSearchQueryChange: (String) -> Unit,
     searchResults: List<Show>?,
@@ -285,7 +288,7 @@ private fun HomeContent(
             }
         }
         item(span = { GridItemSpan(maxLineSpan) }) {
-            StartShowCard(signedIn, hostEligibility, weeklyShowUsage, onCreateShow, onLogin)
+            StartShowCard(signedIn, hostEligibility, weeklyShowUsage, onCreateShow, onLogin, onOpenPlans)
         }
         if (shows.isEmpty()) {
             item(span = { GridItemSpan(maxLineSpan) }) {
@@ -368,6 +371,7 @@ private fun StartShowCard(
     weeklyShowUsage: WeeklyShowUsage?,
     onCreateShow: () -> Unit,
     onLogin: () -> Unit,
+    onOpenPlans: () -> Unit,
 ) {
     Card {
         Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
@@ -383,7 +387,7 @@ private fun StartShowCard(
                 // /stations/new.
                 Text(hostEligibility.ineligibleMessage(), color = RabbleColors.LiveText, style = MaterialTheme.typography.bodySmall)
             } else if (signedIn) {
-                weeklyShowUsage?.let { WeeklyShowUsageNotice(it) }
+                weeklyShowUsage?.let { WeeklyShowUsageNotice(it, onOpenPlans) }
                 Button(onClick = onCreateShow, modifier = Modifier.fillMaxWidth().height(48.dp)) {
                     SignalMark(moment = SignalMoment.Quiet, size = 18.dp)
                     Spacer(Modifier.width(8.dp))

@@ -6,6 +6,9 @@ import org.json.JSONObject
 private fun JSONObject.optNullableString(key: String): String? =
     if (isNull(key)) null else optString(key, null)
 
+private fun JSONObject.optNullableInt(key: String): Int? =
+    if (has(key) && !isNull(key)) optInt(key) else null
+
 private fun JSONArray.toStringList(): List<String> =
     (0 until length()).map { getString(it) }
 
@@ -737,6 +740,98 @@ data class UserSummary(
             displayName = o.optNullableString("displayName"),
             avatarUrl = o.optNullableString("avatarUrl"),
             planBadge = o.optPlanBadge("planBadge"),
+        )
+    }
+}
+
+/** A plan's enforced numbers, mirroring src/lib/plans.ts's PlanLimits — null means unlimited. */
+data class PlanLimits(
+    val maxListeners: Int? = null,
+    val maxStageSize: Int? = null,
+    val maxShowMinutes: Int? = null,
+    val maxShowsPerWeek: Int? = null,
+    val maxListenSecondsPerWeek: Int? = null,
+    val canRecord: Boolean = false,
+    val hasPodcastFeed: Boolean = false,
+) {
+    companion object {
+        fun fromJson(o: JSONObject) = PlanLimits(
+            maxListeners = o.optNullableInt("maxListeners"),
+            maxStageSize = o.optNullableInt("maxStageSize"),
+            maxShowMinutes = o.optNullableInt("maxShowMinutes"),
+            maxShowsPerWeek = o.optNullableInt("maxShowsPerWeek"),
+            maxListenSecondsPerWeek = o.optNullableInt("maxListenSecondsPerWeek"),
+            canRecord = o.optBoolean("canRecord", false),
+            hasPodcastFeed = o.optBoolean("hasPodcastFeed", false),
+        )
+    }
+}
+
+/** One row of GET /api/subscriptions/plans's comparison table. */
+data class PlanOption(
+    val plan: String,
+    val displayName: String,
+    val priceCents: Int,
+    val limits: PlanLimits,
+) {
+    companion object {
+        fun fromJson(o: JSONObject) = PlanOption(
+            plan = o.getString("plan"),
+            displayName = o.optString("displayName", ""),
+            priceCents = o.optInt("priceCents", 0),
+            limits = PlanLimits.fromJson(o.getJSONObject("limits")),
+        )
+    }
+}
+
+/** The viewer's own plan: which tier, where it came from, and (for a subscription) which store. */
+data class CurrentPlan(val plan: String, val source: String, val provider: String?) {
+    companion object {
+        fun fromJson(o: JSONObject) = CurrentPlan(
+            plan = o.getString("plan"),
+            source = o.getString("source"),
+            provider = o.optNullableString("provider"),
+        )
+    }
+}
+
+/** Whether Google Play purchasing is set up, this viewer's obfuscatedAccountId to send at
+ *  purchase time, and the two subscription product ids to query (issue #484). */
+data class PlayPurchaseInfo(
+    val enabled: Boolean = false,
+    val accountId: String? = null,
+    val productIdPlus: String? = null,
+    val productIdPro: String? = null,
+) {
+    companion object {
+        fun fromJson(o: JSONObject?): PlayPurchaseInfo {
+            if (o == null) return PlayPurchaseInfo()
+            val productIds = o.optJSONObject("productIds")
+            return PlayPurchaseInfo(
+                enabled = o.optBoolean("enabled", false),
+                accountId = o.optNullableString("accountId"),
+                productIdPlus = productIds?.optNullableString("plus"),
+                productIdPro = productIds?.optNullableString("pro"),
+            )
+        }
+    }
+}
+
+/** GET /api/subscriptions/plans's body: the Plans screen's whole data source. */
+data class PlansInfo(
+    val plans: List<PlanOption> = emptyList(),
+    val current: CurrentPlan? = null,
+    val stripeCustomerId: String? = null,
+    val play: PlayPurchaseInfo = PlayPurchaseInfo(),
+) {
+    companion object {
+        fun fromJson(o: JSONObject) = PlansInfo(
+            plans = o.optJSONArray("plans")?.let { arr ->
+                (0 until arr.length()).mapNotNull { arr.optJSONObject(it)?.let(PlanOption::fromJson) }
+            } ?: emptyList(),
+            current = o.optJSONObject("current")?.let(CurrentPlan::fromJson),
+            stripeCustomerId = o.optNullableString("stripeCustomerId"),
+            play = PlayPurchaseInfo.fromJson(o.optJSONObject("play")),
         )
     }
 }

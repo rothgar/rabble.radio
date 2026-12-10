@@ -268,6 +268,20 @@ dry run. Before the first real deploy:
    | `STRIPE_SUBSCRIPTIONS_WEBHOOK_SECRET` | The signing secret for the subscriptions webhook endpoint added in step 4 below — its own endpoint, its own secret, separate from the tips one above (issue #482). |
    | `APPLE_IAP_KEY_ID`, `APPLE_IAP_ISSUER_ID`, `APPLE_IAP_PRIVATE_KEY` | An App Store Connect in-app purchase key (**Users and Access → Integrations → In-App Purchase**, Paid Apps agreement, tax and banking must be accepted first): the key id, the team's issuer id, and the downloaded `.p8` file's whole contents respectively. `src/lib/app-store-api.ts` signs its own JWT with these to call the App Store Server API ("Get All Subscription Statuses") for a client-submitted transaction's authoritative renewal state. Until all three are set, App Store verification falls back to the client's own transaction alone — see that file's own comment for what's lost; once they are, a failed lookup rejects the request instead. |
    | `APPLE_BUNDLE_ID` | The iOS app's bundle id (e.g. `radio.rabble.ios`), committed in the Xcode project too; the Worker signs its App Store Server API JWTs with it (`bid` claim) and, separately, every verified transaction/notification must carry this same bundle id or `src/lib/app-store.ts#assertAppStoreAttribution` rejects it — set this before App Store verification can accept anything at all. |
+   | `GOOGLE_PLAY_BILLING_SERVICE_ACCOUNT_JSON` | Android Google Play subscriptions (issue #484): the JSON key of a service account in the `rabble-play` Cloud project with **View financial data, orders, and cancellation survey responses** access in Play Console (**Users and permissions**) — a *different* service account from `GOOGLE_PLAY_SERVICE_ACCOUNT_JSON` above (that one only has Release permission, for uploading builds). Pasted whole. Until it's set, `POST /api/subscriptions/play/verify` and the RTDN endpoint 503/500. |
+   | `GOOGLE_PLAY_RTDN_TOKEN` | `openssl rand -hex 32`, one per environment. Checked against the `?token=` query parameter on `POST /api/subscriptions/play/rtdn` — the shared secret in that environment's own push subscription endpoint URL set up in step 4 below. |
+
+   Issue #484's two Play subscription products are created in Play Console
+   (**Monetize → Products → Subscriptions**) as `radio.rabble.plus.monthly`
+   ($3) and `radio.rabble.pro.monthly` ($7), each with a base plan named
+   `monthly`; their ids are committed like `STRIPE_PRICE_PLUS`/`STRIPE_PRICE_PRO`:
+   the top-level `vars` in `wrangler.jsonc` carry `GOOGLE_PLAY_PACKAGE_NAME`
+   (`radio.rabble.android`, the same value as the repository variable of
+   that name) and `GOOGLE_PLAY_PRODUCT_PLUS`/`GOOGLE_PLAY_PRODUCT_PRO`, and
+   `env.production.vars` the same (one Play listing serves both rabble.rodeo
+   and rabble.radio; there is no separate "test mode" the way Stripe has
+   one — add license testers in Play Console, **Setup → License testing**,
+   so the team can buy a subscription for $0).
 
    Issue #482's two monthly products and prices are created in the Stripe
    dashboard (test mode for `rabble-dev`, live mode for `rabble-prod`), and
@@ -341,6 +355,17 @@ dry run. Before the first real deploy:
    (issue #483) — unlike Stripe's webhooks this isn't signed with a shared
    secret; the notification's own certificate chain is what
    `src/lib/app-store.ts#verifyAppleSignedPayload` checks.
+   For Google Play (issue #484): Play allows one RTDN topic per app, not one
+   per site, so in the Cloud project that owns
+   `GOOGLE_PLAY_BILLING_SERVICE_ACCOUNT_JSON` create a single Pub/Sub topic
+   (`play-rtdn` in `rabble-play`) and link it in Play Console (**Monetize →
+   Monetization setup → Real-time notifications**). Add two push
+   subscriptions on that one topic, one per environment, each with its own
+   endpoint URL and its own `GOOGLE_PLAY_RTDN_TOKEN`:
+   `play-rtdn-prod` → `https://rabble.radio/api/subscriptions/play/rtdn?token=<prod GOOGLE_PLAY_RTDN_TOKEN>`
+   and `play-rtdn-dev` → `https://rabble.rodeo/api/subscriptions/play/rtdn?token=<dev GOOGLE_PLAY_RTDN_TOKEN>`.
+   No OIDC audience or service account is needed — the URL's own token is
+   Play's push authentication.
 5. **Music.** The production bucket starts empty. Upload the pre-show tracks
    with `RECORDING_BUCKET=rabble-prod-recordings node scripts/upload-music.mjs
    <dir>`; the R2 token in `.env` must cover the production bucket.

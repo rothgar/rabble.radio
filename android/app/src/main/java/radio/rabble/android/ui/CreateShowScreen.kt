@@ -81,6 +81,7 @@ fun CreateShowScreen(
     onStarted: (String) -> Unit,
     onScheduled: () -> Unit,
     onBack: () -> Unit,
+    onOpenPlans: () -> Unit,
 ) {
     val scope = rememberCoroutineScope()
 
@@ -275,6 +276,7 @@ fun CreateShowScreen(
                         color = RabbleColors.TextSecondary,
                         style = MaterialTheme.typography.bodySmall,
                     )
+                    SeePlansLink(onOpenPlans)
                 }
             }
 
@@ -311,6 +313,7 @@ fun CreateShowScreen(
                     locked = !paidFeatures,
                     searchActors = { q -> api.searchActors(q) },
                     disabled = submitting,
+                    onOpenPlans = onOpenPlans,
                 )
             }
 

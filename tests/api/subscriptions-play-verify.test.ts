@@ -3,8 +3,16 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { NextRequest } from 'next/server';
 
-const { m, GooglePlayConfigError, verifyCalls } = vi.hoisted(() => {
+const { m, GooglePlayConfigError, GooglePlayApiError, verifyCalls } = vi.hoisted(() => {
   class GooglePlayConfigError extends Error {}
+  class GooglePlayApiError extends Error {
+    status: number;
+    constructor(message: string, status: number) {
+      super(message);
+      this.name = 'GooglePlayApiError';
+      this.status = status;
+    }
+  }
   return {
     m: {
       getCurrentUser: vi.fn(),
@@ -15,8 +23,10 @@ const { m, GooglePlayConfigError, verifyCalls } = vi.hoisted(() => {
       syncPlaySubscription: vi.fn(async () => undefined),
       getOrCreatePlayAccountId: vi.fn(),
       testPurchasesAllowed: vi.fn(),
+      playVerifyFailureCreate: vi.fn(async () => ({})),
     },
     GooglePlayConfigError,
+    GooglePlayApiError,
     verifyCalls: [] as { did: string }[],
   };
 });
@@ -29,6 +39,7 @@ vi.mock('@/lib/google-play', () => ({
   planForProductId: m.planForProductId,
   testPurchasesAllowed: m.testPurchasesAllowed,
   GooglePlayConfigError,
+  GooglePlayApiError,
 }));
 vi.mock('@/lib/subscriptions', () => ({
   syncPlaySubscription: m.syncPlaySubscription,
@@ -39,7 +50,7 @@ vi.mock('@/lib/db', () => ({
   prisma: {
     playVerifyFailure: {
       count: vi.fn(async () => 0), // no recorded failures: no back-off, no junk ceiling
-      create: vi.fn(async () => ({})),
+      create: m.playVerifyFailureCreate,
     },
     $executeRaw: vi.fn(async (_strings: TemplateStringsArray, ...args: unknown[]) => {
       // The single bound number is the per-account per-minute limit; the did is
@@ -111,6 +122,26 @@ describe('POST /api/subscriptions/play/verify', () => {
     m.getSubscriptionV2.mockRejectedValue(new Error('network error'));
     const res = await POST(post({ purchaseToken: 'tok' }));
     expect(res.status).toBe(502);
+  });
+
+  it('records a failure when Google rejects the token (a 4xx)', async () => {
+    m.getSubscriptionV2.mockRejectedValue(new GooglePlayApiError('not found', 404));
+    const res = await POST(post({ purchaseToken: 'tok' }));
+    expect(res.status).toBe(502);
+    expect(m.playVerifyFailureCreate).toHaveBeenCalledTimes(1);
+  });
+
+  it('does not record a failure on a Google 5xx (not the buyer\'s fault)', async () => {
+    m.getSubscriptionV2.mockRejectedValue(new GooglePlayApiError('server error', 500));
+    const res = await POST(post({ purchaseToken: 'tok' }));
+    expect(res.status).toBe(502);
+    expect(m.playVerifyFailureCreate).not.toHaveBeenCalled();
+  });
+
+  it('does not record a failure on a network/infra error', async () => {
+    m.getSubscriptionV2.mockRejectedValue(new Error('network error'));
+    await POST(post({ purchaseToken: 'tok' }));
+    expect(m.playVerifyFailureCreate).not.toHaveBeenCalled();
   });
 
   it('503s when verification throws GooglePlayConfigError', async () => {

@@ -44,6 +44,21 @@ export class GooglePlayConfigError extends Error {
   }
 }
 
+/**
+ * A non-2xx response from the Android Publisher API. Carries the HTTP status so
+ * callers can tell a token Google rejected (a 4xx — the token is junk) from a
+ * Google-side failure (a 5xx). Network and token-mint failures are plain
+ * Errors and never reach this class.
+ */
+export class GooglePlayApiError extends Error {
+  readonly status: number;
+  constructor(message: string, status: number) {
+    super(message);
+    this.name = 'GooglePlayApiError';
+    this.status = status;
+  }
+}
+
 interface ServiceAccount {
   clientEmail: string;
   privateKey: string;
@@ -129,7 +144,7 @@ async function call(fetchImpl: typeof fetch, token: string, method: string, path
     headers: { authorization: `Bearer ${token}` },
   });
   const text = await res.text();
-  if (!res.ok) throw new Error(`Play API ${method} ${path} failed: HTTP ${res.status} ${text.slice(0, 300)}`);
+  if (!res.ok) throw new GooglePlayApiError(`Play API ${method} ${path} failed: HTTP ${res.status} ${text.slice(0, 300)}`, res.status);
   return text ? JSON.parse(text) : {};
 }
 

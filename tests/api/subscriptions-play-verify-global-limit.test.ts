@@ -9,8 +9,15 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { NextRequest } from 'next/server';
 
-const { m, GooglePlayConfigError, state } = vi.hoisted(() => {
+const { m, GooglePlayConfigError, GooglePlayApiError, state } = vi.hoisted(() => {
   class GooglePlayConfigError extends Error {}
+  class GooglePlayApiError extends Error {
+    status: number;
+    constructor(message: string, status: number) {
+      super(message);
+      this.status = status;
+    }
+  }
   return {
     m: {
       getCurrentUser: vi.fn(),
@@ -23,6 +30,7 @@ const { m, GooglePlayConfigError, state } = vi.hoisted(() => {
       testPurchasesAllowed: vi.fn(),
     },
     GooglePlayConfigError,
+    GooglePlayApiError,
     // Shared, mutable state emulating the PlayVerifyFailure table.
     state: {
       globalJunk: 0,
@@ -40,6 +48,7 @@ vi.mock('@/lib/google-play', () => ({
   planForProductId: m.planForProductId,
   testPurchasesAllowed: m.testPurchasesAllowed,
   GooglePlayConfigError,
+  GooglePlayApiError,
 }));
 vi.mock('@/lib/subscriptions', () => ({
   syncPlaySubscription: m.syncPlaySubscription,
@@ -102,8 +111,9 @@ beforeEach(() => {
 
 describe('POST /api/subscriptions/play/verify global limit', () => {
   it('bounds the junk reaching Google, however many accounts take part', async () => {
-    // Every token the fleet presents is junk: Google rejects it every time.
-    m.getSubscriptionV2.mockRejectedValue(new Error('rejected by Google'));
+    // Every token the fleet presents is junk: Google rejects it every time
+    // with a 4xx, which is what gets recorded as junk.
+    m.getSubscriptionV2.mockRejectedValue(new GooglePlayApiError('rejected by Google', 404));
 
     const accounts = 60;
     for (let a = 0; a < accounts; a++) {
@@ -123,7 +133,7 @@ describe('POST /api/subscriptions/play/verify global limit', () => {
 
   it('never locks an honest buyer out, even after a fleet has run', async () => {
     // A fleet of looping accounts fills the junk pool first.
-    m.getSubscriptionV2.mockRejectedValue(new Error('rejected by Google'));
+    m.getSubscriptionV2.mockRejectedValue(new GooglePlayApiError('rejected by Google', 404));
     for (let a = 0; a < 60; a++) {
       const did = `did:plc:attacker-${a}`;
       m.getCurrentUser.mockResolvedValue({ did, handle: `a${a}.test`, displayName: 'A' });

@@ -17,7 +17,7 @@
 
 import { NextResponse, type NextRequest } from 'next/server';
 import { jsonError, readJson, requireUser } from '@/lib/api';
-import { getSubscriptionV2, acknowledgeSubscription, playConfigured, planForProductId, testPurchasesAllowed, GooglePlayConfigError } from '@/lib/google-play';
+import { getSubscriptionV2, acknowledgeSubscription, playConfigured, planForProductId, testPurchasesAllowed, GooglePlayConfigError, GooglePlayApiError } from '@/lib/google-play';
 import { syncPlaySubscription, getOrCreatePlayAccountId } from '@/lib/subscriptions';
 import { allowPlayVerifyCall, recordPlayVerifyFailure } from '@/lib/play-verify-limit';
 import { createLogger, correlationIdFromRequest } from '@/lib/logger';
@@ -54,10 +54,13 @@ export async function POST(request: NextRequest): Promise<NextResponse> {
     if (err instanceof GooglePlayConfigError) {
       return jsonError(503, 'play_disabled', 'Google Play subscriptions are not set up yet.');
     }
-    // Google rejected the token: record it so the account is backed off and the
-    // deployment-wide junk ceiling can see it. A config error is not the token's
-    // fault, so it is not recorded.
-    await recordPlayVerifyFailure(user.did);
+    // Only a token Google actually rejected (a 4xx from the subscriptions
+    // endpoint) is junk worth backing the account off for. A Google 5xx, a
+    // network blip, or a token-mint failure is not the buyer's fault, so it is
+    // not recorded and does not feed the back-off or the junk ceiling.
+    if (err instanceof GooglePlayApiError && err.status >= 400 && err.status < 500) {
+      await recordPlayVerifyFailure(user.did);
+    }
     log.warn('subscriptions.play.verify_failed', { error: err instanceof Error ? err.message : String(err) });
     return jsonError(502, 'play_verification_failed', 'Could not verify this purchase with Google Play.');
   }

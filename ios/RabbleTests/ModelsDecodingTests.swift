@@ -43,6 +43,29 @@ final class ModelsDecodingTests: XCTestCase {
         XCTAssertNil(join.listenLimitResetsAt)
     }
 
+    // The anonymous listening budget (issue #865): `anonymousSecondsLeft` is
+    // only sent for anonymous listeners, so it must decode when present and
+    // default to nil (not throw) when the server omits it for a signed-in
+    /// listener.
+    func testAnonBudgetDecodesWhenPresent() throws {
+        let join = try decode("""
+        {
+          "token": "t", "wsUrl": "wss://x", "role": "audience",
+          "anonymous": true,
+          "anonymousSecondsLeft": 120
+        }
+        """)
+        XCTAssertTrue(join.anonymous)
+        XCTAssertEqual(join.anonymousSecondsLeft, 120)
+    }
+
+    func testAnonBudgetDefaultsToNilWhenAbsent() throws {
+        let join = try decode("""
+        { "token": "t", "wsUrl": "wss://x", "role": "audience" }
+        """)
+        XCTAssertNil(join.anonymousSecondsLeft)
+    }
+
     // `planBadge`: present, absent and unrecognised all
     // decode without throwing — the same decode-safety rule as above, since
     // `PublicHost`, `Me`, `UserSummary` and `JoinResponse` all carry this

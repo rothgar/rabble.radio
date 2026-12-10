@@ -17,13 +17,23 @@
 
 import { NextResponse, type NextRequest } from 'next/server';
 import { jsonError, readJson, requireUser } from '@/lib/api';
-import { getSubscriptionV2, acknowledgeSubscription, playConfigured, planForProductId, testPurchasesAllowed, GooglePlayConfigError } from '@/lib/google-play';
+import { getSubscriptionV2, acknowledgeSubscription, playConfigured, planForProductId, testPurchasesAllowed, GooglePlayConfigError, GooglePlayApiError } from '@/lib/google-play';
 import { syncPlaySubscription, getOrCreatePlayAccountId } from '@/lib/subscriptions';
-import { allowPlayVerifyCall } from '@/lib/play-verify-limit';
+import { allowPlayVerifyCall, recordPlayVerifyFailure } from '@/lib/play-verify-limit';
 import { createLogger, correlationIdFromRequest } from '@/lib/logger';
 
 export const dynamic = 'force-dynamic';
 export const runtime = 'nodejs';
+
+// A real Google Play purchase token is a short string of alphanumerics (plus a
+// little punctuation). Anything outside this shape — a lone surrogate, control
+// characters, a path fragment like "." or "..", or a token longer than a real
+// one — is rejected in POST before it can spend a slot or a call on the shared
+// quota. Left unchecked such a token would fail inside the Google call at the
+// transport level (a plain Error, not a GooglePlayApiError), so no refusal
+// would ever be recorded and a fleet of such accounts could hold the whole
+// quota for free.
+const PURCHASE_TOKEN_PATTERN = /^[A-Za-z0-9._-]{1,1024}$/;
 
 export async function POST(request: NextRequest): Promise<NextResponse> {
   const log = createLogger({ correlationId: correlationIdFromRequest(request) });
@@ -40,11 +50,17 @@ export async function POST(request: NextRequest): Promise<NextResponse> {
     return jsonError(400, 'validation_error', 'purchaseToken is required.');
   }
   const purchaseToken = body.purchaseToken;
+  // Reject anything that is not a plausible token before it spends a slot or a
+  // call on the shared quota. "." and ".." are refused explicitly: the URL
+  // parser would resolve them to a different Publisher path.
+  if (purchaseToken === '.' || purchaseToken === '..' || !PURCHASE_TOKEN_PATTERN.test(purchaseToken)) {
+    return jsonError(400, 'validation_error', 'purchaseToken is not a valid purchase token.');
+  }
 
   // Each attempt below costs a call on the shared Android Publisher quota,
   // so an account that loops this route is refused before reaching Google.
   if (!(await allowPlayVerifyCall(user.did))) {
-    return jsonError(429, 'rate_limited', 'Too many purchase verifications. Try again in a minute.');
+    return jsonError(429, 'rate_limited', 'Too many purchase verifications. Please try again later.');
   }
 
   let subscription;
@@ -53,6 +69,21 @@ export async function POST(request: NextRequest): Promise<NextResponse> {
   } catch (err) {
     if (err instanceof GooglePlayConfigError) {
       return jsonError(503, 'play_disabled', 'Google Play subscriptions are not set up yet.');
+    }
+    if (err instanceof GooglePlayApiError) {
+      // Google answered. Only a token Google says is not a purchase (400/404/
+      // 410) is junk the buyer is responsible for; a 401/403/429 is a Google-
+      // side hiccup (our service account, our rate limit) and a 5xx a Google-
+      // side failure, so none of those are recorded.
+      if (err.status === 400 || err.status === 404 || err.status === 410) {
+        await recordPlayVerifyFailure(user.did);
+      }
+    } else if (err instanceof URIError) {
+      // A token that cannot be encoded (e.g. a lone surrogate) throws here,
+      // before the request is ever sent to Google. That is the buyer's
+      // responsibility, so record a refusal and back the account off instead
+      // of letting it hold a slot in the shared quota for free.
+      await recordPlayVerifyFailure(user.did);
     }
     log.warn('subscriptions.play.verify_failed', { error: err instanceof Error ? err.message : String(err) });
     return jsonError(502, 'play_verification_failed', 'Could not verify this purchase with Google Play.');
@@ -66,6 +97,10 @@ export async function POST(request: NextRequest): Promise<NextResponse> {
   // else's purchase token could attach it to their own plan).
   const accountId = await getOrCreatePlayAccountId(user.did);
   if (subscription.externalAccountIdentifiers?.obfuscatedExternalAccountId !== accountId) {
+    // Google accepted the token but it is not this account's: a fleet sharing
+    // one token would otherwise never be counted as junk, so record the
+    // refusal to feed the back-off and the ceiling.
+    await recordPlayVerifyFailure(user.did);
     return jsonError(403, 'purchase_account_mismatch', 'This purchase does not belong to your account.');
   }
 
@@ -74,12 +109,14 @@ export async function POST(request: NextRequest): Promise<NextResponse> {
   // than let syncPlaySubscription silently drop it — so the app is told the
   // purchase did not grant a plan instead of being told it did (issue #880).
   if (subscription.testPurchase && !testPurchasesAllowed()) {
+    await recordPlayVerifyFailure(user.did);
     return jsonError(403, 'test_purchase_not_accepted', 'This test purchase is not accepted on this deployment.');
   }
 
   const item = subscription.lineItems[0];
   const plan = item?.productId ? planForProductId(item.productId) : null;
   if (!plan) {
+    await recordPlayVerifyFailure(user.did);
     return jsonError(400, 'unknown_product', 'This purchase is not for a known plan.');
   }
 

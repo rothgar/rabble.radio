@@ -881,15 +881,32 @@ model PlanLimitEvent {
 }
 
 /// One row per POST /api/subscriptions/play/verify attempt, written before
-/// the call to Google. The route counts rows in the last minute and refuses
-/// (429) the ones past the per-account or the deployment-wide limit, so
-/// neither one account looping the route nor a fleet of accounts can spend
-/// the shared Android Publisher quota every real verification and RTDN sync
-/// depends on.
+/// the call to Google. The route counts an account's rows in the last minute
+/// and refuses (429) the ones past the per-account limit or the
+/// deployment-wide ceiling, so neither one looping account nor a fleet of
+/// them can spend the shared Android Publisher quota every real verification
+/// and RTDN sync depends on.
 model PlayVerifyCall {
   id        String   @id @default(cuid())
   did       String
   createdAt DateTime @default(now())
 
   @@index([did, createdAt])
+}
+
+/// One row per refused verify attempt — a token Google rejected as not a
+/// purchase, or a refusal by this route (account mismatch, unaccepted test
+/// purchase, unknown product) — written after the attempt. A real purchase
+/// always verifies, so a row here is junk traffic. The route uses it two ways:
+/// an account with enough recent refusals is backed off (it stops holding a
+/// slot in the per-account limit), and an account with a recent refusal is
+/// capped at a lower share of the deployment-wide ceiling, reserving the top of
+/// it for accounts with no recent refusal (honest buyers).
+model PlayVerifyFailure {
+  id        String   @id @default(cuid())
+  did       String
+  createdAt DateTime @default(now())
+
+  @@index([did, createdAt])
+  @@index([createdAt])
 }

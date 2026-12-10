@@ -2835,6 +2835,36 @@ to edge.
   public, leaking the show's title and link to followers (issue #743); both
   now gate on `isRestrictedAudience` first.
 
+## src/lib/anonymous.ts (the rabble_anon_id cookie holds a secret, not the identity)
+
+- The `rabble_anon_id` cookie holds a random 128-bit *secret* (32 hex chars),
+  never the identity. The LiveKit identity is `anon:` + SHA-256(secret)
+  (`identityForSecret`), a one-way hash. That one-wayness is the whole point
+  (issue #874): every participant in a room can read every other participant's
+  identity from the participant list, so if the cookie held the identity a
+  listener could copy a victim's identity out of the room and claim it. A
+  copied identity cannot be turned back into the cookie that mints it.
+- The join route's acceptance test (`isAnonSecret`) is a *format* check —
+  32 hex chars — **not** a provenance check. The server is stateless and
+  cannot tell a secret it minted from a well-formed one an attacker
+  hand-crafted, and it does not need to: a well-formed secret maps only to
+  its *own* derived identity, so a hand-crafted one can never land on a
+  victim's identity. Do not "fix" this by adding a registry of issued secrets
+  to restore provenance — the security comes from the one-way hash, not from
+  provenance, and the registry would just add state for nothing.
+- Do not "simplify" this by storing or returning the identity itself in the
+  cookie (the pre-#874 design did exactly that, which is what let a copied
+  identity be claimed). The cookie must hold only the secret; the identity is
+  always derived from it. If you touch either side, keep the two apart.
+- Changing the cookie's shape (secret length or encoding, or the identity
+  derivation) silently invalidates every cookie already in the wild: each
+  affected listener is re-minted a fresh identity on their next join and, with
+  it, a fresh anonymous listening budget. Decide what happens to in-flight
+  cookies *before* shipping such a change and say so in the change's header and
+  PR — a "budgets reset overnight" report is the symptom of forgetting this
+  (issue #874 itself was such a cutover: the old `anon:<uuid>` cookies stopped
+  matching and every anonymous listener was quietly re-minted).
+
 ## src/lib/atproto.ts (blockRkeyFor: rkey charset and the 50-char cap)
 
 - AT Protocol rkeys may only contain `[A-Za-z0-9_-]` and are capped at 50

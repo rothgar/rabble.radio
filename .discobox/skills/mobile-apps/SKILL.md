@@ -98,7 +98,8 @@ follow-up issue labelled for the other platforms (repository rule).
 | Profiles | `GET /api/users?identities=` | – | Resolve LiveKit identities to names and avatars in one batch per membership change; never per tile. |
 
 Participant identity is the Bluesky DID for signed-in users and
-`anon:<uuid>` otherwise; the host is the participant whose identity
+`anon:<64-hex>` otherwise — a one-way hash of a per-client cookie secret,
+not a UUID (issue #874); the host is the participant whose identity
 equals `show.host.did`.
 
 ## Screen conventions

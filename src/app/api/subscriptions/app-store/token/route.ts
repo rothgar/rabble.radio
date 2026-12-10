@@ -19,8 +19,8 @@ export const dynamic = 'force-dynamic';
 export const runtime = 'nodejs';
 
 function newToken(): string {
-  // randomUUID is available in Node 19+ and the runtime we target
-  // (src/lib/anonymous.ts#newAnonymousIdentity does the same fallback).
+  // randomUUID is available in Node 19+ and the runtime we target; the
+  // fallback covers runtimes without it.
   return (
     globalThis.crypto?.randomUUID?.() ?? `${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 12)}`
   );

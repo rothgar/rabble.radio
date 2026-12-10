@@ -6,12 +6,24 @@
 // treated as the space host iff their session DID matches the space's
 // hostId; every other signed-in user joins as audience. Visitors without a
 // session join as anonymous listeners: a listen-only token under a synthetic
-// `anon:<uuid>` identity that counts toward the room's listener total but is
-// never rendered as an active participant and cannot be invited to stage.
-// That identity is kept in the `ANON_ID_COOKIE` cookie (set below) so a
-// refresh reuses the same ShowParticipation row instead of minting a new
-// one on every join (issue #184); a cookie that isn't a plausible anonymous
-// identity is ignored and a fresh one is minted.
+// `anon:` identity that counts toward the room's listener total but is never
+// rendered as an active participant and cannot be invited to stage. The
+// `ANON_ID_COOKIE` cookie (set below) holds a random secret, not the
+// identity: the identity is a one-way hash of it, so an identity read out of
+// a room's participant list cannot be copied into a cookie and claimed
+// (issue #874). Only a well-formed secret (32 hex chars) is honoured; any
+// other value is ignored and a fresh one is issued. That check is on the
+// secret's *format*, not its provenance — the server cannot tell a minted
+// secret from a well-formed one it did not issue, and does not need to: a
+// well-formed secret maps to its own derived identity, so a copied victim
+// identity (not a well-formed secret) is never honoured. A returning
+// well-formed cookie reuses the same ShowParticipation row instead of
+// minting a new one on every join (issue #184).
+//
+// Cutover: cookies minted before this change hold the old `anon:<uuid>`
+// identity, which is not a well-formed secret, so on their next join each
+// such listener is quietly re-minted a fresh identity — and, with it, a
+// fresh listening budget. That one-time reset is intended, not a bug.
 //
 // While the show is off air (space.isLive === false) audience tokens carry
 // `canSubscribe: false`, so only the host and the co-hosts on stage can hear
@@ -46,7 +58,7 @@ import { isBlocked, isSpeaker } from '@/lib/stage';
 import { canJoinRestrictedSpace, isRestrictedAudience } from '@/lib/audience';
 import { prisma } from '@/lib/db';
 import { createLogger, correlationIdFromRequest } from '@/lib/logger';
-import { newAnonymousIdentity } from '@/lib/anonymous';
+import { identityForSecret, isAnonSecret, newAnonSecret } from '@/lib/anonymous';
 import { anonListenBudgetFor } from '@/lib/anon-listen-limit';
 import { getIceServers, type IceServer } from '@/lib/turn';
 import { getOpenSession, recordJoin } from '@/lib/metrics';
@@ -62,13 +74,22 @@ export const runtime = 'nodejs';
 
 const ANON_ID_COOKIE = 'rabble_anon_id';
 const ANON_ID_MAX_AGE_SECONDS = 60 * 60 * 24 * 30;
-/** `anon:` plus the uuid (or the non-crypto fallback) newAnonymousIdentity() mints. */
-const ANON_ID_PATTERN = /^anon:[A-Za-z0-9-]{1,80}$/;
 
-/** The caller's existing anonymous identity, from its cookie, or a freshly minted one. */
-function anonymousIdentityFor(request: NextRequest): string {
+/**
+ * The caller's anonymous identity, derived from the secret their
+ * rabble_anon_id cookie holds, or a freshly minted secret and identity when
+ * the cookie is missing or not a well-formed secret (32 hex chars)
+ * (issue #874). The check is on the secret's format, not its provenance.
+ */
+async function anonymousIdentityFor(
+  request: NextRequest
+): Promise<{ identity: string; secret: string }> {
   const cookie = request.cookies.get(ANON_ID_COOKIE)?.value;
-  return cookie && ANON_ID_PATTERN.test(cookie) ? cookie : newAnonymousIdentity();
+  if (cookie && isAnonSecret(cookie)) {
+    return { secret: cookie, identity: await identityForSecret(cookie) };
+  }
+  const secret = newAnonSecret();
+  return { secret, identity: await identityForSecret(secret) };
 }
 
 interface JoinResponseBody {
@@ -158,7 +179,10 @@ export async function POST(
   const log = createLogger({ correlationId });
   const sessionUser = await getCurrentUser();
   const anonymous = sessionUser === null;
-  const user = sessionUser ?? { did: anonymousIdentityFor(request), handle: '' };
+  const anonIdentity = anonymous
+    ? await anonymousIdentityFor(request)
+    : { identity: '', secret: '' };
+  const user = sessionUser ?? { did: anonIdentity.identity, handle: '' };
 
   const { id } = await context.params;
   if (!id) {
@@ -437,7 +461,9 @@ export async function POST(
       { status: 200 }
     );
     if (anonymous) {
-      response.cookies.set(ANON_ID_COOKIE, user.did, {
+      // The cookie holds the secret, never the identity: the identity is a
+      // one-way hash of it (issue #874).
+      response.cookies.set(ANON_ID_COOKIE, anonIdentity.secret, {
         httpOnly: true,
         secure: process.env.NODE_ENV === 'production',
         sameSite: 'lax',

@@ -1,7 +1,7 @@
 // src/lib/anon-listen-limit.ts
 //
 // The anonymous listening budget (issue #865): an anonymous identity (the
-// `anon:<uuid>` behind the rabble_anon_id cookie) may listen for
+// `anon:` identity derived from the rabble_anon_id cookie) may listen for
 // ANONYMOUS_LISTEN_BUDGET_SECONDS in total, across every show, before it
 // must sign in to keep listening. The budget belongs to the identity, not
 // the show, so moving shows never resets it; clearing the cookie mints a

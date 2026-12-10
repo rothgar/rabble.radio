@@ -14,6 +14,9 @@
 // account that keeps producing it is backed off.
 
 import { prisma, toSqliteIso } from '@/lib/db';
+import { createLogger } from '@/lib/logger';
+
+const log = createLogger({ base: { component: 'play-verify-limit' } });
 
 /** Most verify calls one account may make per minute before getting 429. */
 export const PLAY_VERIFY_LIMIT_PER_MINUTE = 5;
@@ -36,8 +39,10 @@ export const BUYER_RESERVED_CALLS_PER_MINUTE = 100;
 
 /**
  * Refusals within the back-off window that put an account on back-off. A real
- * buyer's token verifies on the first try, so only an account looping junk
- * tokens ever reaches this.
+ * buyer's token verifies on the first try, but a user can also accumulate
+ * refusals from route refusals (unknown product, unaccepted test purchase,
+ * account mismatch), so repeated failed attempts of any kind back an account
+ * off.
  */
 export const BACKOFF_FAILURE_THRESHOLD = 3;
 
@@ -108,9 +113,22 @@ export async function allowPlayVerifyCall(did: string, now: Date = new Date()): 
  * {@link allowPlayVerifyCall}.
  */
 export async function recordPlayVerifyFailure(did: string, now: Date = new Date()): Promise<void> {
-  await prisma.playVerifyFailure.create({
-    data: { did, createdAt: now },
-  });
+  // Best-effort: a failure to log a refusal must not turn the route's 4xx/502
+  // response into a 500, so a D1 hiccup here degrades to "no back-off
+  // recorded" rather than an error response.
+  try {
+    await prisma.playVerifyFailure.create({
+      data: { did, createdAt: now },
+    });
+  } catch (err) {
+    // Log the error name only, per the db.ts redaction rule: a Prisma/D1
+    // error's message can embed query arguments (e.g. the did), so it must not
+    // be logged verbatim.
+    log.warn('play.verify_failure.record_failed', {
+      did,
+      err: err instanceof Error ? err.name : 'unknown',
+    });
+  }
 }
 
 // Rows are only meaningful inside the limit/back-off windows; the cron sweep

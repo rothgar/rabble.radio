@@ -3230,3 +3230,18 @@ to edge.
   dead button. The Android analogue is the `clearAndSetSemantics` /
   `.clickable` pairing tracked above — same class of "the trait promises an
   activation the gesture wiring doesn't deliver" gap, on the other platform.
+
+## src/lib/play-verify-limit.ts (ceiling comments must track the mechanism)
+
+- The `PlayVerifyCall` / `PlayVerifyFailure` header comments in
+  `prisma/schema.prisma` and `prisma/d1/0037_play_verify_failure.sql` describe
+  how the deployment-wide ceiling works, and they drifted once: they were
+  written for a ceiling that counted only *failed* attempts, then the mechanism
+  changed to a hard bound on *every* `PlayVerifyCall` row with a buyer-reserved
+  share, and the headers were left claiming the ceiling "applies only to failed
+  attempts." When the ceiling, the buyer-reserved share, or the back-off
+  threshold in `allowPlayVerifyCall` changes, re-check both headers against the
+  actual mechanism in this file. The `PlayVerifyFailure` rows only pick which
+  share (full vs. reduced) an account draws from and drive the back-off; they
+  do not themselves spend the ceiling — the ceiling is enforced on the
+  `PlayVerifyCall` rows in the atomic INSERT.

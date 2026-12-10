@@ -129,8 +129,13 @@ describe('POST /api/subscriptions/play/verify global limit', () => {
 
   it('never locks an honest buyer out, even after a fleet of junk has run', async () => {
     // A fleet of looping accounts, each presenting a token Google rejects.
+    // 100 accounts x 3 effective calls (backed off after 3) = 300 potential
+    // calls, which presses the 200 ceiling a refused account draws from;
+    // without the buyer-reserved share the fleet would fill the whole ceiling
+    // and lock the buyer out, so this only passes with the reservation in
+    // place.
     m.getSubscriptionV2.mockRejectedValue(new GooglePlayApiError('rejected by Google', 404));
-    for (let a = 0; a < 60; a++) {
+    for (let a = 0; a < 100; a++) {
       const did = `did:plc:attacker-${a}`;
       m.getCurrentUser.mockResolvedValue({ did, handle: `a${a}.test`, displayName: 'A' });
       for (let i = 0; i < 5; i++) {
@@ -146,5 +151,13 @@ describe('POST /api/subscriptions/play/verify global limit', () => {
     const res = await POST(post('tok-buyer'));
     expect(res.status).toBe(200);
     expect(await res.json()).toEqual({ ok: true, plan: 'plus' });
+
+    // The fleet, by contrast, is still throttled: a further call from a
+    // backed-off attacker is refused, so the buyer gets through precisely
+    // because the junk fleet is held to its (smaller) share of the ceiling.
+    m.getSubscriptionV2.mockRejectedValue(new GooglePlayApiError('rejected by Google', 404));
+    m.getCurrentUser.mockResolvedValue({ did: 'did:plc:attacker-0', handle: 'a0.test', displayName: 'A' });
+    const refused = await POST(post('tok-refused'));
+    expect(refused.status).toBe(429);
   });
 });

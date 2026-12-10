@@ -44,7 +44,7 @@ export async function POST(request: NextRequest): Promise<NextResponse> {
   // Each attempt below costs a call on the shared Android Publisher quota,
   // so an account that loops this route is refused before reaching Google.
   if (!(await allowPlayVerifyCall(user.did))) {
-    return jsonError(429, 'rate_limited', 'Too many purchase verifications. Try again in a minute.');
+    return jsonError(429, 'rate_limited', 'Too many purchase verifications. Please try again later.');
   }
 
   let subscription;

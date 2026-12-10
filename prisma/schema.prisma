@@ -893,13 +893,14 @@ model PlayVerifyCall {
   @@index([did, createdAt])
 }
 
-/// One row per verify attempt whose token Google rejected, written after the
-/// call to Google. A token that Google rejects is junk (a real purchase always
-/// verifies), so this is the deployment's record of junk traffic. The route
-/// uses it two ways: an account that keeps failing is backed off for a while
-/// (it stops holding a slot in the per-account limit), and the deployment-wide
-/// ceiling is applied only to these failed attempts, so a fleet of looping
-/// accounts can fill it without locking an honest buyer out of verification.
+/// One row per refused verify attempt — a token Google rejected as not a
+/// purchase, or a refusal by this route (account mismatch, unaccepted test
+/// purchase, unknown product) — written after the attempt. A real purchase
+/// always verifies, so a row here is junk traffic. The route uses it two ways:
+/// an account with enough recent refusals is backed off (it stops holding a
+/// slot in the per-account limit), and an account with a recent refusal is
+/// capped at a lower share of the deployment-wide ceiling, reserving the top of
+/// it for accounts with no recent refusal (honest buyers).
 model PlayVerifyFailure {
   id        String   @id @default(cuid())
   did       String

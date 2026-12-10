@@ -603,7 +603,6 @@ export async function acceptStageInvite(
   }
 
   await deleteInvite(space.id, input.userDid);
-  await recordStageChange({ spaceId: space.id, identity: input.userDid, onStage: true });
   await muteParticipant(space.roomName, input.userDid, false);
 
   // A concurrent removeFromStage/kickFromSpace/blockFromSpace/leaveStage can
@@ -612,8 +611,13 @@ export async function acceptStageInvite(
   // stale grant outlive the remover's own revoke. Best-effort, unlike the
   // webhook's (route.ts) fatal-on-failure revoke: a missed one here
   // self-heals on this identity's next reconnect through that same webhook.
-  if (!(await isSpeaker(space.id, input.userDid))) {
+  // The stage-change metric follows the same re-read so a seat removed in
+  // this window is recorded as off-stage, not on-stage.
+  if (await isSpeaker(space.id, input.userDid)) {
+    await recordStageChange({ spaceId: space.id, identity: input.userDid, onStage: true });
+  } else {
     await muteParticipant(space.roomName, input.userDid, true, space.isLive);
+    await recordStageChange({ spaceId: space.id, identity: input.userDid, onStage: false });
   }
 
   // Push to this speaker's own followers, the same as when a host goes

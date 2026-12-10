@@ -13,7 +13,7 @@
 // be served, the same as its episodes are already filtered out of it.
 
 import { NextResponse, type NextRequest } from 'next/server';
-import { getSpaceById, defaultPublicOrigin } from '@/lib/spaces';
+import { getSpaceById, defaultPublicOrigin, resolvePodcastCustomization } from '@/lib/spaces';
 import { getPublishedEpisodesForSpace, type PublishedEpisode } from '@/lib/recording';
 import { feedAuthorName, renderFeed, type FeedHost } from '@/lib/podcast-feed';
 import { isRestrictedAudience } from '@/lib/audience';
@@ -21,10 +21,21 @@ import { isRestrictedAudience } from '@/lib/audience';
 export const dynamic = 'force-dynamic';
 export const runtime = 'nodejs';
 
+/**
+ * The resolved, feed-ready values for a show's feed (issue #857). The channel
+ * <title>/<description> and the cover image all come from the host's
+ * customisation with derived fallbacks, resolved in one place
+ * (src/lib/spaces.ts#resolvePodcastCustomization) so the feed and the public
+ * space view can't drift apart.
+ */
 export interface FeedShow {
   id: string;
+  /** Resolved feed <title>. */
   title: string;
-  description: string | null;
+  /** Resolved feed <description>. */
+  description: string;
+  /** Absolute URL of the cover art (uploaded art or the generated cover). */
+  imageUrl: string;
 }
 
 /**
@@ -50,12 +61,12 @@ export function renderShowPodcastFeed(
   const name = feedAuthorName(host);
   return renderFeed(
     {
-      title: `${show.title} — ${name} on Rabble Radio`,
+      title: show.title,
       link: `${origin}/show/${encodeURIComponent(show.id)}`,
       feedUrl: `${origin}/podcast/${encodeURIComponent(host.handle)}/show/${encodeURIComponent(show.id)}/feed.xml`,
-      description: show.description?.trim() || `${show.title}, hosted by ${name} on Rabble Radio.`,
+      description: show.description,
       authorName: name,
-      image: host.avatarUrl,
+      image: show.imageUrl,
     },
     episodes,
     origin
@@ -76,6 +87,8 @@ export async function GET(
     return NextResponse.json({ error: 'not_found' }, { status: 404 });
   }
   const episodes = await getPublishedEpisodesForSpace(space.id);
+  const origin = defaultPublicOrigin();
+  const customization = resolvePodcastCustomization(space, origin);
   const xml = renderShowPodcastFeed(
     {
       did: space.host.did,
@@ -83,9 +96,14 @@ export async function GET(
       displayName: space.host.displayName ?? null,
       avatarUrl: space.host.avatarUrl ?? null,
     },
-    { id: space.id, title: space.title, description: space.description },
+    {
+      id: space.id,
+      title: customization.title,
+      description: customization.description,
+      imageUrl: customization.artUrl,
+    },
     episodes,
-    defaultPublicOrigin()
+    origin
   );
   return new NextResponse(xml, {
     status: 200,

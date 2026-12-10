@@ -45,6 +45,14 @@ export interface SpaceModel {
   musicOnStage?: boolean;
   /** True once the host has turned this show into its own podcast feed. */
   podcastFeedEnabled: boolean;
+  /** Host's override for the feed's <title>; null means derive it (issue #857). */
+  podcastTitle?: string | null;
+  /** Host's override for the feed's <description>; null means derive it. */
+  podcastDescription?: string | null;
+  /** R2 key of the uploaded album art, or null for the generated cover. */
+  podcastArtKey?: string | null;
+  podcastArtWidth?: number | null;
+  podcastArtHeight?: number | null;
   /** True for the auto-titled default show from an untitled "Start a show". */
   isDefaultTitled: boolean;
   /** AT URI of the published `community.lexicon.calendar.event` record, null if none. */
@@ -309,6 +317,10 @@ export interface UpdateSpaceInput {
   /** Host only: move music on/off the stage without changing the mood. */
   musicOnStage?: boolean;
   podcastFeedEnabled?: boolean;
+  /** Host's override for the feed's <title>; null/empty clears it (issue #857). */
+  podcastTitle?: string | null;
+  /** Host's override for the feed's <description>; null/empty clears it. */
+  podcastDescription?: string | null;
   /** Who may join (issue #331): "public", "followers", "following" or "invited". */
   audience?: string;
 }
@@ -352,6 +364,16 @@ export async function updateSpace(
   }
   if (input.podcastFeedEnabled !== undefined) {
     data.podcastFeedEnabled = input.podcastFeedEnabled;
+  }
+  if (input.podcastTitle !== undefined) {
+    // An empty/whitespace override is the same as no override: fall back to
+    // the derived title rather than storing an empty string.
+    const title = input.podcastTitle?.trim() ?? '';
+    data.podcastTitle = title.length > 0 ? title : null;
+  }
+  if (input.podcastDescription !== undefined) {
+    const description = input.podcastDescription?.trim() ?? '';
+    data.podcastDescription = description.length > 0 ? description : null;
   }
   if (input.audience !== undefined) {
     data.audience = input.audience;
@@ -1167,6 +1189,49 @@ export interface PublicSpaceExtras {
   inviteDids?: ShowInviteEntry[];
 }
 
+/** The resolved, feed-ready values for a show's podcast customization (issue #857). */
+export interface PodcastCustomization {
+  /** Resolved feed <title>: the host's override, else "<show> — <host> on Rabble Radio". */
+  title: string;
+  /** Resolved feed <description>: override, else the show's, else a derived blurb. */
+  description: string;
+  /** Absolute URL of the cover art — the uploaded art, else the generated cover. */
+  artUrl: string;
+  /** The show's podcast landing page; null when the feed is off. */
+  pageUrl: string | null;
+}
+
+/**
+ * Resolve a show's podcast customization to its concrete, feed-ready values
+ * (issue #857). The single place the fallbacks live, so `toPublicSpace` and
+ * the feed route can't drift apart. `podcastArtUrl` is never null: a show with
+ * no uploaded art falls back to its generated cover.
+ */
+export function resolvePodcastCustomization(
+  space: SpaceWithHost,
+  origin?: string | null
+): PodcastCustomization {
+  const base = canonicalizeOrigin(origin);
+  const handle = space.host.handle;
+  const hostName = space.host.displayName?.trim() || `@${handle}`;
+  const showId = encodeURIComponent(space.id);
+  const pageUrl = space.podcastFeedEnabled
+    ? `${base}/podcast/${encodeURIComponent(handle)}/show/${showId}`
+    : null;
+  const artUrl = space.podcastArtKey
+    ? `${base}/${space.podcastArtKey}`
+    : `${base}/podcast/${encodeURIComponent(handle)}/show/${showId}/artwork`;
+  return {
+    title: space.podcastTitle?.trim() || `${space.title} — ${hostName} on Rabble Radio`,
+    description:
+      space.podcastDescription?.trim() ||
+      space.description?.trim() ||
+      `${space.title}, hosted by ${hostName} on Rabble Radio.`,
+    artUrl,
+    pageUrl,
+  };
+}
+
 export function toPublicSpace(
   space: SpaceWithHost,
   origin?: string | null,
@@ -1178,6 +1243,7 @@ export function toPublicSpace(
   const podcastFeedUrl = podcastFeedEnabled
     ? `${base}/podcast/${encodeURIComponent(space.host.handle)}/show/${space.id}/feed.xml`
     : null;
+  const podcast = resolvePodcastCustomization(space, origin);
   return {
     id: space.id,
     slug: space.slug,
@@ -1216,6 +1282,11 @@ export function toPublicSpace(
     musicOnStage: space.musicOnStage ?? true,
     podcastFeedEnabled,
     podcastFeedUrl,
+    podcastTitle: podcast.title,
+    podcastDescription: podcast.description,
+    podcastArtUrl: podcast.artUrl,
+    podcastHasCustomArt: space.podcastArtKey != null,
+    podcastPageUrl: podcast.pageUrl,
     tipsEnabled: tipsEnabled(),
     audience: space.audience,
     ...(extras.inviteDids !== undefined ? { inviteDids: extras.inviteDids } : {}),

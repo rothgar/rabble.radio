@@ -10,6 +10,7 @@ import { default as handler } from './.open-next/worker.js';
 import { withSecurityHeaders } from './src/lib/security-headers';
 import { downloadFileFromPath, serveDownload, type R2ObjectLike as DownloadObjectLike } from './src/lib/downloads';
 import { musicFileFromPath, serveMusic } from './src/lib/music';
+import { artworkFromPath, serveArtwork } from './src/lib/artwork';
 
 // Minimal local types: this file is excluded from the app's tsconfig so the
 // Workers global types do not leak into the Next.js program. The binding
@@ -41,6 +42,12 @@ export default {
       if (musicFile !== null) {
         const range = request.headers.get('range');
         return withSecurityHeaders(await serveMusic(musicFile, request.method, range, env.RECORDINGS));
+      }
+      const artwork = artworkFromPath(pathname);
+      if (artwork !== null) {
+        return withSecurityHeaders(
+          await serveArtwork(artwork.spaceId, artwork.file, request.method, env.RECORDINGS)
+        );
       }
     }
     return withSecurityHeaders(await handler.fetch(request, env, ctx));

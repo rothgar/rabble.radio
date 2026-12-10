@@ -15,6 +15,12 @@ const m = vi.hoisted(() => ({
 vi.mock('@/lib/spaces', () => ({
   getSpaceById: m.getSpaceById,
   defaultPublicOrigin: () => 'https://rabble.rodeo',
+  resolvePodcastCustomization: () => ({
+    title: 'Friday jams — Alice on Rabble Radio',
+    description: 'Friday jams, hosted by Alice on Rabble Radio.',
+    artUrl: 'https://rabble.rodeo/podcast/alice.bsky.social/show/sp1/artwork',
+    pageUrl: 'https://rabble.rodeo/podcast/alice.bsky.social/show/sp1',
+  }),
 }));
 vi.mock('@/lib/recording', () => ({
   getPublishedEpisodesForSpace: m.getPublishedEpisodesForSpace,
@@ -29,7 +35,12 @@ const host = {
   avatarUrl: 'https://cdn.example/a.png',
 };
 
-const show = { id: 'sp1', title: 'Friday jams', description: null };
+const show = {
+  id: 'sp1',
+  title: 'Friday jams — Alice on Rabble Radio',
+  description: 'Friday jams, hosted by Alice on Rabble Radio.',
+  imageUrl: 'https://rabble.rodeo/podcast/alice.bsky.social/show/sp1/artwork',
+};
 
 function episode(overrides: Record<string, unknown> = {}) {
   return {
@@ -84,6 +95,11 @@ describe('renderShowPodcastFeed', () => {
     );
     expect(xml).toContain(
       '<enclosure url="https://rabble.rodeo/api/recordings/rec1/audio" length="4096" type="video/mp4" />'
+    );
+    // The cover art is the resolved artwork URL (uploaded art, else the
+    // generated cover) — the same value the public space view exposes.
+    expect(xml).toContain(
+      '<itunes:image href="https://rabble.rodeo/podcast/alice.bsky.social/show/sp1/artwork" />'
     );
   });
 });

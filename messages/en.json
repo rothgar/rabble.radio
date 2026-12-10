@@ -615,7 +615,21 @@
     "coHostLockedMessage": "Inviting co-hosts is part of a paid plan.",
     "leaveShow": "Leave",
     "leaveConfirm": "Leave this show? You will no longer be a co-host.",
-    "leaveFailed": "Could not leave the show."
+    "leaveFailed": "Could not leave the show.",
+    "customizeTitle": "Customise your feed",
+    "feedTitleLabel": "Feed title",
+    "feedDescriptionLabel": "Feed description",
+    "saveChanges": "Save changes",
+    "saving": "Saving…",
+    "saved": "Saved",
+    "saveFailed": "Could not save your changes.",
+    "coverArt": "Cover art",
+    "uploadCover": "Upload cover",
+    "resetCover": "Reset to default",
+    "uploadFailed": "Could not upload the cover art.",
+    "resetFailed": "Could not reset the cover art.",
+    "upgradeToCustomize": "Upgrade to customise your feed's title, description, and cover art.",
+    "seePlans": "See plans"
   },
   "SpeakerCard": {
     "speakerActions": "Speaker actions",

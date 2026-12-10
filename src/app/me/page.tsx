@@ -225,6 +225,9 @@ export default async function MePage(): Promise<ReactElement> {
                   hasPodcastFeed={limits.hasPodcastFeed}
                   isOwner={user.did === space.host.did}
                   coHosts={coHostViews.get(space.id) ?? []}
+                  generatedArtUrl={`${origin}/podcast/${encodeURIComponent(space.host.handle)}/show/${encodeURIComponent(
+                    space.id
+                  )}/artwork`}
                 />
               ))}
             </div>

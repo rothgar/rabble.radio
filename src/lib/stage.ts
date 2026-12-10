@@ -1074,23 +1074,27 @@ export async function muteSpeaker(
     }
   }
 
-  // Persist a seated speaker's mute: only a seat has a
-  // StageSpeaker row for the webhook's reconnect restore to read, so the
-  // host's own mic and a muted-but-never-seated listener have nothing to
-  // persist here — their mute was always only ever the live LiveKit grant.
-  //
-  // Muting writes D1 before revoking the LiveKit grant: the webhook's
-  // reconnect restore and its post-grant recheck only see the mute if it
-  // lands before (or during) the revoke, otherwise a `participant_joined`
-  // racing the revoke can read `muted=false` twice and restore a mic the
-  // host just took away. Unmuting keeps the old grant-then-write order —
-  // there's no restore to race, and a speaker shouldn't read as unmuted
-  // before LiveKit has actually granted them the mic back.
-  if (input.muted && seated) {
-    await prisma.stageSpeaker.update({
-      where: { spaceId_identity: { spaceId: space.id, identity: input.targetIdentity } },
-      data: { muted: true },
-    });
+  // Persist a seated speaker's mute or unmute before touching the LiveKit
+  // grant, in both directions: the webhook's reconnect restore and its
+  // post-grant recheck only see the change if it lands before (or during)
+  // the grant or revoke, otherwise a `participant_joined` racing it reads
+  // the stale flag and undoes it — restoring a mic the host just muted, or
+  // revoking one the host just restored. Only a seat has a StageSpeaker row
+  // for that restore to read, so the host's own mic and a
+  // muted-but-never-seated listener have nothing to persist here — their
+  // mute is only ever the live LiveKit grant.
+  if (seated) {
+    if (input.muted) {
+      await prisma.stageSpeaker.update({
+        where: { spaceId_identity: { spaceId: space.id, identity: input.targetIdentity } },
+        data: { muted: true },
+      });
+    } else if (await isSpeaker(space.id, input.targetIdentity)) {
+      await prisma.stageSpeaker.update({
+        where: { spaceId_identity: { spaceId: space.id, identity: input.targetIdentity } },
+        data: { muted: false },
+      });
+    }
   }
 
   const revoked = await muteParticipant(space.roomName, input.targetIdentity, input.muted);
@@ -1116,20 +1120,15 @@ export async function muteSpeaker(
   // blockFromSpace/leaveStage can have deleted the seat between the check
   // above and this grant taking effect: like
   // acceptStageInvite's own re-check, re-read the roster rather than trust
-  // the pre-grant read for either the persisted mute or the grant itself —
-  // persisting a mute onto a seat that's gone would have nothing to write.
+  // the pre-grant read, and revoke a grant whose seat is gone by the time
+  // it lands.
   //
   // A co-host holds no StageSpeaker seat, but can be removed
   // (removeCoHost) just the same, so re-check their standing too and revoke
   // the unmute if they're gone by the time the grant lands.
   if (!input.muted) {
     if (seated) {
-      if (await isSpeaker(space.id, input.targetIdentity)) {
-        await prisma.stageSpeaker.update({
-          where: { spaceId_identity: { spaceId: space.id, identity: input.targetIdentity } },
-          data: { muted: false },
-        });
-      } else {
+      if (!(await isSpeaker(space.id, input.targetIdentity))) {
         await muteParticipant(space.roomName, input.targetIdentity, true, space.isLive);
       }
     } else if (isCoHost && !(await isAcceptedCoHost(space.id, input.targetIdentity))) {

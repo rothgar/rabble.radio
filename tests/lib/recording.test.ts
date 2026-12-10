@@ -49,6 +49,7 @@ import {
   deleteRecording,
   deleteRecordingObjects,
   expireOldRecordings,
+  getHostShowPodcasts,
   getPodcastHosts,
   getPublishedEpisodesForFollowedHosts,
   getPublishedEpisodesForHost,
@@ -190,6 +191,47 @@ describe('getPublishedEpisodesForHost', () => {
         },
       })
     );
+  });
+});
+
+describe('getHostShowPodcasts', () => {
+  it('groups episodes by show, newest first, with resolved podcast values', async () => {
+    m.findMany.mockResolvedValueOnce([
+      { ...row({ published: 1, startedAt: '2025-02-01T00:00:00Z' }), space: { id: 'sp1', title: 'Show A', description: null, tags: [] } },
+      { ...row({ published: 1, startedAt: '2025-01-10T00:00:00Z' }), space: { id: 'sp1', title: 'Show A', description: null, tags: [] } },
+      { ...row({ published: 1, startedAt: '2025-01-15T00:00:00Z' }), space: { id: 'sp2', title: 'Show B', description: null, tags: [] } },
+    ]);
+    m.spaceFindMany.mockResolvedValueOnce([
+      { id: 'sp1', title: 'Show A', description: null, podcastFeedEnabled: true, podcastTitle: null, podcastDescription: null, podcastArtKey: null, host: { handle: 'alice.bsky.social', displayName: 'Alice' }, tags: [] },
+      { id: 'sp2', title: 'Show B', description: null, podcastFeedEnabled: false, podcastTitle: null, podcastDescription: null, podcastArtKey: null, host: { handle: 'alice.bsky.social', displayName: 'Alice' }, tags: [] },
+    ]);
+
+    const cards = await getHostShowPodcasts('did:plc:host', 'https://rabble.rodeo');
+
+    // Newest episode first: sp1 (Feb) before sp2 (Jan).
+    expect(cards.map((c) => c.spaceId)).toEqual(['sp1', 'sp2']);
+    expect(cards[0]).toMatchObject({
+      spaceId: 'sp1',
+      episodeCount: 2,
+      latestAt: '2025-02-01T00:00:00.000Z',
+      title: 'Show A — Alice on Rabble Radio',
+      artUrl: 'https://rabble.rodeo/podcast/alice.bsky.social/show/sp1/artwork',
+      pageUrl: 'https://rabble.rodeo/podcast/alice.bsky.social/show/sp1',
+    });
+    // A show without its own feed has no page URL (the client falls back to /show/<id>).
+    expect(cards[1].spaceId).toBe('sp2');
+    expect(cards[1].episodeCount).toBe(1);
+    expect(cards[1].pageUrl).toBeNull();
+    expect(m.spaceFindMany).toHaveBeenCalledWith(
+      expect.objectContaining({ where: { id: { in: ['sp1', 'sp2'] } } })
+    );
+  });
+
+  it('returns nothing without querying spaces when there are no published episodes', async () => {
+    m.findMany.mockResolvedValueOnce([]);
+    const cards = await getHostShowPodcasts('did:plc:host', 'https://rabble.rodeo');
+    expect(cards).toEqual([]);
+    expect(m.spaceFindMany).not.toHaveBeenCalled();
   });
 });
 

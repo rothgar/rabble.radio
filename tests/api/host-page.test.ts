@@ -12,6 +12,7 @@ const m = vi.hoisted(() => ({
   hasHostFollow: vi.fn(),
   planBadgeFor: vi.fn(),
   getPublishedEpisodesForHost: vi.fn(),
+  getHostShowPodcasts: vi.fn(),
   getSpacesForHost: vi.fn(),
   decoratePublicSpaces: vi.fn(),
   findUnique: vi.fn(),
@@ -21,7 +22,10 @@ vi.mock('@/lib/session', () => ({ getCurrentUser: m.getCurrentUser }));
 vi.mock('@/lib/blocks', () => ({ getBlockedDids: m.getBlockedDids }));
 vi.mock('@/lib/host-follows', () => ({ hasHostFollow: m.hasHostFollow }));
 vi.mock('@/lib/plans', () => ({ planBadgeFor: m.planBadgeFor }));
-vi.mock('@/lib/recording', () => ({ getPublishedEpisodesForHost: m.getPublishedEpisodesForHost }));
+vi.mock('@/lib/recording', () => ({
+  getPublishedEpisodesForHost: m.getPublishedEpisodesForHost,
+  getHostShowPodcasts: m.getHostShowPodcasts,
+}));
 vi.mock('@/lib/spaces', () => ({
   getSpacesForHost: m.getSpacesForHost,
   originFromRequest: (request: Request) => new URL(request.url).origin,
@@ -59,6 +63,7 @@ beforeEach(() => {
   m.getSpacesForHost.mockResolvedValue([]);
   m.decoratePublicSpaces.mockImplementation(async (spaces: unknown[]) => spaces);
   m.getPublishedEpisodesForHost.mockResolvedValue([]);
+  m.getHostShowPodcasts.mockResolvedValue([]);
   m.findUnique.mockResolvedValue(hostRow());
 });
 
@@ -131,6 +136,33 @@ describe('GET /api/hosts/[did]', () => {
     ]);
     expect(body.stationTags).toEqual(['Music']);
     expect(body.feedUrl).toBe('https://rabble.rodeo/podcast/alice.bsky.social/feed.xml');
+  });
+
+  it('returns the per-show podcast cards for the apps', async () => {
+    m.getHostShowPodcasts.mockResolvedValue([
+      {
+        spaceId: 'sp1',
+        title: 'Friday jams — Alice on Rabble Radio',
+        description: 'A weekly jam session',
+        artUrl: 'https://rabble.rodeo/podcast/alice.bsky.social/show/sp1/artwork',
+        pageUrl: 'https://rabble.rodeo/podcast/alice.bsky.social/show/sp1',
+        episodeCount: 2,
+        latestAt: '2025-01-02T00:00:00.000Z',
+      },
+    ]);
+    const res = await GET(req(), params());
+    const body = (await res.json()) as { podcastShows: unknown[] };
+    expect(body.podcastShows).toEqual([
+      {
+        spaceId: 'sp1',
+        title: 'Friday jams — Alice on Rabble Radio',
+        description: 'A weekly jam session',
+        artUrl: 'https://rabble.rodeo/podcast/alice.bsky.social/show/sp1/artwork',
+        pageUrl: 'https://rabble.rodeo/podcast/alice.bsky.social/show/sp1',
+        episodeCount: 2,
+        latestAt: '2025-01-02T00:00:00.000Z',
+      },
+    ]);
   });
 
   it('has no feed link with no published episodes', async () => {

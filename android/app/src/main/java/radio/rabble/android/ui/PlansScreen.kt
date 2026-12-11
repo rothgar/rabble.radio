@@ -5,6 +5,8 @@ import android.content.ActivityNotFoundException
 import android.content.Intent
 import android.net.Uri
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.fillMaxSize
@@ -188,7 +190,7 @@ fun PlansScreen(api: RabbleApi, onBack: () -> Unit) {
             is PlansState.Failed -> ErrorPanel(s.message) { scope.launch { load() } }
             is PlansState.Ready -> Box(Modifier.fillMaxSize().padding(padding), contentAlignment = Alignment.TopCenter) {
                 Column(
-                    Modifier.fillMaxWidth().widthIn(max = ContentMaxWidth).padding(16.dp),
+                    Modifier.fillMaxWidth().widthIn(max = ContentMaxWidth).verticalScroll(rememberScrollState()).padding(16.dp),
                     verticalArrangement = Arrangement.spacedBy(16.dp),
                 ) {
                     Text(stringResource(R.string.plans_description), color = RabbleColors.TextSecondary, style = MaterialTheme.typography.bodyMedium)

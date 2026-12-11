@@ -348,6 +348,8 @@ async function settle<T>(promise: Promise<T>): Promise<T> {
 
 beforeEach(() => {
   vi.useFakeTimers();
+  // Pinned so the seeded airing below stays inside the rolling 7-day window.
+  vi.setSystemTime(new Date('2026-12-05T12:00:00Z'));
   limits.maxShowsPerWeek = 1;
   db.sessions.length = 0;
   db.airings.length = 0;

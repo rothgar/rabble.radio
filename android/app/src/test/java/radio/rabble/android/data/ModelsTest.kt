@@ -1235,7 +1235,7 @@ class ModelsTest {
         {
           "plans": [
             {"plan":"free","displayName":"Pirate","priceCents":0,"limits":{"maxListeners":100,"maxStageSize":3,"maxShowMinutes":75,"maxShowsPerWeek":3,"maxListenSecondsPerWeek":14400,"canRecord":false,"hasPodcastFeed":false}},
-            {"plan":"plus","displayName":"DJ","priceCents":300,"limits":$fullPlanLimitsJson}
+            {"plan":"plus","displayName":"DJ","priceCents":299,"limits":$fullPlanLimitsJson}
           ],
           "current": {"plan":"plus","source":"subscription","provider":"play"},
           "stripeCustomerId": null,
@@ -1258,7 +1258,7 @@ class ModelsTest {
         assertEquals(2, info.plans.size)
         assertEquals("plus", info.plans[1].plan)
         assertEquals("DJ", info.plans[1].displayName)
-        assertEquals(300, info.plans[1].priceCents)
+        assertEquals(299, info.plans[1].priceCents)
         assertEquals(6, info.plans[1].limits.maxStageSize)
         assertEquals("plus", info.current?.plan)
         assertEquals("subscription", info.current?.source)

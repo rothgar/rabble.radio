@@ -59,7 +59,7 @@ export default async function PlansPage(): Promise<ReactElement> {
                   ) : null}
                 </div>
                 <p className="text-title font-bold text-[var(--color-text)]">
-                  {priceCents === 0 ? t('free') : t('priceMonthly', { amount: Math.round(priceCents / 100) })}
+                  {priceCents === 0 ? t('free') : t('priceMonthly', { amount: (priceCents / 100).toFixed(2) })}
                 </p>
                 <ul className="flex flex-col gap-1 text-caption text-[var(--color-text-secondary)]">
                   <li>

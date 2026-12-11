@@ -1,6 +1,6 @@
 // src/lib/plans.ts
 //
-// Plans: every host or listener is Free, Plus ($3/mo) or Pro ($7/mo), plus
+// Plans: every host or listener is Free, Plus ($2.99/mo) or Pro ($6.99/mo), plus
 // the Admin tier a platform admin always gets whatever their plan. The plan
 // is the highest of: an active paid subscription (the `Subscription` table,
 // fed by Stripe today and the App Store and Google Play as they land), an
@@ -48,8 +48,8 @@ export const PLAN_DISPLAY_NAMES: Record<EffectivePlan, string> = {
  * source of truth charged, this is display-only. */
 export const PLAN_PRICE_CENTS: Record<Plan, number> = {
   free: 0,
-  plus: 300,
-  pro: 700,
+  plus: 299,
+  pro: 699,
 };
 
 export interface PlanLimits {

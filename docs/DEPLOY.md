@@ -273,7 +273,7 @@ dry run. Before the first real deploy:
 
    Issue #484's two Play subscription products are created in Play Console
    (**Monetize → Products → Subscriptions**) as `radio.rabble.plus.monthly`
-   ($3) and `radio.rabble.pro.monthly` ($7), each with a base plan named
+   ($2.99) and `radio.rabble.pro.monthly` ($6.99), each with a base plan named
    `monthly`; their ids are committed like `STRIPE_PRICE_PLUS`/`STRIPE_PRICE_PRO`:
    the top-level `vars` in `wrangler.jsonc` carry `GOOGLE_PLAY_PACKAGE_NAME`
    (`radio.rabble.android`, the same value as the repository variable of
@@ -287,15 +287,15 @@ dry run. Before the first real deploy:
    dashboard (test mode for `rabble-dev`, live mode for `rabble-prod`), and
    issue #483's as one App Store Connect subscription group with two
    auto-renewable products (Plus and Pro as levels, so an upgrade or
-   downgrade is a level change — the stores may not offer exactly $3 and
-   $7), named for their on-site display name
+   downgrade is a level change — the stores may not offer exactly $2.99 and
+   $6.99), named for their on-site display name
    (`src/lib/plans.ts#PLAN_DISPLAY_NAMES`; the internal plan ids — free,
    plus, pro — are unchanged everywhere else):
 
-   - **DJ** ($3/mo) — 250 listeners, 2-hour shows, 10 shows/week, recordings.
+   - **DJ** ($2.99/mo) — 250 listeners, 2-hour shows, 10 shows/week, recordings.
      ("DJ" is only this tier's name — its description is the limits above,
      not a music-mixing feature.)
-   - **Producer** ($7/mo) — unlimited listeners and show length, plus a podcast feed.
+   - **Producer** ($6.99/mo) — unlimited listeners and show length, plus a podcast feed.
 
    Their price ids are committed, not secret, like `VAPID_PUBLIC_KEY`: the
    top-level `vars` in `wrangler.jsonc` carry the test-mode Stripe prices and

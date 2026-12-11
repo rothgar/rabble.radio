@@ -2,6 +2,7 @@ package radio.rabble.android.data
 
 import android.app.Activity
 import android.content.Context
+import android.util.Log
 import com.android.billingclient.api.BillingClient
 import com.android.billingclient.api.BillingClientStateListener
 import com.android.billingclient.api.BillingFlowParams
@@ -35,6 +36,27 @@ import kotlin.coroutines.resume
  */
 internal fun pendingPurchasesParams(): PendingPurchasesParams =
     PendingPurchasesParams.newBuilder().enableOneTimeProducts().build()
+
+/**
+ * True when [current] is a Play subscription, i.e. a new purchase should
+ * replace it in place rather than run alongside it as a second subscription.
+ */
+internal fun replacesPlaySubscription(current: CurrentPlan?): Boolean =
+    current?.source == "subscription" && current?.provider == "play"
+
+/**
+ * The old purchase token to hand to [PlayBilling.launchPurchaseFlow] so Play
+ * replaces the viewer's current Play subscription in place instead of adding a
+ * second one alongside it.
+ *
+ * Returns [deviceToken] — the active Play purchase token on this device, from
+ * [PlayBilling.activeSubscriptionPurchaseToken] — only when [current] is a Play
+ * subscription (source "subscription", provider "play"). Every other case (no
+ * plan, a gift, a Stripe or App Store plan) is a fresh purchase and returns
+ * null.
+ */
+internal fun oldTokenForSwitch(current: CurrentPlan?, deviceToken: String?): String? =
+    if (replacesPlaySubscription(current)) deviceToken else null
 
 class PlayBilling(context: Context) {
     sealed interface Result {
@@ -110,7 +132,10 @@ class PlayBilling(context: Context) {
         val params = QueryPurchasesParams.newBuilder().setProductType(BillingClient.ProductType.SUBS).build()
         return suspendCancellableCoroutine { cont ->
             client.queryPurchasesAsync(params) { _, purchases ->
-                if (cont.isActive) cont.resume(purchases.firstOrNull { it.purchaseState == Purchase.PurchaseState.PURCHASED }?.purchaseToken)
+                val token = purchases.firstOrNull { it.purchaseState == Purchase.PurchaseState.PURCHASED }?.purchaseToken
+                // Log presence only, never the token itself (issue #913).
+                Log.i("RabbleBilling", "queryPurchasesAsync: ${if (token != null) "active purchase present" else "no active purchase"} (${purchases.size} returned)")
+                if (cont.isActive) cont.resume(token)
             }
         }
     }
@@ -142,12 +167,15 @@ class PlayBilling(context: Context) {
             .setProductDetailsParamsList(listOf(productDetailsParams))
             .setObfuscatedAccountId(obfuscatedAccountId)
         if (oldPurchaseToken != null) {
+            Log.i("RabbleBilling", "launchPurchaseFlow: replacing existing subscription (old token present)")
             builder.setSubscriptionUpdateParams(
                 BillingFlowParams.SubscriptionUpdateParams.newBuilder()
                     .setOldPurchaseToken(oldPurchaseToken)
                     .setSubscriptionReplacementMode(BillingFlowParams.SubscriptionUpdateParams.ReplacementMode.CHARGE_PRORATED_PRICE)
                     .build()
             )
+        } else {
+            Log.i("RabbleBilling", "launchPurchaseFlow: fresh purchase (no old token)")
         }
         val result = client.launchBillingFlow(activity, builder.build())
         if (result.responseCode != BillingClient.BillingResponseCode.OK) {

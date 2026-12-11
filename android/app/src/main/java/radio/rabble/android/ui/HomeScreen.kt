@@ -5,6 +5,8 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
@@ -151,10 +153,13 @@ fun HomeScreen(
                     val user = me
                     if (user != null) {
                         val accountMenuDescription = stringResource(R.string.account_menu)
+                        // No padding at 48dp: the plan ring well is 44dp, and anything shorter squashes it into an oval.
                         TextButton(
                             onClick = onOpenMe,
+                            shape = CircleShape,
+                            contentPadding = PaddingValues(0.dp),
                             modifier = Modifier
-                                .height(44.dp)
+                                .size(48.dp)
                                 .clearAndSetSemantics { contentDescription = accountMenuDescription },
                         ) {
                             // 36dp, not the 24dp a bare top-bar icon would use:

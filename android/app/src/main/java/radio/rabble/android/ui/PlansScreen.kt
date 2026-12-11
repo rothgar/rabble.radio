@@ -4,6 +4,7 @@ import android.app.Activity
 import android.content.ActivityNotFoundException
 import android.content.Intent
 import android.net.Uri
+import android.util.Log
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
@@ -53,6 +54,8 @@ import radio.rabble.android.data.PlanOption
 import radio.rabble.android.data.PlayBilling
 import radio.rabble.android.data.PlansInfo
 import radio.rabble.android.data.RabbleApi
+import radio.rabble.android.data.oldTokenForSwitch
+import radio.rabble.android.data.replacesPlaySubscription
 
 private val DISPLAY_ORDER = listOf("free", "plus", "pro")
 
@@ -164,8 +167,13 @@ fun PlansScreen(api: RabbleApi, onBack: () -> Unit) {
         purchasingPlan = plan.plan
         notice = null
         scope.launch {
-            val oldToken = if (info.current?.source == "subscription" && info.current.provider == "play") {
-                billing.activeSubscriptionPurchaseToken()
+            // Log the decision inputs (never any token) so a failed in-place
+            // replacement can be traced to a step on the next test run.
+            Log.i("RabbleBilling", "plan switch: source=${info.current?.source} provider=${info.current?.provider} plan=${info.current?.plan}")
+            // Fetch the device's active Play token only when the current plan is
+            // a Play subscription; a fresh purchase has nothing to replace.
+            val oldToken = if (replacesPlaySubscription(info.current)) {
+                oldTokenForSwitch(info.current, billing.activeSubscriptionPurchaseToken())
             } else {
                 null
             }

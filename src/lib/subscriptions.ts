@@ -544,18 +544,16 @@ export async function stripeCustomerIdFor(did: string): Promise<string | null> {
 // --- Google Play (issue #484) ---
 //
 // The Subscription table above is already generic across providers; only
-// the write path differs. Play has no single invariant subscription id to
-// key a row on the way Stripe's `sub_...` id does: an upgrade or downgrade
-// mints a *new* purchase token, linked to the old one only by the response's
-// own `linkedPurchaseToken`. Rather than walking that chain back (it only
-// ever names the immediately prior token, not the original one, so it can't
-// be followed more than one hop without re-querying Play for each prior
-// token), syncPlaySubscription keys on the one thing that is actually
-// invariant for us: the did itself, via the one Play row we already have for
-// it. A brand new purchase has no such row yet and falls back to
-// `linkedPurchaseToken` (reached only if the did-based lookup misses, e.g. a
-// purchase made before the did was ever recorded against a row) before
-// finally starting a fresh one.
+// the write path differs. A Google Play account can hold several live
+// subscriptions at once — a plan switch that didn't replace the old one, a
+// second device, a retried purchase — each under its own purchase token, so
+// syncPlaySubscription keys a row on the token itself (`externalId`) rather
+// than collapsing a did onto a single row: one row per purchase token, each
+// carrying its own plan and lifecycle. The plan a user actually gets is the
+// highest of their active rows (src/lib/plans.ts#subscriptionPlanFor), so an
+// expiry or revoke on one token never ends a plan a still-live token pays
+// for. When a token supersedes another (an upgrade/downgrade), Play names the
+// replaced token in `linkedPurchaseToken` and we retire that row here.
 
 /** Google Play's own subscriptionState values that still grant the plan —
  * "canceled" here means auto-renew turned off but not yet expired, which
@@ -585,29 +583,22 @@ function mapPlayState(state: string): string {
  * re-fetches this same response for every notification, whatever its type,
  * rather than trying to interpret the notification payload itself).
  *
+ * Each purchase token owns its own row, keyed on the token itself
+ * (`externalId`): a Google Play account can hold several live subscriptions
+ * at once, and each must keep its own plan and lifecycle so that one token
+ * expiring or being revoked never ends a plan a still-live token pays for.
+ * (The plan a user actually gets is the highest of their active rows — see
+ * src/lib/plans.ts#subscriptionPlanFor — so a lower plan on one token never
+ * masks a higher one on another.)
+ *
  * Idempotent and ordered the same way `syncSubscription` is, and for the
  * same reason the REVIEW.md note on that function gives: the guard is
  * folded into the `where` of a conditional `updateMany`, not a prior read,
- * so two concurrent deliveries (a verify racing an RTDN, or two RTDNs)
- * can't both read the row before either writes and both pass the guard
- * against the same pre-write snapshot.
- *
- * Unlike Stripe's one-subscription-id-forever, a Play row is *reused*
- * across a did's sequential purchases — re-subscribing after a lapse, or an
- * upgrade/downgrade the linkedPurchaseToken lookup below didn't catch,
- * mints a token the row has never seen. A terminal payload (EXPIRED/
- * REVOKED) names its own token unambiguously, so it is applied as a
- * conditional update keyed on that token alone: it reaches whichever row
- * currently holds the token — including a stranded sibling a did-based
- * lookup would never pick — and can never hit a row a concurrent
- * plan-change sync has since moved onto a new token. A zero count falls
- * through to the same create-or-drop handling as a first purchase. A
- * non-terminal payload instead keys on the did, the one
- * thing that is actually invariant for us: a continuation of the row's
- * *current* token (never move out of terminal, never apply an event older
- * than the one already recorded) or a *different* token, a fresh purchase
- * that always supersedes whatever the row held regardless of its status or
- * timestamp.
+ * so two concurrent deliveries (a verify racing an RTDN, or two RTDNs) can't
+ * both read the row before either writes and both pass the guard against the
+ * same pre-write snapshot. A terminal payload (EXPIRED/REVOKED) is applied by
+ * token alone and can never be undone by a later non-terminal event; a
+ * non-terminal payload only ever moves its own token's row forward in time.
  */
 export async function syncPlaySubscription(
   did: string,
@@ -664,9 +655,8 @@ export async function syncPlaySubscription(
       } catch (err) {
         if (!isUniqueConstraintError(err)) throw err;
         // A row already holds this token (terminal, or a concurrent delivery
-        // just created it), or this did has a live Play row on another token:
-        // re-apply the guarded update by token; drop only if it still matches
-        // nothing.
+        // of the same token just created it): re-apply the guarded update by
+        // token; drop only if it still matches nothing.
         const retried = await prisma.subscription.updateMany({ where: { provider: 'play', externalId: purchaseToken, status: notTerminal }, data });
         wrote = retried.count > 0;
       }
@@ -675,62 +665,62 @@ export async function syncPlaySubscription(
       logger.warn('subscriptions.play.ignored_stale_or_terminal_event', { did, purchaseToken, eventCreatedAt });
     }
   } else {
-    const sameTokenContinuation = {
-      externalId: purchaseToken,
-      status: notTerminal,
-      OR: [{ lastEventAt: null }, { lastEventAt: { lte: eventCeiling(eventCreatedAt) } }],
-    };
+    // Non-terminal: this token's own row, keyed on the token itself. Each
+    // token keeps its own row so one token's renewal, expiry or revoke never
+    // touches another token's plan (a did can hold several live tokens).
+    const existing = await prisma.subscription.findFirst({
+      where: { provider: 'play', externalId: purchaseToken },
+      select: { id: true },
+    });
 
-    const existing =
-      (await prisma.subscription.findFirst({ where: { did, provider: 'play' }, select: { id: true } })) ??
-      (subscription.linkedPurchaseToken
-        ? await prisma.subscription.findFirst({ where: { provider: 'play', externalId: subscription.linkedPurchaseToken }, select: { id: true } })
-        : null);
-
-    if (!existing) {
+    if (existing) {
+      // The guard re-checks status/lastEventAt as the DB holds them at write
+      // time, not as `existing` found them a moment ago: never move a row out
+      // of a terminal status, never apply an event older than the one already
+      // recorded on this token.
+      const applied = await prisma.subscription.updateMany({
+        where: {
+          provider: 'play',
+          externalId: purchaseToken,
+          status: notTerminal,
+          OR: [{ lastEventAt: null }, { lastEventAt: { lte: eventCeiling(eventCreatedAt) } }],
+        },
+        data,
+      });
+      wrote = applied.count > 0;
+      if (!wrote) {
+        logger.warn('subscriptions.play.ignored_stale_or_terminal_event', { did, purchaseToken, eventCreatedAt });
+      }
+    } else {
       try {
         await prisma.subscription.create({ data: { ...data, provider: 'play', externalId: purchaseToken } });
         wrote = true;
       } catch (err) {
         if (!isUniqueConstraintError(err)) throw err;
-        // Lost the create race — either a concurrent delivery for this
-        // same token, or (`Subscription_did_play_key`'s partial unique
-        // index) a concurrent *first* purchase for this did under a
-        // different token, which the did-based lookup above couldn't have
-        // seen yet. Re-read whichever row now exists for this did — not an
-        // assumption that it's this token's own row — and reconcile
-        // against it the same way an already-existing row would be.
-        const winner = await prisma.subscription.findFirst({ where: { did, provider: 'play' }, select: { id: true } });
-        const applied = winner
-          ? await prisma.subscription.updateMany({
-              where: { id: winner.id, OR: [sameTokenContinuation, { externalId: { not: purchaseToken } }] },
-              data: { ...data, externalId: purchaseToken },
-            })
-          : { count: 0 };
-        wrote = applied.count > 0;
+        // Lost the create race to a concurrent delivery of this same token:
+        // reconcile against the row that won it with the same staleness guard.
+        const retried = await prisma.subscription.updateMany({
+          where: {
+            provider: 'play',
+            externalId: purchaseToken,
+            status: notTerminal,
+            OR: [{ lastEventAt: null }, { lastEventAt: { lte: eventCeiling(eventCreatedAt) } }],
+          },
+          data,
+        });
+        wrote = retried.count > 0;
         if (!wrote) {
           logger.warn('subscriptions.play.ignored_stale_or_terminal_event', { did, purchaseToken, eventCreatedAt });
         }
       }
-    } else {
-      // `id` is this row's one invariant identity; the guard itself
-      // re-checks status/externalId/lastEventAt as the DB finds them at
-      // write time, not as `existing` found them a moment ago.
-      const guardedWhere = { id: existing.id, OR: [sameTokenContinuation, { externalId: { not: purchaseToken } }] };
-      const applied = await prisma.subscription.updateMany({ where: guardedWhere, data: { ...data, externalId: purchaseToken } });
-      wrote = applied.count > 0;
-      if (!wrote) {
-        logger.warn('subscriptions.play.ignored_stale_or_terminal_event', { did, purchaseToken, eventCreatedAt });
-      }
     }
   }
 
-  // linkedPurchaseToken names the purchase this one replaced — possibly on
-  // a *different* did's row (security audit, issue #484): the did-first
-  // lookup above only reaches that row when this did has none of its own,
-  // so a plan change whose prior token belongs to another account's active
-  // row must still retire it here, or that other account keeps granting
-  // the plan its replaced token no longer backs until it lapses on its own.
+  // linkedPurchaseToken names the purchase this one replaced — possibly on a
+  // *different* did's row (security audit, issue #484): a plan change whose
+  // prior token belongs to another account's active row must still retire it
+  // here, or that other account keeps granting the plan its replaced token no
+  // longer backs until it lapses on its own.
   if (wrote && subscription.linkedPurchaseToken) {
     await prisma.subscription.updateMany({
       where: { provider: 'play', externalId: subscription.linkedPurchaseToken, status: notTerminal },

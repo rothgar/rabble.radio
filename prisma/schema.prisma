@@ -588,12 +588,11 @@ model Subscription {
   createdAt         DateTime  @default(now())
   updatedAt         DateTime  @updatedAt
 
-  // A partial unique index on (did) where provider='play' also exists
-  // (prisma/d1/0035_subscription_play_did_unique.sql) — Prisma's schema
-  // language has no partial-index syntax, so it isn't declared here. It
-  // caps a did at one live Play row, closing the race two concurrent first
-  // purchases under different tokens would otherwise win past this table's
-  // own (provider, externalId) uniqueness (security audit, issue #484).
+  // A Google Play account can hold several live subscriptions at once, so a
+  // did may have more than one live Play row (one per purchase token); the
+  // one-row-per-did cap that used to be enforced by a partial unique index was
+  // dropped (prisma/d1/0038) in favour of per-token rows. The (provider,
+  // externalId) uniqueness above still stops two rows for the same token.
   @@unique([provider, externalId])
   @@index([did])
   @@index([status])

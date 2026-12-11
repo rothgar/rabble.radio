@@ -2928,49 +2928,38 @@ to edge.
 
 ## src/lib/subscriptions.ts (syncPlaySubscription must retire the row behind linkedPurchaseToken even when it isn't the row being reused)
 
-- The did-first lookup that finds which row to write (own row, else the row
-  at `linkedPurchaseToken`, else a fresh one) only ever retires that
-  *replaced* token's row when the did-based lookup missed and the
-  linked-token lookup is the one that found a row to reuse. When this did
-  already has its own Play row, the lookup stops there and never looks at
-  `linkedPurchaseToken` at all — so a plan change whose prior token belongs
-  to a *different* did's active row (a device-level token handed to the
-  wrong account, or an adversarial client naming someone else's token as
-  `oldPurchaseToken`) left that other did's row granting its plan
-  indefinitely, with nothing to ever expire it (security audit). Fixed by
-  retiring any `provider: 'play'` row at `linkedPurchaseToken` to
-  `'canceled'` unconditionally whenever one is named and the main write
-  went through, independent of which branch resolved `existing` — this is
-  the one invariant a response's `linkedPurchaseToken` always means
-  ("this token replaces that one"), so acting on it can never depend on
-  which did it turns out to belong to. A future write path keyed by a
-  similar "replaces this other identifier" field from any provider should
-  retire the replaced row the same way, not only when it happens to be the
-  row already being reused.
-- A second, related gap in the same did-first design: two concurrent
-  *first* purchases for one did (two devices, a duplicate tap), each with
-  no row for this did yet and a different token, both read "no row" and
-  both create one — `Subscription`'s own unique index is on `(provider,
-  externalId)`, which two different tokens never collide on, so nothing
-  stopped a second row forming. Once formed, a terminal event (EXPIRED/
-  REVOKED) for the stranded row matched no branch (it was gated on
-  `existing.id`, and the did-based lookup only ever returns *one* of the
-  two rows) and was silently dropped, and a later non-terminal event for it
-  could try to move the *other* row onto its token and hit the unique
-  index as an unhandled error (security audit). Fixed on both sides: a
-  terminal payload is now applied by `(provider: 'play', externalId:
-  purchaseToken)` alone, never through a did-based pick, so it always
-  reaches whichever row actually holds that token; and a new partial
-  unique index, `Subscription_did_play_key` on `(did) WHERE provider =
-  'play'` (`prisma/d1/0035_subscription_play_did_unique.sql` — Prisma's
-  schema language has no partial-index syntax, so it isn't in
-  `schema.prisma`), caps a did at one live Play row going forward, with the
-  losing `create`'s `P2002` re-reading and reconciling against whichever
-  row won rather than assuming it was this token's own. A write path for
-  any provider that keys row identity by an application-level field (here,
-  `did`) rather than the database's own unique constraint needs either a
-  matching DB constraint or an explicit reconciliation step on the race —
-  not just a read-then-create.
+- A Play plan change (an upgrade/downgrade) names the token it replaces in
+  `linkedPurchaseToken`. That replaced token's row must be retired (canceled)
+  *unconditionally* whenever the main write succeeds — not only when the
+  replaced token happens to be the row already being reused. The replaced
+  token can belong to a *different* did's active row (a device-level token
+  handed to the wrong account, or an adversarial client naming someone
+  else's token as `oldPurchaseToken`); if we retired it only when it was the
+  row we were reusing, that other did's row would keep granting its plan
+  indefinitely, with nothing to ever expire it (security audit). So the write
+  retires any `provider: 'play'` row at `linkedPurchaseToken` to `'canceled'`
+  whenever one is named and the main write went through, independent of which
+  row the write itself touched. A future write path keyed by a similar
+  "replaces this other identifier" field from any provider should retire the
+  replaced row the same way, not only when it happens to be the row already
+  being reused.
+- A did can hold *several* live Play rows at once — one per purchase token
+  — and that is by design, not a bug: a Google Play account can hold several
+  live subscriptions at once (a plan switch that didn't replace the old one,
+  a second device, a retried purchase), each under its own token, and each
+  must keep its own plan and lifecycle. An earlier design capped a did at
+  one live Play row with a partial unique index, `Subscription_did_play_key`
+  on `(did) WHERE provider = 'play'`
+  (`prisma/d1/0035_subscription_play_did_unique.sql` — Prisma's schema
+  language has no partial-index syntax, so it was never in `schema.prisma`);
+  that cap forbade the very second row a second live token needs, so it was
+  dropped (`prisma/d1/0038_drop_subscription_play_did_unique.sql`). What
+  still keeps the rows apart is the table's own `(provider, externalId)`
+  unique index: it stops two rows for the *same* token, while different
+  tokens (different rows) are allowed to coexist. A write path that keys row
+  identity by an application-level field rather than the database's own
+  unique constraint still needs either a matching DB constraint or an
+  explicit reconciliation step on the race — not just a read-then-create.
 - A test that pins the terminal write's safety against a concurrent
   plan-change sync must pin the write's *shape* — the token-keyed
   conditional update, and that the terminal path performs no read — not a

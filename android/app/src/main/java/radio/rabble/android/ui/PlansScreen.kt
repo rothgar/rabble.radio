@@ -246,7 +246,7 @@ private fun PlanCard(
                 }
             }
             Text(
-                if (plan.priceCents == 0) stringResource(R.string.plans_free_price) else stringResource(R.string.plans_price_monthly, plan.priceCents / 100),
+                if (plan.priceCents == 0) stringResource(R.string.plans_free_price) else stringResource(R.string.plans_price_monthly, plan.priceCents / 100.0),
                 style = MaterialTheme.typography.titleMedium,
                 fontWeight = FontWeight.Bold,
             )

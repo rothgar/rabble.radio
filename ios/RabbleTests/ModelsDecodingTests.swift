@@ -117,15 +117,15 @@ final class ModelsDecodingTests: XCTestCase {
         {
           "plans": {
             "free": { "displayName": "Pirate", "priceCents": 0, "maxListeners": 50, "canRecord": false, "hasPodcastFeed": false },
-            "plus": { "displayName": "DJ", "priceCents": 300, "maxListeners": 200, "canRecord": false, "hasPodcastFeed": false, "appStoreProductId": "radio.rabble.plus.monthly" },
-            "pro": { "displayName": "Producer", "priceCents": 700, "maxListeners": null, "canRecord": true, "hasPodcastFeed": true, "appStoreProductId": "radio.rabble.pro.monthly" }
+            "plus": { "displayName": "DJ", "priceCents": 299, "maxListeners": 200, "canRecord": false, "hasPodcastFeed": false, "appStoreProductId": "radio.rabble.plus.monthly" },
+            "pro": { "displayName": "Producer", "priceCents": 699, "maxListeners": null, "canRecord": true, "hasPodcastFeed": true, "appStoreProductId": "radio.rabble.pro.monthly" }
           },
           "current": { "plan": "plus", "source": "subscription", "provider": "app_store" },
           "appStoreEnabled": true
         }
         """)
         XCTAssertEqual(status.plans.free.displayName, "Pirate")
-        XCTAssertEqual(status.plans.plus.priceCents, 300)
+        XCTAssertEqual(status.plans.plus.priceCents, 299)
         XCTAssertEqual(status.plans.plus.appStoreProductId, "radio.rabble.plus.monthly")
         XCTAssertNil(status.plans.pro.maxListeners)
         XCTAssertEqual(status.plans.pro.canRecord, true)

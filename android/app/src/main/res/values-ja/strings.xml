@@ -338,10 +338,10 @@
 
     <!-- プラン(issue #484)、ウェブの /plans と同じ文言 -->
     <string name="plans_title">プラン</string>
-    <string name="plans_description">パイレーツ(無料)、DJ(月額3ドル)、プロデューサー(月額7ドル) — 番組に合うものをお選びください。</string>
+    <string name="plans_description">パイレーツ(無料)、DJ(月額2.99ドル)、プロデューサー(月額6.99ドル) — 番組に合うものをお選びください。</string>
     <string name="plans_current_badge">あなたのプラン</string>
     <string name="plans_free_price">無料</string>
-    <string name="plans_price_monthly">月額%1$dドル</string>
+    <string name="plans_price_monthly">月額%1$.2fドル</string>
     <string name="plans_no_listener_cap">アプリのリスナー数上限なし</string>
     <string name="plans_on_stage_count">ステージ%1$d人</string>
     <string name="plans_no_stage_cap">ステージ人数上限なし</string>

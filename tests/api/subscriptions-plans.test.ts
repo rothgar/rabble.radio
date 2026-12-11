@@ -42,7 +42,7 @@ describe('GET /api/subscriptions/plans', () => {
     const body = await res.json();
     expect(body.current).toBeNull();
     expect(body.plans.map((p: { plan: string }) => p.plan)).toEqual(['free', 'plus', 'pro']);
-    expect(body.plans[1]).toEqual(expect.objectContaining({ plan: 'plus', displayName: 'DJ', priceCents: 300 }));
+    expect(body.plans[1]).toEqual(expect.objectContaining({ plan: 'plus', displayName: 'DJ', priceCents: 299 }));
     expect(body.play).toEqual({ enabled: true, accountId: null, productIds: { plus: 'play-plus', pro: 'play-pro' } });
   });
 

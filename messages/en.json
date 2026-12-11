@@ -213,7 +213,7 @@
   },
   "PlansPage": {
     "title": "Plans",
-    "description": "Pirate (free), DJ ($3/mo) and Producer ($7/mo) — pick what fits your show.",
+    "description": "Pirate (free), DJ ($2.99/mo) and Producer ($6.99/mo) — pick what fits your show.",
     "currentPlan": "Your plan",
     "free": "Free",
     "priceMonthly": "${amount}/mo",

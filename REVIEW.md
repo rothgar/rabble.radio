@@ -3276,3 +3276,16 @@ to edge.
   RTDN still delivers the plan, so it is a delayed in-app confirmation, not a
   lost purchase — accepted. If that 404 window ever grows, revisit the back-off
   threshold rather than trusting "real purchases always verify."
+
+## src/lib/plans.ts (PLAN_PRICE_CENTS is display-only; the price copy is hand-maintained in five more places)
+
+- A price change is a two-part edit. `PLAN_PRICE_CENTS` feeds the plan
+  cards, the `/api/subscriptions/plans` and `/status` routes and the apps'
+  price line, but the same price is also spelled out in five more places:
+  `messages/en.json` and `messages/ja.json` (`PlansPage.description`),
+  `android/app/src/main/res/values{,-ja}/strings.xml`
+  (`plans_description`), and `docs/DEPLOY.md` (the Stripe/Play/App Store
+  setup section). Nothing pins the copy to the constant, so a change that
+  touches only `PLAN_PRICE_CENTS` ships a plans page whose headline
+  sentence still names the old price. Grep for the old price (`$3`,
+  `$7`, `300`, `700`-style cents) before and after any reprice.

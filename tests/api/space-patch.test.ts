@@ -237,6 +237,17 @@ describe('PATCH /api/spaces/[id]', () => {
     expect(m.updateSpace).toHaveBeenCalledTimes(1);
   });
 
+  it('saves the per-show PDS opt-in, and rejects a non-boolean (issue #923)', async () => {
+    const { PATCH } = await import('@/app/api/spaces/[id]/route');
+    const ok = await PATCH(patch({ saveToPds: true }), ctx);
+    expect(ok.status).toBe(200);
+    expect(m.updateSpace).toHaveBeenCalledWith('sp1', { saveToPds: true });
+
+    const bad = await PATCH(patch({ saveToPds: 'yes' }), ctx);
+    expect(bad.status).toBe(400);
+    expect(m.updateSpace).toHaveBeenCalledTimes(1);
+  });
+
   it('republishes the Bluesky live status when the banner owner renames an on-air show', async () => {
     m.updateSpace.mockResolvedValueOnce(space({ title: 'Renamed', isLive: true }));
     // The current user (did:plc:host) is the one who put the show on air, so

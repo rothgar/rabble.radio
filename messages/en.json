@@ -630,7 +630,12 @@
     "uploadFailed": "Could not upload the cover art.",
     "resetFailed": "Could not reset the cover art.",
     "upgradeToCustomize": "Upgrade to customise your feed's title, description, and cover art.",
-    "seePlans": "See plans"
+    "seePlans": "See plans",
+    "pdsTitle": "Save a copy to your account",
+    "pdsOn": "On — each recording is also saved to your account.",
+    "pdsOff": "Also save each recording to your account.",
+    "pdsWarning": "The copy is public: anyone with your DID and the file's CID can download it. Tell the people on stage before it's published.",
+    "pdsUpdateFailed": "Could not update the show."
   },
   "SpeakerCard": {
     "speakerActions": "Speaker actions",

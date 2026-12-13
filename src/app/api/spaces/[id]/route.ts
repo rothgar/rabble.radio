@@ -182,6 +182,8 @@ interface PatchBody {
   musicOnStage?: unknown;
   /** Turn this show's own podcast feed on or off. */
   podcastFeedEnabled?: unknown;
+  /** Also save this show's recordings to the host's own PDS (issue #923). */
+  saveToPds?: unknown;
   /** Host's override for the feed's <title>; null clears it (issue #857). */
   podcastTitle?: unknown;
   /** Host's override for the feed's <description>; null clears it. */
@@ -215,6 +217,7 @@ export async function PATCH(
     musicMood?: string | null;
     musicOnStage?: boolean;
     podcastFeedEnabled?: boolean;
+    saveToPds?: boolean;
     podcastTitle?: string | null;
     podcastDescription?: string | null;
     audience?: string;
@@ -251,6 +254,10 @@ export async function PATCH(
     if (body.podcastFeedEnabled !== undefined) {
       check(typeof body.podcastFeedEnabled === 'boolean', 'podcastFeedEnabled must be a boolean.');
       patch.podcastFeedEnabled = body.podcastFeedEnabled;
+    }
+    if (body.saveToPds !== undefined) {
+      check(typeof body.saveToPds === 'boolean', 'saveToPds must be a boolean.');
+      patch.saveToPds = body.saveToPds;
     }
     if (body.podcastTitle !== undefined) {
       check(
@@ -328,6 +335,7 @@ export async function PATCH(
       patch.podcastDescription !== undefined ||
       patch.audience !== undefined ||
       patch.podcastFeedEnabled !== undefined ||
+      patch.saveToPds !== undefined ||
       inviteDids !== undefined)
   ) {
     return jsonError(403, 'forbidden', 'Only the show owner can change that setting.');

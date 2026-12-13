@@ -940,6 +940,13 @@ describe('updateSpace', () => {
     expect(args.data).toEqual({ podcastFeedEnabled: true });
   });
 
+  it('persists the per-show PDS save opt-in (issue #923)', async () => {
+    mockSpaceUpdate.mockResolvedValueOnce({ id: 'sp1', title: 'Kept', tags: [], host: {} });
+    await updateSpace('sp1', { saveToPds: true });
+    const args = mockSpaceUpdate.mock.calls[0][0];
+    expect(args.data).toEqual({ saveToPds: true });
+  });
+
   it('clears isDefaultTitled when the host edits the title themselves', async () => {
     mockSpaceUpdate.mockResolvedValueOnce({ id: 'sp1', title: 'My real show', tags: [], host: {} });
     await updateSpace('sp1', { title: 'My real show' });

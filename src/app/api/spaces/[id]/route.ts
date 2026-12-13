@@ -506,6 +506,9 @@ export async function PATCH(
       tags: updated.tags,
       musicMood: updated.musicMood ?? null,
       musicOnStage: updated.musicOnStage ?? true,
+      // Carried so an in-room guest learns the host opted the show into a PDS
+      // copy (issue #930) without a reload.
+      saveToPds: Boolean(updated.saveToPds),
     });
 
     return NextResponse.json(

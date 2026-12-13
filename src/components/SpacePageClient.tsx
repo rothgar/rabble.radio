@@ -104,6 +104,12 @@ export interface SpacePageClientProps {
   musicMood?: string | null;
   /** On stage vs. removed to the audience while live. */
   musicOnStage?: boolean;
+  /**
+   * True when the host opted this show into also saving its recordings to
+   * their own PDS (issue #923). Drives the in-room notice for people on
+   * stage (issue #930).
+   */
+  saveToPds?: boolean;
   /** True once Stripe is configured; gates the Tip button next to Follow. */
   tipsEnabled?: boolean;
   /**
@@ -178,6 +184,7 @@ export function SpacePageClient({
   showFollowed = false,
   musicMood = null,
   musicOnStage = true,
+  saveToPds = false,
   tipsEnabled = false,
   onJoinedChange,
 }: SpacePageClientProps): ReactElement {
@@ -245,6 +252,7 @@ export function SpacePageClient({
     tags,
     musicMood: musicMood ?? null,
     musicOnStage,
+    saveToPds,
   });
   // Messages that predate a field leave its current value alone.
   const mergeDetails = useCallback(
@@ -254,6 +262,7 @@ export function SpacePageClient({
         ...next,
         musicMood: next.musicMood === undefined ? prev.musicMood : next.musicMood,
         musicOnStage: next.musicOnStage === undefined ? prev.musicOnStage : next.musicOnStage,
+        saveToPds: next.saveToPds === undefined ? prev.saveToPds : next.saveToPds,
       }));
       // Keep PersistentShowBar's title current even after the host
       // navigates away from this page.
@@ -604,6 +613,7 @@ export function SpacePageClient({
         onMusicMoodChange={isHost ? changeMusicMood : undefined}
         musicOnStage={details.musicOnStage ?? true}
         onMusicOnStageChange={isHost ? changeMusicOnStage : undefined}
+        saveToPds={details.saveToPds ?? false}
         host={hostState}
         onHostChanged={mergeHost}
         hostSubscribed={hostSubscribed}

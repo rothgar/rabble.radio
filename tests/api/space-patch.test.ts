@@ -190,6 +190,7 @@ describe('PATCH /api/spaces/[id]', () => {
       tags: ['Music', 'Comedy'],
       musicMood: null,
       musicOnStage: true,
+      saveToPds: false,
     });
     // Off air: nothing is republished to Bluesky.
     expect(m.publishLiveStatus).not.toHaveBeenCalled();
@@ -247,6 +248,27 @@ describe('PATCH /api/spaces/[id]', () => {
     const bad = await PATCH(patch({ saveToPds: 'yes' }), ctx);
     expect(bad.status).toBe(400);
     expect(m.updateSpace).toHaveBeenCalledTimes(1);
+  });
+
+  it('tells the room the PDS opt-in state so on-stage guests see the notice (issue #930)', async () => {
+    const { PATCH } = await import('@/app/api/spaces/[id]/route');
+
+    // Turning the opt-in on broadcasts the flag so in-room guests learn their
+    // audio will be copied to the host's PDS.
+    const on = await PATCH(patch({ saveToPds: true }), ctx);
+    expect(on.status).toBe(200);
+    expect(m.broadcastRoomData).toHaveBeenLastCalledWith(
+      'space-sp1',
+      expect.objectContaining({ type: 'space_updated', saveToPds: true })
+    );
+
+    // Turning it off broadcasts the cleared flag too.
+    const off = await PATCH(patch({ saveToPds: false }), ctx);
+    expect(off.status).toBe(200);
+    expect(m.broadcastRoomData).toHaveBeenLastCalledWith(
+      'space-sp1',
+      expect.objectContaining({ type: 'space_updated', saveToPds: false })
+    );
   });
 
   it('refuses the PDS opt-in for a restricted show, in either order (issue #923)', async () => {

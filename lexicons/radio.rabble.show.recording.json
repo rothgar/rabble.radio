@@ -1,0 +1,45 @@
+{
+  "lexicon": 1,
+  "id": "radio.rabble.show.recording",
+  "revision": 1,
+  "description": "A recording of a rabble.radio show, stored as a blob on the host's PDS with the show's metadata alongside it.",
+  "defs": {
+    "main": {
+      "type": "record",
+      "key": "record",
+      "description": "A recording of a rabble.radio show. One record per recording, keyed by the recording's id, so a host's recordings never overwrite each other. The blob is the show's audio, uploaded to the host's PDS; the remaining fields carry the show's metadata.",
+      "record": {
+        "type": "object",
+        "required": ["blob", "title", "hostDid", "spaceId", "recordedAt"],
+        "properties": {
+          "blob": {
+            "type": "blob",
+            "description": "The recorded show audio (MP4 container from LiveKit egress).",
+            "accept": ["video/mp4"],
+            "maxSize": 2147483648
+          },
+          "title": {
+            "type": "string",
+            "maxLength": 200,
+            "description": "The show's title when the recording was made."
+          },
+          "hostDid": {
+            "type": "string",
+            "format": "did",
+            "description": "DID of the host who recorded the show."
+          },
+          "spaceId": {
+            "type": "string",
+            "maxLength": 64,
+            "description": "The rabble.radio space the show belongs to."
+          },
+          "recordedAt": {
+            "type": "string",
+            "format": "datetime",
+            "description": "When the recording started, ISO 8601."
+          }
+        }
+      }
+    }
+  }
+}

@@ -48,6 +48,7 @@
     "stripe": "^23.2.0"
   },
   "devDependencies": {
+    "@atproto/lexicon": "^0.7.17",
     "@cloudflare/workers-types": "^5.20261101.1",
     "@opennextjs/cloudflare": "^1.20.15",
     "@playwright/test": "^1.65.2",

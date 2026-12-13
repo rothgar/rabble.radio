@@ -238,6 +238,8 @@ data class Show(
     val musicMood: String? = null,
     /** Host only: whether music sits on stage or has been moved to "Listening" while live. Ignored off air. */
     val musicOnStage: Boolean = true,
+    /** Host opted this show into also saving its recordings to their own PDS. */
+    val saveToPds: Boolean = false,
     /** Who may join (multi-select): "public" or a
      *  comma-joined, OR'd set of "followers", "following" and "invited"
      *  (see Audience.kt). */
@@ -291,6 +293,7 @@ data class Show(
             } ?: emptyList(),
             musicMood = o.optNullableString("musicMood"),
             musicOnStage = o.optBoolean("musicOnStage", true),
+            saveToPds = o.optBoolean("saveToPds", false),
             audience = o.optString("audience", "public"),
             inviteDids = o.optJSONArray("inviteDids")?.let { arr ->
                 (0 until arr.length()).mapNotNull { i -> arr.optJSONObject(i)?.let(Invitee::fromJson) }

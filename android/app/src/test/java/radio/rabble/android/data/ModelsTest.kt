@@ -183,7 +183,7 @@ class ModelsTest {
         "replay":{"recordingId":"rec-1","audioUrl":"/replays/rec-1.m4a"},
         "reminded":true,"hostFollowed":true,"hostSubscribed":true,"isNamedShow":true,"showFollowed":true,
         "followedInRoom":[{"did":"did:plc:friend","handle":"friend.bsky.social"}],
-        "musicMood":"lofi","musicOnStage":false,
+        "musicMood":"lofi","musicOnStage":false,"saveToPds":true,
         "audience":"invited","inviteDids":[{"did":"did:plc:inv","handle":"inv.bsky.social"}],"hostPaidFeatures":true
     }"""
 
@@ -225,6 +225,7 @@ class ModelsTest {
         assertEquals("did:plc:friend", show.followedInRoom[0].did)
         assertEquals("lofi", show.musicMood)
         assertFalse(show.musicOnStage)
+        assertTrue(show.saveToPds)
         assertEquals("invited", show.audience)
         assertEquals(1, show.inviteDids.size)
         assertEquals("did:plc:inv", show.inviteDids[0].did)
@@ -258,6 +259,11 @@ class ModelsTest {
     @Test
     fun `Show defaults a missing hostPaidFeatures to false`() {
         assertFalse(Show.fromJson(showJsonWithout("hostPaidFeatures")).hostPaidFeatures)
+    }
+
+    @Test
+    fun `Show defaults a missing saveToPds to false`() {
+        assertFalse(Show.fromJson(showJsonWithout("saveToPds")).saveToPds)
     }
 
     @Test

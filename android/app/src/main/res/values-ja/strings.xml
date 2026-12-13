@@ -215,6 +215,8 @@
     <string name="show_invite_title">%1$s さんがステージに招待しています</string>
     <string name="show_invite_body">スピーカーとして参加します。ミュート解除するまで、音声が送信されません。</string>
     <string name="show_join_stage">ステージに参加</string>
+    <string name="show_pds_notice_stage">このショーの録音は、ホストのアカウントにも公開されて保存されます。</string>
+    <string name="show_pds_notice_invite">注意：このショーの録音は、ホストのアカウントにも公開されて保存されます。</string>
     <string name="show_title_fallback">番組</string>
     <string name="show_replay_subtitle">この番組は放送終了しています。</string>
     <string name="show_open_studio">スタジオを開く</string>

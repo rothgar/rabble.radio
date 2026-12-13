@@ -53,6 +53,8 @@ data class ShowPatch(
     val musicMood: String? = null,
     val musicOnStageSet: Boolean = false,
     val musicOnStage: Boolean = false,
+    val saveToPdsSet: Boolean = false,
+    val saveToPds: Boolean = false,
     val host: PublicHost? = null,
 )
 
@@ -68,6 +70,7 @@ fun applyShowPatch(show: Show, patch: ShowPatch): Show = show.copy(
     tags = patch.tags ?: show.tags,
     musicMood = if (patch.musicMoodSet) patch.musicMood else show.musicMood,
     musicOnStage = if (patch.musicOnStageSet) patch.musicOnStage else show.musicOnStage,
+    saveToPds = if (patch.saveToPdsSet) patch.saveToPds else show.saveToPds,
     host = patch.host ?: show.host,
 )
 
@@ -82,6 +85,8 @@ private fun parseShowPatch(msg: JSONObject): ShowPatch {
         musicMood = if (msg.has("musicMood") && !msg.isNull("musicMood")) msg.optString("musicMood") else null,
         musicOnStageSet = msg.has("musicOnStage"),
         musicOnStage = msg.optBoolean("musicOnStage"),
+        saveToPdsSet = msg.has("saveToPds"),
+        saveToPds = msg.optBoolean("saveToPds"),
     )
 }
 

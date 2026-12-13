@@ -711,6 +711,37 @@ class ModelsTest {
         assertEquals(PlanBadge.DJ, Me.fromJson(o).planBadge)
     }
 
+    @Test
+    fun `Me parses the plan, its display name and the podcatcher links`() {
+        val o = JSONObject(fullMeJson).apply {
+            put("plan", "pro")
+            put("planName", "Producer")
+            put(
+                "followingFeedLinks",
+                org.json.JSONArray(
+                    """[{"id":"pocket-casts","name":"Pocket Casts","href":"https://pca.st/feed/x","kind":"web"},{"id":"overcast","name":"Overcast","href":"overcast://add","kind":"app"}]"""
+                ),
+            )
+        }
+        val me = Me.fromJson(o)
+        assertEquals("pro", me.plan)
+        assertEquals("Producer", me.planName)
+        assertEquals(2, me.followingFeedLinks.size)
+        assertEquals("pocket-casts", me.followingFeedLinks[0].id)
+        assertEquals("Pocket Casts", me.followingFeedLinks[0].name)
+        assertEquals("https://pca.st/feed/x", me.followingFeedLinks[0].href)
+        assertEquals("web", me.followingFeedLinks[0].kind)
+        assertEquals("app", me.followingFeedLinks[1].kind)
+    }
+
+    @Test
+    fun `Me defaults the plan fields when absent`() {
+        val me = Me.fromJson(JSONObject(fullMeJson))
+        assertEquals("free", me.plan)
+        assertNull(me.planName)
+        assertTrue(me.followingFeedLinks.isEmpty())
+    }
+
     // HostEligibility
 
     @Test

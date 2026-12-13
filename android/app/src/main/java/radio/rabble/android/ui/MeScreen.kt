@@ -1,8 +1,12 @@
 package radio.rabble.android.ui
 
+import android.content.ActivityNotFoundException
 import android.content.ClipData
 import android.content.ClipboardManager
+import android.content.Context
 import android.content.Intent
+import android.net.Uri
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -13,6 +17,7 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.grid.GridCells
@@ -21,11 +26,16 @@ import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
 import androidx.compose.foundation.lazy.grid.items
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
+import androidx.compose.material.icons.automirrored.filled.ArrowForward
 import androidx.compose.material.icons.filled.ContentCopy
+import androidx.compose.material.icons.filled.MoreVert
 import androidx.compose.material.icons.filled.Share
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
+import androidx.compose.material3.DropdownMenu
+import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
@@ -47,10 +57,13 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import kotlinx.coroutines.async
 import kotlinx.coroutines.delay
@@ -58,11 +71,11 @@ import kotlinx.coroutines.launch
 import radio.rabble.android.BuildConfig
 import radio.rabble.android.R
 import radio.rabble.android.data.Diagnostics
-import radio.rabble.android.data.FollowingFeedEpisode
 import radio.rabble.android.data.HostedRecording
 import radio.rabble.android.data.JoinedShow
 import radio.rabble.android.data.Me
 import radio.rabble.android.data.MyShows
+import radio.rabble.android.data.PodcatcherLink
 import radio.rabble.android.data.RabbleApi
 import radio.rabble.android.data.Show
 
@@ -74,9 +87,10 @@ sealed interface MeState {
 
 /**
  * The account screen behind the username in the home top bar. Mirrors /me
- * on the web: profile, start a show, every show the user hosts (each with
- * its shareable landing-page URL and a "new session" action), the shows
- * they joined, and sign out at the bottom.
+ * on the web: the profile card (with the account's plan and a copyable
+ * profile link), every show the user hosts, the "shows I follow" podcast
+ * feed with its podcatcher links, the shows they joined, and an account
+ * card holding the admin/about/log-out actions.
  */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -85,7 +99,6 @@ fun MeScreen(
     sessionVersion: Int,
     onOpenShow: (String) -> Unit,
     onStartedShow: (String) -> Unit,
-    onCreateShow: () -> Unit,
     onOpenAdmin: () -> Unit,
     onOpenAbout: () -> Unit,
     onOpenPlans: () -> Unit,
@@ -167,10 +180,7 @@ fun MeScreen(
                 navigationIcon = {
                     IconButton(onClick = onBack) { Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = stringResource(R.string.back)) }
                 },
-                actions = {
-                    FeedbackAction(api)
-                    TextButton(onClick = onLogout, modifier = Modifier.height(44.dp)) { Text(stringResource(R.string.action_log_out), color = RabbleColors.LiveText) }
-                },
+                actions = { FeedbackAction(api) },
             )
         },
     ) { padding ->
@@ -180,7 +190,6 @@ fun MeScreen(
             is MeState.Ready -> MeContent(
                 s, api, isRefreshing, { reload++ }, padding, onOpenShow, startingId, startError,
                 ::start, ::share, ::shareFeedUrl, ::copyFeedUrl, onOpenAdmin, onOpenAbout, onOpenPlans, onLogout,
-                onCreateShow,
             )
         }
     }
@@ -205,7 +214,6 @@ private fun MeContent(
     onOpenAbout: () -> Unit,
     onOpenPlans: () -> Unit,
     onLogout: () -> Unit,
-    onCreateShow: () -> Unit,
 ) {
     val pullState = rememberPullToRefreshState()
     PullToRefreshBox(
@@ -233,11 +241,12 @@ private fun MeContent(
             item(span = { GridItemSpan(maxLineSpan) }) {
                 ProfileHeader(
                     me = s.me,
-                    onStartShow = onCreateShow,
+                    profileUrl = api.absolute("/hosts/${s.me.handle}"),
+                    onOpenPlans = onOpenPlans,
                 )
             }
             item(span = { GridItemSpan(maxLineSpan) }) {
-                SectionLabel(stringResource(R.string.me_hosted_section, s.shows.hosted.size))
+                SectionLabel(stringResource(R.string.me_your_shows_section, s.shows.hosted.size))
             }
             if (startError != null) {
                 item(span = { GridItemSpan(maxLineSpan) }) {
@@ -267,11 +276,12 @@ private fun MeContent(
                 )
             }
             item(span = { GridItemSpan(maxLineSpan) }) {
-                SectionLabel(stringResource(R.string.me_follow_section))
+                SectionLabel(stringResource(R.string.me_following_section))
             }
             item(span = { GridItemSpan(maxLineSpan) }) {
                 FollowingFeedCard(
                     feedUrl = s.me.followingFeedUrl,
+                    links = s.me.followingFeedLinks,
                     onShare = { onShareFeedUrl(s.me.followingFeedUrl) },
                     onCopy = { onCopyFeedUrl(s.me.followingFeedUrl) },
                 )
@@ -313,37 +323,16 @@ private fun MeContent(
             items(s.shows.joined, key = { "joined-" + it.sessionId }) { joined ->
                 JoinedShowCard(joined, api) { onOpenShow(joined.showId) }
             }
-            if (s.me.isAdmin || s.me.isModerator) {
-                item(span = { GridItemSpan(maxLineSpan) }) {
-                    OutlinedButton(onClick = onOpenAdmin, modifier = Modifier.fillMaxWidth().height(48.dp)) {
-                        Text(stringResource(R.string.admin))
-                    }
-                }
+            item(span = { GridItemSpan(maxLineSpan) }) {
+                SectionLabel(stringResource(R.string.me_account_section))
             }
             item(span = { GridItemSpan(maxLineSpan) }) {
-                OutlinedButton(onClick = onOpenAbout, modifier = Modifier.fillMaxWidth().height(48.dp)) {
-                    Text(stringResource(R.string.about))
-                }
-            }
-            item(span = { GridItemSpan(maxLineSpan) }) {
-                OutlinedButton(onClick = onOpenPlans, modifier = Modifier.fillMaxWidth().height(48.dp)) {
-                    Text(stringResource(R.string.plans_title))
-                }
-            }
-            item(span = { GridItemSpan(maxLineSpan) }) {
-                OutlinedButton(onClick = onLogout, modifier = Modifier.fillMaxWidth().height(48.dp)) {
-                    Text(stringResource(R.string.action_log_out), color = RabbleColors.LiveText)
-                }
-            }
-            if (BuildConfig.DEBUG) {
-                item(span = { GridItemSpan(maxLineSpan) }) {
-                    OutlinedButton(
-                        onClick = { throw RuntimeException("Debug: forced crash from Me screen") },
-                        modifier = Modifier.fillMaxWidth().height(44.dp),
-                    ) {
-                        Text(stringResource(R.string.me_debug_crash_label), color = RabbleColors.TextTertiary)
-                    }
-                }
+                AccountCard(
+                    showAdmin = s.me.isAdmin || s.me.isModerator,
+                    onOpenAdmin = onOpenAdmin,
+                    onOpenAbout = onOpenAbout,
+                    onLogout = onLogout,
+                )
             }
         }
     }
@@ -351,43 +340,8 @@ private fun MeContent(
 }
 
 @Composable
-private fun ProfileHeader(me: Me, onStartShow: () -> Unit) {
-    Card {
-        Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                PlanRing(me.planBadge, 48) { Avatar(me.displayName ?: me.handle, me.avatarUrl, 48) }
-                Spacer(Modifier.width(12.dp))
-                Column(Modifier.weight(1f)) {
-                    Text(
-                        me.displayName?.takeIf { it.isNotBlank() } ?: "@${me.handle}",
-                        style = MaterialTheme.typography.titleMedium,
-                        fontWeight = FontWeight.SemiBold,
-                        maxLines = 1,
-                    )
-                    Text("@${me.handle}", color = RabbleColors.TextSecondary, style = MaterialTheme.typography.labelSmall, maxLines = 1)
-                }
-            }
-            Text(
-                stringResource(R.string.me_start_show_body),
-                color = RabbleColors.TextSecondary,
-                style = MaterialTheme.typography.bodySmall,
-            )
-            Button(onClick = onStartShow, modifier = Modifier.fillMaxWidth().height(48.dp)) {
-                Text(stringResource(R.string.action_start_a_show))
-            }
-        }
-    }
-}
-
-/**
- * The listener's "shows I follow" podcast feed: every published episode from
- * a host they follow, in one feed, importable into the device's podcatcher
- * via the share sheet (which lists any installed podcatcher that registers
- * for the URL) or a copied link. Mirrors iOS's FollowingFeedCard
- * action-for-action: Share, then Copy link.
- */
-@Composable
-private fun FollowingFeedCard(feedUrl: String, onShare: () -> Unit, onCopy: () -> Unit) {
+private fun ProfileHeader(me: Me, profileUrl: String, onOpenPlans: () -> Unit) {
+    val context = LocalContext.current
     var copied by remember { mutableStateOf(false) }
     LaunchedEffect(copied) {
         if (copied) {
@@ -396,27 +350,40 @@ private fun FollowingFeedCard(feedUrl: String, onShare: () -> Unit, onCopy: () -
         }
     }
     Card {
-        Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-            Text(stringResource(R.string.following_feed_title), style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold)
-            Text(
-                stringResource(R.string.following_feed_description),
-                color = RabbleColors.TextSecondary,
-                style = MaterialTheme.typography.bodySmall,
-            )
-            Text(feedUrl, color = RabbleColors.Accent, style = MaterialTheme.typography.labelSmall, maxLines = 1)
-            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                OutlinedButton(onClick = onShare, modifier = Modifier.weight(1f).height(44.dp)) {
-                    Icon(Icons.Default.Share, contentDescription = null, modifier = Modifier.width(18.dp))
-                    Spacer(Modifier.width(8.dp))
-                    Text(stringResource(R.string.action_share))
-                }
-                OutlinedButton(
-                    onClick = { onCopy(); copied = true },
-                    modifier = Modifier.weight(1f).height(44.dp),
-                ) {
-                    Icon(Icons.Default.ContentCopy, contentDescription = null, modifier = Modifier.width(18.dp))
-                    Spacer(Modifier.width(8.dp))
-                    Text(if (copied) stringResource(R.string.action_copied) else stringResource(R.string.action_copy_link))
+        Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                PlanRing(me.planBadge, 48) { Avatar(me.displayName ?: me.handle, me.avatarUrl, 48) }
+                Spacer(Modifier.width(12.dp))
+                Text(
+                    me.displayName?.takeIf { it.isNotBlank() } ?: "@${me.handle}",
+                    style = MaterialTheme.typography.titleMedium,
+                    fontWeight = FontWeight.SemiBold,
+                    maxLines = 1,
+                )
+            }
+            OutlinedButton(
+                onClick = {
+                    val clip = ClipData.newPlainText("profile", profileUrl)
+                    val clipboard = context.getSystemService(ClipboardManager::class.java)
+                    clipboard?.setPrimaryClip(clip)
+                    copied = true
+                },
+                modifier = Modifier.fillMaxWidth().height(44.dp),
+            ) {
+                Icon(Icons.Default.ContentCopy, contentDescription = null, modifier = Modifier.width(18.dp))
+                Spacer(Modifier.width(8.dp))
+                Text(if (copied) stringResource(R.string.action_copied) else stringResource(R.string.me_copy_profile_link))
+            }
+            me.planName?.let { planName ->
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Text(
+                        stringResource(R.string.me_your_plan, planName),
+                        style = MaterialTheme.typography.bodyLarge,
+                        modifier = Modifier.weight(1f),
+                    )
+                    TextButton(onClick = onOpenPlans) {
+                        Text(stringResource(R.string.plans_see_plans), color = RabbleColors.Accent2Dark)
+                    }
                 }
             }
         }
@@ -424,9 +391,83 @@ private fun FollowingFeedCard(feedUrl: String, onShare: () -> Unit, onCopy: () -
 }
 
 /**
+ * The listener's "shows I follow" podcast feed: every published episode from
+ * a host they follow, in one feed. The web podcatcher links (from
+ * /api/me's followingFeedLinks) let a listener subscribe straight from the
+ * card; the share sheet covers the rest.
+ */
+@Composable
+private fun FollowingFeedCard(
+    feedUrl: String,
+    links: List<PodcatcherLink>,
+    onShare: () -> Unit,
+    onCopy: () -> Unit,
+) {
+    val context = LocalContext.current
+    var copied by remember { mutableStateOf(false) }
+    LaunchedEffect(copied) {
+        if (copied) {
+            delay(2000)
+            copied = false
+        }
+    }
+    // Only the plain-web links open on a phone; app-scheme links are a no-op
+    // here, so the card offers the web ones plus a copy of the raw feed URL.
+    val webLinks = links.filter { it.kind == "web" }
+    val buttons = webLinks.map { link ->
+        link.name to { openUrl(context, link.href) }
+    } + (stringResource(if (copied) R.string.action_copied else R.string.action_copy_link) to {
+        onCopy()
+        copied = true
+    })
+    Card {
+        Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Text(
+                    stringResource(R.string.following_feed_title),
+                    style = MaterialTheme.typography.titleMedium,
+                    fontWeight = FontWeight.SemiBold,
+                    modifier = Modifier.weight(1f),
+                )
+                IconButton(onClick = onShare) {
+                    Icon(Icons.Default.Share, contentDescription = stringResource(R.string.action_share))
+                }
+            }
+            Text(
+                stringResource(R.string.following_feed_description),
+                color = RabbleColors.TextSecondary,
+                style = MaterialTheme.typography.bodySmall,
+            )
+            Text(feedUrl, color = RabbleColors.Accent, style = MaterialTheme.typography.labelSmall, maxLines = 1)
+            buttons.chunked(2).forEach { row ->
+                Row(
+                    Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                ) {
+                    row.forEach { (label, action) ->
+                        OutlinedButton(onClick = action, modifier = Modifier.weight(1f).height(44.dp)) {
+                            Text(label, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                        }
+                    }
+                    if (row.size == 1) Spacer(Modifier.weight(1f))
+                }
+            }
+        }
+    }
+}
+
+/** Fire-and-forget ACTION_VIEW; a missing handler is not an error. */
+private fun openUrl(context: Context, url: String) {
+    try {
+        context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(url)))
+    } catch (_: ActivityNotFoundException) {
+    }
+}
+
+/**
  * One hosted show: status, lifetime numbers, share link, new session, each
- * recording with its own delete control, and deleting the whole show
- * (mirroring the web account page's HostedShowCard).
+ * recording, and deleting the whole show (mirroring the web account page's
+ * HostedShowCard). Delete lives in the header's overflow menu.
  */
 @Composable
 private fun HostedShowCard(
@@ -442,6 +483,7 @@ private fun HostedShowCard(
     var deleteShowBusy by remember(show.id) { mutableStateOf(false) }
     var deleteShowError by remember(show.id) { mutableStateOf<String?>(null) }
     var confirmDeleteShow by remember(show.id) { mutableStateOf(false) }
+    var showMenu by remember(show.id) { mutableStateOf(false) }
     val deleteShowFailedMessage = stringResource(R.string.me_delete_show_failed)
 
     Card {
@@ -450,7 +492,7 @@ private fun HostedShowCard(
                 Column(Modifier.weight(1f)) {
                     Text(show.title, style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold, maxLines = 2)
                     Text(
-                        "${pluralStringResource(R.plurals.session_count, show.sessionCount, show.sessionCount)} · " +
+                        "${pluralStringResource(R.plurals.show_count, show.sessionCount, show.sessionCount)} · " +
                             "${pluralStringResource(R.plurals.listener_count, show.totalListeners, show.totalListeners)} · " +
                             pluralStringResource(R.plurals.like_count, show.likeCount, show.likeCount),
                         color = RabbleColors.TextSecondary,
@@ -463,21 +505,17 @@ private fun HostedShowCard(
                     show.status == "scheduled" -> Pill(stringResource(R.string.pill_scheduled))
                     show.replay != null -> Pill(stringResource(R.string.pill_replay))
                     show.status == "active" -> Pill(stringResource(R.string.pill_off_air))
-                    else -> Pill(stringResource(R.string.show_ended_pill))
+                }
+                Spacer(Modifier.width(4.dp))
+                IconButton(onClick = onShare) {
+                    Icon(Icons.Default.Share, contentDescription = stringResource(R.string.share_show_link_desc), tint = RabbleColors.Accent)
+                }
+                IconButton(onClick = { showMenu = true }) {
+                    Icon(Icons.Default.MoreVert, contentDescription = stringResource(R.string.me_show_options_desc), tint = RabbleColors.TextSecondary)
                 }
             }
             if (show.tags.isNotEmpty()) {
                 Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) { show.tags.forEach { Pill(it) } }
-            }
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                Text(
-                    show.shareableUrl.ifEmpty { "/show/${show.id}" },
-                    color = RabbleColors.Accent,
-                    style = MaterialTheme.typography.labelSmall,
-                    maxLines = 1,
-                    modifier = Modifier.weight(1f),
-                )
-                IconButton(onClick = onShare) { Icon(Icons.Default.Share, contentDescription = stringResource(R.string.share_show_link_desc), tint = RabbleColors.Accent) }
             }
             if (show.recordings.isNotEmpty()) {
                 Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
@@ -496,22 +534,20 @@ private fun HostedShowCard(
                     OutlinedButton(onClick = onOpen, modifier = Modifier.weight(1f).height(44.dp)) { Text(stringResource(R.string.show_page)) }
                 }
             }
-            Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                OutlinedButton(
-                    onClick = { confirmDeleteShow = true },
-                    enabled = !deleteShowBusy,
-                    modifier = Modifier.fillMaxWidth().height(44.dp),
-                ) {
-                    Text(
-                        if (deleteShowBusy) stringResource(R.string.action_working_ellipsis) else stringResource(R.string.me_delete_show),
-                        color = RabbleColors.LiveText,
-                    )
-                }
-                if (deleteShowError != null) {
-                    Text(deleteShowError.orEmpty(), color = RabbleColors.LiveText, style = MaterialTheme.typography.labelSmall)
-                }
+            if (deleteShowError != null) {
+                Text(deleteShowError.orEmpty(), color = RabbleColors.LiveText, style = MaterialTheme.typography.labelSmall)
             }
         }
+    }
+
+    DropdownMenu(expanded = showMenu, onDismissRequest = { showMenu = false }) {
+        DropdownMenuItem(
+            text = { Text(stringResource(R.string.me_delete_show), color = RabbleColors.LiveText) },
+            onClick = {
+                showMenu = false
+                confirmDeleteShow = true
+            },
+        )
     }
 
     if (confirmDeleteShow) {
@@ -552,10 +588,10 @@ private fun RecordingDeleteRow(recording: HostedRecording, api: RabbleApi, onDel
     var error by remember(recording.id) { mutableStateOf<String?>(null) }
     var confirmDelete by remember(recording.id) { mutableStateOf(false) }
     val deleteFailedMessage = stringResource(R.string.me_delete_recording_failed)
-    val meta = listOfNotNull(
-        recording.startedAt.takeIf { it.isNotEmpty() }?.let { formatWhen(it) },
-        formatRecordingSize(recording.sizeBytes),
-    ).joinToString(" · ").ifEmpty { stringResource(R.string.me_recording_fallback) }
+    val meta = recording.startedAt
+        .takeIf { it.isNotEmpty() }
+        ?.let { formatWhen(it) }
+        ?: stringResource(R.string.me_recording_fallback)
 
     Row(
         Modifier.fillMaxWidth(),
@@ -610,13 +646,6 @@ private fun RecordingDeleteRow(recording: HostedRecording, api: RabbleApi, onDel
     }
 }
 
-/** `1.2 MB` / `840 KB`; null when the size isn't known yet (still recording). */
-private fun formatRecordingSize(bytes: Long?): String? {
-    if (bytes == null || bytes <= 0) return null
-    val mb = bytes / (1024.0 * 1024.0)
-    return if (mb >= 1) String.format(java.util.Locale.US, "%.1f MB", mb) else "${Math.round(bytes / 1024.0)} KB"
-}
-
 @Composable
 private fun JoinedShowCard(joined: JoinedShow, api: RabbleApi, onOpen: () -> Unit) {
     val (following, busy, toggle) = rememberHostFollowToggle(api, joined.host.did, joined.hostSubscribed)
@@ -636,6 +665,70 @@ private fun JoinedShowCard(joined: JoinedShow, api: RabbleApi, onOpen: () -> Uni
             if (joined.isLive) LiveBadge()
             Spacer(Modifier.width(8.dp))
             TextButton(onClick = onOpen, modifier = Modifier.height(44.dp)) { Text(stringResource(R.string.action_open)) }
+        }
+    }
+}
+
+/**
+ * The account card: one row per account-level action. Admin only shows for
+ * admins/moderators; the debug crash row is a debug-build-only backdoor.
+ */
+@Composable
+private fun AccountCard(
+    showAdmin: Boolean,
+    onOpenAdmin: () -> Unit,
+    onOpenAbout: () -> Unit,
+    onLogout: () -> Unit,
+) {
+    Card {
+        Column {
+            if (showAdmin) {
+                AccountRow(stringResource(R.string.admin), chevron = true, onClick = onOpenAdmin)
+                HorizontalDivider(color = RabbleColors.Divider)
+            }
+            AccountRow(stringResource(R.string.about), chevron = true, onClick = onOpenAbout)
+            HorizontalDivider(color = RabbleColors.Divider)
+            AccountRow(
+                stringResource(R.string.action_log_out),
+                chevron = false,
+                textColor = RabbleColors.LiveText,
+                onClick = onLogout,
+            )
+            if (BuildConfig.DEBUG) {
+                HorizontalDivider(color = RabbleColors.Divider)
+                AccountRow(
+                    stringResource(R.string.me_debug_crash_label),
+                    chevron = false,
+                    textColor = RabbleColors.TextTertiary,
+                    onClick = { throw RuntimeException("Debug: forced crash from Me screen") },
+                )
+            }
+        }
+    }
+}
+
+@Composable
+private fun AccountRow(
+    label: String,
+    onClick: () -> Unit,
+    chevron: Boolean = true,
+    textColor: Color = RabbleColors.Text,
+) {
+    Row(
+        Modifier
+            .fillMaxWidth()
+            .height(48.dp)
+            .clickable(role = Role.Button, onClick = onClick),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Text(label, color = textColor, style = MaterialTheme.typography.bodyLarge, modifier = Modifier.weight(1f))
+        if (chevron) {
+            Icon(
+                Icons.AutoMirrored.Filled.ArrowForward,
+                contentDescription = null,
+                tint = RabbleColors.TextTertiary,
+                modifier = Modifier.size(20.dp),
+            )
         }
     }
 }

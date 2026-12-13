@@ -127,16 +127,20 @@
     <string name="show_invite_all_invited">全員招待済みです。</string>
     <string name="show_invite_no_matches">一致するリスナーがいません。</string>
     <string name="following_feed_title">あなたのフォローフィード</string>
-    <string name="following_feed_description">フォロー中のホストの公開されたエピソードがすべて1つのフィードに集まります。このリンクは秘匿してください — 持っている人は誰でも読めます。</string>
+    <string name="following_feed_description">フォロー中のホストが公開したエピソード。このリンクを持っている人は誰でも読めます。</string>
     <string name="share_feed_chooser_title">フォローフィードをシェア</string>
     <string name="clip_label_following_feed_url">フォローフィードのURL</string>
     <string name="action_log_out">ログアウト</string>
-    <string name="me_hosted_section">あなたがホストする番組 · %1$d</string>
-    <string name="me_hosted_empty">まだホストした番組はありません。番組を始めると、シェアできる専用ページができます。</string>
-    <string name="me_follow_section">フォロー中の番組</string>
-    <string name="me_episodes_empty">フォロー中のホストが公開したエピソードがここに表示されます。</string>
+    <string name="me_your_shows_section">あなたの番組 · %1$d</string>
+    <string name="me_hosted_empty">まだ番組はありません。</string>
+    <string name="me_following_section">フォロー中</string>
+    <string name="me_account_section">アカウント</string>
+    <string name="me_your_plan">あなたのプラン: %1$s</string>
+    <string name="me_copy_profile_link">プロフィールリンクをコピー</string>
+    <string name="me_show_options_desc">番組のオプション</string>
+    <string name="me_episodes_empty">フォロー中のホストのエピソードがここに表示されます。</string>
     <string name="me_joined_section">参加した番組 · %1$d</string>
-    <string name="me_joined_empty">あなたが聴いたり発言したりした番組がここに表示されます。</string>
+    <string name="me_joined_empty">あなたが聴いた番組がここに表示されます。</string>
     <string name="me_recording_fallback">録音</string>
     <string name="me_delete_recording_confirm">この録音を削除しますか? ポッドキャストフィードから削除され、元に戻せません。</string>
     <string name="me_delete_recording_failed">録音を削除できませんでした。</string>
@@ -144,7 +148,6 @@
     <string name="me_delete_show_confirm">この番組を削除しますか? 録音も削除され、配信中であれば終了し、元に戻せません。</string>
     <string name="me_delete_show_failed">番組を削除できませんでした。</string>
     <string name="me_debug_crash_label">デバッグ: 強制的にクラッシュさせる</string>
-    <string name="me_start_show_body">番組を始めるとスタジオが開きます。下で別の番組から開始しない限り、セッションはデフォルトの番組に記録されます。</string>
     <string name="about">このアプリについて</string>
     <string name="about_version">バージョン %1$s</string>
     <string name="about_support_kofi">Ko-fiでRabbleをサポート</string>
@@ -152,7 +155,6 @@
     <string name="server_current">現在のサーバー</string>
     <string name="show_back_to_room">ルームに戻る</string>
     <string name="show_page">番組ページ</string>
-    <string name="show_ended_pill">終了</string>
 
     <string name="home_error_load">番組を読み込めませんでした。</string>
     <string name="home_error_start">番組を開始できませんでした。</string>
@@ -361,9 +363,19 @@
     <string name="plans_verifying">購入を確認しています…</string>
     <string name="plans_plan_on_its_way">プランの反映を進めています。しばらくお待ちください。</string>
     <string name="plans_see_plans">プランを見る</string>
+    <string name="plans_unlimited_shows">番組数無制限</string>
+    <string name="plans_shows_per_week">毎週%1$d番組</string>
+    <string name="plans_unlimited_listening">聴取時間無制限</string>
+    <string name="plans_listen_hours">毎週%1$d時間の聴取</string>
+    <string name="plans_paid_features">スケジュール、オーディエンス、共同ホスト</string>
+    <string name="plans_subscriptions_soon">サブスクリプションはまもなく開始します。</string>
+    <string name="plans_no_prices">現在、価格を取得できません。</string>
+    <string name="plans_managed_web">ウェブで管理されています。</string>
+    <string name="plans_managed_app_store">App Storeで管理されています。</string>
+    <string name="plans_admin_note">Adminプランをご利用中です。これらの上限は適用されません。</string>
 
-    <plurals name="session_count">
-        <item quantity="other">%1$d回のセッション</item>
+    <plurals name="show_count">
+        <item quantity="other">%1$d番組</item>
     </plurals>
     <plurals name="listener_count">
         <item quantity="other">%1$d人のリスナー</item>

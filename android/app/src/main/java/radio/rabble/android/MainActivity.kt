@@ -129,7 +129,6 @@ fun RabbleNav(
                 sessionVersion = sessionVersion,
                 onOpenShow = { nav.navigate(Routes.show(it)) },
                 onStartedShow = { nav.navigate(Routes.show(it, autoJoin = true)) },
-                onCreateShow = { nav.navigate(Routes.CREATE) },
                 onOpenAdmin = { nav.navigate(Routes.ADMIN) },
                 onOpenAbout = { nav.navigate(Routes.ABOUT) },
                 onOpenPlans = { nav.navigate(Routes.PLANS) },

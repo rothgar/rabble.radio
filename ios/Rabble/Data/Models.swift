@@ -227,6 +227,9 @@ struct Show: Codable, Identifiable, Hashable {
     var musicMood: String?
     /// Host only: whether music sits on stage or has been moved to "Listening" while live. Ignored off air.
     var musicOnStage: Bool = true
+    /// Whether the host opted this show into also saving its recordings to
+    /// their own PDS (a public copy). Drives the in-room PDS notice.
+    var saveToPds: Bool = false
     /// Who may join: "public" (default) or a
     /// comma-joined, OR'd set of "followers", "following" and "invited"
     /// (see Audience.swift).
@@ -249,7 +252,7 @@ struct Show: Codable, Identifiable, Hashable {
         case hostsCount, audienceCount, shareCount
         case tags, createdAt, updatedAt, lastLiveAt, host, shareableUrl, replay, reminded, hostFollowed, hostSubscribed
         case isNamedShow, showFollowed, followedInRoom, coHosts, musicMood, musicOnStage
-        case audience, inviteDids, hostPaidFeatures, recordings
+        case audience, inviteDids, hostPaidFeatures, recordings, saveToPds
     }
 
     init(from decoder: Decoder) throws {
@@ -287,6 +290,7 @@ struct Show: Codable, Identifiable, Hashable {
         coHosts = c.opt(.coHosts, [])
         musicMood = c.optional(.musicMood)
         musicOnStage = c.opt(.musicOnStage, true)
+        saveToPds = c.opt(.saveToPds, false)
         audience = c.opt(.audience, "public")
         inviteDids = c.opt(.inviteDids, [])
         hostPaidFeatures = c.opt(.hostPaidFeatures, false)

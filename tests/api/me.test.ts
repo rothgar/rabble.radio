@@ -13,7 +13,7 @@ const m = vi.hoisted(() => ({
   checkHostEligibility: vi.fn(),
   canUsePaidFeatures: vi.fn(),
   weeklyShowUsage: vi.fn(),
-  planBadgeFor: vi.fn(),
+  planFor: vi.fn(),
   observeUserLocale: vi.fn(),
 }));
 
@@ -35,7 +35,7 @@ vi.mock('@/lib/weekly-show-limit', () => ({ weeklyShowUsage: m.weeklyShowUsage }
 // mock of this module breaks the import graph.
 vi.mock('@/lib/plans', async (importOriginal) => ({
   ...(await importOriginal<typeof import('@/lib/plans')>()),
-  planBadgeFor: m.planBadgeFor,
+  planFor: m.planFor,
 }));
 vi.mock('@/lib/users', () => ({ observeUserLocale: m.observeUserLocale }));
 
@@ -69,7 +69,7 @@ beforeEach(() => {
   m.canUsePaidFeatures.mockResolvedValue(false);
   m.checkHostEligibility.mockResolvedValue({ eligible: true, followers: 500, follows: 500 });
   m.weeklyShowUsage.mockResolvedValue({ limit: null, used: 0, resetsAt: null });
-  m.planBadgeFor.mockResolvedValue(null);
+  m.planFor.mockResolvedValue({ plan: 'free', source: 'free' });
   m.observeUserLocale.mockResolvedValue(undefined);
   process.env.ADMIN_DIDS = 'did:plc:admin';
 });
@@ -169,25 +169,61 @@ describe('GET /api/me', () => {
 
   // Issue #585: the viewer's own ring, for /me and the apps' Me screens.
   it('carries the viewer\'s own plan badge', async () => {
-    m.planBadgeFor.mockResolvedValue('dj');
+    m.planFor.mockResolvedValue({ plan: 'plus', source: 'subscription' });
     const res = await GET(req());
     await expect(res.json()).resolves.toMatchObject({ planBadge: 'dj' });
+  });
+
+  it('names the viewer\'s plan for the apps\' Me screens (issue #914)', async () => {
+    m.planFor.mockResolvedValue({ plan: 'pro', source: 'subscription' });
+    const res = await GET(req());
+    await expect(res.json()).resolves.toMatchObject({
+      plan: 'pro',
+      planName: 'Producer',
+      planBadge: 'producer',
+    });
+  });
+
+  it('names an admin\'s plan as Admin and keeps the producer badge', async () => {
+    m.planFor.mockResolvedValue({ plan: 'admin', source: 'free' });
+    const res = await GET(req());
+    await expect(res.json()).resolves.toMatchObject({
+      plan: 'admin',
+      planName: 'Admin',
+      planBadge: 'producer',
+    });
   });
 
   it('carries a null badge for a Pirate, and nothing else about the plan', async () => {
     const res = await GET(req());
     const body = (await res.json()) as Record<string, unknown>;
     expect(body.planBadge).toBeNull();
-    for (const leaked of ['plan', 'planSource', 'giftPlan', 'giftPlanUntil', 'limits', 'subscription']) {
+    expect(body).toMatchObject({ plan: 'free', planName: 'Pirate' });
+    for (const leaked of ['planSource', 'giftPlan', 'giftPlanUntil', 'limits', 'subscription']) {
       expect(body).not.toHaveProperty(leaked);
     }
   });
 
-  it('still answers when the badge lookup fails', async () => {
-    m.planBadgeFor.mockRejectedValue(new Error('d1 is down'));
+  it('still answers when the plan lookup fails, degrading to the baseline plan', async () => {
+    m.planFor.mockRejectedValue(new Error('d1 is down'));
     const res = await GET(req());
     expect(res.status).toBe(200);
-    await expect(res.json()).resolves.toMatchObject({ planBadge: null });
+    await expect(res.json()).resolves.toMatchObject({ planBadge: null, plan: 'free', planName: 'Pirate' });
+  });
+
+  it('carries a podcatcher link for every entry in the following feed (issue #914)', async () => {
+    const res = await GET(req());
+    const body = (await res.json()) as { followingFeedUrl: string; followingFeedLinks: Array<{ id: string; name: string; href: string; kind: string }> };
+    expect(body.followingFeedLinks).toHaveLength(7);
+    const pocket = body.followingFeedLinks.find((l) => l.id === 'pocket-casts');
+    expect(pocket).toMatchObject({
+      name: 'Pocket Casts',
+      kind: 'web',
+      href: `https://pca.st/feed/${encodeURIComponent(body.followingFeedUrl)}`,
+    });
+    for (const link of body.followingFeedLinks) {
+      expect(link.href.length).toBeGreaterThan(0);
+    }
   });
 
   it('carries paidFeatures for the mobile create screen', async () => {

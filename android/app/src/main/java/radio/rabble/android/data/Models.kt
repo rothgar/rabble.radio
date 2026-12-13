@@ -153,6 +153,32 @@ data class FollowingFeedEpisode(
     }
 }
 
+/**
+ * One subscribe link for the viewer's following feed (GET /api/me's
+ * `followingFeedLinks`, built server-side by src/lib/podcatchers.ts).
+ * `kind` is "web" (plain https, works in a browser) or "app" (a custom
+ * scheme that only does something when that app is installed); Android
+ * renders the "web" ones only.
+ */
+data class PodcatcherLink(
+    val id: String,
+    val name: String,
+    val href: String,
+    val kind: String,
+) {
+    companion object {
+        fun fromJson(o: JSONObject) = PodcatcherLink(
+            id = o.getString("id"),
+            name = o.getString("name"),
+            href = o.getString("href"),
+            kind = o.optString("kind", "web"),
+        )
+
+        fun listFromJson(arr: JSONArray): List<PodcatcherLink> =
+            (0 until arr.length()).map { fromJson(arr.getJSONObject(it)) }
+    }
+}
+
 /** One due reminder from GET /api/me/reminders?due=1. */
 data class DueReminder(val spaceId: String, val title: String, val hostName: String) {
     companion object {
@@ -486,6 +512,12 @@ data class Me(
     val weeklyShowUsage: WeeklyShowUsage = WeeklyShowUsage(),
     /** The viewer's own avatar-ring mark, or null for Pirate. */
     val planBadge: PlanBadge? = null,
+    /** The viewer's resolved plan id ("free" | "plus" | "pro" | "admin"). */
+    val plan: String = "free",
+    /** The plan's display name (PLAN_DISPLAY_NAMES on the server), e.g. "Producer". */
+    val planName: String? = null,
+    /** Subscribe links for the following feed, one per podcatcher (issue #914). */
+    val followingFeedLinks: List<PodcatcherLink> = emptyList(),
 ) {
     companion object {
         fun fromJson(o: JSONObject) = Me(
@@ -499,6 +531,9 @@ data class Me(
             followingFeedUrl = o.optString("followingFeedUrl", ""),
             episodes = o.optJSONArray("episodes")?.let { FollowingFeedEpisode.listFromJson(it) } ?: emptyList(),
             planBadge = o.optPlanBadge("planBadge"),
+            plan = o.optString("plan", "free"),
+            planName = o.optNullableString("planName"),
+            followingFeedLinks = o.optJSONArray("followingFeedLinks")?.let { PodcatcherLink.listFromJson(it) } ?: emptyList(),
             hostEligibility = HostEligibility.fromJson(o.optJSONObject("hostEligibility")),
             paidFeatures = o.optBoolean("paidFeatures", false),
             weeklyShowUsage = WeeklyShowUsage.fromJson(o.optJSONObject("weeklyShowUsage")),

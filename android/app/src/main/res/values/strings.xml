@@ -127,16 +127,20 @@
     <string name="show_invite_all_invited">Everyone\'s already invited.</string>
     <string name="show_invite_no_matches">No listeners match that search.</string>
     <string name="following_feed_title">Your following feed</string>
-    <string name="following_feed_description">Every published episode from a host you follow, in one feed. Keep this link to yourself — anyone who has it can read it.</string>
+    <string name="following_feed_description">Published episodes from the hosts you follow. Anyone with this link can read it.</string>
     <string name="share_feed_chooser_title">Share following feed</string>
     <string name="clip_label_following_feed_url">Following feed URL</string>
     <string name="action_log_out">Log out</string>
-    <string name="me_hosted_section">SHOWS YOU HOST · %1$d</string>
-    <string name="me_hosted_empty">You haven\'t hosted a show yet. Start one and it gets its own page you can share.</string>
-    <string name="me_follow_section">SHOWS YOU FOLLOW</string>
-    <string name="me_episodes_empty">Published episodes from hosts you follow will show up here.</string>
+    <string name="me_your_shows_section">YOUR SHOWS · %1$d</string>
+    <string name="me_hosted_empty">No shows yet.</string>
+    <string name="me_following_section">FOLLOWING</string>
+    <string name="me_account_section">ACCOUNT</string>
+    <string name="me_your_plan">Your plan: %1$s</string>
+    <string name="me_copy_profile_link">Copy profile link</string>
+    <string name="me_show_options_desc">Show options</string>
+    <string name="me_episodes_empty">Episodes from hosts you follow land here.</string>
     <string name="me_joined_section">SHOWS YOU JOINED · %1$d</string>
-    <string name="me_joined_empty">Shows you listen to or speak on will show up here.</string>
+    <string name="me_joined_empty">Shows you listen to land here.</string>
     <string name="me_recording_fallback">Recording</string>
     <string name="me_delete_recording_confirm">Delete this recording? This removes it from your podcast feed and can\'t be undone.</string>
     <string name="me_delete_recording_failed">Could not delete the recording.</string>
@@ -144,7 +148,6 @@
     <string name="me_delete_show_confirm">Delete this show? This removes its recordings, ends it if it\'s live right now, and can\'t be undone.</string>
     <string name="me_delete_show_failed">Could not delete the show.</string>
     <string name="me_debug_crash_label">Debug: force a crash</string>
-    <string name="me_start_show_body">Start a show to open your studio. Sessions land in your default show unless you start one from a different show below.</string>
     <string name="about">About</string>
     <string name="about_version">Version %1$s</string>
     <string name="about_support_kofi">Support Rabble on Ko-fi</string>
@@ -152,7 +155,6 @@
     <string name="server_current">Current server</string>
     <string name="show_back_to_room">Back to the room</string>
     <string name="show_page">Show page</string>
-    <string name="show_ended_pill">Ended</string>
 
     <string name="home_error_load">Could not load shows.</string>
     <string name="home_error_start">Could not start a show.</string>
@@ -345,11 +347,21 @@
     <string name="plans_price_monthly">$%1$.2f/mo</string>
     <string name="plans_no_listener_cap">No app listener cap</string>
     <string name="plans_on_stage_count">%1$d on stage</string>
-    <string name="plans_no_stage_cap">no stage-size cap</string>
-    <string name="plans_unlimited_show_length">unlimited show length</string>
-    <string name="plans_min_shows">%1$d min shows</string>
-    <string name="plans_recording">recording</string>
-    <string name="plans_podcast_feed">podcast feed</string>
+    <string name="plans_no_stage_cap">No stage-size cap</string>
+    <string name="plans_unlimited_show_length">Shows of any length</string>
+    <string name="plans_min_shows">%1$d-minute shows</string>
+    <string name="plans_recording">Recording</string>
+    <string name="plans_podcast_feed">Podcast feed</string>
+    <string name="plans_unlimited_shows">Unlimited shows</string>
+    <string name="plans_shows_per_week">%1$d shows a week</string>
+    <string name="plans_unlimited_listening">Unlimited listening</string>
+    <string name="plans_listen_hours">%1$d hours of listening a week</string>
+    <string name="plans_paid_features">Scheduling, audiences and co-hosts</string>
+    <string name="plans_subscriptions_soon">Subscriptions open soon.</string>
+    <string name="plans_no_prices">Prices aren\'t available right now.</string>
+    <string name="plans_managed_web">Managed on the web.</string>
+    <string name="plans_managed_app_store">Managed in the App Store.</string>
+    <string name="plans_admin_note">You\'re on Admin — none of these caps apply to you.</string>
     <string name="plans_subscribe_to">Subscribe to %1$s</string>
     <string name="plans_switch_to">Switch to %1$s</string>
     <string name="plans_sign_in_to_subscribe">Sign in to subscribe</string>
@@ -363,9 +375,9 @@
     <string name="plans_plan_on_its_way">Your plan is on its way. This can take a moment.</string>
     <string name="plans_see_plans">See plans</string>
 
-    <plurals name="session_count">
-        <item quantity="one">%1$d session</item>
-        <item quantity="other">%1$d sessions</item>
+    <plurals name="show_count">
+        <item quantity="one">%1$d show</item>
+        <item quantity="other">%1$d shows</item>
     </plurals>
     <plurals name="listener_count">
         <item quantity="one">%1$d listener</item>

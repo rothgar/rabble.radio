@@ -35,7 +35,8 @@ import { canUsePaidFeatures } from '@/lib/paid-features';
 import { weeklyShowUsage } from '@/lib/weekly-show-limit';
 import { negotiateLocale } from '@/lib/locale';
 import { observeUserLocale } from '@/lib/users';
-import { planBadgeFor } from '@/lib/plans';
+import { PLAN_DISPLAY_NAMES, badgeForPlan, planFor } from '@/lib/plans';
+import { podcatcherLinks } from '@/lib/podcatchers';
 import type { FollowingFeedEpisode, MeResponse } from '@/types';
 
 export const dynamic = 'force-dynamic';
@@ -71,7 +72,7 @@ export async function GET(request: NextRequest): Promise<NextResponse<MeResponse
     await observeUserLocale(did, negotiated).catch(() => undefined);
   }
 
-  const [followingFeedToken, hostDids, eligibility, paidFeatures, showUsage, planBadge] = await Promise.all([
+  const [followingFeedToken, hostDids, eligibility, paidFeatures, showUsage, resolvedPlan] = await Promise.all([
     getOrCreateFollowingFeedToken(did),
     getAllFollowedHostDids(did),
     // Display only: a lookup failure here shows the create flow rather than
@@ -86,9 +87,10 @@ export async function GET(request: NextRequest): Promise<NextResponse<MeResponse
     // shows nothing rather than a false "at the limit" (POST .../live
     // re-checks and fails closed on its own terms).
     weeklyShowUsage(user.did).catch(() => ({ limit: null, used: 0, resetsAt: null })),
-    // Display only (issue #585): a lookup failure drops this person's own
-    // avatar ring for one call, never blocks the response.
-    planBadgeFor(did).catch(() => null),
+    // Display only (issues #585, #914): one resolution feeds both the avatar
+    // ring and the named plan; a lookup failure drops the ring and names the
+    // baseline plan for one call, never blocks the response.
+    planFor(did).catch(() => null),
   ]);
   const publishedEpisodes = await getPublishedEpisodesForFollowedHosts(hostDids);
   const episodes: FollowingFeedEpisode[] = publishedEpisodes.map((e) => ({
@@ -98,6 +100,7 @@ export async function GET(request: NextRequest): Promise<NextResponse<MeResponse
   }));
 
   const origin = defaultPublicOrigin();
+  const followingFeedUrl = `${origin}/podcast/following/${encodeURIComponent(followingFeedToken)}/feed.xml`;
   const body: MeResponse = {
     id: user.id,
     did: user.did,
@@ -106,7 +109,7 @@ export async function GET(request: NextRequest): Promise<NextResponse<MeResponse
     avatarUrl: user.avatarUrl,
     isAdmin: isAdmin(user),
     isModerator: isModerator(user),
-    followingFeedUrl: `${origin}/podcast/following/${encodeURIComponent(followingFeedToken)}/feed.xml`,
+    followingFeedUrl,
     episodes,
     hostEligibility: {
       eligible: eligibility.eligible,
@@ -117,7 +120,10 @@ export async function GET(request: NextRequest): Promise<NextResponse<MeResponse
     },
     paidFeatures,
     weeklyShowUsage: showUsage,
-    planBadge,
+    planBadge: resolvedPlan ? badgeForPlan(resolvedPlan.plan) : null,
+    plan: resolvedPlan?.plan ?? 'free',
+    planName: PLAN_DISPLAY_NAMES[resolvedPlan?.plan ?? 'free'],
+    followingFeedLinks: podcatcherLinks(followingFeedUrl),
   };
   return NextResponse.json(body, { status: 200 });
 }

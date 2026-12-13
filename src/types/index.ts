@@ -2,6 +2,7 @@
 export {};
 
 import type { PlanBadge } from '@/lib/plan-badge';
+import type { PodcatcherLink } from '@/lib/podcatchers';
 
 export type { PlanBadge };
 
@@ -70,6 +71,16 @@ export interface MeResponse extends PublicUser {
   /** This person's own avatar-ring mark (issue #585); see
    *  {@link PublicHost.planBadge}. Null for Pirate. */
   planBadge: PlanBadge | null;
+  /** The viewer's resolved plan (src/lib/plans.ts#planFor), so the apps can
+   *  name it without re-resolving (issue #914). */
+  plan: 'free' | 'plus' | 'pro' | 'admin';
+  /** PLAN_DISPLAY_NAMES[plan] (src/lib/plans.ts) — the display name stays
+   *  server-owned, mirroring PlanOption's plan + displayName pair. */
+  planName: string;
+  /** Subscribe links for the viewer's following feed, one per podcatcher
+   *  (src/lib/podcatchers.ts), so a new podcatcher reaches the apps without
+   *  an app release (issue #914). */
+  followingFeedLinks: PodcatcherLink[];
 }
 
 export interface PublicHost {

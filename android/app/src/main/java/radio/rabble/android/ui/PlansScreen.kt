@@ -6,16 +6,19 @@ import android.content.Intent
 import android.net.Uri
 import android.util.Log
 import androidx.compose.foundation.layout.Arrangement
-import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.IntrinsicSize
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.widthIn
-import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material3.Button
@@ -50,6 +53,7 @@ import radio.rabble.android.R
 import radio.rabble.android.data.ApiException
 import radio.rabble.android.data.CurrentPlan
 import radio.rabble.android.data.Diagnostics
+import radio.rabble.android.data.PlanLimits
 import radio.rabble.android.data.PlanOption
 import radio.rabble.android.data.PlayBilling
 import radio.rabble.android.data.PlansInfo
@@ -196,27 +200,56 @@ fun PlansScreen(api: RabbleApi, onBack: () -> Unit) {
         when (val s = state) {
             PlansState.Loading -> Loading()
             is PlansState.Failed -> ErrorPanel(s.message) { scope.launch { load() } }
-            is PlansState.Ready -> Box(Modifier.fillMaxSize().padding(padding), contentAlignment = Alignment.TopCenter) {
-                Column(
-                    Modifier.fillMaxWidth().widthIn(max = ContentMaxWidth).verticalScroll(rememberScrollState()).padding(16.dp),
-                    verticalArrangement = Arrangement.spacedBy(16.dp),
-                ) {
-                    Text(stringResource(R.string.plans_description), color = RabbleColors.TextSecondary, style = MaterialTheme.typography.bodyMedium)
-                    notice?.let {
-                        Text(it, color = RabbleColors.LiveText, style = MaterialTheme.typography.bodyMedium)
+            is PlansState.Ready -> {
+                val wide = isWideScreen()
+                val planList = DISPLAY_ORDER.mapNotNull { id -> s.info.plans.firstOrNull { it.plan == id } }
+                Box(Modifier.fillMaxSize().padding(padding), contentAlignment = Alignment.TopCenter) {
+                    Column(
+                        Modifier.fillMaxWidth().widthIn(max = ContentMaxWidth).verticalScroll(rememberScrollState()).padding(16.dp),
+                        verticalArrangement = Arrangement.spacedBy(16.dp),
+                    ) {
+                        Text(stringResource(R.string.plans_description), color = RabbleColors.TextSecondary, style = MaterialTheme.typography.bodyMedium)
+                        if (s.info.current?.plan == "admin") {
+                            Text(stringResource(R.string.plans_admin_note), color = RabbleColors.TextSecondary, style = MaterialTheme.typography.bodyMedium)
+                        }
+                        notice?.let {
+                            Text(it, color = RabbleColors.LiveText, style = MaterialTheme.typography.bodyMedium)
+                        }
+                        if (wide) {
+                            Row(
+                                Modifier
+                                    .fillMaxWidth()
+                                    .height(IntrinsicSize.Max),
+                                horizontalArrangement = Arrangement.spacedBy(12.dp),
+                            ) {
+                                planList.forEach { plan ->
+                                    PlanCard(
+                                        plan = plan,
+                                        current = s.info.current,
+                                        productDetails = plan.productIdFor(s.info)?.let { s.productDetails[it] },
+                                        playEnabled = s.info.play.enabled,
+                                        purchasing = purchasingPlan == plan.plan,
+                                        onSubscribe = { details -> subscribe(plan, details, s.info) },
+                                        modifier = Modifier.weight(1f).fillMaxHeight(),
+                                        pinActionToBottom = true,
+                                    )
+                                }
+                            }
+                        } else {
+                            planList.forEach { plan ->
+                                PlanCard(
+                                    plan = plan,
+                                    current = s.info.current,
+                                    productDetails = plan.productIdFor(s.info)?.let { s.productDetails[it] },
+                                    playEnabled = s.info.play.enabled,
+                                    purchasing = purchasingPlan == plan.plan,
+                                    onSubscribe = { details -> subscribe(plan, details, s.info) },
+                                    modifier = Modifier.fillMaxWidth(),
+                                )
+                            }
+                        }
+                        ManageSubscriptionCard(s.info)
                     }
-                    DISPLAY_ORDER.forEach { planId ->
-                        val plan = s.info.plans.firstOrNull { it.plan == planId } ?: return@forEach
-                        PlanCard(
-                            plan = plan,
-                            current = s.info.current,
-                            productDetails = plan.productIdFor(s.info)?.let { s.productDetails[it] },
-                            playEnabled = s.info.play.enabled,
-                            purchasing = purchasingPlan == plan.plan,
-                            onSubscribe = { details -> subscribe(plan, details, s.info) },
-                        )
-                    }
-                    ManageSubscriptionCard(s.info)
                 }
             }
         }
@@ -238,11 +271,24 @@ private fun PlanCard(
     playEnabled: Boolean,
     purchasing: Boolean,
     onSubscribe: (ProductDetails) -> Unit,
+    modifier: Modifier = Modifier,
+    // Only true in the wide layout, where the card is given a bounded height and
+    // the action should sit pinned to the bottom. In the narrow/phone layout the
+    // card sits in an unbounded scrolling column, so the action follows the
+    // content instead (a fillMaxHeight + weighted spacer would blow up the height).
+    pinActionToBottom: Boolean = false,
 ) {
     val isCurrent = current?.plan == plan.plan
-    val limits = plan.limits
-    Card {
-        Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+    val isPaid = plan.plan != "free"
+    Card(
+        modifier = modifier,
+        outlineColor = if (isCurrent) RabbleColors.Accent2 else RabbleColors.Border,
+        outlineWidth = if (isCurrent) 2.dp else 1.5.dp,
+    ) {
+        Column(
+            modifier = if (pinActionToBottom) Modifier.fillMaxHeight() else Modifier,
+            verticalArrangement = Arrangement.spacedBy(8.dp),
+        ) {
             Row(
                 Modifier.fillMaxWidth(),
                 horizontalArrangement = Arrangement.SpaceBetween,
@@ -255,60 +301,119 @@ private fun PlanCard(
             }
             Text(
                 if (plan.priceCents == 0) stringResource(R.string.plans_free_price) else stringResource(R.string.plans_price_monthly, plan.priceCents / 100.0),
-                style = MaterialTheme.typography.titleMedium,
+                style = MaterialTheme.typography.headlineSmall,
                 fontWeight = FontWeight.Bold,
             )
-            Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
-                Text(
-                    if (limits.maxListeners == null) stringResource(R.string.plans_no_listener_cap)
-                    else pluralStringResourceCompat(limits.maxListeners),
-                    color = RabbleColors.TextSecondary,
-                    style = MaterialTheme.typography.bodySmall,
-                )
-                Text(
-                    if (limits.maxStageSize == null) stringResource(R.string.plans_no_stage_cap)
-                    else stringResource(R.string.plans_on_stage_count, limits.maxStageSize),
-                    color = RabbleColors.TextSecondary,
-                    style = MaterialTheme.typography.bodySmall,
-                )
-                Text(
-                    if (limits.maxShowMinutes == null) stringResource(R.string.plans_unlimited_show_length)
-                    else stringResource(R.string.plans_min_shows, limits.maxShowMinutes),
-                    color = RabbleColors.TextSecondary,
-                    style = MaterialTheme.typography.bodySmall,
-                )
-                if (limits.canRecord) {
-                    Text(stringResource(R.string.plans_recording), color = RabbleColors.TextSecondary, style = MaterialTheme.typography.bodySmall)
-                }
-                if (limits.hasPodcastFeed) {
-                    Text(stringResource(R.string.plans_podcast_feed), color = RabbleColors.TextSecondary, style = MaterialTheme.typography.bodySmall)
-                }
+            for (line in benefitLines(plan.limits, isPaid)) {
+                Text(line, color = RabbleColors.Text, style = MaterialTheme.typography.bodyLarge)
             }
-            if (plan.plan != "free" && playEnabled && !isCurrent && productDetails != null && current?.provider != "stripe" && current?.provider != "app_store") {
-                val alreadyPaid = current?.plan == "plus" || current?.plan == "pro"
-                Button(
-                    onClick = { onSubscribe(productDetails) },
-                    enabled = !purchasing,
-                    modifier = Modifier.fillMaxWidth().height(48.dp),
-                ) {
-                    if (purchasing) {
-                        CircularProgressIndicator(modifier = Modifier.height(20.dp), color = RabbleColors.TextOnAccent)
-                    } else {
-                        Text(
-                            if (alreadyPaid) stringResource(R.string.plans_switch_to, plan.displayName)
-                            else stringResource(R.string.plans_subscribe_to, plan.displayName)
-                        )
-                    }
+            if (pinActionToBottom) {
+                Spacer(Modifier.weight(1f))
+            }
+            PlanAction(
+                plan = plan,
+                current = current,
+                productDetails = productDetails,
+                playEnabled = playEnabled,
+                purchasing = purchasing,
+                onSubscribe = onSubscribe,
+            )
+        }
+    }
+}
+
+/**
+ * Every limit in PLAN_LIMITS, in order, then the paid-only feature line.
+ * Null/false limits read as their "unlimited" or are omitted (record/feed).
+ */
+@Composable
+private fun benefitLines(limits: PlanLimits, isPaid: Boolean): List<String> = buildList {
+    add(
+        if (limits.maxListeners == null) stringResource(R.string.plans_no_listener_cap)
+        else pluralStringResource(R.plurals.listener_count, limits.maxListeners!!, limits.maxListeners!!),
+    )
+    add(
+        if (limits.maxStageSize == null) stringResource(R.string.plans_no_stage_cap)
+        else stringResource(R.string.plans_on_stage_count, limits.maxStageSize!!),
+    )
+    add(
+        if (limits.maxShowMinutes == null) stringResource(R.string.plans_unlimited_show_length)
+        else stringResource(R.string.plans_min_shows, limits.maxShowMinutes!!),
+    )
+    add(
+        if (limits.maxShowsPerWeek == null) stringResource(R.string.plans_unlimited_shows)
+        else stringResource(R.string.plans_shows_per_week, limits.maxShowsPerWeek!!),
+    )
+    add(
+        if (limits.maxListenSecondsPerWeek == null) stringResource(R.string.plans_unlimited_listening)
+        else stringResource(R.string.plans_listen_hours, limits.maxListenSecondsPerWeek!! / 3600),
+    )
+    if (limits.canRecord) add(stringResource(R.string.plans_recording))
+    if (limits.hasPodcastFeed) add(stringResource(R.string.plans_podcast_feed))
+    if (isPaid) add(stringResource(R.string.plans_paid_features))
+}
+
+/**
+ * The single action a paid card offers. Exactly one of the design's states is
+ * shown: the current-plan marker (no button), a live Subscribe/Switch button,
+ * a disabled button with an explanatory note, or a "managed elsewhere" line.
+ */
+@Composable
+private fun PlanAction(
+    plan: PlanOption,
+    current: CurrentPlan?,
+    productDetails: ProductDetails?,
+    playEnabled: Boolean,
+    purchasing: Boolean,
+    onSubscribe: (ProductDetails) -> Unit,
+) {
+    when {
+        // The current plan is marked by its outline and label, not a button.
+        current?.plan == plan.plan -> Unit
+        // The free card never offers a purchase.
+        plan.plan == "free" -> Unit
+        // A subscription managed outside Play can't be changed from the app.
+        current?.provider == "stripe" ->
+            Text(stringResource(R.string.plans_managed_web), color = RabbleColors.TextSecondary, style = MaterialTheme.typography.bodyMedium)
+        current?.provider == "app_store" ->
+            Text(stringResource(R.string.plans_managed_app_store), color = RabbleColors.TextSecondary, style = MaterialTheme.typography.bodyMedium)
+        !playEnabled -> {
+            Button(onClick = {}, enabled = false, modifier = Modifier.fillMaxWidth().height(48.dp)) {
+                Text(actionLabel(plan, current))
+            }
+            Text(stringResource(R.string.plans_subscriptions_soon), color = RabbleColors.TextSecondary, style = MaterialTheme.typography.bodySmall)
+        }
+        productDetails == null -> {
+            Button(onClick = {}, enabled = false, modifier = Modifier.fillMaxWidth().height(48.dp)) {
+                Text(actionLabel(plan, current))
+            }
+            Text(stringResource(R.string.plans_no_prices), color = RabbleColors.TextSecondary, style = MaterialTheme.typography.bodySmall)
+        }
+        else -> {
+            Button(
+                onClick = { onSubscribe(productDetails) },
+                enabled = !purchasing,
+                modifier = Modifier.fillMaxWidth().height(48.dp),
+            ) {
+                if (purchasing) {
+                    CircularProgressIndicator(modifier = Modifier.height(20.dp), color = RabbleColors.TextOnAccent)
+                } else {
+                    Text(actionLabel(plan, current))
                 }
             }
         }
     }
 }
 
-/** maxListeners is always a count, so the shared `listener_count` plural reads naturally here too. */
 @Composable
-private fun pluralStringResourceCompat(count: Int): String =
-    pluralStringResource(R.plurals.listener_count, count, count)
+private fun actionLabel(plan: PlanOption, current: CurrentPlan?): String {
+    val alreadyPaid = current?.plan == "plus" || current?.plan == "pro"
+    return if (alreadyPaid) {
+        stringResource(R.string.plans_switch_to, plan.displayName)
+    } else {
+        stringResource(R.string.plans_subscribe_to, plan.displayName)
+    }
+}
 
 @Composable
 private fun ManageSubscriptionCard(info: PlansInfo) {

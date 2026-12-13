@@ -374,6 +374,19 @@ export async function POST(request: NextRequest): Promise<NextResponse> {
       ) {
         return jsonError(403, PLAN_REQUIRED, PAID_FEATURE_MESSAGES.audience);
       }
+      // The PATCH route refuses to leave a show restricted while its PDS
+      // copy is on (issue #923); the reopen path changes the audience the
+      // same way, so it needs the same refusal.
+      if (
+        isRestrictedAudience(body.audience !== undefined ? audience : existing.audience) &&
+        existing.saveToPds
+      ) {
+        return jsonError(
+          400,
+          'validation_error',
+          'A restricted show cannot save its recordings to your account.'
+        );
+      }
       try {
         const refreshedTitle =
           refreshDefaultTitle && existing.title !== title ? title : undefined;

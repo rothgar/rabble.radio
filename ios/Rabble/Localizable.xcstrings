@@ -1167,6 +1167,28 @@
         }
       }
     },
+    "Note: this show's recording is also saved to the host's account, where it's public.": {
+      "extractionState": "manual",
+      "localizations": {
+        "ja": {
+          "stringUnit": {
+            "state": "needs_review",
+            "value": "注意：このショーの録音は、ホストのアカウントにも公開されて保存されます。"
+          }
+        }
+      }
+    },
+    "This show's recording is also saved to the host's account, where it's public.": {
+      "extractionState": "manual",
+      "localizations": {
+        "ja": {
+          "stringUnit": {
+            "state": "needs_review",
+            "value": "このショーの録音は、ホストのアカウントにも公開されて保存されます。"
+          }
+        }
+      }
+    },
     "Notify me": {
       "extractionState": "manual",
       "localizations": {

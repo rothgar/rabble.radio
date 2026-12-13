@@ -991,6 +991,7 @@ final class ShowModel: ObservableObject {
             if let tags = msg["tags"] as? [String] { s.tags = tags }
             if msg.keys.contains("musicMood") { s.musicMood = msg["musicMood"] as? String }
             if let musicOnStage = msg["musicOnStage"] as? Bool { s.musicOnStage = musicOnStage }
+            if let saveToPds = msg["saveToPds"] as? Bool { s.saveToPds = saveToPds }
             show = s
         case "stage_removed":
             if msg["identity"] as? String == current.join.identity {

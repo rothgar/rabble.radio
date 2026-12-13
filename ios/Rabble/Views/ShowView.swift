@@ -125,7 +125,12 @@ struct ShowView: View {
             Button("Join stage") { model.stage("accept") }
             Button("Not now", role: .cancel) { model.stage("decline") }
         } message: {
-            Text("Join as a speaker, muted until you choose to unmute.")
+            VStack(alignment: .leading, spacing: 8) {
+                Text("Join as a speaker, muted until you choose to unmute.")
+                if model.show?.saveToPds == true {
+                    Text("Note: this show's recording is also saved to the host's account, where it's public.")
+                }
+            }
         }
         // Host's block-scope choice, mirroring the web block dialog:
         // "this show only" vs. "all AT apps".
@@ -384,6 +389,17 @@ private struct StudioBox: View {
             // to pick one. The host is excluded here: the row above already shows
             // their avatar and name.
             SectionLabel(text: Text("ON STAGE")).padding(.top, 4)
+            if show.saveToPds {
+                Text("This show's recording is also saved to the host's account, where it's public.")
+                    .font(RabbleFont.style(.caption))
+                    .foregroundStyle(RabbleColors.textSecondary)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                    .padding(.horizontal, 12)
+                    .padding(.vertical, 8)
+                    .background(RabbleColors.surface)
+                    .clipShape(RoundedRectangle(cornerRadius: 8, style: .continuous))
+                    .overlay(RoundedRectangle(cornerRadius: 8, style: .continuous).strokeBorder(RabbleColors.border, lineWidth: 1))
+            }
             let stage = room.map { stageMembers($0.members) } ?? []
             // musicOnStage only matters while live: off air, music is always on
             // stage once a mood is set (there is no audience placement to fall

@@ -45,6 +45,8 @@ export interface SpaceModel {
   musicOnStage?: boolean;
   /** True once the host has turned this show into its own podcast feed. */
   podcastFeedEnabled: boolean;
+  /** True once the host opted in to also saving recordings to their PDS (issue #923). */
+  saveToPds: boolean;
   /** Host's override for the feed's <title>; null means derive it (issue #857). */
   podcastTitle?: string | null;
   /** Host's override for the feed's <description>; null means derive it. */
@@ -317,6 +319,8 @@ export interface UpdateSpaceInput {
   /** Host only: move music on/off the stage without changing the mood. */
   musicOnStage?: boolean;
   podcastFeedEnabled?: boolean;
+  /** Also save this show's recordings to the host's own PDS (issue #923). */
+  saveToPds?: boolean;
   /** Host's override for the feed's <title>; null/empty clears it (issue #857). */
   podcastTitle?: string | null;
   /** Host's override for the feed's <description>; null/empty clears it. */
@@ -364,6 +368,9 @@ export async function updateSpace(
   }
   if (input.podcastFeedEnabled !== undefined) {
     data.podcastFeedEnabled = input.podcastFeedEnabled;
+  }
+  if (input.saveToPds !== undefined) {
+    data.saveToPds = input.saveToPds;
   }
   if (input.podcastTitle !== undefined) {
     // An empty/whitespace override is the same as no override: fall back to
@@ -1282,6 +1289,7 @@ export function toPublicSpace(
     musicOnStage: space.musicOnStage ?? true,
     podcastFeedEnabled,
     podcastFeedUrl,
+    saveToPds: Boolean(space.saveToPds),
     podcastTitle: podcast.title,
     podcastDescription: podcast.description,
     podcastArtUrl: podcast.artUrl,

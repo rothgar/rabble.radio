@@ -182,6 +182,8 @@ interface PatchBody {
   musicOnStage?: unknown;
   /** Turn this show's own podcast feed on or off. */
   podcastFeedEnabled?: unknown;
+  /** Also save this show's recordings to the host's own PDS (issue #923). */
+  saveToPds?: unknown;
   /** Host's override for the feed's <title>; null clears it (issue #857). */
   podcastTitle?: unknown;
   /** Host's override for the feed's <description>; null clears it. */
@@ -215,6 +217,7 @@ export async function PATCH(
     musicMood?: string | null;
     musicOnStage?: boolean;
     podcastFeedEnabled?: boolean;
+    saveToPds?: boolean;
     podcastTitle?: string | null;
     podcastDescription?: string | null;
     audience?: string;
@@ -251,6 +254,10 @@ export async function PATCH(
     if (body.podcastFeedEnabled !== undefined) {
       check(typeof body.podcastFeedEnabled === 'boolean', 'podcastFeedEnabled must be a boolean.');
       patch.podcastFeedEnabled = body.podcastFeedEnabled;
+    }
+    if (body.saveToPds !== undefined) {
+      check(typeof body.saveToPds === 'boolean', 'saveToPds must be a boolean.');
+      patch.saveToPds = body.saveToPds;
     }
     if (body.podcastTitle !== undefined) {
       check(
@@ -328,6 +335,7 @@ export async function PATCH(
       patch.podcastDescription !== undefined ||
       patch.audience !== undefined ||
       patch.podcastFeedEnabled !== undefined ||
+      patch.saveToPds !== undefined ||
       inviteDids !== undefined)
   ) {
     return jsonError(403, 'forbidden', 'Only the show owner can change that setting.');
@@ -363,6 +371,33 @@ export async function PATCH(
     !(await canUsePaidFeatures(user))
   ) {
     return jsonError(403, PLAN_REQUIRED, PAID_FEATURE_MESSAGES.audience);
+  }
+  // The PDS copy is public to anyone with the host's DID and the blob's CID,
+  // so a restricted show opting in would ship its guests' audio past the
+  // audience gate (issue #923, same leak class as the podcast feeds in
+  // issue #679). Judged against the state the patch leaves in place — both
+  // the flag and the audience, patched or stored — so a patch that only
+  // restricts the audience of an already opted-in show is refused too.
+  if (
+    (patch.saveToPds ?? resolved.space.saveToPds) &&
+    isRestrictedAudience(patch.audience ?? resolved.space.audience)
+  ) {
+    return jsonError(
+      400,
+      'validation_error',
+      'A restricted show cannot save its recordings to your account.'
+    );
+  }
+  // The people on stage must be told before a copy is made, so the opt-in
+  // can only be switched on while nobody is on stage: a mid-show flip would
+  // catch the guests unaware (issue #923). Switching it *off* stays allowed
+  // at any time.
+  if (patch.saveToPds === true && resolved.space.isLive) {
+    return jsonError(
+      400,
+      'validation_error',
+      'You can only turn this on while the show is off air.'
+    );
   }
 
   try {

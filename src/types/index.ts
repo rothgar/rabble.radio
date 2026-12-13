@@ -167,6 +167,10 @@ export interface PublicSpace {
   podcastFeedEnabled: boolean;
   /** This show's own feed URL, scoped to just its published recordings; null when disabled. */
   podcastFeedUrl: string | null;
+  /** True once the host opted in to also saving this show's recordings to
+   *  their own PDS as a blob (issue #923). Optional so partial fixtures stay
+   *  valid; `toPublicSpace` always populates it. */
+  saveToPds?: boolean;
   // Podcast-customisation fields (issue #857). toPublicSpace always populates
   // these, but they're optional so partial fixtures (tests, minimal views)
   // remain valid; the one consumer (HostedShowCard) treats them as possibly

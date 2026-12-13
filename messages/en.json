@@ -401,6 +401,7 @@
       "heading": "On stage",
       "empty": "No speakers yet."
     },
+    "pdsNotice": "This show's recording is also saved to the host's account, where it's public.",
     "listening": "Listening · {count}",
     "preShow": {
       "host": {
@@ -939,6 +940,7 @@
   "StageInvitePrompt": {
     "title": "{hostName} invited you to the stage",
     "body": "Join as a speaker, muted until you choose to unmute.",
+    "pdsNotice": "Note: this show's recording is also saved to the host's account, where it's public.",
     "accept": "Join stage",
     "decline": "Not now"
   },

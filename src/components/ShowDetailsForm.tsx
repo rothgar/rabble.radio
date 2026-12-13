@@ -23,6 +23,11 @@ export interface ShowDetails {
   musicMood?: string | null;
   /** On stage vs. removed to the audience while live; undefined when a message did not carry it. */
   musicOnStage?: boolean;
+  /**
+   * True when the host opted this show into also saving its recordings to
+   * their own PDS (issue #923). Undefined when a message did not carry it.
+   */
+  saveToPds?: boolean;
 }
 
 export interface ShowDetailsFormProps {

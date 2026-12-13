@@ -15,12 +15,19 @@ import { Button } from '@/components/ui/Button';
 
 export interface StageInvitePromptProps {
   hostName: string;
+  /**
+   * True when the host opted this show into also saving its recordings to
+   * their own PDS (issue #923). Shown so a guest knows their audio will be
+   * copied publicly before they accept the stage.
+   */
+  saveToPds?: boolean;
   onAccept: () => void;
   onDecline: () => void;
 }
 
 export function StageInvitePrompt({
   hostName,
+  saveToPds = false,
   onAccept,
   onDecline,
 }: StageInvitePromptProps): ReactElement {
@@ -45,6 +52,14 @@ export function StageInvitePrompt({
           <p className="mt-1 text-caption text-[var(--color-text-secondary)]">
             {t('body')}
           </p>
+          {saveToPds ? (
+            <p
+              className="mt-2 rounded-[var(--radius-md)] border border-[var(--color-border)] bg-[var(--color-surface-translucent)] px-3 py-2 text-caption text-[var(--color-text-secondary)]"
+              data-testid="stage-invite-pds-notice"
+            >
+              {t('pdsNotice')}
+            </p>
+          ) : null}
         </div>
         <div className="flex gap-2">
           <Button

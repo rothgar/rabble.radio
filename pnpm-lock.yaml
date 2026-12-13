@@ -75,6 +75,9 @@ importers:
         specifier: ^23.2.0
         version: 23.2.0(@types/node@22.20.5)
     devDependencies:
+      '@atproto/lexicon':
+        specifier: ^0.7.17
+        version: 0.7.17
       '@cloudflare/workers-types':
         specifier: ^5.20261101.1
         version: 5.20261101.1

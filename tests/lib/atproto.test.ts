@@ -25,6 +25,7 @@ import {
   buildCalendarEventRecord,
   buildLiveStatusRecord,
   buildPopularShowAnnouncementRecord,
+  buildRecordingRecord,
   createAppPasswordSession,
   deleteLiveStatus,
   fetchBlockedDids,
@@ -409,6 +410,26 @@ describe('buildCalendarEventRecord', () => {
       status: CALENDAR_EVENT_STATUS.cancelled,
     });
     expect(record.status).toBe(CALENDAR_EVENT_STATUS.cancelled);
+  });
+});
+
+describe('buildRecordingRecord', () => {
+  it('builds a radio.rabble.show.recording record', () => {
+    const record = buildRecordingRecord({
+      blobCid: VALID_CID,
+      title: 'My show',
+      hostDid: 'did:plc:host123',
+      spaceId: 'space123',
+      recordedAt: '2026-01-01T18:00:00.000Z',
+    });
+    expect(record).toEqual({
+      $type: 'radio.rabble.show.recording',
+      blob: { $link: VALID_CID },
+      title: 'My show',
+      hostDid: 'did:plc:host123',
+      spaceId: 'space123',
+      recordedAt: '2026-01-01T18:00:00.000Z',
+    });
   });
 });
 

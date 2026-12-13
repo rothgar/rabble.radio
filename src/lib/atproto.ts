@@ -496,6 +496,39 @@ export function buildCalendarEventRecord(
   };
 }
 
+const RECORDING_RECORD_COLLECTION = 'radio.rabble.show.recording';
+
+export interface RecordingRecordInput {
+  /** CID of the recording's blob as stored on the host's PDS. */
+  blobCid: string;
+  /** The show's title when the recording was made. */
+  title: string;
+  /** DID of the host who recorded the show. */
+  hostDid: string;
+  /** The rabble.radio space the show belongs to. */
+  spaceId: string;
+  /** When the recording started, ISO 8601. */
+  recordedAt: string;
+}
+
+/**
+ * Build the record payload for a `radio.rabble.show.recording` record
+ * (lexicon in `lexicons/radio.rabble.show.recording.json`). Exported for
+ * tests.
+ */
+export function buildRecordingRecord(
+  input: RecordingRecordInput
+): Record<string, unknown> {
+  return {
+    $type: RECORDING_RECORD_COLLECTION,
+    blob: { $link: input.blobCid },
+    title: input.title,
+    hostDid: input.hostDid,
+    spaceId: input.spaceId,
+    recordedAt: input.recordedAt,
+  };
+}
+
 /**
  * Publish a `community.lexicon.calendar.event` record in the host's own repo
  * for a scheduled show, so other atproto apps can see it as a native event.

@@ -1727,6 +1727,14 @@ to edge.
   only for a public-audience show. A new audience check needs to look at
   every place a feed or recording URL is handed out, not just the feed
   queries and the host-facing card.
+- Any field that changes *where a recording ends up* needs an in-room
+  consequence, not just host-facing copy on `/me` (issue #923's `saveToPds`
+  was the first such field): the people on stage must be able to find out
+  before their voices are copied. Either broadcast the field in the
+  `space_updated` data message and show it in the room, or refuse to change
+  it while the show is live — `saveToPds` takes the latter (it can only be
+  switched on while off air, and can always be switched off). Check any new
+  "where does this recording go" field for the same.
 
 ## src/app/api/spaces/[id]/cohosts/route.ts (audience/block gate on the co-host roster)
 

@@ -372,6 +372,33 @@ export async function PATCH(
   ) {
     return jsonError(403, PLAN_REQUIRED, PAID_FEATURE_MESSAGES.audience);
   }
+  // The PDS copy is public to anyone with the host's DID and the blob's CID,
+  // so a restricted show opting in would ship its guests' audio past the
+  // audience gate (issue #923, same leak class as the podcast feeds in
+  // issue #679). Judged against the state the patch leaves in place — both
+  // the flag and the audience, patched or stored — so a patch that only
+  // restricts the audience of an already opted-in show is refused too.
+  if (
+    (patch.saveToPds ?? resolved.space.saveToPds) &&
+    isRestrictedAudience(patch.audience ?? resolved.space.audience)
+  ) {
+    return jsonError(
+      400,
+      'validation_error',
+      'A restricted show cannot save its recordings to your account.'
+    );
+  }
+  // The people on stage must be told before a copy is made, so the opt-in
+  // can only be switched on while nobody is on stage: a mid-show flip would
+  // catch the guests unaware (issue #923). Switching it *off* stays allowed
+  // at any time.
+  if (patch.saveToPds === true && resolved.space.isLive) {
+    return jsonError(
+      400,
+      'validation_error',
+      'You can only turn this on while the show is off air.'
+    );
+  }
 
   try {
     let updated = await updateSpace(resolved.space.id, patch);

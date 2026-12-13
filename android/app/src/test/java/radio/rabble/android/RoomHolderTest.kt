@@ -257,6 +257,14 @@ class RoomHolderTest {
         assertFalse(patch.descriptionSet)
         assertFalse(patch.musicMoodSet)
         assertFalse(patch.musicOnStageSet)
+        assertFalse(patch.saveToPdsSet)
+    }
+
+    @Test
+    fun `space_updated carries saveToPds when present`() {
+        val patch = (parseRoomDataMessage("""{"type":"space_updated","saveToPds":true}""") as RoomDataMessage.SpaceUpdated).patch
+        assertTrue(patch.saveToPdsSet)
+        assertTrue(patch.saveToPds)
     }
 
     // applyShowPatch
@@ -267,7 +275,8 @@ class RoomHolderTest {
         tags: List<String> = listOf("tech"),
         musicMood: String? = "lounge",
         musicOnStage: Boolean = false,
-    ) = Show(id = "s1", slug = "s1", title = "Original title", description = description, tags = tags, host = host, musicMood = musicMood, musicOnStage = musicOnStage)
+        saveToPds: Boolean = false,
+    ) = Show(id = "s1", slug = "s1", title = "Original title", description = description, tags = tags, host = host, musicMood = musicMood, musicOnStage = musicOnStage, saveToPds = saveToPds)
 
     @Test
     fun `applyShowPatch replaces a title but leaves it when the patch has none`() {
@@ -288,6 +297,13 @@ class RoomHolderTest {
 
         val stagedOn = applyShowPatch(show(musicOnStage = false), ShowPatch(musicOnStageSet = true, musicOnStage = true))
         assertTrue(stagedOn.musicOnStage)
+    }
+
+    @Test
+    fun `applyShowPatch applies saveToPds only when the patch marks it set`() {
+        assertTrue(applyShowPatch(show(), ShowPatch(saveToPdsSet = true, saveToPds = true)).saveToPds)
+        assertFalse(applyShowPatch(show(saveToPds = true), ShowPatch(saveToPdsSet = true, saveToPds = false)).saveToPds)
+        assertTrue(applyShowPatch(show(saveToPds = true), ShowPatch()).saveToPds)
     }
 
     @Test

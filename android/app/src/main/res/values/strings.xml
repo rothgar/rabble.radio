@@ -215,6 +215,8 @@
     <string name="show_invite_title">%1$s invited you to the stage</string>
     <string name="show_invite_body">Join as a speaker, muted until you choose to unmute.</string>
     <string name="show_join_stage">Join stage</string>
+    <string name="show_pds_notice_stage">This show\'s recording is also saved to the host\'s account, where it\'s public.</string>
+    <string name="show_pds_notice_invite">Note: this show\'s recording is also saved to the host\'s account, where it\'s public.</string>
     <string name="show_title_fallback">Show</string>
     <string name="show_replay_subtitle">This show is off air.</string>
     <string name="show_open_studio">Open the studio</string>

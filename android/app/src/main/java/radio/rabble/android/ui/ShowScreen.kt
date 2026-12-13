@@ -730,10 +730,23 @@ fun ShowScreen(app: RabbleApp, showId: String, sessionVersion: Int, onLogin: () 
     if (connectedRoom?.invitePending == true) {
         val host = (state as? ShowState.Ready)?.show?.host
         val hostName = hostDisplayName(host, stringResource(R.string.show_host_fallback))
+        val saveToPds = (state as? ShowState.Ready)?.show?.saveToPds == true
         AlertDialog(
             onDismissRequest = {},
             title = { Text(stringResource(R.string.show_invite_title, hostName)) },
-            text = { Text(stringResource(R.string.show_invite_body)) },
+            text = {
+                Column {
+                    Text(stringResource(R.string.show_invite_body))
+                    if (saveToPds) {
+                        Text(
+                            stringResource(R.string.show_pds_notice_invite),
+                            color = RabbleColors.TextSecondary,
+                            style = MaterialTheme.typography.bodySmall,
+                            modifier = Modifier.padding(top = 8.dp),
+                        )
+                    }
+                }
+            },
             confirmButton = {
                 TextButton(onClick = { stage("accept") }, enabled = !connectedRoom.stageBusy, modifier = Modifier.height(44.dp)) { Text(stringResource(R.string.show_join_stage)) }
             },
@@ -1040,6 +1053,13 @@ private fun StudioBox(
             // to pick one. The host is excluded here: the row above already shows
             // their avatar and name.
             Text(stringResource(R.string.show_section_on_stage), style = MaterialTheme.typography.labelSmall, color = RabbleColors.TextSecondary, fontWeight = FontWeight.SemiBold)
+            if (show.saveToPds) {
+                Text(
+                    stringResource(R.string.show_pds_notice_stage),
+                    color = RabbleColors.TextSecondary,
+                    style = MaterialTheme.typography.bodySmall,
+                )
+            }
             val stage = room?.members?.let(::stageMembers) ?: emptyList()
             val musicTile: (@Composable () -> Unit)? = room?.let { r ->
                 // musicOnStage only matters while live: off air, music is always on

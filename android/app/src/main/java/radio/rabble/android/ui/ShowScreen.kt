@@ -2339,7 +2339,19 @@ internal fun ReplayPanel(title: String, subtitle: String?, replay: Replay, audio
             }.onFailure { loading = false; error = it.message ?: openRecordingError }
             return
         }
-        if (playing) { player.pause(); playing = false } else { player.start(); playing = true }
+        if (playing) {
+            player.pause()
+            playing = false
+        } else {
+            // A finished recording leaves the playhead at the end; MediaPlayer.start()
+            // there just re-completes instead of restarting on most Android versions.
+            if (positionMs >= durationMs && durationMs > 0) {
+                runCatching { player.seekTo(0) }
+                positionMs = 0
+            }
+            player.start()
+            playing = true
+        }
     }
 
     Card {
@@ -2476,6 +2488,12 @@ private fun RecordingsList(recordings: List<RecordingEntry>, api: RabbleApi) {
                 player.pause()
                 playing = false
             } else {
+                // A finished recording leaves the playhead at the end; MediaPlayer.start()
+                // there just re-completes instead of restarting on most Android versions.
+                if (positionMs >= durationMs && durationMs > 0) {
+                    runCatching { player.seekTo(0) }
+                    positionMs = 0
+                }
                 player.start()
                 playing = true
             }
@@ -2514,12 +2532,7 @@ private fun RecordingsList(recordings: List<RecordingEntry>, api: RabbleApi) {
 
     Card {
         Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
-            Text(
-                stringResource(R.string.show_recordings_section, recordings.size),
-                style = MaterialTheme.typography.labelSmall,
-                color = RabbleColors.TextSecondary,
-                fontWeight = FontWeight.SemiBold,
-            )
+            SectionLabel(stringResource(R.string.show_recordings_section, recordings.size))
             recordings.forEachIndexed { index, entry ->
                 RecordingRow(
                     entry = entry,

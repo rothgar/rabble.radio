@@ -659,11 +659,13 @@ is already live keeps its square Join/Listen/Open-the-studio controls
 (`<Button>` in `SpacePageClient.tsx`), so a round and a square button never
 appear together.
 
-`--color-live` (the on-air red) is a **status** colour, not an action
-colour: it marks a show that is live (badges, the on-air dot, the live
-card's border), never the fill of a button. An action that starts or joins
-playback is `primary`/`accent`, so a button is never the live red — that
-red is reserved for saying "this is on air right now".
+`--color-live` (the on-air red) is a **status** colour: it marks a show
+that is live (badges, the on-air dot, the live card's border) and fills
+the two controls that act on the on-air state itself — the Go-On-Air
+toggle and the leave-room confirm in the room's control bar. A control
+that starts or joins playback (Listen, Replay, Join) is `primary`/`accent`,
+never the live red: that red says "this is on air right now", not
+"press to play".
 
 ### Cards and panels
 
@@ -683,9 +685,12 @@ help and error text below in `label` using `on-surface-secondary` or
 
 ### Avatars
 
-Every avatar is drawn by the one primitive, `<Avatar>` (`ui/Avatar`), which
-owns the circle, its state ring, the plan ring, and the space between them.
-Nothing else draws an avatar circle.
+Every avatar that carries a plan ring is drawn by the one primitive,
+`<Avatar>` (`ui/Avatar`), which owns the circle, its state ring, the plan
+ring, and the space between them. A few small avatars are still
+hand-rolled and carry no plan ring: `FollowHostButton`'s 20px leading
+avatar, the station page's host facepile, the handle-suggestion dropdown,
+and the stage invite list's row avatars.
 
 The **state ring** is the band the avatar wears for its own state, drawn as a
 box-shadow so it never moves the layout:

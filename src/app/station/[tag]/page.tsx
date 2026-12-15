@@ -177,7 +177,12 @@ export default async function StationPage({
           <p className="max-w-md text-sm text-[var(--color-text-tertiary)]">
             {t('showWhenTagged', { tag: decoded })}
           </p>
-          <Button href="/stations/new" variant="primary" size="sm">
+          <Button
+            href="/stations/new"
+            variant="primary"
+            size="sm"
+            data-testid="station-create-show"
+          >
             {t('createShow')}
           </Button>
         </div>

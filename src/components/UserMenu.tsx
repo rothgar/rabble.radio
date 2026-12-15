@@ -54,7 +54,7 @@ export function UserMenu({
         aria-haspopup="menu"
         aria-expanded={open}
         aria-label={t('accountMenu')}
-        className="group flex min-h-touch min-w-touch items-center justify-center rounded-full focus:outline-none focus-visible:ring-2 focus-visible:ring-[var(--color-accent)]"
+        className="flex min-h-touch min-w-touch items-center justify-center rounded-full focus:outline-none focus-visible:ring-2 focus-visible:ring-[var(--color-accent)]"
         data-testid="user-menu-trigger"
       >
         <Avatar

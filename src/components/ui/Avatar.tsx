@@ -71,7 +71,7 @@ export interface AvatarProps {
    * `"h-16 w-16 sm:h-20 sm:w-20"`).
    */
   size: number | string;
-  /** The person's name: the initials fallback and the accessible label. */
+  /** The person's name, used for the initials fallback when there's no image. */
   name: string;
   /** The avatar image; a 404 or a broken URL falls back to the initials. */
   url?: string | null;

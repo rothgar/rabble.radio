@@ -25,7 +25,7 @@ import { Footer } from '@/components/Footer';
 import { StartShowButton } from '@/components/StartShowButton';
 import { ShowListCard } from '@/components/ShowListCard';
 import { SearchBox } from '@/components/SearchBox';
-import { Button, PageLayout } from '@/components/ui';
+import { Avatar, Button, PageLayout } from '@/components/ui';
 
 export const dynamic = 'force-dynamic';
 
@@ -72,14 +72,13 @@ function HostStrip({ hosts }: { hosts: TopHost[] }): ReactElement {
               className="flex w-28 flex-col items-center gap-2 rounded-lg border border-[var(--color-border)] bg-[var(--color-surface)] p-3 text-center hover:border-[var(--color-accent)]"
               data-testid={`home-host-${h.host.handle}`}
             >
-              <span className="inline-flex h-12 w-12 items-center justify-center overflow-hidden rounded-full bg-[var(--color-highlight-muted)] text-sm font-semibold ring-1 ring-[var(--color-border-strong)]">
-                {h.host.avatarUrl ? (
-                  // eslint-disable-next-line @next/next/no-img-element
-                  <img src={h.host.avatarUrl} alt="" className="h-full w-full object-cover" />
-                ) : (
-                  name.replace(/^@/, '').slice(0, 2).toUpperCase()
-                )}
-              </span>
+              <Avatar
+                size={48}
+                name={name}
+                url={h.host.avatarUrl}
+                badge={h.host.planBadge}
+                tone="muted"
+              />
               <span className="w-full truncate text-caption font-semibold text-[var(--color-text)]">{name}</span>
               <span className="w-full truncate text-[10px] text-[var(--color-text-tertiary)]">@{h.host.handle}</span>
             </Link>

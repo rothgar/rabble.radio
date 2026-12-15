@@ -4,7 +4,7 @@ import { useEffect, useRef, useState } from 'react';
 import type { ReactElement } from 'react';
 import { ShareNetwork } from '@phosphor-icons/react';
 import { useTranslations } from 'next-intl';
-import { PlanRing } from '@/components/ui';
+import { Avatar } from '@/components/ui';
 import { beaconShare, buildBlueskyShareHref } from '@/lib/share';
 
 export interface ShareEntryProps {
@@ -115,14 +115,18 @@ export function ShareEntry({
           className="flex min-h-touch w-full items-center gap-3 rounded-[var(--radius-md)] border border-[var(--color-divider)] bg-[var(--color-surface)] p-3 text-left transition-colors hover:bg-[var(--color-ink-muted)]"
           data-testid="share-entry-trigger"
         >
-          {/* The ring well, with no ring in it: this tile shares a list with
-              avatars that carry one, and the well is what keeps their left
-              edges and baselines together. */}
-          <PlanRing badge={null} className="shrink-0" reserve={1}>
-            <span className="flex h-9 w-9 shrink-0 items-center justify-center rounded-full bg-[var(--color-accent)] text-white">
-              <ShareNetwork size={16} weight="bold" />
-            </span>
-          </PlanRing>
+          {/* The well (no visible ring) keeps this tile's left edge and
+              baseline aligned with the avatars beside it in the list. */}
+          <Avatar
+            size={36}
+            name={t('shareThisShow')}
+            tone="accent"
+            ring="none"
+            maxRing="quiet"
+            className="shrink-0"
+          >
+            <ShareNetwork size={16} weight="bold" />
+          </Avatar>
           <span className="flex min-w-0 flex-1 flex-col">
             <span className="truncate text-sm font-medium text-[var(--color-text)]">
               {t('shareThisShow')}
@@ -144,19 +148,25 @@ export function ShareEntry({
         ref={containerRef}
         data-testid="share-entry-stage"
       >
-        <PlanRing badge={null} reserve={3}>
-          <button
-            type="button"
-            onClick={() => setOpen((v) => !v)}
-            aria-haspopup="menu"
-            aria-expanded={open}
-            aria-label={t('shareThisShow')}
-            className="flex h-16 w-16 items-center justify-center rounded-full bg-[var(--color-accent)] text-white focus:outline-none focus-visible:ring-2 focus-visible:ring-[var(--color-accent)] sm:h-20 sm:w-20"
-            data-testid="share-entry-trigger-stage"
+        <button
+          type="button"
+          onClick={() => setOpen((v) => !v)}
+          aria-haspopup="menu"
+          aria-expanded={open}
+          aria-label={t('shareThisShow')}
+          className="cursor-pointer rounded-full focus:outline-none focus-visible:ring-2 focus-visible:ring-[var(--color-accent-2)]"
+          data-testid="share-entry-trigger-stage"
+        >
+          <Avatar
+            size="h-16 w-16 sm:h-20 sm:w-20"
+            name={t('shareThisShow')}
+            tone="accent"
+            ring="quiet"
+            maxRing="speaking"
           >
             <ShareNetwork size={24} weight="bold" />
-          </button>
-        </PlanRing>
+          </Avatar>
+        </button>
         <span className="truncate text-sm font-medium text-[var(--color-text)]">{t('share')}</span>
         {menu}
       </div>
@@ -169,19 +179,25 @@ export function ShareEntry({
       ref={containerRef}
       data-testid="share-entry-bubble"
     >
-      <PlanRing badge={null} inset={1} reserve={2}>
-        <button
-          type="button"
-          onClick={() => setOpen((v) => !v)}
-          aria-haspopup="menu"
-          aria-expanded={open}
-          aria-label={t('shareThisShow')}
-          className="flex h-[52px] w-[52px] items-center justify-center rounded-full bg-[var(--color-accent)] text-white ring-1 ring-[var(--color-border)] focus:outline-none focus-visible:ring-2 focus-visible:ring-[var(--color-accent)]"
-          data-testid="share-entry-trigger"
+      <button
+        type="button"
+        onClick={() => setOpen((v) => !v)}
+        aria-haspopup="menu"
+        aria-expanded={open}
+        aria-label={t('shareThisShow')}
+        className="cursor-pointer rounded-full focus:outline-none focus-visible:ring-2 focus-visible:ring-[var(--color-accent-2)]"
+        data-testid="share-entry-trigger"
+      >
+        <Avatar
+          size={52}
+          name={t('shareThisShow')}
+          tone="accent"
+          ring="quiet"
+          maxRing="you"
         >
           <ShareNetwork size={20} weight="bold" />
-        </button>
-      </PlanRing>
+        </Avatar>
+      </button>
       <span className="max-w-[60px] truncate text-[10px] text-[var(--color-text-tertiary)]">
         {t('share')}
       </span>

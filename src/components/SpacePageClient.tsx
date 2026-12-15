@@ -578,13 +578,14 @@ export function SpacePageClient({
             {t('listenLimitResetsAt', { date: formatLocalDateTime(listenLimitResetsAt, locale) })}
           </p>
         ) : null}
-        <a
+        <Button
           href="/me"
-          className="inline-flex min-h-touch w-fit items-center justify-center rounded-[var(--radius-md)] border border-[var(--color-border-strong)] px-4 text-sm font-medium text-[var(--color-text)] pressable hover:bg-[var(--color-surface-raised)]"
+          variant="secondary"
+          size="sm"
           data-testid="listen-limit-upgrade-link"
         >
           {t('upgradeLink')}
-        </a>
+        </Button>
       </div>
     ) : null;
 
@@ -653,18 +654,20 @@ export function SpacePageClient({
           </p>
         ) : null}
         {isHost ? (
-          <button
+          <Button
             type="button"
             onClick={() => {
               void onJoin();
             }}
             disabled={joining}
-            className="inline-flex min-h-touch items-center justify-center gap-2 self-start rounded-[var(--radius-md)] border border-[var(--color-border-strong)] px-4 text-sm font-medium text-[var(--color-text)] pressable hover:bg-[var(--color-surface-raised)] disabled:opacity-50"
+            variant="secondary"
+            size="sm"
+            className="self-start"
             data-testid="join-button"
           >
             <SignalMark size={16} motion={joining ? 'in-repeat' : undefined} />
             {joining ? t('openingStudio') : t('openStudio')}
-          </button>
+          </Button>
         ) : null}
       </div>
     );
@@ -704,17 +707,18 @@ export function SpacePageClient({
           </p>
         ) : null}
         {errorCode === 'anonymous_limit' ? (
-          <a
+          <Button
             // ?listen=1 auto-joins on mount while the show is on air, so
             // signing in drops them straight back into this show's audience
             // (issue #865); off air they land on the show page and join from
             // there.
             href={`/login?next=${encodeURIComponent(`/show/${spaceId}?listen=1`)}`}
-            className="inline-flex min-h-touch w-fit items-center justify-center rounded-[var(--radius-md)] border border-[var(--color-border-strong)] px-4 text-sm font-medium text-[var(--color-text)] pressable hover:bg-[var(--color-surface-raised)]"
+            variant="secondary"
+            size="sm"
             data-testid="space-signin-link"
           >
             {t('signIn')}
-          </a>
+          </Button>
         ) : null}
         {listenLimitNotice}
         {tipSucceeded ? (
@@ -837,29 +841,31 @@ export function SpacePageClient({
         ) : null}
         {listenLimitNotice}
         <div className="flex flex-wrap items-center gap-3">
-          <button
+          <Button
             type="button"
             onClick={() => {
               void onJoin();
             }}
             disabled={joining}
-            className="inline-flex min-h-touch items-center justify-center gap-2 rounded-[var(--radius-md)] bg-[var(--color-accent)] px-4 text-sm font-semibold text-white pressable hover:bg-[var(--color-accent-hover)] disabled:opacity-50"
+            variant="primary"
+            size="sm"
             data-testid="listen-button"
           >
             <SignalMark size={16} motion={joining ? 'in-repeat' : undefined} />
             {joining ? t('connecting') : t('listen')}
-          </button>
-          <a
+          </Button>
+          <Button
             // ?listen=1 auto-joins on mount while the show is on air, so
             // signing in drops the listener straight back into this show's
             // audience (issue #865); off air they land on the show page and
             // join from there.
             href={`/login?next=${encodeURIComponent(`/show/${spaceId}?listen=1`)}`}
-            className="inline-flex min-h-touch items-center justify-center rounded-[var(--radius-md)] border border-[var(--color-border-strong)] px-4 text-sm font-medium text-[var(--color-text)] pressable hover:bg-[var(--color-surface-raised)]"
+            variant="secondary"
+            size="sm"
             data-testid="space-signin-link"
           >
             {t('signIn')}
-          </a>
+          </Button>
         </div>
       </section>
     );

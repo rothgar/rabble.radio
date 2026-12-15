@@ -5,7 +5,7 @@ import type { ReactElement } from 'react';
 import Link from 'next/link';
 import { useTranslations } from 'next-intl';
 import { LanguageSwitcher } from '@/components/LanguageSwitcher';
-import { PlanRing } from '@/components/ui';
+import { Avatar } from '@/components/ui';
 import type { PlanBadge } from '@/lib/plan-badge';
 
 export interface UserMenuProps {
@@ -57,16 +57,13 @@ export function UserMenu({
         className="group flex min-h-touch min-w-touch items-center justify-center rounded-full focus:outline-none focus-visible:ring-2 focus-visible:ring-[var(--color-accent)]"
         data-testid="user-menu-trigger"
       >
-        <PlanRing badge={planBadge} inset={1}>
-          <span className="flex h-9 w-9 items-center justify-center overflow-hidden rounded-full bg-[var(--color-accent)] text-sm font-semibold text-white ring-1 ring-[var(--color-border)] transition group-hover:ring-[var(--color-accent)]">
-            {avatarUrl ? (
-              // eslint-disable-next-line @next/next/no-img-element
-              <img src={avatarUrl} alt="" className="h-full w-full object-cover" />
-            ) : (
-              <span>{label.slice(0, 2).toUpperCase()}</span>
-            )}
-          </span>
-        </PlanRing>
+        <Avatar
+          size={36}
+          name={label}
+          url={avatarUrl}
+          badge={planBadge}
+          tone="accent"
+        />
       </button>
       {open ? (
         <div

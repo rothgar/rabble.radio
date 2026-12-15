@@ -1,7 +1,7 @@
 import type { ReactElement } from 'react';
 import { useTranslations } from 'next-intl';
 import type { PublicHost, PublicSpace } from '@/types';
-import { Card } from '@/components/ui';
+import { Avatar, Card } from '@/components/ui';
 
 interface StationCardProps {
   tag: string;
@@ -14,18 +14,14 @@ const MAX_AVATARS = 3;
  *  — the band would be mush and would break the overlap. */
 function HostAvatar({ host }: { host: PublicHost }): ReactElement {
   return (
-    <span
-      className="relative inline-flex h-7 w-7 items-center justify-center overflow-hidden rounded-full bg-[var(--color-surface-raised)] text-[10px] font-medium text-[var(--color-text-secondary)] ring-2 ring-[var(--color-bg)]"
+    <Avatar
+      size={28}
+      name={host.handle}
+      url={host.avatarUrl}
+      tone="raised"
       data-testid="station-host-avatar"
       title={`@${host.handle}`}
-    >
-      {host.avatarUrl ? (
-        // eslint-disable-next-line @next/next/no-img-element
-        <img src={host.avatarUrl} alt="" className="h-full w-full object-cover" />
-      ) : (
-        <span>{host.handle.slice(0, 2).toUpperCase()}</span>
-      )}
-    </span>
+    />
   );
 }
 

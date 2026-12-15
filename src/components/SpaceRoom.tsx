@@ -43,7 +43,7 @@ import { SpeakerCard } from '@/components/SpeakerCard';
 import { AudienceBubbles, type AudienceMember } from '@/components/AudienceBubbles';
 import { AudienceRows } from '@/components/AudienceRows';
 import { ShareEntry } from '@/components/ShareEntry';
-import { PlanRing } from '@/components/ui';
+import { Avatar } from '@/components/ui';
 import { StageInviteEntry } from '@/components/StageInviteEntry';
 import { RoomSidebar, type PublicRecording } from '@/components/RoomSidebar';
 import { BottomControlBar } from '@/components/BottomControlBar';
@@ -1102,26 +1102,23 @@ function Inner({
   // non-interactive avatar that resolves to no badge.
   const navAvatar = anonymous ? (
     <div className="flex items-center gap-2" data-testid="nav-avatar">
-      <PlanRing badge={localResolved?.planBadge ?? null} inset={1}>
-        <div
-          ref={localAvatarRef}
-          className="flex h-9 w-9 items-center justify-center overflow-hidden rounded-full bg-[var(--color-ink)] ring-1 ring-[var(--color-border)]"
-          data-testid="nav-avatar-tile"
-        >
-          {localAvatar ? (
-            // eslint-disable-next-line @next/next/no-img-element
-            <img
-              src={localAvatar}
-              alt=""
-              className="h-full w-full object-cover"
-            />
-          ) : (
-            <span className="text-[10px] font-semibold text-[var(--color-text-on-ink)]">
-              {t('youAvatar')}
-            </span>
-          )}
-        </div>
-      </PlanRing>
+      <Avatar
+        size={36}
+        name={localName}
+        url={localAvatar}
+        tone="ink"
+        badge={localResolved?.planBadge ?? null}
+        data-testid="nav-avatar-tile"
+        {...(localAvatar
+          ? {}
+          : {
+              children: (
+                <span className="flex h-full w-full items-center justify-center text-[10px] font-semibold text-[var(--color-text-on-ink)]">
+                  {t('youAvatar')}
+                </span>
+              ),
+            })}
+      />
       <span className="hidden text-sm text-[var(--color-text-tertiary)] sm:inline">
         {localName}
       </span>

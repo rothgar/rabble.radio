@@ -22,7 +22,7 @@ import { HostedShowCard, type HostedRecording } from '@/components/HostedShowCar
 import { JoinedShowCard, type JoinedShowView } from '@/components/JoinedShowCard';
 import { CoHostInviteCards, type CoHostInvite } from '@/components/CoHostInviteCards';
 import { getPendingCoHostInvites, listCoHostsForSpaces, type CoHostRow } from '@/lib/cohosts';
-import { Card, PageLayout, PlanRing } from '@/components/ui';
+import { Avatar, Card, PageLayout } from '@/components/ui';
 
 export const dynamic = 'force-dynamic';
 
@@ -143,16 +143,14 @@ export default async function MePage(): Promise<ReactElement> {
       <PageLayout>
         <header className="flex flex-col gap-4 sm:flex-row sm:items-center sm:justify-between" data-testid="me-header">
           <div className="flex items-center gap-3">
-            <PlanRing badge={planBadges.get(user.did) ?? null} className="shrink-0">
-              <span className="flex h-12 w-12 shrink-0 items-center justify-center overflow-hidden rounded-full bg-[var(--color-ink)] text-label font-semibold text-[var(--color-text-on-ink)]">
-                {profile?.avatarUrl ? (
-                  // eslint-disable-next-line @next/next/no-img-element
-                  <img src={profile.avatarUrl} alt="" className="h-full w-full object-cover" />
-                ) : (
-                  handle.slice(0, 2).toUpperCase()
-                )}
-              </span>
-            </PlanRing>
+            <Avatar
+              size={48}
+              name={handle}
+              url={profile?.avatarUrl ?? null}
+              badge={planBadges.get(user.did) ?? null}
+              tone="ink"
+              className="shrink-0"
+            />
             <div className="flex min-w-0 flex-col">
               <h1 className="truncate text-heading font-bold tracking-tight">{name}</h1>
               <p className="truncate text-label text-[var(--color-text-secondary)]">@{handle}</p>

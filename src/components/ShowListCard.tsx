@@ -13,50 +13,11 @@ import type { PublicSpace } from '@/types';
 import { formatLocalDateTime } from '@/lib/format';
 import { TagChip } from '@/components/TagChip';
 import { SupporterBadge } from '@/components/SupporterBadge';
-import { MIN_RING_AVATAR_PX, PlanRing } from '@/components/ui';
-import type { PlanBadge } from '@/lib/plan-badge';
+import { Avatar, Button } from '@/components/ui';
 
 export interface ShowListCardProps {
   space: PublicSpace;
   rank?: number;
-}
-
-function initials(name: string): string {
-  return (name || '?').trim().replace(/^@/, '').slice(0, 2).toUpperCase();
-}
-
-function Avatar({
-  name,
-  url,
-  planBadge,
-  size = 40,
-}: {
-  name: string;
-  url: string | null;
-  planBadge: PlanBadge | null;
-  size?: number;
-}): ReactElement {
-  const circle = (
-    <span
-      className="inline-flex shrink-0 items-center justify-center overflow-hidden rounded-full bg-[var(--color-highlight-muted)] text-xs font-semibold text-[var(--color-text)] ring-1 ring-[var(--color-border-strong)]"
-      style={{ width: size, height: size }}
-    >
-      {url ? (
-        // eslint-disable-next-line @next/next/no-img-element
-        <img src={url} alt="" className="h-full w-full object-cover" />
-      ) : (
-        initials(name)
-      )}
-    </span>
-  );
-  // Below MIN_RING_AVATAR_PX the band is mush and the ring well would break
-  // the overlapping facepile's spacing, so small avatars skip both.
-  if (size < MIN_RING_AVATAR_PX) return circle;
-  return (
-    <PlanRing badge={planBadge} inset={1} className="shrink-0">
-      {circle}
-    </PlanRing>
-  );
 }
 
 export function actionFor(space: PublicSpace): { label: string; href: string; kind: 'listen' | 'replay' | 'join' | 'notify' | 'open' } {
@@ -86,12 +47,10 @@ export function ShowListCard({ space, rank }: ShowListCardProps): ReactElement {
             ? t('notifyingYou')
             : t('notifyMe');
   const inRoom = space.followedInRoom ?? [];
-  const actionClass =
-    action.kind === 'listen'
-      ? 'bg-[var(--color-live)] text-white pressable hover:opacity-90'
-      : action.kind === 'replay'
-        ? 'bg-[var(--color-accent)] text-white pressable hover:bg-[var(--color-accent-hover)]'
-        : 'border border-[var(--color-border-strong)] text-[var(--color-text)] pressable hover:bg-[var(--color-surface-raised)]';
+  // Live and replay both read as the primary action; join/notify are the
+  // quieter secondary affordance on the same card.
+  const actionVariant =
+    action.kind === 'listen' || action.kind === 'replay' ? 'primary' : 'secondary';
 
   return (
     <article
@@ -108,7 +67,14 @@ export function ShowListCard({ space, rank }: ShowListCardProps): ReactElement {
           {rank}
         </span>
       ) : null}
-      <Avatar name={hostName} url={space.host.avatarUrl} planBadge={space.host.planBadge} />
+      <Avatar
+        name={hostName}
+        url={space.host.avatarUrl}
+        badge={space.host.planBadge}
+        tone="muted"
+        size={40}
+        className="shrink-0"
+      />
       <div className="min-w-0 flex-1">
         <div className="flex flex-wrap items-center gap-2">
           <Link
@@ -169,7 +135,7 @@ export function ShowListCard({ space, rank }: ShowListCardProps): ReactElement {
                   key={p.did}
                   name={p.displayName ?? p.handle}
                   url={p.avatarUrl}
-                  planBadge={null}
+                  tone="muted"
                   size={18}
                 />
               ))}
@@ -185,13 +151,15 @@ export function ShowListCard({ space, rank }: ShowListCardProps): ReactElement {
           </p>
         ) : null}
       </div>
-      <Link
+      <Button
         href={action.href}
-        className={`inline-flex min-h-touch shrink-0 items-center justify-center rounded-[var(--radius-md)] px-4 text-sm font-semibold ${actionClass}`}
+        variant={actionVariant}
+        size="sm"
+        className="shrink-0"
         data-testid="show-list-action"
       >
         {actionLabel}
-      </Link>
+      </Button>
     </article>
   );
 }

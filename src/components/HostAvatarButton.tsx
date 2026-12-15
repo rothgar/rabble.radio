@@ -11,7 +11,7 @@
 
 import type { ReactElement } from 'react';
 import { useFollowToggle } from '@/lib/use-follow-toggle';
-import { PlanRing } from '@/components/ui';
+import { Avatar } from '@/components/ui';
 import type { PlanBadge } from '@/lib/plan-badge';
 
 export interface HostAvatarButtonProps {
@@ -24,10 +24,6 @@ export interface HostAvatarButtonProps {
   following: boolean;
   onChange?: (following: boolean) => void;
   size?: number;
-}
-
-function initials(name: string): string {
-  return (name || '?').trim().replace(/^@/, '').slice(0, 2).toUpperCase();
 }
 
 export function HostAvatarButton({
@@ -48,50 +44,51 @@ export function HostAvatarButton({
     onChange,
   });
 
-  const avatar = avatarUrl ? (
-    // eslint-disable-next-line @next/next/no-img-element
-    <img src={avatarUrl} alt="" className="h-full w-full object-cover" />
-  ) : (
-    <span className="flex h-full w-full items-center justify-center text-sm font-medium text-[var(--color-text-secondary)]">
-      {initials(hostName)}
-    </span>
-  );
+  // Both auth states draw the same diameter and reserve the same well (the
+  // deepest ring either can show), so the host header's avatar — and the
+  // <h1> beside it — never shifts when the session's auth state changes.
+  const diameter = Math.max(size, 44);
 
-  // The plan ring is drawn outside the follow ring, never in place of it:
-  // the follow state is the one people tap on.
+  // Signed out: a plain, non-interactive avatar. The well is still reserved
+  // for the `you` ring so the box matches the signed-in branch exactly.
   if (!isAuthenticated) {
     return (
-      <PlanRing badge={planBadge} inset={1} className="shrink-0">
-        <span
-          className="relative shrink-0 overflow-hidden rounded-full bg-[var(--color-surface-raised)] ring-1 ring-[var(--color-border)]"
-          style={{ width: size, height: size }}
-        >
-          {avatar}
-        </span>
-      </PlanRing>
+      <Avatar
+        size={diameter}
+        name={hostName}
+        url={avatarUrl}
+        ring="quiet"
+        maxRing="you"
+        badge={planBadge}
+        tone="raised"
+        className="shrink-0"
+      />
     );
   }
 
   return (
-    <PlanRing badge={planBadge} inset={2} className="shrink-0">
-      <button
-        type="button"
-        onClick={() => {
-          void toggle();
-        }}
-        disabled={busy}
-        aria-pressed={active}
-        aria-label={active ? `Following ${hostName}. Tap to unfollow.` : `Follow ${hostName}`}
-        title={active ? `Following ${hostName}` : `Follow ${hostName}`}
-        className={`relative min-h-touch min-w-touch shrink-0 overflow-hidden rounded-full bg-[var(--color-surface-raised)] ring-2 disabled:opacity-50 ${
-          active ? 'ring-[var(--color-accent)]' : 'ring-[var(--color-border)]'
-        }`}
-        style={{ width: Math.max(size, 44), height: Math.max(size, 44) }}
-        data-testid="host-avatar-follow"
-      >
-        {avatar}
-      </button>
-    </PlanRing>
+    <button
+      type="button"
+      onClick={() => {
+        void toggle();
+      }}
+      disabled={busy}
+      aria-pressed={active}
+      aria-label={active ? `Following ${hostName}. Tap to unfollow.` : `Follow ${hostName}`}
+      title={active ? `Following ${hostName}` : `Follow ${hostName}`}
+      className="inline-flex shrink-0 cursor-pointer rounded-full focus:outline-none focus-visible:ring-2 focus-visible:ring-[var(--color-accent-2)] disabled:opacity-50"
+      data-testid="host-avatar-follow"
+    >
+      <Avatar
+        size={diameter}
+        name={hostName}
+        url={avatarUrl}
+        ring={active ? 'you' : 'quiet'}
+        maxRing="you"
+        badge={planBadge}
+        tone="raised"
+      />
+    </button>
   );
 }
 

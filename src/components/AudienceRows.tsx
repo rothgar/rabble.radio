@@ -1,11 +1,10 @@
 'use client';
 
-import { useState } from 'react';
 import type { ReactElement } from 'react';
 import { Hand, MusicNotes, Plus } from '@phosphor-icons/react';
 import { useTranslations } from 'next-intl';
 import type { AudienceMember } from '@/components/AudienceBubbles';
-import { PlanRing } from '@/components/ui';
+import { Avatar } from '@/components/ui';
 
 export interface AudienceRowsProps {
   audience: AudienceMember[];
@@ -22,12 +21,6 @@ export interface AudienceRowsProps {
   stageCap?: { limit: number; isFreeHost: boolean } | null;
 }
 
-function initialsFor(name: string): string {
-  const trimmed = (name || '').trim();
-  if (!trimmed) return '??';
-  return trimmed.slice(0, 2).toUpperCase();
-}
-
 function Row({
   member,
   invited,
@@ -40,7 +33,6 @@ function Row({
   disabled?: boolean;
 }): ReactElement {
   const t = useTranslations('AudienceRows');
-  const [broken, setBroken] = useState(false);
   return (
     // scroll-mb-32: NocturneShell's footer is a sticky, in-flow element, so a
     // continuous scroll never covers this row — but a jump scroll (e.g.
@@ -50,26 +42,15 @@ function Row({
       className="scroll-mb-32 flex items-center gap-3 rounded-[var(--radius-md)] border border-[var(--color-divider)] bg-[var(--color-surface)] p-3"
       data-testid={`audience-row-${member.identity}`}
     >
-      <PlanRing badge={member.planBadge ?? null} inset={1} className="shrink-0">
-        <div
-          className="scroll-mb-32 flex h-9 w-9 shrink-0 items-center justify-center overflow-hidden rounded-full bg-[var(--color-ink)] ring-1 ring-[var(--color-border)]"
-          data-testid={`audience-row-avatar-${member.identity}`}
-        >
-          {member.avatarUrl && !broken ? (
-            // eslint-disable-next-line @next/next/no-img-element
-            <img
-              src={member.avatarUrl}
-              alt=""
-              className="h-full w-full object-cover"
-              onError={() => setBroken(true)}
-            />
-          ) : (
-            <span className="text-[11px] font-medium text-[var(--color-text-on-ink)]">
-              {initialsFor(member.name)}
-            </span>
-          )}
-        </div>
-      </PlanRing>
+      <Avatar
+        size={36}
+        name={member.name}
+        url={member.avatarUrl}
+        badge={member.planBadge ?? null}
+        tone="ink"
+        className="shrink-0"
+        data-testid={`audience-row-avatar-${member.identity}`}
+      />
       <div className="flex min-w-0 flex-1 flex-col">
         <span className="flex items-center gap-1.5 truncate text-sm font-medium text-[var(--color-text)]">
           {member.handRaised ? (
@@ -120,11 +101,9 @@ function MusicRow({ onInvite }: { onInvite: () => void }): ReactElement {
       className="flex items-center gap-3 rounded-[var(--radius-md)] border border-[var(--color-divider)] bg-[var(--color-surface)] p-3"
       data-testid="audience-row-music"
     >
-      <PlanRing badge={null} inset={1} className="shrink-0">
-        <div className="flex h-9 w-9 shrink-0 items-center justify-center overflow-hidden rounded-full bg-[var(--color-ink)] ring-1 ring-[var(--color-border)]">
-          <MusicNotes size={16} weight="fill" className="text-[var(--color-text-on-ink)]" />
-        </div>
-      </PlanRing>
+      <Avatar size={36} name={t('music')} tone="ink" className="shrink-0">
+        <MusicNotes size={16} weight="fill" className="text-[var(--color-text-on-ink)]" />
+      </Avatar>
       <div className="flex min-w-0 flex-1 flex-col">
         <span className="truncate text-sm font-medium text-[var(--color-text)]">{t('music')}</span>
       </div>

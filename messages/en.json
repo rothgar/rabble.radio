@@ -40,7 +40,6 @@
     "whoBehindTitle": "Who's behind it",
     "whoBehindBio": "Justin serves as Field CTO at Sidero Labs and hosts the Fork Around and Find Out podcast. He has been called the Steven Spielberg of Cloud Native and the Bill Nye of tech. His career includes contributions to Oscar-winning films, the Disney+ streaming platform, and Amazon EKS. In his free time, Justin enjoys building modern-retro computers and watching Moana.",
     "justinLink": "JustinGarrison.com",
-    "kofiLink": "Support on Ko-fi",
     "contactTitle": "Get in touch",
     "contactLead": "Questions or support: email ",
     "contactTail": ". Found a bug or have an idea? Send it straight from here."
@@ -231,7 +230,9 @@
     "manageSubscriptionTitle": "Billing",
     "manageSubscription": "Manage subscription",
     "termsNote": "Subscriptions renew monthly and can be cancelled any time; partial months aren't refunded.",
-    "termsLink": "Terms and refund policy"
+    "termsLink": "Terms and refund policy",
+    "supportNote": "Prefer not to subscribe? You can still support Rabble directly.",
+    "kofiLink": "Support on Ko-fi"
   },
   "SubscribeButton": {
     "starting": "Starting…",

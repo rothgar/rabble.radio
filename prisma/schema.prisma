@@ -275,6 +275,34 @@ model Recording {
   @@index([hostDid, published])
 }
 
+/// Ephemeral dedup marker for podcast episode download counts: one row per
+/// (episode, client) per 24-hour window. `key` is a salted SHA-256 of the
+/// recording id, client IP and user agent, so no raw IP is ever stored.
+/// Rows are pruned once they fall out of the 24-hour window, after which
+/// the same client counts again.
+model EpisodeDownloadDedup {
+  key         String   @id
+  recordingId String
+  createdAt   DateTime @default(now())
+
+  @@index([recordingId])
+  @@index([createdAt])
+}
+
+/// Per-episode, per-UTC-day download totals: the only long-lived download
+/// statistic. `source` is "feed" (a podcatcher fetched the feed's enclosure)
+/// or "app" (an in-app play or direct fetch).
+model EpisodeDownloadDaily {
+  recordingId String
+  /// UTC day the download was counted, YYYY-MM-DD.
+  day     String
+  source  String
+  count   Int    @default(0)
+
+  @@id([recordingId, day, source])
+  @@index([recordingId])
+}
+
 /// Bluesky OAuth session, keyed by DID. `data` is the serialized session.
 model OAuthSession {
   id        String   @id @default(cuid())

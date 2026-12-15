@@ -95,8 +95,10 @@ import {
   isSpaceVisible,
   searchSpaces,
   setCalendarEvent,
+  showSavesToPds,
   toPublicHost,
   toPublicSpace,
+  PDS_UPLOADS_ENABLED,
   SPACE_STATUS,
   ACTIVE_SPACE_TTL_MS,
   EMPTY_SPACE_TTL_MS,
@@ -940,13 +942,6 @@ describe('updateSpace', () => {
     expect(args.data).toEqual({ podcastFeedEnabled: true });
   });
 
-  it('persists the per-show PDS save opt-in (issue #923)', async () => {
-    mockSpaceUpdate.mockResolvedValueOnce({ id: 'sp1', title: 'Kept', tags: [], host: {} });
-    await updateSpace('sp1', { saveToPds: true });
-    const args = mockSpaceUpdate.mock.calls[0][0];
-    expect(args.data).toEqual({ saveToPds: true });
-  });
-
   it('clears isDefaultTitled when the host edits the title themselves', async () => {
     mockSpaceUpdate.mockResolvedValueOnce({ id: 'sp1', title: 'My real show', tags: [], host: {} });
     await updateSpace('sp1', { title: 'My real show' });
@@ -1287,5 +1282,30 @@ describe('reopenSpace', () => {
         },
       })
     );
+  });
+});
+
+describe('showSavesToPds (issue #939)', () => {
+  it('never saves while uploads are switched off, regardless of audience', () => {
+    expect(showSavesToPds({ hostId: 'did:plc:host', audience: 'public' }, false)).toBe(false);
+    // The default (no explicit flag) is the site-wide switch, currently off.
+    expect(showSavesToPds({ hostId: 'did:plc:host', audience: 'public' })).toBe(false);
+    expect(PDS_UPLOADS_ENABLED).toBe(false);
+  });
+
+  it('saves an unrestricted show when uploads are switched on', () => {
+    expect(showSavesToPds({ hostId: 'did:plc:host', audience: 'public' }, true)).toBe(true);
+  });
+
+  it('never saves a restricted show, even when uploads are on', () => {
+    expect(showSavesToPds({ hostId: 'did:plc:host', audience: 'followers' }, true)).toBe(false);
+    expect(showSavesToPds({ hostId: 'did:plc:host', audience: 'followers,invited' }, true)).toBe(
+      false
+    );
+  });
+
+  it('never saves a show with no owner, even when uploads are on', () => {
+    expect(showSavesToPds({ hostId: null, audience: 'public' }, true)).toBe(false);
+    expect(showSavesToPds({ audience: 'public' }, true)).toBe(false);
   });
 });

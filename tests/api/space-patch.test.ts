@@ -26,6 +26,9 @@ const m = vi.hoisted(() => ({
   showHostFindUnique: vi.fn<() => Promise<{ status: string } | null>>(async () => null),
   // Paid by default; the plan gate has its own tests below.
   canUsePaidFeatures: vi.fn(async () => true),
+  // The PDS-copy decision is computed server-side (issue #939); uploads are
+  // off by default, so the computed value is false.
+  showSavesToPds: vi.fn(() => false),
 }));
 
 vi.mock('@/lib/paid-features', () => ({
@@ -47,6 +50,7 @@ vi.mock('@/lib/spaces', () => ({
   setSpaceLive: vi.fn(),
   setCalendarEvent: m.setCalendarEvent,
   updateSpace: m.updateSpace,
+  showSavesToPds: m.showSavesToPds,
   toPublicSpace: (s: Record<string, unknown>) => ({ ...s, shareableUrl: 'x' }),
   SPACE_STATUS: {
     SCHEDULED: 'scheduled',
@@ -239,113 +243,19 @@ describe('PATCH /api/spaces/[id]', () => {
     expect(m.updateSpace).toHaveBeenCalledTimes(1);
   });
 
-  it('saves the per-show PDS opt-in, and rejects a non-boolean (issue #923)', async () => {
-    const { PATCH } = await import('@/app/api/spaces/[id]/route');
-    const ok = await PATCH(patch({ saveToPds: true }), ctx);
-    expect(ok.status).toBe(200);
-    expect(m.updateSpace).toHaveBeenCalledWith('sp1', { saveToPds: true });
-
-    const bad = await PATCH(patch({ saveToPds: 'yes' }), ctx);
-    expect(bad.status).toBe(400);
-    expect(m.updateSpace).toHaveBeenCalledTimes(1);
-  });
-
-  it('tells the room the PDS opt-in state so on-stage guests see the notice (issue #930)', async () => {
+  it('ignores saveToPds in the request body — the PDS copy is no longer a host opt-in (issue #939)', async () => {
     const { PATCH } = await import('@/app/api/spaces/[id]/route');
 
-    // Turning the opt-in on broadcasts the flag so in-room guests learn their
-    // audio will be copied to the host's PDS.
-    const on = await PATCH(patch({ saveToPds: true }), ctx);
-    expect(on.status).toBe(200);
-    expect(m.broadcastRoomData).toHaveBeenLastCalledWith(
-      'space-sp1',
-      expect.objectContaining({ type: 'space_updated', saveToPds: true })
-    );
-
-    // Turning it off broadcasts the cleared flag too.
-    const off = await PATCH(patch({ saveToPds: false }), ctx);
-    expect(off.status).toBe(200);
-    expect(m.broadcastRoomData).toHaveBeenLastCalledWith(
+    // A client may still send saveToPds, but the server no longer honours it:
+    // it is neither persisted nor reflected in the room broadcast, which now
+    // carries the server-computed value instead.
+    const res = await PATCH(patch({ title: 'Renamed', saveToPds: true }), ctx);
+    expect(res.status).toBe(200);
+    expect(m.updateSpace).toHaveBeenCalledWith('sp1', { title: 'Renamed' });
+    expect(m.broadcastRoomData).toHaveBeenCalledWith(
       'space-sp1',
       expect.objectContaining({ type: 'space_updated', saveToPds: false })
     );
-  });
-
-  it('refuses the PDS opt-in for a restricted show, in either order (issue #923)', async () => {
-    const { PATCH } = await import('@/app/api/spaces/[id]/route');
-
-    // Already restricted: opting in would ship the guests' audio past the
-    // audience gate.
-    m.resolveSpaceForUser.mockResolvedValueOnce({
-      space: space({ audience: 'followers' }),
-      isHost: true,
-    });
-    const restricted = await PATCH(patch({ saveToPds: true }), ctx);
-    expect(restricted.status).toBe(400);
-
-    // Restricting and opting in in the same request is refused too.
-    const both = await PATCH(patch({ audience: 'followers', saveToPds: true }), ctx);
-    expect(both.status).toBe(400);
-
-    // Turning it off again is always fine.
-    const off = await PATCH(patch({ saveToPds: false }), ctx);
-    expect(off.status).toBe(200);
-    expect(m.updateSpace).toHaveBeenCalledTimes(1);
-    expect(m.updateSpace).toHaveBeenCalledWith('sp1', { saveToPds: false });
-  });
-
-  it('refuses to restrict a show that already opted into the PDS copy (issue #923)', async () => {
-    m.resolveSpaceForUser.mockResolvedValueOnce({
-      space: space({ audience: 'public', saveToPds: true }),
-      isHost: true,
-    });
-    m.resolveSpaceForUser.mockResolvedValueOnce({
-      space: space({ audience: 'public', saveToPds: true }),
-      isHost: true,
-    });
-    const { PATCH } = await import('@/app/api/spaces/[id]/route');
-
-    // Restricting the audience of an opted-in show would leave it flagged
-    // for a public export, so the patch is refused.
-    const restricted = await PATCH(patch({ audience: 'followers' }), ctx);
-    expect(restricted.status).toBe(400);
-    expect(m.updateSpace).not.toHaveBeenCalled();
-
-    // The way out: switching the copy off is always allowed.
-    const off = await PATCH(patch({ saveToPds: false }), ctx);
-    expect(off.status).toBe(200);
-    expect(m.updateSpace).toHaveBeenCalledWith('sp1', { saveToPds: false });
-  });
-
-  it('refuses to switch the PDS copy on while live, but allows switching it off (issue #923)', async () => {
-    m.resolveSpaceForUser.mockResolvedValueOnce({ space: space({ isLive: true }), isHost: true });
-    m.resolveSpaceForUser.mockResolvedValueOnce({ space: space({ isLive: true }), isHost: true });
-    const { PATCH } = await import('@/app/api/spaces/[id]/route');
-
-    const on = await PATCH(patch({ saveToPds: true }), ctx);
-    expect(on.status).toBe(400);
-
-    const off = await PATCH(patch({ saveToPds: false }), ctx);
-    expect(off.status).toBe(200);
-    expect(m.updateSpace).toHaveBeenCalledTimes(1);
-    expect(m.updateSpace).toHaveBeenCalledWith('sp1', { saveToPds: false });
-  });
-
-  it('refuses the PDS opt-in to an accepted co-host: it is owner-only (issue #923)', async () => {
-    m.getCurrentUser.mockResolvedValueOnce({
-      did: 'did:plc:cohost',
-      handle: 'co.bsky.social',
-      locale: 'ja',
-    });
-    m.resolveSpaceForUser.mockResolvedValueOnce({
-      space: space({ hostId: 'did:plc:host' }),
-      isHost: false,
-    });
-    m.showHostFindUnique.mockResolvedValueOnce({ status: 'accepted' });
-    const { PATCH } = await import('@/app/api/spaces/[id]/route');
-    const res = await PATCH(patch({ saveToPds: true }), ctx);
-    expect(res.status).toBe(403);
-    expect(m.updateSpace).not.toHaveBeenCalled();
   });
 
   it('republishes the Bluesky live status when the banner owner renames an on-air show', async () => {

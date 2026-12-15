@@ -583,90 +583,6 @@ function PodcastFeedToggle({
   );
 }
 
-/**
- * Toggle for also saving this show's recordings to the host's own PDS as a
- * blob (issue #923). The copy is public to anyone with the host's DID and the
- * blob's CID, so the warning under the toggle is load-bearing: the host must
- * tell the people on stage before it happens.
- */
-function PdsSaveToggle({
-  spaceId,
-  enabled: initialEnabled,
-}: {
-  spaceId: string;
-  enabled: boolean;
-}): ReactElement {
-  const t = useTranslations('HostedShowCard');
-  const [enabled, setEnabled] = useState(initialEnabled);
-  const [busy, setBusy] = useState(false);
-  const [error, setError] = useState<string | null>(null);
-
-  const toggle = useCallback(async () => {
-    if (busy) return;
-    setBusy(true);
-    setError(null);
-    try {
-      const res = await fetch(`/api/spaces/${encodeURIComponent(spaceId)}`, {
-        method: 'PATCH',
-        headers: { 'content-type': 'application/json' },
-        body: JSON.stringify({ saveToPds: !enabled }),
-      });
-      const body = (await res.json().catch(() => ({}))) as {
-        space?: { saveToPds?: boolean };
-        error?: string;
-        message?: string;
-      };
-      if (!res.ok || !body.space) {
-        setError(body.message || body.error || `HTTP ${res.status}`);
-        return;
-      }
-      setEnabled(Boolean(body.space.saveToPds));
-    } catch (err) {
-      setError(err instanceof Error ? err.message : t('pdsUpdateFailed'));
-    } finally {
-      setBusy(false);
-    }
-  }, [busy, enabled, spaceId, t]);
-
-  return (
-    <div
-      className="flex flex-col gap-3 rounded-sm border border-[var(--color-border)] bg-[var(--color-bg)] p-3"
-      data-testid="hosted-show-pds-save"
-      data-enabled={enabled ? 'true' : 'false'}
-    >
-      <div className="flex flex-col gap-2 sm:flex-row sm:items-center sm:justify-between">
-        <div className="flex min-w-0 flex-col gap-0.5">
-          <span className="text-label font-semibold text-[var(--color-text)]">{t('pdsTitle')}</span>
-          <span className="text-caption text-[var(--color-text-tertiary)]">
-            {enabled ? t('pdsOn') : t('pdsOff')}
-          </span>
-        </div>
-        <Button
-          type="button"
-          variant={enabled ? 'secondary' : 'primary'}
-          size="sm"
-          disabled={busy}
-          onClick={() => {
-            void toggle();
-          }}
-          aria-pressed={enabled}
-          data-testid="hosted-show-pds-save-toggle"
-        >
-          {busy ? t('working') : enabled ? t('turnOff') : t('turnOn')}
-        </Button>
-      </div>
-      <p className="text-caption text-[var(--color-text-secondary)]" data-testid="hosted-show-pds-save-warning">
-        {t('pdsWarning')}
-      </p>
-      {error ? (
-        <span role="alert" className="text-caption text-[var(--color-live-text)]" data-testid="hosted-show-pds-save-error">
-          {error}
-        </span>
-      ) : null}
-    </div>
-  );
-}
-
 /** Deletes the whole show (its recordings too); reloads the page on success
  *  since the card itself, and the list it belongs to, live in the server
  *  component above it. */
@@ -1010,10 +926,6 @@ export function HostedShowCard({
           hasCustomArt={space.podcastHasCustomArt ?? false}
           generatedArtUrl={generatedArtUrl}
         />
-      ) : null}
-
-      {isOwner ? (
-        <PdsSaveToggle spaceId={space.id} enabled={space.saveToPds ?? false} />
       ) : null}
 
       <CoHostManager spaceId={space.id} isOwner={isOwner} coHosts={coHosts} />

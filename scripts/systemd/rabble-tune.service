@@ -1,0 +1,7 @@
+[Unit]
+Description=Weekly factory tune-up in a discobox (scripts/factory-tune-box.sh)
+
+[Service]
+Type=oneshot
+Environment=PATH=%h/.local/bin:/run/current-system/sw/bin:/etc/profiles/per-user/%u/bin:/usr/bin:/bin
+ExecStart=%h/src/rabble.radio/scripts/factory-tune-box.sh

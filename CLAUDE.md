@@ -111,4 +111,6 @@ commands yourself regardless.
   `feedback-intake` skill reading the feedback button's reports, and carry
   `status/needs-decision` until the owner decides. Issues labelled `ops`
   come from `scripts/box-watch.mjs`, which watches boxes for Claude usage
-  limits and resumes them at the reset (`docs/discobox.md`, Usage limits).
+  limits and resumes them at the reset (`docs/discobox.md`, Usage limits),
+  and from the weekly `factory-tune` box, whose "changes for the owner"
+  issue waits on the owner (`docs/discobox.md`, Factory tune-up).

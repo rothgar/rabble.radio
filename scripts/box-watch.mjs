@@ -44,13 +44,18 @@
 // the box), BOXWATCH_FALLBACK_EFFORT (medium), BOXWATCH_STATE
 // (~/.local/state/rabble-boxwatch), BOXWATCH_MANAGER (the manager box),
 // BOXWATCH_SESH_SESSION (unset = log reports only), BOXWATCH_DISK_MIN_GB (40).
+//
+// Each box's errors (its harness's programStatus) are counted in state.json
+// while it lives and appended to ledger.jsonl when it leaves the list, for the
+// weekly tune-up (scripts/factory-tune-box.sh).
 
 import { execFile, spawn } from 'node:child_process';
 import { promisify } from 'node:util';
-import { mkdir, readFile, writeFile } from 'node:fs/promises';
+import { appendFile, mkdir, readFile, writeFile } from 'node:fs/promises';
 import { homedir } from 'node:os';
 import path from 'node:path';
 import { findBlockers, planBlocked } from './box-watch-blocked.mjs';
+import { updateLedger } from './box-watch-ledger.mjs';
 import { authError, dueFindings, openQuestion, stalled } from './box-watch-checks.mjs';
 import { dialogAnswer } from './box-watch-dialogs.mjs';
 import { hasLimitBanner } from './box-watch-limit.mjs';
@@ -70,6 +75,7 @@ const FALLBACK = process.env.BOXWATCH_FALLBACK_MODEL ?? '';
 const FALLBACK_EFFORT = process.env.BOXWATCH_FALLBACK_EFFORT ?? 'medium';
 const STATE_DIR = process.env.BOXWATCH_STATE ?? path.join(homedir(), '.local/state/rabble-boxwatch');
 const STATE_FILE = path.join(STATE_DIR, 'state.json');
+const LEDGER_FILE = path.join(STATE_DIR, 'ledger.jsonl');
 const ISSUE_TITLE = 'Claude usage limit reached';
 const LABEL = 'ops';
 const MARK = '<!-- box-watch -->';
@@ -99,7 +105,7 @@ async function sh(cmd, args, opts = {}) {
 const LS_FIELDS =
   '[(.sandboxes // .)[] | select(.runtime.state and .runtime.state != "archived")' +
   ' | {id, displayName, meta: {name: .meta.name, tags: .meta.tags}, config: {harnessConfigId: .config.harnessConfigId},' +
-  ' runtime: {state: .runtime.state, agentStatus: {sessions: [(.runtime.agentStatus.sessions // [])[] | {execStatus}]}}}]';
+  ' runtime: {state: .runtime.state, agentStatus: {sessions: [(.runtime.agentStatus.sessions // [])[] | {execStatus, programStatus: {state: .programStatus.state, msg: .programStatus.msg}}]}}}]';
 
 // Run a command and keep only what a jq filter picks out of its JSON.
 function jsonVia([cmd, ...args], filter) {
@@ -127,6 +133,7 @@ async function liveBoxes() {
       tags: b.meta?.tags ?? {},
       state: b.runtime.state,
       running: (b.runtime.agentStatus?.sessions ?? []).some((s) => s.execStatus === 'running'),
+      agent: (b.runtime.agentStatus?.sessions ?? []).find((s) => s.execStatus === 'running')?.programStatus ?? null,
     }));
 }
 
@@ -538,6 +545,14 @@ for (const [id, entry] of Object.entries(state.boxes)) {
   log(`${id} (${entry.name}): reset ${entry.resetsAt ? 'passed' : 'time unknown'}, typing continue`);
   await type(id, 'continue');
   entry.nudgedAt = now;
+}
+
+// Keep a record of every box's errors for the weekly tune-up (factory-tune-digest.sh).
+const ledger = updateLedger(state.ledger, boxes, now);
+state.ledger = ledger.open;
+if (ledger.closed.length && !dryRun) {
+  await mkdir(STATE_DIR, { recursive: true });
+  await appendFile(LEDGER_FILE, ledger.closed.map((e) => JSON.stringify(e)).join('\n') + '\n');
 }
 
 await blockedSweep(state, boxes);

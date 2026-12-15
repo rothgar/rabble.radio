@@ -466,6 +466,44 @@ file, under `findings`.
 The timer runs the checkout at `~/src/rabble.radio`. Pull it after changing
 these scripts, or the timer keeps running the old code.
 
+Each tick also keeps a ledger for the weekly tune-up: every live box's
+harness errors (`programStatus` in `discobox ls`), counted by kind while the
+box lives (`ledger` in the state file) and appended to
+`~/.local/state/rabble-boxwatch/ledger.jsonl` when it leaves the list.
+Archived boxes drop out of `discobox ls`, so this is the only record of them.
+
+## Factory tune-up
+
+Once a week (Monday 16:00 UTC) the `rabble-tune.timer` user unit runs
+`scripts/factory-tune-box.sh`:
+
+1. `scripts/factory-tune-digest.sh` collects the week into
+   `~/.local/state/rabble-tune/<stamp>/factory-digest/`: each harness
+   config's env and settings (no credentials files; secret-looking values
+   redacted), the manager's `manager.json`, `roles/` and `worker-skills/`, the
+   box-watch ledger, Switchyard's config and counters, the week's PRs, issues,
+   CI runs and the most-reviewed PRs' comments, and recent agent-eval results
+   (`~/src/qb2/agent-eval`).
+2. A box on `aperture-qa` gets the digest as an included source and runs
+   `/factory-tune` (`.discobox/skills/factory-tune/`). It changes nothing
+   itself. It files at most two issues of measured proposals, five each at
+   most, each with its evidence, the exact change, the expected effect and
+   how to undo it:
+   - `Factory tune-up <date>: …` (`ops`, `status/ready`): changes inside the
+     repo (`.discobox/`, `scripts/`, `docs/`, `CLAUDE.md`), which the factory
+     delivers and reviews like any issue;
+   - `Factory tune-up <date>: changes for the owner` (`ops`,
+     `status/needs-decision`): harness configs, Switchyard, the manager's
+     roles and worker skills, workflows, and anything that moves work between
+     Claude and local models. The owner replies with the numbers to apply,
+     and the watcher session applies them.
+3. The transcript lands beside the digest; the last eight weeks are kept.
+
+Install once like the QA timer:
+`cp scripts/systemd/rabble-tune.* ~/.config/systemd/user/ && systemctl --user daemon-reload && systemctl --user enable --now rabble-tune.timer`.
+Run a tune-up now with `scripts/factory-tune-box.sh`, or build only the
+digest with `scripts/factory-tune-digest.sh DIR`.
+
 ## Routing experiment: Switchyard in front of Aperture
 
 [NVIDIA-NeMo/Switchyard](https://github.com/NVIDIA-NeMo/Switchyard) sits in

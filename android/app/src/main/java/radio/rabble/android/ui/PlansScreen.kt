@@ -61,7 +61,6 @@ import radio.rabble.android.data.PlayBilling
 import radio.rabble.android.data.PlansInfo
 import radio.rabble.android.data.RabbleApi
 import radio.rabble.android.data.oldTokenForSwitch
-import radio.rabble.android.data.replacesPlaySubscription
 
 private val DISPLAY_ORDER = listOf("free", "plus", "pro")
 
@@ -179,13 +178,10 @@ fun PlansScreen(api: RabbleApi, onBack: () -> Unit) {
             // Log the decision inputs (never any token) so a failed in-place
             // replacement can be traced to a step on the next test run.
             Log.i("RabbleBilling", "plan switch: source=${info.current?.source} provider=${info.current?.provider} plan=${info.current?.plan}")
-            // Fetch the device's active Play token only when the current plan is
-            // a Play subscription; a fresh purchase has nothing to replace.
-            val oldToken = if (replacesPlaySubscription(info.current)) {
-                oldTokenForSwitch(info.current, billing.activeSubscriptionPurchaseToken())
-            } else {
-                null
-            }
+            // Always replace an active Play purchase in place: every rabble Play
+            // subscription is a Plus or Pro level, so a second one alongside it
+            // is never wanted, whatever the server reports as the current plan.
+            val oldToken = oldTokenForSwitch(info.current, billing.activeSubscriptionPurchaseToken())
             billing.launchPurchaseFlow(activity, details, accountId, oldToken)
         }
     }

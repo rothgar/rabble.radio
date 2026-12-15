@@ -131,6 +131,15 @@ function agentFor(session: { fetchHandler: OAuthSessionLike['fetchHandler'] }): 
 }
 
 /**
+ * Build an {@link Agent} bound to the OAuth session stored for `did`. Used by
+ * flows that act on a user's repo on their behalf (e.g. the PDS recording
+ * copy, issue #924) rather than in the caller's own request.
+ */
+export async function agentForDid(did: string): Promise<Agent> {
+  return agentFor(await resolveOAuthSession(did));
+}
+
+/**
  * Publish the `app.bsky.actor.status` self record so the host shows as live
  * with an external embed pointing at the space URL.
  */
@@ -493,39 +502,6 @@ export function buildCalendarEventRecord(
     status: input.status ?? CALENDAR_EVENT_STATUS.scheduled,
     uris: [{ uri: input.spaceUrl }],
     createdAt: new Date().toISOString(),
-  };
-}
-
-const RECORDING_RECORD_COLLECTION = 'radio.rabble.show.recording';
-
-export interface RecordingRecordInput {
-  /** CID of the recording's blob as stored on the host's PDS. */
-  blobCid: string;
-  /** The show's title when the recording was made. */
-  title: string;
-  /** DID of the host who recorded the show. */
-  hostDid: string;
-  /** The rabble.radio space the show belongs to. */
-  spaceId: string;
-  /** When the recording started, ISO 8601. */
-  recordedAt: string;
-}
-
-/**
- * Build the record payload for a `radio.rabble.show.recording` record
- * (lexicon in `lexicons/radio.rabble.show.recording.json`). Exported for
- * tests.
- */
-export function buildRecordingRecord(
-  input: RecordingRecordInput
-): Record<string, unknown> {
-  return {
-    $type: RECORDING_RECORD_COLLECTION,
-    blob: { $link: input.blobCid },
-    title: input.title,
-    hostDid: input.hostDid,
-    spaceId: input.spaceId,
-    recordedAt: input.recordedAt,
   };
 }
 

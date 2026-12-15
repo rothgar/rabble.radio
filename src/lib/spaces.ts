@@ -1236,11 +1236,11 @@ export function resolvePodcastCustomization(
 }
 
 /**
- * Whether PDS uploads are enabled site-wide. Off until the upload pipeline
- * ships (issue #924); flipping this to true is what makes every eligible show
- * actually copy its recordings to the owner's PDS.
+ * Whether PDS uploads are enabled site-wide. Once the upload pipeline (issue
+ * #924) ships, this is what makes every eligible (unrestricted) show copy its
+ * recordings to the owner's PDS.
  */
-export const PDS_UPLOADS_ENABLED = false;
+export const PDS_UPLOADS_ENABLED = true;
 
 /**
  * Whether a show's recordings will be copied to the owner's PDS (issue #939).

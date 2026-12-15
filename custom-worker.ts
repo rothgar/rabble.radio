@@ -77,6 +77,33 @@ export default {
       ctx.waitUntil(handler.fetch(request, env, ctx));
     }
   },
+
+  // PDS-copy queue consumer (issue #924). The end-of-show flow enqueues a
+  // recording id; we forward it to the internal PDS-copy route, which runs in
+  // the OpenNext fetch-handler context (the only place the D1/Prisma context
+  // is available) and streams the recording to the owner's PDS.
+  async queue(
+    batch: { messages: Array<{ body: { recordingId?: unknown } }> },
+    env: Env,
+    ctx: Ctx
+  ): Promise<void> {
+    const base = env.PUBLIC_URL ?? 'https://rabble.rodeo';
+    const g = globalThis as Record<string, unknown>;
+    if (typeof g.__rabbleCronToken !== 'string') g.__rabbleCronToken = crypto.randomUUID();
+    const headers = { 'x-rabble-cron': g.__rabbleCronToken as string };
+    for (const message of batch.messages) {
+      const recordingId = message.body?.recordingId;
+      if (typeof recordingId !== 'string' || !recordingId) continue;
+      const request = new Request(`${base}/api/recordings/pds-copy`, {
+        method: 'POST',
+        headers,
+        body: JSON.stringify({ recordingId }),
+      });
+      // Await so the message is only acked once the copy attempt has run; the
+      // copy is idempotent, so a retry after a failure is safe.
+      await handler.fetch(request, env, ctx);
+    }
+  },
 };
 
 // @ts-expect-error generated at build time

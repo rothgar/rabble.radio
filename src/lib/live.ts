@@ -16,6 +16,7 @@ import {
 } from '@/lib/livekit';
 import { deleteLiveStatus, type BlueskySessionLike, type LiveStatusResult } from '@/lib/atproto';
 import { completeRecording, failRecording, findActiveRecordingForSpace } from '@/lib/recording';
+import { enqueuePdsCopyIfEligible } from '@/lib/recording-pds';
 import { endShowSession, getOpenSession } from '@/lib/metrics';
 import { setSpaceLive, type SpaceWithHost } from '@/lib/spaces';
 import { clearStageForSpace } from '@/lib/stage';
@@ -133,7 +134,12 @@ export async function endLiveShow(
       const stopped = await stopRecording(active.egressId);
       if (stopped) {
         const completed = await completeRecording(active.egressId);
-        if (!completed) {
+        if (completed) {
+          // Hand the finished recording to the PDS-copy queue (a no-op for
+          // shows that don't save to a PDS). Best-effort: a queue hiccup must
+          // not break ending the show.
+          await enqueuePdsCopyIfEligible(completed).catch(() => undefined);
+        } else {
           await failRecording(active.egressId).catch(() => undefined);
         }
       } else {

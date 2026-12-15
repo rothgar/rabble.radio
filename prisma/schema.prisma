@@ -259,7 +259,11 @@ model Recording {
   pdsUploadStatus String?
   /// CID of the recording's blob on the host's PDS, once uploaded.
   pdsBlobCid      String?
-  /// AT URI of the `radio.rabble.show.recording` record on the host's PDS.
+  /// AT URI of the `community.lexicon.media.audio.recording` record on the
+  /// host's PDS (the shared audio record), once uploaded.
+  pdsSharedRecordUri String?
+  /// AT URI of the `radio.rabble.show.recording` sidecar record on the
+  /// host's PDS, once uploaded.
   pdsRecordUri    String?
   /// Last PDS upload error message, when the upload failed.
   pdsUploadError  String?

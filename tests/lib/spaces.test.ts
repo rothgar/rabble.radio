@@ -1288,13 +1288,13 @@ describe('reopenSpace', () => {
 describe('showSavesToPds (issue #939)', () => {
   it('never saves while uploads are switched off, regardless of audience', () => {
     expect(showSavesToPds({ hostId: 'did:plc:host', audience: 'public' }, false)).toBe(false);
-    // The default (no explicit flag) is the site-wide switch, currently off.
-    expect(showSavesToPds({ hostId: 'did:plc:host', audience: 'public' })).toBe(false);
-    expect(PDS_UPLOADS_ENABLED).toBe(false);
   });
 
-  it('saves an unrestricted show when uploads are switched on', () => {
+  it('saves an unrestricted show when uploads are switched on, including by the site-wide default', () => {
     expect(showSavesToPds({ hostId: 'did:plc:host', audience: 'public' }, true)).toBe(true);
+    // The default (no explicit flag) is the site-wide switch, now on.
+    expect(showSavesToPds({ hostId: 'did:plc:host', audience: 'public' })).toBe(true);
+    expect(PDS_UPLOADS_ENABLED).toBe(true);
   });
 
   it('never saves a restricted show, even when uploads are on', () => {

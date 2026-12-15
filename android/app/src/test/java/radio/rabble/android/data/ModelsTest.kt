@@ -134,6 +134,29 @@ class ModelsTest {
         assertNull(Replay.fromJson(o).sizeBytes)
     }
 
+    // HostedRecording
+
+    @Test
+    fun `HostedRecording parses a full payload including downloadCount`() {
+        val recording = HostedRecording.fromJson(
+            JSONObject(
+                """{"id":"rec-1","status":"available","startedAt":"2025-12-01T00:00:00Z","endedAt":"2025-12-01T01:00:00Z","sizeBytes":123456,"downloadCount":42}"""
+            )
+        )
+        assertEquals("rec-1", recording.id)
+        assertEquals("available", recording.status)
+        assertEquals(123456L, recording.sizeBytes)
+        assertEquals(42, recording.downloadCount)
+    }
+
+    @Test
+    fun `HostedRecording defaults a missing downloadCount to zero`() {
+        val o = JSONObject(
+            """{"id":"rec-1","status":"available","startedAt":"2025-12-01T00:00:00Z","endedAt":"2025-12-01T01:00:00Z","sizeBytes":100}"""
+        )
+        assertEquals(0, HostedRecording.fromJson(o).downloadCount)
+    }
+
     // DueReminder
 
     @Test

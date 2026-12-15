@@ -384,6 +384,9 @@
     <plurals name="like_count">
         <item quantity="other">%1$d件のいいね</item>
     </plurals>
+    <plurals name="download_count">
+        <item quantity="other">%1$d件のダウンロード</item>
+    </plurals>
     <plurals name="host_count">
         <item quantity="other">%1$d人のホスト</item>
     </plurals>

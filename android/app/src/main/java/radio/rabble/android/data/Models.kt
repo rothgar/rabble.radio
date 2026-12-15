@@ -120,6 +120,8 @@ data class HostedRecording(
     val startedAt: String,
     val endedAt: String?,
     val sizeBytes: Long?,
+    /** All-time downloads of this episode; the Me screen sums these per show. */
+    val downloadCount: Int = 0,
 ) {
     companion object {
         fun fromJson(o: JSONObject) = HostedRecording(
@@ -128,6 +130,7 @@ data class HostedRecording(
             startedAt = o.optString("startedAt", ""),
             endedAt = o.optNullableString("endedAt"),
             sizeBytes = if (o.isNull("sizeBytes")) null else o.optLong("sizeBytes"),
+            downloadCount = o.optInt("downloadCount", 0),
         )
 
         fun listFromJson(arr: JSONArray): List<HostedRecording> =

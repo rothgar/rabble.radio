@@ -485,6 +485,30 @@ private fun HostedShowCard(
     var confirmDeleteShow by remember(show.id) { mutableStateOf(false) }
     var showMenu by remember(show.id) { mutableStateOf(false) }
     val deleteShowFailedMessage = stringResource(R.string.me_delete_show_failed)
+    // Lifetime stats line. The per-episode download counts are summed into a
+    // per-show total and only shown once it is non-zero (mirrors the web card).
+    // The plural strings are resolved here, in the composable context, because
+    // pluralStringResource is @Composable and can't run inside the builder below.
+    val showCount = pluralStringResource(R.plurals.show_count, show.sessionCount, show.sessionCount)
+    val listenerCount = pluralStringResource(R.plurals.listener_count, show.totalListeners, show.totalListeners)
+    val likeCount = pluralStringResource(R.plurals.like_count, show.likeCount, show.likeCount)
+    val downloadTotal = show.recordings.sumOf { it.downloadCount }
+    val downloadCountText = if (downloadTotal > 0) {
+        pluralStringResource(R.plurals.download_count, downloadTotal, downloadTotal)
+    } else {
+        null
+    }
+    val statsLine = buildString {
+        append(showCount)
+        append(" · ")
+        append(listenerCount)
+        append(" · ")
+        append(likeCount)
+        if (downloadCountText != null) {
+            append(" · ")
+            append(downloadCountText)
+        }
+    }
 
     Card {
         Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
@@ -492,9 +516,7 @@ private fun HostedShowCard(
                 Column(Modifier.weight(1f)) {
                     Text(show.title, style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold, maxLines = 2)
                     Text(
-                        "${pluralStringResource(R.plurals.show_count, show.sessionCount, show.sessionCount)} · " +
-                            "${pluralStringResource(R.plurals.listener_count, show.totalListeners, show.totalListeners)} · " +
-                            pluralStringResource(R.plurals.like_count, show.likeCount, show.likeCount),
+                        statsLine,
                         color = RabbleColors.TextSecondary,
                         style = MaterialTheme.typography.labelSmall,
                     )

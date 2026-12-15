@@ -24,6 +24,8 @@ import {
   getSignedDownloadUrl,
   getStorageConfig,
 } from '@/lib/storage';
+import { runInBackground } from '@/lib/background';
+import { syncSharedRecordAudioUrl } from '@/lib/recording-pds';
 import { resolvePodcastCustomization, spaceInclude, withTags } from '@/lib/spaces';
 
 export type RecordingStatus = 'starting' | 'available' | 'failed' | 'expired';
@@ -44,6 +46,15 @@ export interface RecordingRow {
   hostDid: string;
   published: boolean;
   publishedAt: Date | null;
+  /** PDS copy status: "pending" | "success" | "failed" | "skipped", or null. */
+  pdsUploadStatus: string | null;
+  /** CID of the recording's blob on the host's PDS, once uploaded. */
+  pdsBlobCid: string | null;
+  /** AT URI of the shared `community.lexicon.media.audio.recording` record. */
+  pdsSharedRecordUri: string | null;
+  /** AT URI of the `radio.rabble.show.recording` sidecar record. */
+  pdsRecordUri: string | null;
+  pdsUploadError: string | null;
   createdAt: Date;
   updatedAt: Date;
 }
@@ -91,6 +102,11 @@ function rowToRecording(row: Record<string, unknown>): RecordingRow {
     hostDid: String(row.hostDid),
     published: Boolean(row.published),
     publishedAt: toDateOrNull(row.publishedAt),
+    pdsUploadStatus: (row.pdsUploadStatus as string | null) ?? null,
+    pdsBlobCid: (row.pdsBlobCid as string | null) ?? null,
+    pdsSharedRecordUri: (row.pdsSharedRecordUri as string | null) ?? null,
+    pdsRecordUri: (row.pdsRecordUri as string | null) ?? null,
+    pdsUploadError: (row.pdsUploadError as string | null) ?? null,
     createdAt: toDate(row.createdAt),
     updatedAt: toDate(row.updatedAt),
   };
@@ -430,7 +446,17 @@ export async function setRecordingPublished(
       publishedAt: published ? current.publishedAt ?? now : null,
     },
   });
-  return rowToRecording(row as unknown as Record<string, unknown>);
+  const updated = rowToRecording(row as unknown as Record<string, unknown>);
+  // Keep the shared PDS record's audioUrl in step with publish state: present
+  // while published, removed when unpublished. Best-effort and off the response
+  // path — a failed sync must not fail the publish itself.
+  if (updated.pdsSharedRecordUri) {
+    runInBackground(
+      syncSharedRecordAudioUrl(updated, published),
+      'pds_audio_url_sync'
+    );
+  }
+  return updated;
 }
 
 export class RecordingStateError extends Error {

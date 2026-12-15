@@ -1,0 +1,367 @@
+// tests/lib/recording-pds.test.ts
+//
+// Verifies the PDS-copy orchestration (issue #924): the blob-size gate, the
+// success path (both records written under one TID, URIs + CID stored on the
+// row), the audience re-check, and the record builders.
+
+import { describe, it, expect, vi, beforeEach } from 'vitest';
+
+const m = vi.hoisted(() => {
+  const agent = {
+    com: {
+      atproto: {
+        server: { describeServer: vi.fn() },
+        repo: {
+          uploadBlob: vi.fn(),
+          createRecord: vi.fn(),
+          getRecord: vi.fn(),
+          putRecord: vi.fn(),
+        },
+      },
+    },
+  };
+  return {
+    describeServer: agent.com.atproto.server.describeServer,
+    uploadBlob: agent.com.atproto.repo.uploadBlob,
+    createRecord: agent.com.atproto.repo.createRecord,
+    getRecord: agent.com.atproto.repo.getRecord,
+    putRecord: agent.com.atproto.repo.putRecord,
+    agent,
+    agentForDid: vi.fn(async () => agent),
+    getStorageClient: vi.fn(),
+    getSpaceById: vi.fn(),
+    showSavesToPds: vi.fn(),
+    listAcceptedCoHosts: vi.fn(async () => []),
+    recordingUpdate: vi.fn(async () => ({ count: 1 })),
+  };
+});
+
+vi.mock('@/lib/atproto', () => ({ agentForDid: m.agentForDid }));
+vi.mock('@/lib/storage', () => ({ getStorageClient: m.getStorageClient }));
+vi.mock('@/lib/spaces', () => ({
+  getSpaceById: m.getSpaceById,
+  defaultPublicOrigin: () => 'https://rabble.rodeo',
+  showSavesToPds: m.showSavesToPds,
+}));
+vi.mock('@/lib/cohosts', () => ({ listAcceptedCoHosts: m.listAcceptedCoHosts }));
+vi.mock('@/lib/db', () => ({
+  prisma: { recording: { update: m.recordingUpdate } },
+}));
+
+import {
+  copyRecordingToPds,
+  syncSharedRecordAudioUrl,
+  buildSharedAudioRecord,
+  buildRecordingSidecar,
+  nextTid,
+  recordingAudioUrl,
+  SHARED_AUDIO_RECORD_NSID,
+  RECORDING_SIDECAR_NSID,
+} from '@/lib/recording-pds';
+import type { RecordingRow } from '@/lib/recording';
+
+function makeStream(): ReadableStream<Uint8Array> {
+  return new ReadableStream({
+    start(controller) {
+      controller.enqueue(new Uint8Array([1, 2, 3]));
+      controller.close();
+    },
+  });
+}
+
+function makeRecording(overrides: Partial<RecordingRow> = {}): RecordingRow {
+  return {
+    id: 'rec1',
+    spaceId: 'space1',
+    egressId: 'egress1',
+    status: 'available',
+    startedAt: new Date('2026-01-01T18:00:00.000Z'),
+    endedAt: new Date('2026-01-01T19:00:00.000Z'),
+    expiresAt: new Date('2026-02-01T00:00:00.000Z'),
+    s3Key: 'recordings/test.mp4',
+    s3Bucket: 'bucket',
+    contentType: 'audio/mp4',
+    sizeBytes: 1000,
+    downloadUrl: null,
+    hostDid: 'did:plc:cohost',
+    published: false,
+    publishedAt: null,
+    pdsUploadStatus: null,
+    pdsBlobCid: null,
+    pdsSharedRecordUri: null,
+    pdsRecordUri: null,
+    pdsUploadError: null,
+    createdAt: new Date('2026-01-01T18:00:00.000Z'),
+    updatedAt: new Date('2026-01-01T19:00:00.000Z'),
+    ...overrides,
+  };
+}
+
+function makeSpace(overrides: Record<string, unknown> = {}) {
+  return {
+    id: 'space1',
+    hostId: 'did:plc:owner',
+    audience: 'public',
+    title: 'My Show',
+    host: { did: 'did:plc:owner', handle: 'owner', displayName: 'Owner Name' },
+    ...overrides,
+  };
+}
+
+beforeEach(() => {
+  vi.clearAllMocks();
+  m.agentForDid.mockResolvedValue(m.agent);
+  m.getStorageClient.mockReturnValue({
+    send: vi.fn(async () => ({ Body: makeStream() })),
+  });
+  m.listAcceptedCoHosts.mockResolvedValue([]);
+  m.recordingUpdate.mockResolvedValue({ count: 1 });
+});
+
+describe('copyRecordingToPds', () => {
+  it('uploads, writes both records under one TID, and stores the URIs + CID', async () => {
+    m.showSavesToPds.mockReturnValue(true);
+    m.getSpaceById.mockResolvedValue(makeSpace());
+    m.describeServer.mockResolvedValue({ data: { blobUploadLimit: 1_000_000_000 } });
+    m.uploadBlob.mockResolvedValue({
+      data: { blob: { ref: { toString: () => 'bafyCID' } } },
+    });
+    m.createRecord
+      .mockResolvedValueOnce({
+        data: { uri: 'at://did:plc:owner/community.lexicon.media.audio.recording/TID1' },
+      })
+      .mockResolvedValueOnce({
+        data: { uri: 'at://did:plc:owner/radio.rabble.show.recording/TID1' },
+      });
+
+    await copyRecordingToPds(makeRecording());
+
+    // The blob was streamed to the PDS as audio/mp4.
+    expect(m.uploadBlob).toHaveBeenCalledTimes(1);
+    const [streamArg, opts] = m.uploadBlob.mock.calls[0];
+    expect(streamArg).toBeInstanceOf(ReadableStream);
+    expect(opts).toEqual({ encoding: 'audio/mp4' });
+
+    // Both records were written under the same record key.
+    expect(m.createRecord).toHaveBeenCalledTimes(2);
+    const [sharedCall, sidecarCall] = m.createRecord.mock.calls;
+    expect(sharedCall[0].collection).toBe(SHARED_AUDIO_RECORD_NSID);
+    expect(sidecarCall[0].collection).toBe(RECORDING_SIDECAR_NSID);
+    expect(sidecarCall[0].rkey).toBe(sharedCall[0].rkey);
+    expect(sharedCall[0].repo).toBe('did:plc:owner');
+
+    // The sidecar strong-references the shared record.
+    expect(sidecarCall[0].record.recording).toBe(
+      'at://did:plc:owner/community.lexicon.media.audio.recording/TID1'
+    );
+
+    // The row stores both URIs and the blob CID.
+    expect(m.recordingUpdate).toHaveBeenCalledWith(
+      expect.objectContaining({
+        where: { id: 'rec1' },
+        data: expect.objectContaining({
+          pdsUploadStatus: 'success',
+          pdsBlobCid: 'bafyCID',
+          pdsSharedRecordUri:
+            'at://did:plc:owner/community.lexicon.media.audio.recording/TID1',
+          pdsRecordUri: 'at://did:plc:owner/radio.rabble.show.recording/TID1',
+        }),
+      })
+    );
+  });
+
+  it('skips (not fails) when the recording exceeds the PDS blob limit', async () => {
+    m.showSavesToPds.mockReturnValue(true);
+    m.getSpaceById.mockResolvedValue(makeSpace());
+    m.describeServer.mockResolvedValue({ data: { blobUploadLimit: 1000 } });
+
+    await copyRecordingToPds(makeRecording({ sizeBytes: 2000 }));
+
+    expect(m.uploadBlob).not.toHaveBeenCalled();
+    expect(m.createRecord).not.toHaveBeenCalled();
+    expect(m.recordingUpdate).toHaveBeenCalledWith(
+      expect.objectContaining({
+        data: expect.objectContaining({ pdsUploadStatus: 'skipped' }),
+      })
+    );
+  });
+
+  it('uploads when the recording is within the blob limit', async () => {
+    m.showSavesToPds.mockReturnValue(true);
+    m.getSpaceById.mockResolvedValue(makeSpace());
+    m.describeServer.mockResolvedValue({ data: { blobUploadLimit: 1000 } });
+    m.uploadBlob.mockResolvedValue({
+      data: { blob: { ref: { toString: () => 'bafyCID' } } },
+    });
+    m.createRecord.mockResolvedValue({ data: { uri: 'at://x' } });
+
+    await copyRecordingToPds(makeRecording({ sizeBytes: 500 }));
+
+    expect(m.uploadBlob).toHaveBeenCalledTimes(1);
+  });
+
+  it('skips and records the skip when the show audience is restricted', async () => {
+    m.showSavesToPds.mockReturnValue(false);
+    m.getSpaceById.mockResolvedValue(makeSpace({ audience: 'followers' }));
+
+    await copyRecordingToPds(makeRecording());
+
+    expect(m.uploadBlob).not.toHaveBeenCalled();
+    expect(m.recordingUpdate).toHaveBeenCalledWith(
+      expect.objectContaining({
+        data: expect.objectContaining({ pdsUploadStatus: 'skipped' }),
+      })
+    );
+  });
+
+  it('does nothing for a recording that already has a successful copy', async () => {
+    await copyRecordingToPds(makeRecording({ pdsUploadStatus: 'success' }));
+
+    expect(m.getSpaceById).not.toHaveBeenCalled();
+    expect(m.uploadBlob).not.toHaveBeenCalled();
+    expect(m.recordingUpdate).not.toHaveBeenCalled();
+  });
+
+  it('records a failure when the upload fails', async () => {
+    m.showSavesToPds.mockReturnValue(true);
+    m.getSpaceById.mockResolvedValue(makeSpace());
+    m.describeServer.mockResolvedValue({ data: { blobUploadLimit: 1_000_000_000 } });
+    m.uploadBlob.mockRejectedValue(new Error('boom'));
+
+    await copyRecordingToPds(makeRecording());
+
+    expect(m.recordingUpdate).toHaveBeenCalledWith(
+      expect.objectContaining({
+        data: expect.objectContaining({ pdsUploadStatus: 'failed' }),
+      })
+    );
+  });
+});
+
+describe('syncSharedRecordAudioUrl', () => {
+  it('adds audioUrl on publish', async () => {
+    m.agentForDid.mockResolvedValue(m.agent);
+    m.getRecord.mockResolvedValue({
+      data: { value: { $type: SHARED_AUDIO_RECORD_NSID, title: 'My Show' } },
+    });
+
+    await syncSharedRecordAudioUrl(
+      makeRecording({
+        pdsSharedRecordUri:
+          'at://did:plc:owner/community.lexicon.media.audio.recording/TID1',
+      }),
+      true
+    );
+
+    expect(m.agentForDid).toHaveBeenCalledWith('did:plc:owner');
+    expect(m.putRecord).toHaveBeenCalledWith(
+      expect.objectContaining({
+        repo: 'did:plc:owner',
+        record: expect.objectContaining({
+          audioUrl: 'https://rabble.rodeo/api/recordings/rec1/audio?src=pds',
+        }),
+      })
+    );
+  });
+
+  it('removes audioUrl on unpublish', async () => {
+    m.agentForDid.mockResolvedValue(m.agent);
+    m.getRecord.mockResolvedValue({
+      data: {
+        value: {
+          $type: SHARED_AUDIO_RECORD_NSID,
+          title: 'My Show',
+          audioUrl: 'https://rabble.rodeo/api/recordings/rec1/audio?src=pds',
+        },
+      },
+    });
+
+    await syncSharedRecordAudioUrl(
+      makeRecording({
+        pdsSharedRecordUri:
+          'at://did:plc:owner/community.lexicon.media.audio.recording/TID1',
+      }),
+      false
+    );
+
+    const putCall = m.putRecord.mock.calls[0][0];
+    expect(putCall.record).not.toHaveProperty('audioUrl');
+  });
+
+  it('is a no-op when there is no shared record yet', async () => {
+    await syncSharedRecordAudioUrl(makeRecording({ pdsSharedRecordUri: null }), true);
+    expect(m.agentForDid).not.toHaveBeenCalled();
+  });
+});
+
+describe('record builders', () => {
+  it('buildSharedAudioRecord builds the shared record', () => {
+    const record = buildSharedAudioRecord({
+      title: 'My Show',
+      audioCid: 'CID123',
+      durationSeconds: 3600,
+      contributors: [{ displayName: 'Host', did: 'did:plc:h', role: 'host' }],
+      recordedAt: '2026-01-01T18:00:00.000Z',
+      createdAt: '2026-01-01T19:00:00.000Z',
+    });
+    expect(record).toEqual({
+      $type: 'community.lexicon.media.audio.recording',
+      title: 'My Show',
+      audio: { $link: 'CID123' },
+      recordedAt: '2026-01-01T18:00:00.000Z',
+      createdAt: '2026-01-01T19:00:00.000Z',
+      durationSeconds: 3600,
+      contributors: [{ displayName: 'Host', did: 'did:plc:h', role: 'host' }],
+    });
+  });
+
+  it('buildSharedAudioRecord omits optional fields when absent', () => {
+    const record = buildSharedAudioRecord({
+      title: 'My Show',
+      audioCid: 'CID123',
+      contributors: [],
+      recordedAt: '2026-01-01T18:00:00.000Z',
+      createdAt: '2026-01-01T19:00:00.000Z',
+    });
+    expect(record).not.toHaveProperty('audioUrl');
+    expect(record).not.toHaveProperty('durationSeconds');
+    expect(record).not.toHaveProperty('publishedAt');
+    expect(record).not.toHaveProperty('contributors');
+  });
+
+  it('buildRecordingSidecar builds the sidecar', () => {
+    const record = buildRecordingSidecar({
+      recordingUri: 'at://did:plc:o/community.lexicon.media.audio.recording/TID',
+      spaceId: 'space1',
+      createdAt: '2026-01-01T19:00:00.000Z',
+    });
+    expect(record).toEqual({
+      $type: 'radio.rabble.show.recording',
+      recording: 'at://did:plc:o/community.lexicon.media.audio.recording/TID',
+      spaceId: 'space1',
+      createdAt: '2026-01-01T19:00:00.000Z',
+    });
+  });
+});
+
+describe('nextTid', () => {
+  it('produces a 13-character TID from the s32 alphabet', () => {
+    const tid = nextTid();
+    expect(tid).toHaveLength(13);
+    expect(tid).toMatch(/^[2-9a-z]+$/);
+  });
+
+  it('produces unique TIDs across many calls', () => {
+    const seen = new Set<string>();
+    for (let i = 0; i < 1000; i++) seen.add(nextTid());
+    expect(seen.size).toBe(1000);
+  });
+});
+
+describe('recordingAudioUrl', () => {
+  it('builds the stable stream URL', () => {
+    expect(recordingAudioUrl('abc123')).toBe(
+      'https://rabble.rodeo/api/recordings/abc123/audio?src=pds'
+    );
+  });
+});

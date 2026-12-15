@@ -1,42 +1,31 @@
 {
   "lexicon": 1,
   "id": "radio.rabble.show.recording",
-  "revision": 1,
-  "description": "A recording of a rabble.radio show, stored as a blob on the host's PDS with the show's metadata alongside it.",
+  "revision": 2,
+  "description": "A rabble.radio sidecar for a recorded show. It points at the shared `community.lexicon.media.audio.recording` record that holds the audio blob and the show's metadata, and adds the rabble-specific fields (which space the show belongs to and when the copy was made).",
   "defs": {
     "main": {
       "type": "record",
-      "key": "record",
-      "description": "A recording of a rabble.radio show. One record per recording, keyed by the recording's id, so a host's recordings never overwrite each other. The blob is the show's audio, uploaded to the host's PDS; the remaining fields carry the show's metadata.",
+      "key": "tid",
+      "description": "A rabble.radio recording sidecar. Written alongside a `community.lexicon.media.audio.recording` record under the same record key (a TID); it carries only what is rabble's: a strong reference to the shared audio record and the space the show belongs to.",
       "record": {
         "type": "object",
-        "required": ["blob", "title", "hostDid", "spaceId", "recordedAt"],
+        "required": ["recording", "spaceId", "createdAt"],
         "properties": {
-          "blob": {
-            "type": "blob",
-            "description": "The recorded show audio (MP4 container from LiveKit egress).",
-            "accept": ["video/mp4"],
-            "maxSize": 2147483648
-          },
-          "title": {
+          "recording": {
             "type": "string",
-            "maxLength": 200,
-            "description": "The show's title when the recording was made."
-          },
-          "hostDid": {
-            "type": "string",
-            "format": "did",
-            "description": "DID of the host who recorded the show."
+            "format": "at-uri",
+            "description": "Strong reference to the `community.lexicon.media.audio.recording` record this sidecar accompanies."
           },
           "spaceId": {
             "type": "string",
             "maxLength": 64,
-            "description": "The rabble.radio space the show belongs to."
+            "description": "The rabble.radio space (show) the recording belongs to."
           },
-          "recordedAt": {
+          "createdAt": {
             "type": "string",
             "format": "datetime",
-            "description": "When the recording started, ISO 8601."
+            "description": "When the copy was made on the host's PDS, ISO 8601."
           }
         }
       }

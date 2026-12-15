@@ -36,6 +36,10 @@ vi.mock('@/lib/storage', () => ({
   getSignedDownloadUrl: vi.fn(),
   getStorageConfig: vi.fn(() => ({ bucket: 'b' })),
 }));
+// recording.ts pulls this in for the publish/unpublish audioUrl sync, which
+// this test doesn't exercise; mock it out rather than its whole transitive
+// chain (cohosts -> weekly-show-limit -> plans).
+vi.mock('@/lib/recording-pds', () => ({ syncSharedRecordAudioUrl: vi.fn() }));
 
 import { attachPlanBadges, decoratePublicSpaces, toPublicReplay } from '@/lib/space-extras';
 import type { PublicHost } from '@/types';
@@ -58,6 +62,8 @@ const rec = {
   startedAt: new Date('2026-11-07T00:00:00Z'), endedAt: new Date('2026-11-07T00:40:30Z'),
   expiresAt: new Date('2026-12-07T00:00:00Z'), s3Key: 'k', s3Bucket: 'b', contentType: 'audio/mp4',
   sizeBytes: 1234, downloadUrl: null, hostDid: 'did:h', published: false, publishedAt: null,
+  pdsUploadStatus: null, pdsBlobCid: null, pdsSharedRecordUri: null, pdsRecordUri: null,
+  pdsUploadError: null,
   createdAt: new Date(), updatedAt: new Date(),
 };
 

@@ -22,6 +22,14 @@
   ],
   "r2_buckets": [{ "binding": "RECORDINGS", "bucket_name": "rabble-dev-recordings" }],
   "triggers": { "crons": ["*/5 * * * *"] },
+  // PDS-copy queue (issue #924): the end-of-show flow enqueues a recording id;
+  // the queue consumer (custom-worker.ts) forwards it to the internal
+  // /api/recordings/pds-copy route, which streams the recording to the owner's
+  // PDS. The queue itself is a Cloudflare resource (created via wrangler/dash).
+  "queues": {
+    "producers": [{ "binding": "PDS_COPY_QUEUE", "queue": "rabble-pds-copy" }],
+    "consumers": [{ "queue": "rabble-pds-copy" }]
+  },
   "routes": [{ "pattern": "rabble.rodeo", "custom_domain": true }],
   "observability": { "enabled": true },
   // Plain config. Secrets (SESSION_SECRET, JWKS_PRIVATE_KEY, LIVEKIT_*, S3_*,
@@ -114,6 +122,11 @@
       ],
       "r2_buckets": [{ "binding": "RECORDINGS", "bucket_name": "rabble-prod-recordings" }],
       "triggers": { "crons": ["*/5 * * * *"] },
+      // PDS-copy queue (issue #924); see the top-level queues block.
+      "queues": {
+        "producers": [{ "binding": "PDS_COPY_QUEUE", "queue": "rabble-pds-copy" }],
+        "consumers": [{ "queue": "rabble-pds-copy" }]
+      },
       "routes": [{ "pattern": "rabble.radio", "custom_domain": true }],
       // Production answers on rabble.radio only; no rabble-prod.*.workers.dev.
       "workers_dev": false,

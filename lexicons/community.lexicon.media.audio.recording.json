@@ -1,0 +1,86 @@
+{
+  "lexicon": 1,
+  "id": "community.lexicon.media.audio.recording",
+  "revision": 0,
+  "description": "Draft of a shared audio-recording record the owner is proposing to the Lexicon Community. Kept locally so rabble can validate the records it writes against the proposed shape; rabble does not publish lexicons in the community.lexicon.* namespace.",
+  "defs": {
+    "main": {
+      "type": "record",
+      "key": "tid",
+      "description": "A shared audio recording: the audio blob plus the metadata to describe and credit it. Written by rabble.radio for its recorded shows.",
+      "record": {
+        "type": "object",
+        "required": ["title", "audio", "recordedAt", "createdAt"],
+        "properties": {
+          "title": {
+            "type": "string",
+            "maxLength": 300,
+            "description": "The show's title when the recording was made."
+          },
+          "audio": {
+            "type": "blob",
+            "accept": ["audio/*"],
+            "description": "The archive copy of the recording's audio, stored in the author's repo."
+          },
+          "audioUrl": {
+            "type": "string",
+            "format": "uri",
+            "description": "A copy to stream from; players prefer it over the blob because getBlob has no range requests. Only present while the recording is a published episode."
+          },
+          "durationSeconds": {
+            "type": "integer",
+            "minimum": 0
+          },
+          "series": {
+            "type": "string",
+            "format": "at-uri",
+            "description": "Optional strong reference to a series record. Rabble does not write this yet."
+          },
+          "contributors": {
+            "type": "array",
+            "items": {
+              "type": "ref",
+              "ref": "#contributor"
+            }
+          },
+          "recordedAt": {
+            "type": "string",
+            "format": "datetime"
+          },
+          "publishedAt": {
+            "type": "string",
+            "format": "datetime"
+          },
+          "langs": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "createdAt": {
+            "type": "string",
+            "format": "datetime"
+          }
+        }
+      }
+    },
+    "contributor": {
+      "type": "object",
+      "required": ["displayName"],
+      "properties": {
+        "displayName": {
+          "type": "string",
+          "maxLength": 200
+        },
+        "did": {
+          "type": "string",
+          "format": "did"
+        },
+        "role": {
+          "type": "string",
+          "knownValues": ["host", "guest", "speaker", "narrator", "performer"]
+        }
+      }
+    }
+  }
+}

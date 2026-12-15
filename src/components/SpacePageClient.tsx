@@ -14,7 +14,7 @@ import { SpaceRoom, type SpaceRole } from '@/components/SpaceRoom';
 import { useActiveRoom } from '@/components/ActiveRoomProvider';
 import type { ShowDetails } from '@/components/ShowDetailsForm';
 import type { PublicRecording } from '@/components/RoomSidebar';
-import type { PublicHost, PublicReplay, ShowInviteEntry } from '@/types';
+import type { PublicHost, PublicRecordingEntry, PublicReplay, ShowInviteEntry } from '@/types';
 import { asPlanBadge, type PlanBadge } from '@/lib/plan-badge';
 import { Button } from '@/components/ui';
 import { SignalMark } from '@/components/ui/SignalMark';
@@ -92,6 +92,11 @@ export interface SpacePageClientProps {
   recording: PublicRecording | null;
   /** Latest playable recording while the show is off air. */
   replay?: PublicReplay | null;
+  /**
+   * Every playable recording of the show, newest first (issue #965). Ended
+   * and expired shows render this list instead of a join button.
+   */
+  recordings?: PublicRecordingEntry[];
   /** Whether the viewer already asked to be notified (scheduled shows). */
   reminded?: boolean;
   /** Whether the viewer already follows this host (any of their shows). */
@@ -178,6 +183,7 @@ export function SpacePageClient({
   shareableUrl,
   recording,
   replay = null,
+  recordings = [],
   reminded = false,
   hostSubscribed = false,
   isNamedShow = false,
@@ -638,6 +644,39 @@ export function SpacePageClient({
     );
   }
 
+  // An ended or expired show is a page about what already aired, not a room
+  // to enter (issue #965): its past recordings, or an empty state. No join,
+  // listen or studio button for anyone, host included.
+  if (status === 'ended' || status === 'expired') {
+    return (
+      <section className="flex flex-col gap-4" data-testid="space-ended">
+        {recordings.length === 0 ? (
+          <section
+            className="flex flex-col gap-2 rounded-[var(--radius-md)] border border-[var(--color-divider)] bg-[var(--color-surface)] p-4 text-sm text-[var(--color-text)] sm:p-6"
+            data-testid="ended-empty"
+          >
+            <p>{t('noRecordings')}</p>
+            {isHost && !hostCanRecord && hostUpgradePlanNames ? (
+              <p
+                className="text-xs text-[var(--color-text-secondary)]"
+                data-testid="no-replay-upgrade-hint"
+              >
+                {t('noReplayUpgradeHint', {
+                  plusPlan: hostUpgradePlanNames.plus,
+                  proPlan: hostUpgradePlanNames.pro,
+                })}
+              </p>
+            ) : null}
+          </section>
+        ) : (
+          recordings.map((rec) => (
+            <ReplayPlayer key={rec.recordingId} replay={rec} episode={rec.published} />
+          ))
+        )}
+      </section>
+    );
+  }
+
   // Off air with a recording: play it back instead of opening an empty stage.
   // The host still gets a way into the studio underneath.
   if (!live && replay) {
@@ -906,14 +945,6 @@ export function SpacePageClient({
           <p className="text-xs text-[var(--color-text-secondary)]">
             {t('statusLabel')} {statusText(status, t)}
             {scheduledAt ? ` · ${formatLocalDateTime(scheduledAt, locale)}` : ''}
-          </p>
-        ) : null}
-        {(status === 'ended' || status === 'expired') && !hostCanRecord && hostUpgradePlanNames ? (
-          <p className="text-xs text-[var(--color-text-secondary)]" data-testid="no-replay-upgrade-hint">
-            {t('noReplayUpgradeHint', {
-              plusPlan: hostUpgradePlanNames.plus,
-              proPlan: hostUpgradePlanNames.pro,
-            })}
           </p>
         ) : null}
       </div>

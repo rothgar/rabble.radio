@@ -119,6 +119,16 @@ export interface PublicReplay {
   sizeBytes: number | null;
 }
 
+/**
+ * One row of an ended show's recording list (issue #965): a replay plus
+ * whether it is a published podcast episode. Recordings carry no title, so
+ * the row's label is its `startedAt` date.
+ */
+export interface PublicRecordingEntry extends PublicReplay {
+  /** True when this recording is a published podcast episode. */
+  published: boolean;
+}
+
 export interface PublicSpace {
   id: string;
   slug: string;
@@ -157,6 +167,10 @@ export interface PublicSpace {
   shareableUrl: string;
   /** Latest playable recording when the show is off air; null otherwise. */
   replay: PublicReplay | null;
+  /** Every playable recording of this show, newest first (issue #965).
+   *  Attached by decoratePublicSpaces when asked for (the show view); the
+   *  ended/expired page lists it instead of offering a join. */
+  recordings?: PublicRecordingEntry[];
   /** True when the viewer asked to be notified when this show goes on air. */
   reminded: boolean;
   /** Pre-show music mood id (src/lib/music.ts), null for silence. */

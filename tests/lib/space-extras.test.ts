@@ -5,6 +5,7 @@ import type { PublicSpace } from '@/types';
 
 const m = vi.hoisted(() => ({
   getLatestAvailableRecordings: vi.fn(),
+  getAvailableRecordingsForSpaces: vi.fn(),
   getRemindedSpaceIds: vi.fn(),
   getFollowedHostDids: vi.fn(),
   getFollowedSpaceIds: vi.fn(),
@@ -19,7 +20,11 @@ const m = vi.hoisted(() => ({
 
 vi.mock('@/lib/recording', async () => {
   const actual = await vi.importActual<typeof import('@/lib/recording')>('@/lib/recording');
-  return { ...actual, getLatestAvailableRecordings: m.getLatestAvailableRecordings };
+  return {
+    ...actual,
+    getLatestAvailableRecordings: m.getLatestAvailableRecordings,
+    getAvailableRecordingsForSpaces: m.getAvailableRecordingsForSpaces,
+  };
 });
 vi.mock('@/lib/reminders', () => ({ getRemindedSpaceIds: m.getRemindedSpaceIds }));
 vi.mock('@/lib/host-follows', () => ({ getFollowedHostDids: m.getFollowedHostDids }));
@@ -70,6 +75,7 @@ const rec = {
 beforeEach(() => {
   vi.clearAllMocks();
   m.getLatestAvailableRecordings.mockResolvedValue(new Map());
+  m.getAvailableRecordingsForSpaces.mockResolvedValue(new Map());
   m.getRemindedSpaceIds.mockResolvedValue(new Set());
   m.getFollowedHostDids.mockResolvedValue(new Set());
   m.getFollowedSpaceIds.mockResolvedValue(new Set());
@@ -124,6 +130,42 @@ describe('decoratePublicSpaces', () => {
   it('skips lookups for an empty list', async () => {
     expect(await decoratePublicSpaces([], 'did:v')).toEqual([]);
     expect(m.getLatestAvailableRecordings).not.toHaveBeenCalled();
+  });
+
+  it('attaches the full recording list only when asked for (issue #965)', async () => {
+    m.getAvailableRecordingsForSpaces.mockResolvedValue(new Map([['sp1', [rec]]]));
+    const out = await decoratePublicSpaces(
+      [space({ id: 'sp1' }), space({ id: 'sp2' })],
+      'did:v',
+      { withRecordings: true }
+    );
+    expect(m.getAvailableRecordingsForSpaces).toHaveBeenCalledWith(['sp1', 'sp2']);
+    expect(out[0].recordings).toEqual([
+      {
+        recordingId: 'rec1',
+        audioUrl: '/api/recordings/rec1/audio',
+        contentType: 'audio/mp4',
+        startedAt: '2026-11-07T00:00:00.000Z',
+        endedAt: '2026-11-07T00:40:30.000Z',
+        durationSeconds: 2430,
+        sizeBytes: 1234,
+        published: false,
+      },
+    ]);
+    expect(out[1].recordings).toEqual([]);
+  });
+
+  it('keeps list payloads lean: no recordings lookup or field by default', async () => {
+    const out = await decoratePublicSpaces([space({ id: 'sp1' })], 'did:v');
+    expect(m.getAvailableRecordingsForSpaces).not.toHaveBeenCalled();
+    expect('recordings' in out[0]).toBe(false);
+  });
+
+  it('still decorates when the recording list lookup fails', async () => {
+    m.getAvailableRecordingsForSpaces.mockRejectedValue(new Error('boom'));
+    const out = await decoratePublicSpaces([space({ id: 'sp1' })], 'did:v', { withRecordings: true });
+    expect(out[0].recordings).toEqual([]);
+    expect(out[0].replay).toBeNull();
   });
 
   it('marks followed hosts and followed people in live rooms for signed-in viewers', async () => {

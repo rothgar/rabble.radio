@@ -384,7 +384,8 @@
     "listenToRecording": "Listen to the recording of {title}.",
     "browserCannotPlay": "Your browser cannot play this recording.",
     "downloadInstead": "Download it instead.",
-    "recordedDate": "Recorded {date}"
+    "recordedDate": "Recorded {date}",
+    "episodeBadge": "Episode"
   },
   "RecordingDownload": {
     "recordingHeader": "Recording",
@@ -479,7 +480,8 @@
     "statusScheduled": "scheduled",
     "statusOffAir": "off air",
     "statusEnded": "ended",
-    "noReplayUpgradeHint": "This show has no replay available. Upgrade to {plusPlan} or {proPlan} to record future shows."
+    "noReplayUpgradeHint": "This show has no replay available. Upgrade to {plusPlan} or {proPlan} to record future shows.",
+    "noRecordings": "No recordings from this show."
   },
   "ReactionBar": {
     "sendReaction": "Send a reaction",

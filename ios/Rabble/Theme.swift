@@ -312,8 +312,9 @@ struct WeeklyShowUsageNotice: View {
 /// it. Mirrors web's `PlanRing.RING_REACH_PX`.
 private let planRingReach: CGFloat = 4
 
-/// Below this the band is mush and collides with overlapping facepiles
-/// (`ShowCard`'s `followedInRoom` pile), so those carry no ring at all.
+/// Below this the plan-ring band is mush and collides with overlapping
+/// facepiles (`ShowCard`'s `followedInRoom` pile), so those carry no plan
+/// ring (they still draw the pile state-ring separator).
 /// Mirrors web's `MIN_RING_AVATAR_PX`.
 let planRingMinSize: CGFloat = 32
 
@@ -357,6 +358,11 @@ private func planRingOverlay(_ badge: PlanBadge?) -> some View {
 }
 
 /// Round avatar: the Bluesky picture when there is one, initials otherwise.
+///
+/// Every avatar draws a state ring at rest: a quiet 1.5 px hairline in the
+/// border colour (mirrors the web's `quiet` ring, DESIGN.md "Avatars").
+/// A caller-supplied `ring` overrides the quiet hairline; avatars smaller
+/// than `planRingMinSize` (facepiles) draw the pile separator instead.
 struct Avatar: View {
     let name: String
     let avatarUrl: String?
@@ -372,7 +378,20 @@ struct Avatar: View {
         return String(n.prefix(2)).uppercased()
     }
 
+    /// The ring drawn around the circle: the caller's ring when given,
+    /// otherwise the quiet hairline every avatar wears at rest.
+    private var activeRing: (color: Color, width: CGFloat) {
+        if size < planRingMinSize {
+            // Facepile separator: a page-background band between overlapping
+            // avatars, matching the web's `pile` ring.
+            return (RabbleColors.bg, 2)
+        }
+        if let ring { return (ring, 2) }
+        return (RabbleColors.border, 1.5)
+    }
+
     var body: some View {
+        let (ringColor, ringWidth) = activeRing
         let circle = ZStack {
             Circle().fill(RabbleColors.ink)
             if let avatarUrl, let url = URL(string: avatarUrl) {
@@ -390,7 +409,7 @@ struct Avatar: View {
         .frame(width: size, height: size)
         .clipShape(Circle())
         .overlay {
-            if let ring { Circle().strokeBorder(ring, lineWidth: 2) }
+            Circle().strokeBorder(ringColor, lineWidth: ringWidth)
         }
         if size >= planRingMinSize {
             circle

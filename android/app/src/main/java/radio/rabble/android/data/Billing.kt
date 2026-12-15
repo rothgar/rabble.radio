@@ -38,25 +38,21 @@ internal fun pendingPurchasesParams(): PendingPurchasesParams =
     PendingPurchasesParams.newBuilder().enableOneTimeProducts().build()
 
 /**
- * True when [current] is a Play subscription, i.e. a new purchase should
- * replace it in place rather than run alongside it as a second subscription.
- */
-internal fun replacesPlaySubscription(current: CurrentPlan?): Boolean =
-    current?.source == "subscription" && current?.provider == "play"
-
-/**
  * The old purchase token to hand to [PlayBilling.launchPurchaseFlow] so Play
- * replaces the viewer's current Play subscription in place instead of adding a
+ * replaces the viewer's active Play subscription in place instead of adding a
  * second one alongside it.
  *
- * Returns [deviceToken] — the active Play purchase token on this device, from
- * [PlayBilling.activeSubscriptionPurchaseToken] — only when [current] is a Play
- * subscription (source "subscription", provider "play"). Every other case (no
- * plan, a gift, a Stripe or App Store plan) is a fresh purchase and returns
- * null.
+ * Every rabble Play subscription is a Plus or Pro level, so a second one
+ * alongside it is never wanted: whenever the device holds an active Play
+ * purchase we replace it in place, no matter what the server reports as the
+ * current plan. An admin or gift plan can outrank the user's Play
+ * subscription (and is then what the server reports) without cancelling it, so
+ * [current] no longer gates the decision — [deviceToken], the active Play
+ * purchase token from [PlayBilling.activeSubscriptionPurchaseToken], is passed
+ * whenever it is present and null only when the device has no active Play
+ * purchase.
  */
-internal fun oldTokenForSwitch(current: CurrentPlan?, deviceToken: String?): String? =
-    if (replacesPlaySubscription(current)) deviceToken else null
+internal fun oldTokenForSwitch(current: CurrentPlan?, deviceToken: String?): String? = deviceToken
 
 class PlayBilling(context: Context) {
     sealed interface Result {

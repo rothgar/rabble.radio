@@ -1249,8 +1249,22 @@ private fun StageInviteDialog(
                 OutlinedTextField(
                     value = query,
                     onValueChange = { query = it },
-                    label = { Text(stringResource(R.string.show_invite_search_placeholder)) },
-                    placeholder = { Text(stringResource(R.string.show_invite_search_placeholder)) },
+                    // One line only: a wrapping label grows the field past
+                    // 56dp on narrow phones; it ellipsizes instead.
+                    label = {
+                        Text(
+                            stringResource(R.string.show_invite_search_placeholder),
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                        )
+                    },
+                    placeholder = {
+                        Text(
+                            stringResource(R.string.show_invite_search_placeholder),
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                        )
+                    },
                     leadingIcon = { Icon(Icons.Filled.Search, contentDescription = null) },
                     singleLine = true,
                     modifier = Modifier.fillMaxWidth(),

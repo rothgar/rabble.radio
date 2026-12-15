@@ -1,6 +1,28 @@
 {
   "sourceLanguage": "en",
   "strings": {
+    "Prefer not to subscribe? You can still support Rabble directly.": {
+      "extractionState": "manual",
+      "localizations": {
+        "ja": {
+          "stringUnit": {
+            "state": "needs_review",
+            "value": "プランに登録せずにRabbleを応援することもできます。"
+          }
+        }
+      }
+    },
+    "Support on Ko-fi": {
+      "extractionState": "manual",
+      "localizations": {
+        "ja": {
+          "stringUnit": {
+            "state": "needs_review",
+            "value": "Ko-fiでサポートする"
+          }
+        }
+      }
+    },
     "…": {
       "extractionState": "manual",
       "localizations": {

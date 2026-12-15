@@ -5,6 +5,7 @@ import android.content.ActivityNotFoundException
 import android.content.Intent
 import android.net.Uri
 import android.util.Log
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -44,6 +45,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import com.android.billingclient.api.ProductDetails
@@ -62,6 +64,9 @@ import radio.rabble.android.data.oldTokenForSwitch
 import radio.rabble.android.data.replacesPlaySubscription
 
 private val DISPLAY_ORDER = listOf("free", "plus", "pro")
+
+// Where the Ko-fi support link points (mirrors the web /plans support link).
+private const val KO_FI_URL = "https://ko-fi.com/jgarr"
 
 // A 429 from the verify endpoint means the server is briefly rate-limited, not
 // that the purchase failed. A buyer who has just paid must never see a failure
@@ -248,6 +253,7 @@ fun PlansScreen(api: RabbleApi, onBack: () -> Unit) {
                                 )
                             }
                         }
+                        KofiSupport()
                         ManageSubscriptionCard(s.info)
                     }
                 }
@@ -446,5 +452,36 @@ private fun ManageSubscriptionCard(info: PlansInfo) {
                 }
             }
         }
+    }
+}
+
+/**
+ * The Ko-fi support block, mirroring the web /plans support note: a quiet line
+ * for people who'd rather support than subscribe, with a link out to Ko-fi.
+ * Sits below the plan cards and above the billing card.
+ */
+@Composable
+private fun KofiSupport() {
+    val context = LocalContext.current
+    Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+        Text(
+            stringResource(R.string.plans_support_note),
+            color = RabbleColors.TextSecondary,
+            style = MaterialTheme.typography.bodySmall,
+        )
+        Text(
+            stringResource(R.string.plans_kofi_link),
+            color = RabbleColors.Accent2Dark,
+            style = MaterialTheme.typography.bodyMedium,
+            modifier = Modifier
+                .padding(vertical = 12.dp)
+                .clickable(role = Role.Button) {
+                    try {
+                        context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(KO_FI_URL)))
+                    } catch (_: ActivityNotFoundException) {
+                        // No browser on this device; nothing to do.
+                    }
+                },
+        )
     }
 }

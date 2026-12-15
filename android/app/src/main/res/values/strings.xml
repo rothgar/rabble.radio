@@ -375,6 +375,8 @@
     <string name="plans_verifying">Confirming your purchase…</string>
     <string name="plans_plan_on_its_way">Your plan is on its way. This can take a moment.</string>
     <string name="plans_see_plans">See plans</string>
+    <string name="plans_support_note">Prefer not to subscribe? You can still support Rabble directly.</string>
+    <string name="plans_kofi_link">Support on Ko-fi</string>
 
     <plurals name="show_count">
         <item quantity="one">%1$d show</item>

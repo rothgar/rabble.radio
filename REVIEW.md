@@ -3317,3 +3317,12 @@ to edge.
   touches only `PLAN_PRICE_CENTS` ships a plans page whose headline
   sentence still names the old price. Grep for the old price (`$3`,
   `$7`, `300`, `700`-style cents) before and after any reprice.
+
+## Ko-fi support URL (hand-maintained in three codebases)
+
+- The Ko-fi support URL (`https://ko-fi.com/jgarr`) is a hand-maintained
+  literal in three codebases: `src/app/plans/page.tsx`,
+  `android/.../ui/PlansScreen.kt` (`KO_FI_URL`) and
+  `ios/Rabble/Views/PlansView.swift` (`kofiSupportURL`). Nothing pins the
+  three copies to each other, so if the Ko-fi handle changes, grep for
+  `ko-fi.com` and update all three.

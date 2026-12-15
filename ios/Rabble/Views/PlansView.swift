@@ -1,6 +1,9 @@
 import StoreKit
 import SwiftUI
 
+/// The Ko-fi support page, mirroring the web /plans support link.
+private let kofiSupportURL = URL(string: "https://ko-fi.com/jgarr")!
+
 /// Plan limits, display names and the viewer's current plan, reachable from
 /// the profile and from the app's limit messages. The limits
 /// table lives only on the server: this screen only renders what
@@ -75,6 +78,7 @@ struct PlansView: View {
                 planCard(tier: "free", info: status.plans.free, status: status)
                 planCard(tier: "plus", info: status.plans.plus, status: status)
                 planCard(tier: "pro", info: status.plans.pro, status: status)
+                kofiSupport
                 if let actionError {
                     Text(actionError).font(RabbleFont.style(.caption)).foregroundStyle(RabbleColors.liveText)
                 }
@@ -101,6 +105,22 @@ struct PlansView: View {
                 .font(RabbleFont.style(.caption)).foregroundStyle(RabbleColors.textSecondary)
         }
         .card()
+    }
+
+    /// The Ko-fi support block, mirroring the web /plans support note: a quiet
+    /// line for people who'd rather support than subscribe, with a link out to
+    /// Ko-fi. Shown below the plan cards.
+    private var kofiSupport: some View {
+        VStack(alignment: .leading, spacing: 4) {
+            Text("Prefer not to subscribe? You can still support Rabble directly.")
+                .font(RabbleFont.style(.caption))
+                .foregroundStyle(RabbleColors.textSecondary)
+            Link("Support on Ko-fi", destination: kofiSupportURL)
+                .font(RabbleFont.style(.body))
+                .foregroundStyle(RabbleColors.accent2Dark)
+                .frame(minHeight: 44)
+                .contentShape(Rectangle())
+        }
     }
 
     @ViewBuilder

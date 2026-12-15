@@ -14,6 +14,7 @@ const { m, PaymentsConfigError } = vi.hoisted(() => {
       changeSubscriptionPlan: vi.fn(),
       syncSubscription: vi.fn(async () => undefined),
       activeStripeSubscriptionFor: vi.fn(),
+      activeSubscriptionFor: vi.fn(),
     },
     PaymentsConfigError,
   };
@@ -30,6 +31,10 @@ vi.mock('@/lib/subscriptions', () => ({
 }));
 vi.mock('@/lib/payments', () => ({ PaymentsConfigError }));
 vi.mock('@/lib/spaces', () => ({ originFromRequest: () => 'https://rabble.radio' }));
+vi.mock('@/lib/plans', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('@/lib/plans')>()),
+  activeSubscriptionFor: m.activeSubscriptionFor,
+}));
 
 import { POST } from '@/app/api/subscriptions/checkout/route';
 
@@ -49,6 +54,7 @@ beforeEach(() => {
   m.getCurrentUser.mockResolvedValue(VIEWER);
   m.findUniqueUser.mockResolvedValue({ stripeCustomerId: null });
   m.activeStripeSubscriptionFor.mockResolvedValue(null);
+  m.activeSubscriptionFor.mockResolvedValue(null);
 });
 
 describe('POST /api/subscriptions/checkout', () => {

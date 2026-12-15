@@ -147,10 +147,9 @@ model Space {
   /// True once the host has turned this show into its own podcast feed,
   /// scoped to just its published recordings (/podcast/[handle]/show/[id]/feed.xml).
   podcastFeedEnabled Boolean @default(false)
-  /// True once the host opted in to also saving this show's recordings to
-  /// their own PDS as a blob (issue #923). The copy is public to anyone
-  /// with the host's DID and the blob's CID, so the host must tell the
-  /// people on stage before it happens.
+  /// Unused: the PDS-copy decision is computed server-side instead of
+  /// stored per show (showSavesToPds in src/lib/spaces.ts, issue #939).
+  /// Nothing reads or writes this column; kept rather than migrated away.
   saveToPds Boolean @default(false)
   /// Host's override for this show's feed <title>; null means derive it
   /// ("<show title> — <host> on Rabble Radio"). Issue #857.

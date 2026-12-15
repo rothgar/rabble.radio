@@ -157,43 +157,6 @@ describe('<HostedShowCard />', () => {
     expect(JSON.parse((init as RequestInit).body as string)).toEqual({ podcastFeedEnabled: true });
   });
 
-  it('turns the per-show PDS save on through the API and warns the copy is public (issue #923)', async () => {
-    global.fetch = vi.fn().mockResolvedValue({
-      ok: true,
-      status: 200,
-      json: async () => ({ space: { saveToPds: true } }),
-    }) as unknown as typeof fetch;
-
-    render(<HostedShowCard space={space()} recordings={[]} isOwner />);
-
-    // Off by default, with the plain-language consequence always in view.
-    expect(screen.getByTestId('hosted-show-pds-save')).toHaveAttribute('data-enabled', 'false');
-    expect(screen.getByTestId('hosted-show-pds-save-warning')).toHaveTextContent(
-      'anyone with your DID and the file'
-    );
-
-    fireEvent.click(screen.getByTestId('hosted-show-pds-save-toggle'));
-
-    await waitFor(() =>
-      expect(screen.getByTestId('hosted-show-pds-save')).toHaveAttribute('data-enabled', 'true')
-    );
-    expect(screen.getByTestId('hosted-show-pds-save-toggle')).toHaveTextContent('Turn off');
-    const [url, init] = (global.fetch as unknown as ReturnType<typeof vi.fn>).mock.calls[0];
-    expect(url).toBe('/api/spaces/sp1');
-    expect(JSON.parse((init as RequestInit).body as string)).toEqual({ saveToPds: true });
-  });
-
-  it('shows the PDS save toggle as already on when the show opted in', () => {
-    render(<HostedShowCard space={space({ saveToPds: true })} recordings={[]} isOwner />);
-    expect(screen.getByTestId('hosted-show-pds-save')).toHaveAttribute('data-enabled', 'true');
-    expect(screen.getByTestId('hosted-show-pds-save-toggle')).toHaveTextContent('Turn off');
-  });
-
-  it('hides the PDS save toggle from non-owners', () => {
-    render(<HostedShowCard space={space()} recordings={[]} />);
-    expect(screen.queryByTestId('hosted-show-pds-save-toggle')).toBeNull();
-  });
-
   it('shows the feed URL immediately when the show already has the feed enabled', () => {
     render(
       <HostedShowCard

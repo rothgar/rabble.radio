@@ -1229,18 +1229,6 @@ describe('POST /api/spaces', () => {
       }
     });
 
-    it('refuses to reopen an opted-in show with a restricted audience (issue #923)', async () => {
-      mockGetCurrentUser.mockResolvedValueOnce(host);
-      mockResolveSpaceForUser.mockResolvedValueOnce({
-        space: makeSpaceRow({ id: 'sp2', audience: 'public', saveToPds: true }),
-        isHost: true,
-      });
-      const { POST } = await import('@/app/api/spaces/route');
-      const res = await POST(post({ startNow: true, spaceId: 'sp2', audience: 'followers' }));
-      expect(res.status).toBe(400);
-      expect(mockReopenSpace).not.toHaveBeenCalled();
-      expect(mockUpdateSpace).not.toHaveBeenCalled();
-    });
   });
 
   describe('hostless placeholder shows (issue #265)', () => {

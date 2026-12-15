@@ -8,7 +8,7 @@ import { getRoomParticipantSummary, roomNameForSpace } from '@/lib/livekit';
 import { normalizeTags } from '@/lib/tags';
 import { endShowSession } from '@/lib/metrics';
 import { isSystemHost, SYSTEM_HOST_DID } from '@/lib/system-host';
-import { SPACE_AUDIENCE } from '@/lib/audience';
+import { SPACE_AUDIENCE, isRestrictedAudience } from '@/lib/audience';
 import { tipsEnabled } from '@/lib/payments';
 import type { PlanBadge } from '@/lib/plans';
 import type { PublicHost, PublicReplay, PublicSpace, ShowInviteEntry } from '@/types';
@@ -45,7 +45,8 @@ export interface SpaceModel {
   musicOnStage?: boolean;
   /** True once the host has turned this show into its own podcast feed. */
   podcastFeedEnabled: boolean;
-  /** True once the host opted in to also saving recordings to their PDS (issue #923). */
+  /** Unused: mirrors a DB column nothing reads or writes anymore — the
+   *  PDS-copy decision is computed by showSavesToPds() instead (issue #939). */
   saveToPds: boolean;
   /** Host's override for the feed's <title>; null means derive it (issue #857). */
   podcastTitle?: string | null;
@@ -319,8 +320,6 @@ export interface UpdateSpaceInput {
   /** Host only: move music on/off the stage without changing the mood. */
   musicOnStage?: boolean;
   podcastFeedEnabled?: boolean;
-  /** Also save this show's recordings to the host's own PDS (issue #923). */
-  saveToPds?: boolean;
   /** Host's override for the feed's <title>; null/empty clears it (issue #857). */
   podcastTitle?: string | null;
   /** Host's override for the feed's <description>; null/empty clears it. */
@@ -368,9 +367,6 @@ export async function updateSpace(
   }
   if (input.podcastFeedEnabled !== undefined) {
     data.podcastFeedEnabled = input.podcastFeedEnabled;
-  }
-  if (input.saveToPds !== undefined) {
-    data.saveToPds = input.saveToPds;
   }
   if (input.podcastTitle !== undefined) {
     // An empty/whitespace override is the same as no override: fall back to
@@ -1239,6 +1235,34 @@ export function resolvePodcastCustomization(
   };
 }
 
+/**
+ * Whether PDS uploads are enabled site-wide. Off until the upload pipeline
+ * ships (issue #924); flipping this to true is what makes every eligible show
+ * actually copy its recordings to the owner's PDS.
+ */
+export const PDS_UPLOADS_ENABLED = false;
+
+/**
+ * Whether a show's recordings will be copied to the owner's PDS (issue #939).
+ *
+ * A copy is made only when all three hold: uploads are switched on
+ * site-wide, the show has an owner, and its audience is not restricted. A
+ * restricted show never saves — a PDS blob is public to anyone with the
+ * owner's DID and the blob's CID, so a gated show's audio must not be copied
+ * past its audience gate.
+ *
+ * `uploadsEnabled` defaults to {@link PDS_UPLOADS_ENABLED}; pass it explicitly
+ * to exercise the on/off paths in tests.
+ */
+export function showSavesToPds(
+  space: { hostId?: string | null; audience: string },
+  uploadsEnabled: boolean = PDS_UPLOADS_ENABLED
+): boolean {
+  if (!uploadsEnabled) return false;
+  if (!space.hostId) return false;
+  return !isRestrictedAudience(space.audience);
+}
+
 export function toPublicSpace(
   space: SpaceWithHost,
   origin?: string | null,
@@ -1289,7 +1313,7 @@ export function toPublicSpace(
     musicOnStage: space.musicOnStage ?? true,
     podcastFeedEnabled,
     podcastFeedUrl,
-    saveToPds: Boolean(space.saveToPds),
+    saveToPds: showSavesToPds(space),
     podcastTitle: podcast.title,
     podcastDescription: podcast.description,
     podcastArtUrl: podcast.artUrl,

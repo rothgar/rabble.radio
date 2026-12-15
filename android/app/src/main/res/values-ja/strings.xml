@@ -374,6 +374,8 @@
     <string name="plans_managed_web">ウェブで管理されています。</string>
     <string name="plans_managed_app_store">App Storeで管理されています。</string>
     <string name="plans_admin_note">Adminプランをご利用中です。これらの上限は適用されません。</string>
+    <string name="plans_support_note">プランに登録せずにRabbleを応援することもできます。</string>
+    <string name="plans_kofi_link">Ko-fiでサポートする</string>
 
     <plurals name="show_count">
         <item quantity="other">%1$d番組</item>

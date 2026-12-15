@@ -98,8 +98,10 @@ struct HostedRecording: Codable, Identifiable, Hashable {
     var startedAt: String = ""
     var endedAt: String?
     var sizeBytes: Int64?
+    /// All-time downloads of this episode; the Me screen sums these per show.
+    var downloadCount: Int = 0
 
-    enum CodingKeys: String, CodingKey { case id, status, startedAt, endedAt, sizeBytes }
+    enum CodingKeys: String, CodingKey { case id, status, startedAt, endedAt, sizeBytes, downloadCount }
 
     init(from decoder: Decoder) throws {
         let c = try decoder.container(keyedBy: CodingKeys.self)
@@ -108,6 +110,7 @@ struct HostedRecording: Codable, Identifiable, Hashable {
         startedAt = c.opt(.startedAt, "")
         endedAt = c.optional(.endedAt)
         sizeBytes = c.optional(.sizeBytes)
+        downloadCount = c.opt(.downloadCount, 0)
     }
 }
 

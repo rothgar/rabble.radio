@@ -3037,6 +3037,28 @@
         }
       }
     },
+    "download": {
+      "extractionState": "manual",
+      "localizations": {
+        "ja": {
+          "stringUnit": {
+            "state": "needs_review",
+            "value": "ダウンロード"
+          }
+        }
+      }
+    },
+    "downloads": {
+      "extractionState": "manual",
+      "localizations": {
+        "ja": {
+          "stringUnit": {
+            "state": "needs_review",
+            "value": "ダウンロード"
+          }
+        }
+      }
+    },
     "listened": {
       "extractionState": "manual",
       "localizations": {

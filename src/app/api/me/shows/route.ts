@@ -16,6 +16,7 @@ import { decoratePublicSpaces } from '@/lib/space-extras';
 import { getFollowedHostDids } from '@/lib/host-follows';
 import { planBadgesFor, type PlanBadge } from '@/lib/plans';
 import { getRecordingsForHost, toPublicRecording } from '@/lib/recording';
+import { getEpisodeDownloadTotals } from '@/lib/episode-downloads';
 import { getPendingCoHostInvites } from '@/lib/cohosts';
 import type { PublicSpace } from '@/types';
 
@@ -30,6 +31,8 @@ export interface HostedRecording {
   startedAt: string;
   endedAt: string | null;
   sizeBytes: number | null;
+  /** All-time downloads of this episode; the apps sum these per show. */
+  downloadCount: number;
 }
 
 export type HostedShowSummary = PublicSpace & { recordings: HostedRecording[] };
@@ -63,11 +66,24 @@ export async function GET(request: NextRequest): Promise<NextResponse> {
     // Pending co-host invites (issue #682); a failure just hides the cards.
     getPendingCoHostInvites(user.did).catch(() => []),
   ]);
+  // Per-episode download totals, summed by the apps into the per-show total on
+  // their Me screen (issue #947). Display-only, like the recordings above: a
+  // lookup failure just hides the counts rather than failing the listing.
+  const downloadTotals = await getEpisodeDownloadTotals(recordingRows.map((r) => r.id)).catch(
+    () => new Map<string, number>()
+  );
   const recordingsBySpace = new Map<string, HostedRecording[]>();
   for (const row of recordingRows) {
     const pub = toPublicRecording(row);
     const list = recordingsBySpace.get(row.spaceId) ?? [];
-    list.push({ id: pub.id, status: pub.status, startedAt: pub.startedAt, endedAt: pub.endedAt, sizeBytes: pub.sizeBytes });
+    list.push({
+      id: pub.id,
+      status: pub.status,
+      startedAt: pub.startedAt,
+      endedAt: pub.endedAt,
+      sizeBytes: pub.sizeBytes,
+      downloadCount: downloadTotals.get(pub.id) ?? 0,
+    });
     recordingsBySpace.set(row.spaceId, list);
   }
   const origin = originFromRequest(request);

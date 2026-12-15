@@ -388,6 +388,10 @@
         <item quantity="one">%1$d like</item>
         <item quantity="other">%1$d likes</item>
     </plurals>
+    <plurals name="download_count">
+        <item quantity="one">%1$d download</item>
+        <item quantity="other">%1$d downloads</item>
+    </plurals>
     <plurals name="host_count">
         <item quantity="one">%1$d host</item>
         <item quantity="other">%1$d hosts</item>

@@ -280,11 +280,18 @@ struct MeView: View {
 
     /// One hosted show: status, lifetime numbers, share link, new session.
     private func hostedCard(_ show: Show) -> some View {
-        VStack(alignment: .leading, spacing: 10) {
+        // Sum the per-episode download counts into a per-show total, shown only
+        // once it is non-zero (mirrors the web HostedShowCard, issue #947).
+        let downloadTotal = show.recordings.reduce(0) { $0 + $1.downloadCount }
+        var stats = "\(show.sessionCount) \(String(localized: show.sessionCount == 1 ? "session" : "sessions")) · \(show.totalListeners) \(String(localized: show.totalListeners == 1 ? "listener" : "listeners")) · \(show.likeCount) \(String(localized: show.likeCount == 1 ? "like" : "likes"))"
+        if downloadTotal > 0 {
+            stats += " · \(downloadTotal) \(String(localized: downloadTotal == 1 ? "download" : "downloads"))"
+        }
+        return VStack(alignment: .leading, spacing: 10) {
             HStack(alignment: .top) {
                 VStack(alignment: .leading, spacing: 2) {
                     Text(show.title).font(RabbleFont.style(.headline)).lineLimit(2)
-                    Text("\(show.sessionCount) \(String(localized: show.sessionCount == 1 ? "session" : "sessions")) · \(show.totalListeners) \(String(localized: show.totalListeners == 1 ? "listener" : "listeners")) · \(show.likeCount) \(String(localized: show.likeCount == 1 ? "like" : "likes"))")
+                    Text(stats)
                         .font(RabbleFont.style(.caption)).foregroundStyle(RabbleColors.textSecondary)
                 }
                 Spacer(minLength: 8)

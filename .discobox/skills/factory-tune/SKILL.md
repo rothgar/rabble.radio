@@ -19,10 +19,15 @@ The digest is an included source at `/.discobox/sources/factory-digest`
 owner said:
 
 ```bash
-eval "$(discobox-access env)"   # delivers GH_TOKEN (issues: list, create, comment)
-gh issue list --repo rothgar/rabble.radio --state all --label ops --search '"Factory tune-up" in:title' \
-  --limit 10 --json number,title,state,body,comments
+eval "$(discobox-access env)"   # delivers GH_TOKEN (REST issues: list, create, comment)
+gh api --paginate 'repos/rothgar/rabble.radio/issues?labels=ops&state=all&per_page=100' \
+  --jq '.[] | select(.title | startswith("Factory tune-up")) | {number, title, state, body}'
+gh api "repos/rothgar/rabble.radio/issues/<N>/comments" --jq '.[] | {by: .user.login, body}'
 ```
+
+Use `gh api` only (REST). `gh issue list`, `gh issue create` and
+`--search` go through GraphQL or the search API, which this box's binding
+doesn't allow; don't ask for more access.
 
 A proposal the owner turned down is not made again unless the evidence has
 changed, and then the issue says what changed. For one that was applied,
@@ -97,7 +102,8 @@ Two kinds, each only if it has at least one proposal. Titles carry the date
    "Reply with the numbers to apply; the watcher session applies them."
 
 ```bash
-gh issue create --repo rothgar/rabble.radio --title "…" --label ops --label status/needs-decision --body-file /tmp/owner.md
+gh api -X POST repos/rothgar/rabble.radio/issues -f title="…" \
+  -f 'labels[]=ops' -f 'labels[]=status/needs-decision' -F body=@/tmp/owner.md --jq .number
 ```
 
 Start each body with a three-line summary of the week: boxes run, hours

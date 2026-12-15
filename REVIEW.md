@@ -2387,6 +2387,26 @@ to edge.
   the guard had already stopped doing that, which is exactly the kind of
   drift a later worker would trust without checking the code.
 
+## src/app/api/subscriptions/checkout/route.ts (the non-Stripe guard is request-time only)
+
+- The 409 that refuses to start a Stripe subscription when the caller
+  already has an active Google Play / App Store subscription (issue #938)
+  is checked only at request time, in this route. The Stripe `Subscription`
+  row is not created here at all — it is created later, by the
+  `customer.subscription.created` webhook via `syncSubscription`
+  (`src/app/api/subscriptions/webhook/route.ts`), which does not re-check
+  for a cross-provider conflict. So a user who obtains a Checkout URL, then
+  buys an in-app (Play / App Store) subscription while the Stripe Checkout
+  page is still open, then completes the Stripe payment, ends up with both
+  rows and is billed twice, keeping the highest plan (`subscriptionPlanFor`
+  takes the max). This is accepted as best-effort parity with the mobile
+  apps, whose hidden purchase buttons have the same request-time-only
+  nature; closing it for real would need the
+  `customer.subscription.created` webhook to re-check
+  `activeSubscriptionFor` before writing the Stripe row. Don't treat this
+  route's 409 as a hard guarantee that a second subscription is impossible —
+  it closes the common case, not the race.
+
 ## src/lib/live.ts and src/lib/spaces.ts (the end/start generation guard depends on every isLive flip bumping liveGeneration)
 
 - The `liveGeneration` guard that lets `endShowSession` back off to a

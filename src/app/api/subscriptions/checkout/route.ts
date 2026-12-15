@@ -6,8 +6,10 @@
 // active Stripe subscription gets a Checkout session url to redirect to;
 // one already subscribed has their existing subscription's price changed
 // in place, prorated, and reflected locally right away — no second
-// subscription, no redirect. 503 while Stripe subscriptions aren't
-// configured yet (subscriptionsEnabled).
+// subscription, no redirect. A user whose active plan comes from Google
+// Play or the App Store instead gets a 409 pointing them to manage it
+// there, so a second, parallel Stripe subscription is never started. 503
+// while Stripe subscriptions aren't configured yet (subscriptionsEnabled).
 
 import { NextResponse, type NextRequest } from 'next/server';
 import { jsonError, readJson, requireUser } from '@/lib/api';
@@ -19,7 +21,7 @@ import {
   syncSubscription,
   activeStripeSubscriptionFor,
 } from '@/lib/subscriptions';
-import { GIFTABLE_PLANS, type Plan } from '@/lib/plans';
+import { GIFTABLE_PLANS, activeSubscriptionFor, type Plan } from '@/lib/plans';
 import { PaymentsConfigError } from '@/lib/payments';
 import { originFromRequest } from '@/lib/spaces';
 
@@ -76,6 +78,16 @@ export async function POST(request: NextRequest): Promise<NextResponse> {
       return NextResponse.json({ updated: true, plan }, { status: 200 });
     }
 
+    // No active Stripe subscription. Before starting a new one, make sure the
+    // user isn't already paying through Google Play or the App Store — a second
+    // subscription would bill them twice for the same plan. The mobile apps hide
+    // their purchase buttons in this case; the web checkout is the one surface
+    // with no such guard, so it refuses here.
+    const activeElsewhere = await activeSubscriptionFor(user.did);
+    if (activeElsewhere) {
+      return jsonError(409, 'subscription_managed_elsewhere', managedElsewhereMessage(activeElsewhere.provider));
+    }
+
     const origin = originFromRequest(request);
     const { url } = await createSubscriptionCheckoutSession({
       did: user.did,
@@ -97,6 +109,19 @@ export async function POST(request: NextRequest): Promise<NextResponse> {
       return jsonError(402, 'payment_required', 'The charge for this change could not be completed.');
     }
     throw err;
+  }
+}
+
+// Where a non-Stripe subscription lives, so the refusal tells the user where to
+// manage it instead of just blocking them.
+function managedElsewhereMessage(provider: string): string {
+  switch (provider) {
+    case 'play':
+      return 'You already have a subscription managed in Google Play. Manage it there to change plans.';
+    case 'app_store':
+      return 'You already have a subscription managed in the App Store. Manage it there to change plans.';
+    default:
+      return 'You already have an active subscription managed elsewhere. Manage it there to change plans.';
   }
 }
 

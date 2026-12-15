@@ -175,6 +175,13 @@ enum RoomState {
     }
 }
 
+/// The two faces of the show screen (issue #967): the room, or an ended
+/// show's recording list.
+enum ShowScreen: Equatable {
+    case room
+    case ended
+}
+
 /// Everything the show screen knows: the show itself, the LiveKit room,
 /// who is in it, reactions in flight, and the host's controls.
 @MainActor
@@ -259,6 +266,16 @@ final class ShowModel: ObservableObject {
         return coHostDids.contains(myDid)
     }
 
+    /// Which face of the show screen a status maps to. An ended or expired
+    /// show is a page about what already aired — its past recordings, with no
+    /// join, listen or studio control for anyone (issue #967) — rather than a
+    /// room to enter. Every other status (scheduled, active, live) is the room.
+    /// Pure, so it is `nonisolated` and can be unit-tested without a room or a
+    /// network.
+    nonisolated static func screen(forStatus status: String) -> ShowScreen {
+        status == "ended" || status == "expired" ? .ended : .room
+    }
+
     /// Whether a `cohost_removed` data message is worth acting on at all.
     /// It must come from the server (a nil sender), name us, and we must
     /// currently be a host — the show's owner, an accepted co-host in the
@@ -300,7 +317,10 @@ final class ShowModel: ObservableObject {
             if show == nil { loadError = error.localizedDescription }
         }
         me = await profile
-        if autoJoin, !autoJoined, show != nil, case .idle = room {
+        // An ended or expired show has no room to join (issue #967): its
+        // screen is the recording list, for everyone.
+        if autoJoin, !autoJoined, let show, case .idle = room,
+           ShowModel.screen(forStatus: show.status) == .room {
             autoJoined = true
             joinShow()
         }

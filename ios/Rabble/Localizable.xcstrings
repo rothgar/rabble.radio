@@ -3575,6 +3575,28 @@
           }
         }
       }
+    },
+    "No recordings from this show.": {
+      "extractionState": "manual",
+      "localizations": {
+        "ja": {
+          "stringUnit": {
+            "state": "needs_review",
+            "value": "この番組の録音はありません。"
+          }
+        }
+      }
+    },
+    "Episode": {
+      "extractionState": "manual",
+      "localizations": {
+        "ja": {
+          "stringUnit": {
+            "state": "needs_review",
+            "value": "エピソード"
+          }
+        }
+      }
     }
   },
   "version": "1.0"

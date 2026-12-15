@@ -90,6 +90,37 @@ struct Replay: Codable, Hashable {
     }
 }
 
+/// One row of an ended show's recording list (mirrors the web's
+/// PublicRecordingEntry): a replay plus whether it is a published
+/// podcast episode.
+struct RecordingEntry: Codable, Hashable, Identifiable {
+    let recordingId: String
+    /// Server-relative; prefix with the API base URL.
+    let audioUrl: String
+    var contentType: String = "audio/mp4"
+    var startedAt: String = ""
+    var endedAt: String?
+    var durationSeconds: Int?
+    var sizeBytes: Int64?
+    /// True when this recording is a published podcast episode.
+    var published: Bool = false
+    var id: String { recordingId }
+
+    enum CodingKeys: String, CodingKey { case recordingId, audioUrl, contentType, startedAt, endedAt, durationSeconds, sizeBytes, published }
+
+    init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        recordingId = try c.decode(String.self, forKey: .recordingId)
+        audioUrl = try c.decode(String.self, forKey: .audioUrl)
+        contentType = c.opt(.contentType, "audio/mp4")
+        startedAt = c.opt(.startedAt, "")
+        endedAt = c.optional(.endedAt)
+        durationSeconds = c.optional(.durationSeconds)
+        sizeBytes = c.optional(.sizeBytes)
+        published = c.opt(.published, false)
+    }
+}
+
 /// One hosted show's recording, from GET /api/me/shows: enough
 /// to list and delete it from the Me screen.
 struct HostedRecording: Codable, Identifiable, Hashable {
@@ -245,6 +276,11 @@ struct Show: Codable, Identifiable, Hashable {
     var hostPaidFeatures: Bool = false
     /// Host only, from GET /api/me/shows: this show's recordings.
     var recordings: [HostedRecording] = []
+    /// The show view's recording list (GET /api/spaces/[id]): every
+    /// playable recording, newest first, with the published-episode flag.
+    /// Decoded from the same `recordings` wire key as `recordings` above,
+    /// in the show view's shape; empty on endpoints that don't send it.
+    var recordingEntries: [RecordingEntry] = []
 
     /// Worth surfacing in "For you": a followed host, or a follow in the room.
     var forYou: Bool { hostFollowed || !followedInRoom.isEmpty }
@@ -298,6 +334,10 @@ struct Show: Codable, Identifiable, Hashable {
         inviteDids = c.opt(.inviteDids, [])
         hostPaidFeatures = c.opt(.hostPaidFeatures, false)
         recordings = c.opt(.recordings, [])
+        // Same wire key, different shape: the show view sends the playable
+        // entries, /me/shows sends the host's management list. Each decode
+        // fails (and falls back to empty) on the other endpoint's shape.
+        recordingEntries = (try? c.decode([RecordingEntry].self, forKey: .recordings)) ?? []
     }
 }
 

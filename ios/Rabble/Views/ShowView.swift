@@ -165,6 +165,18 @@ struct ShowView: View {
 
     @ViewBuilder
     private func content(_ show: Show) -> some View {
+        if ShowModel.screen(forStatus: show.status) == .ended {
+            // An ended or expired show is a page about what already aired,
+            // not a room to enter (issue #967): its recordings, with no
+            // join, listen or studio control for anyone, host included.
+            EndedShowView(show: show, api: env.api)
+        } else {
+            roomContent(show: show)
+        }
+    }
+
+    @ViewBuilder
+    private func roomContent(show: Show) -> some View {
         let connected = model.room.connected
         let onAir = connected?.onAir ?? show.isLive
         let showReplay = show.replay != nil && connected == nil && !onAir
@@ -493,12 +505,13 @@ private struct StudioBox: View {
 
 /// The off-air status badge: the known values map to their own catalog
 /// entry so they translate; `.capitalized` only covers a status the server
-/// adds later and the catalog hasn't caught up to yet.
+/// adds later and the catalog hasn't caught up to yet. Ended and expired
+/// both read "Ended" (issue #967).
 private func statusPill(_ status: String) -> Text {
     switch status {
     case "active", "live": return Text("Off air")
     case "scheduled": return Text("Scheduled")
-    case "ended": return Text("Ended")
+    case "ended", "expired": return Text("Ended")
     default: return Text(verbatim: status.capitalized)
     }
 }
@@ -1469,5 +1482,130 @@ struct ReplayPanel: View {
             }
         }
         .card()
+    }
+}
+
+// MARK: - Ended shows
+
+/// An ended or expired show: a page about what already aired, not a room to
+/// enter (issue #967). Its past recordings, newest first, or an empty state
+/// — and no join, listen or studio control for anyone, host included.
+private struct EndedShowView: View {
+    let show: Show
+    let api: RabbleAPI
+
+    var body: some View {
+        ScrollView {
+            VStack(spacing: 16) {
+                header
+                if show.recordingEntries.isEmpty {
+                    Text(String(localized: "No recordings from this show."))
+                        .foregroundStyle(RabbleColors.textSecondary)
+                        .frame(maxWidth: .infinity, alignment: .leading)
+                        .card()
+                } else {
+                    ForEach(show.recordingEntries) { entry in
+                        EndedRecordingRow(entry: entry, audioUrl: api.absolute(entry.audioUrl))
+                    }
+                }
+            }
+            .frame(maxWidth: contentMaxWidth)
+            .padding(.horizontal, 16)
+            .padding(.top, 8)
+            .padding(.bottom, 24)
+            .frame(maxWidth: .infinity)
+        }
+    }
+
+    /// The show's header card: the room's top box without the stage and its
+    /// controls — the show is over, so there is nothing left to control.
+    private var header: some View {
+        VStack(alignment: .leading, spacing: 10) {
+            Pill(text: Text("Ended"))
+            Text(show.title).font(RabbleFont.style(.title2, .semibold))
+            HStack(spacing: 8) {
+                Avatar(name: show.host.label, avatarUrl: show.host.avatarUrl, size: 28)
+                Text(show.host.label)
+                    .foregroundStyle(RabbleColors.textSecondary)
+            }
+            if !show.tags.isEmpty {
+                FlowLayout(spacing: 6) {
+                    ForEach(show.tags, id: \.self) { Pill(text: Text(verbatim: $0)) }
+                }
+            }
+        }
+        .card()
+    }
+}
+
+/// One row of an ended show's recording list (issue #967): a compact,
+/// playable row. Recordings carry no title, so the row is labelled by its
+/// recording date, and a published episode is badged.
+private struct EndedRecordingRow: View {
+    let entry: RecordingEntry
+    let audioUrl: URL
+    @StateObject private var player: ReplayPlayer
+
+    init(entry: RecordingEntry, audioUrl: URL) {
+        self.entry = entry
+        self.audioUrl = audioUrl
+        _player = StateObject(wrappedValue: ReplayPlayer(url: audioUrl, durationSeconds: entry.durationSeconds))
+    }
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 8) {
+            HStack(alignment: .top, spacing: 12) {
+                Button {
+                    player.toggle()
+                } label: {
+                    Image(systemName: player.playing ? "pause.fill" : "play.fill")
+                        .font(RabbleFont.sans(18))
+                        .frame(width: 44, height: 44)
+                }
+                .buttonStyle(.borderedProminent)
+                .accessibilityLabel(player.playing ? "Pause" : "Play")
+                VStack(alignment: .leading, spacing: 6) {
+                    HStack(spacing: 8) {
+                        Text(title)
+                            .font(RabbleFont.style(.body, .semibold))
+                            .lineLimit(1)
+                        if entry.published {
+                            Pill(text: Text("Episode"))
+                        }
+                    }
+                    Slider(
+                        value: Binding(
+                            get: { player.duration > 0 ? player.position / player.duration : 0 },
+                            set: { player.seek(to: $0) }
+                        ),
+                        in: 0...1
+                    )
+                    .disabled(player.duration <= 0)
+                    .accessibilityLabel("Playback position")
+                    .accessibilityValue("\(formatClock(player.position)) of \(formatClock(player.duration))")
+                    HStack {
+                        Text(formatClock(player.position))
+                        Spacer()
+                        Text(formatClock(player.duration))
+                    }
+                    .font(RabbleFont.style(.caption))
+                    .foregroundStyle(RabbleColors.textSecondary)
+                }
+            }
+            if let size = entry.sizeBytes {
+                Text(String(format: "%.1f MB", Double(size) / 1_048_576))
+                    .font(RabbleFont.style(.caption))
+                    .foregroundStyle(RabbleColors.textTertiary)
+            }
+            if let error = player.error {
+                Text(error).font(RabbleFont.style(.caption)).foregroundStyle(RabbleColors.liveText)
+            }
+        }
+        .card()
+    }
+
+    /// Recordings carry no title, so the row is labelled by its date.
+    private var title: String {
+        entry.startedAt.isEmpty ? String(localized: "Recording") : formatWhen(entry.startedAt)
     }
 }

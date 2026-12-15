@@ -12,6 +12,7 @@ import { defaultPublicOrigin, getHostedSpaces, getSpaceById, toPublicSpace } fro
 import { canAccessSpace } from '@/lib/space-access';
 import { getJoinedShows } from '@/lib/metrics';
 import { getRecordingsForHost, toPublicRecording } from '@/lib/recording';
+import { getEpisodeDownloadTotals } from '@/lib/episode-downloads';
 import { getOrCreateFollowingFeedToken } from '@/lib/feed-token';
 import { isRestrictedAudience, SPACE_AUDIENCE } from '@/lib/audience';
 import { showLimitsFor } from '@/lib/show-limits';
@@ -74,6 +75,10 @@ export default async function MePage(): Promise<ReactElement> {
     );
   }
 
+  // Per-episode download totals, shown only on this page to the host and
+  // co-hosts (the recordings belong to a show they host).
+  const downloadTotals = await getEpisodeDownloadTotals(recordingRows.map((r) => r.id));
+
   const recordingsBySpace = new Map<string, HostedRecording[]>();
   for (const row of recordingRows) {
     const pub = toPublicRecording(row);
@@ -86,6 +91,7 @@ export default async function MePage(): Promise<ReactElement> {
       sizeBytes: pub.sizeBytes,
       published: pub.published,
       publishedAt: pub.publishedAt,
+      downloadCount: downloadTotals.get(pub.id) ?? 0,
     });
     recordingsBySpace.set(row.spaceId, list);
   }
@@ -216,20 +222,24 @@ export default async function MePage(): Promise<ReactElement> {
             </div>
           ) : (
             <div className="flex flex-col gap-3">
-              {hosted.map((space) => (
-                <HostedShowCard
-                  key={space.id}
-                  space={space}
-                  recordings={recordingsBySpace.get(space.id) ?? []}
-                  canRecord={limits.canRecord}
-                  hasPodcastFeed={limits.hasPodcastFeed}
-                  isOwner={user.did === space.host.did}
-                  coHosts={coHostViews.get(space.id) ?? []}
-                  generatedArtUrl={`${origin}/podcast/${encodeURIComponent(space.host.handle)}/show/${encodeURIComponent(
-                    space.id
-                  )}/artwork`}
-                />
-              ))}
+              {hosted.map((space) => {
+                const recordings = recordingsBySpace.get(space.id) ?? [];
+                return (
+                  <HostedShowCard
+                    key={space.id}
+                    space={space}
+                    recordings={recordings}
+                    downloadTotal={recordings.reduce((sum, r) => sum + (r.downloadCount ?? 0), 0)}
+                    canRecord={limits.canRecord}
+                    hasPodcastFeed={limits.hasPodcastFeed}
+                    isOwner={user.did === space.host.did}
+                    coHosts={coHostViews.get(space.id) ?? []}
+                    generatedArtUrl={`${origin}/podcast/${encodeURIComponent(space.host.handle)}/show/${encodeURIComponent(
+                      space.id
+                    )}/artwork`}
+                  />
+                );
+              })}
             </div>
           )}
         </section>

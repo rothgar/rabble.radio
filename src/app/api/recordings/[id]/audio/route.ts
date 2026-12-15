@@ -23,13 +23,14 @@ import { getRecordingById, signedUrlFor } from '@/lib/recording';
 import { getSpaceById } from '@/lib/spaces';
 import { canJoinRestrictedSpace, isRestrictedAudience } from '@/lib/audience';
 import { isBlocked } from '@/lib/stage';
+import { clientIpFromRequest, recordEpisodeDownload } from '@/lib/episode-downloads';
 import { logger } from '@/lib/logger';
 
 export const dynamic = 'force-dynamic';
 export const runtime = 'nodejs';
 
 export async function GET(
-  _request: NextRequest,
+  request: NextRequest,
   context: { params: Promise<{ id: string }> }
 ): Promise<NextResponse> {
   const { id } = await context.params;
@@ -62,6 +63,22 @@ export async function GET(
       !blocked && (isHost || (user !== null && (await canJoinRestrictedSpace(space, user.did))));
     if (!allowed) {
       return NextResponse.json({ error: 'not_found' }, { status: 404 });
+    }
+  }
+  // Count the download before redirecting: only published episodes are
+  // counted, and a failure to count never blocks playback. Feed enclosures
+  // carry ?src=feed so podcatcher fetches are counted apart from in-app
+  // replays.
+  if (recording.published) {
+    try {
+      await recordEpisodeDownload({
+        recordingId: recording.id,
+        ip: clientIpFromRequest(request),
+        userAgent: request.headers.get('user-agent'),
+        source: request.nextUrl.searchParams.get('src') === 'feed' ? 'feed' : 'app',
+      });
+    } catch (err) {
+      logger.error('recording.audio.count_failed', { err, id });
     }
   }
   try {

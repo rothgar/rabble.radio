@@ -602,6 +602,7 @@
     "like": "いいね",
     "likes": "いいね",
     "onAirTime": "配信時間 {duration}",
+    "downloadsCount": "{count} 件のダウンロード",
     "coHostsTitle": "共同ホスト",
     "coHostsHint": "このショーを一緒にホストできる人。",
     "inviteCoHost": "共同ホストを招待",

@@ -2,9 +2,10 @@
 // the expire sweep (stale shows and old recordings), the popular-show
 // watcher (issue #175), the duration-cap backstop (issue #476), the weekly
 // listen-limit backstop (issue #480), the daily Bluesky-follow resync
-// (issue #240), the Bluesky mentions/replies watcher (issue #670) and the
-// plan-limit-event retention sweep (issue #735) through the app's own
-// routes, so they share the app's database and LiveKit configuration.
+// (issue #240), the Bluesky mentions/replies watcher (issue #670), the
+// plan-limit-event retention sweep (issue #735) and the episode-download
+// retention sweep through the app's own routes, so they share the app's
+// database and LiveKit configuration.
 // @ts-expect-error generated at build time by `opennextjs-cloudflare build`
 import { default as handler } from './.open-next/worker.js';
 import { withSecurityHeaders } from './src/lib/security-headers';
@@ -70,6 +71,7 @@ export default {
       '/api/mentions/collect',
       '/api/plan-limit-events/prune',
       '/api/subscriptions/play/verify/prune',
+      '/api/episode-downloads/prune',
     ]) {
       const request = new Request(`${base}${path}`, { method: 'POST', headers });
       ctx.waitUntil(handler.fetch(request, env, ctx));

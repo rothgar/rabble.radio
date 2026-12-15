@@ -32,6 +32,8 @@ export interface HostedRecording {
   sizeBytes: number | null;
   published: boolean;
   publishedAt: string | null;
+  /** Total downloads counted for this episode (feed + in-app). */
+  downloadCount?: number;
 }
 
 export interface HostedShowCardProps {
@@ -41,6 +43,8 @@ export interface HostedShowCardProps {
   canRecord?: boolean;
   /** Whether this host's plan can publish recordings to a podcast feed. */
   hasPodcastFeed?: boolean;
+  /** Total downloads across this show's published episodes. */
+  downloadTotal?: number;
   /** True when the viewer is this show's owner (vs. a co-host), which decides
    *  what the co-host manager offers. */
   isOwner?: boolean;
@@ -161,7 +165,16 @@ function RecordingRow({
   // Published before the show turned restricted: still "published", but the
   // feed queries now filter to public shows, so it's in no feed.
   const noLongerInFeed = restricted && recording.published;
-  const meta = [formatLocalDateTime(recording.startedAt, locale), formatSize(recording.sizeBytes)]
+  // Downloads are only counted for published episodes, so only they show a
+  // count here; an unpublished recording has no feed to be downloaded from.
+  const downloads = recording.published
+    ? t('downloadsCount', { count: recording.downloadCount ?? 0 })
+    : null;
+  const meta = [
+    formatLocalDateTime(recording.startedAt, locale),
+    formatSize(recording.sizeBytes),
+    downloads,
+  ]
     .filter(Boolean)
     .join(' · ');
 
@@ -850,6 +863,7 @@ export function HostedShowCard({
   recordings: initialRecordings,
   canRecord = true,
   hasPodcastFeed = true,
+  downloadTotal = 0,
   isOwner = false,
   coHosts = [],
   generatedArtUrl = '',
@@ -858,12 +872,19 @@ export function HostedShowCard({
   const restricted = isRestrictedAudience(space.audience ?? SPACE_AUDIENCE.PUBLIC);
   const [recordings, setRecordings] = useState(initialRecordings);
   const badge = statusLabel(space, (key) => t(key));
-  const stats = [
+  const statsParts = [
     `${space.sessionCount} ${space.sessionCount === 1 ? t('show') : t('shows')}`,
     `${space.totalListeners} ${space.totalListeners === 1 ? t('listener') : t('listeners')}`,
     `${space.likeCount} ${space.likeCount === 1 ? t('like') : t('likes')}`,
     t('onAirTime', { duration: formatHosted(space.hostedSeconds) }),
-  ].join(' · ');
+  ];
+  // Only surface the download total once it means something: a zero total (no
+  // published episodes, or none fetched yet) must not claim an audience that
+  // does not exist, so the stat is dropped rather than shown as "0 downloads".
+  if (downloadTotal > 0) {
+    statsParts.push(t('downloadsCount', { count: downloadTotal }));
+  }
+  const stats = statsParts.join(' · ');
 
   return (
     <Card className="flex flex-col gap-3" data-testid={`hosted-show-${space.id}`}>

@@ -47,7 +47,9 @@ function renderItem(
 ): string {
   const started = recording.startedAt;
   const title = `${space.title} (${started.toISOString().slice(0, 10)})`;
-  const audioUrl = `${origin}/api/recordings/${encodeURIComponent(recording.id)}/audio`;
+  // ?src=feed marks a podcatcher fetch so it is counted apart from an in-app
+  // replay of the same episode (see the audio route's download counting).
+  const audioUrl = `${origin}/api/recordings/${encodeURIComponent(recording.id)}/audio?src=feed`;
   const showUrl = `${origin}/show/${encodeURIComponent(space.id)}`;
   const description = space.description?.trim() || `A live show hosted by ${authorName} on Rabble Radio.`;
   const categories = space.tags.map((t) => `      <category>${escapeXml(t)}</category>`).join('\n');

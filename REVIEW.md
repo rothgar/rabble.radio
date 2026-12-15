@@ -2240,6 +2240,17 @@ to edge.
   apps (review round 1, `reviewer`). **Change both, and keep the shared
   display fields required rather than optional** in `JoinedShowView`, so
   the type catches the next one.
+- The one deliberate exception to "keep shared display fields required" is
+  `HostedShowCard`'s `downloadCount` (per episode) and `downloadTotal`
+  (per show): both are optional with a zero default on purpose. Unlike a
+  `JoinedShowView` field, where a missing value means a renderer bug, a
+  download count of zero is a *real* value — a show or episode can
+  genuinely have had no downloads yet — so `0` is the correct default, not a
+  "caller forgot to wire it" sentinel. The card also gates the stat on
+  `> 0`, so an unwired value degrades to "no stat shown" rather than a
+  misleading "0 downloads". If you add another count to this card, make it
+  required (like `JoinedShowView`) unless zero is a genuine value, in which
+  case keep it optional-with-zero-default like these.
 
 ## src/app/api/users/route.ts (a display field here is a bulk oracle for every DID a caller can name)
 

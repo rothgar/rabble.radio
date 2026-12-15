@@ -16,6 +16,8 @@ const m = vi.hoisted(() => ({
   getSpaceById: vi.fn(),
   canJoinRestrictedSpace: vi.fn(),
   isBlocked: vi.fn(async () => false),
+  recordEpisodeDownload: vi.fn(async () => 'counted'),
+  clientIpFromRequest: vi.fn(() => '203.0.113.7'),
 }));
 
 vi.mock('@/lib/session', () => ({ getCurrentUser: m.getCurrentUser }));
@@ -37,6 +39,10 @@ vi.mock('@/lib/stage', async () => {
   const actual = await vi.importActual<typeof import('@/lib/stage')>('@/lib/stage');
   return { ...actual, isBlocked: m.isBlocked };
 });
+vi.mock('@/lib/episode-downloads', () => ({
+  recordEpisodeDownload: m.recordEpisodeDownload,
+  clientIpFromRequest: m.clientIpFromRequest,
+}));
 vi.mock('@/lib/plans', () => ({
   limitsFor: m.limitsFor,
   PLAN_DISPLAY_NAMES: { free: 'Free', plus: 'Plus', pro: 'Pro', admin: 'Admin' },
@@ -263,6 +269,52 @@ describe('GET /api/recordings/[id]/audio', () => {
         expect(res.status).toBe(302);
         expect(m.isBlocked).not.toHaveBeenCalled();
       });
+    });
+  });
+
+  describe('download counting', () => {
+    it('counts a feed fetch of a published episode as a feed download', async () => {
+      m.getRecordingById.mockResolvedValueOnce(rec({ published: true }));
+      const { GET } = await import('@/app/api/recordings/[id]/audio/route');
+      const req = new NextRequest('http://localhost/api/recordings/rec1/audio?src=feed');
+      const res = await GET(req, ctx);
+      expect(res.status).toBe(302);
+      expect(m.recordEpisodeDownload).toHaveBeenCalledWith({
+        recordingId: 'rec1',
+        ip: '203.0.113.7',
+        userAgent: null,
+        source: 'feed',
+      });
+    });
+
+    it('counts an in-app replay (no src) as an app download', async () => {
+      m.getRecordingById.mockResolvedValueOnce(rec({ published: true }));
+      const { GET } = await import('@/app/api/recordings/[id]/audio/route');
+      const req = new NextRequest('http://localhost/api/recordings/rec1/audio', {
+        headers: { 'user-agent': 'Mozilla/5.0 (iPhone; podcatcher)' },
+      });
+      const res = await GET(req, ctx);
+      expect(res.status).toBe(302);
+      expect(m.recordEpisodeDownload).toHaveBeenCalledWith(
+        expect.objectContaining({ source: 'app', userAgent: 'Mozilla/5.0 (iPhone; podcatcher)' })
+      );
+    });
+
+    it('does not count an unpublished (replay-only) recording', async () => {
+      m.getRecordingById.mockResolvedValueOnce(rec({ published: false }));
+      const { GET } = await import('@/app/api/recordings/[id]/audio/route');
+      const res = await GET(get(), ctx);
+      expect(res.status).toBe(302);
+      expect(m.recordEpisodeDownload).not.toHaveBeenCalled();
+    });
+
+    it('still redirects when counting fails', async () => {
+      m.getRecordingById.mockResolvedValueOnce(rec({ published: true }));
+      m.recordEpisodeDownload.mockRejectedValueOnce(new Error('db down'));
+      const { GET } = await import('@/app/api/recordings/[id]/audio/route');
+      const res = await GET(get(), ctx);
+      expect(res.status).toBe(302);
+      expect(res.headers.get('location')).toBe('https://signed.example/file.mp4');
     });
   });
 });

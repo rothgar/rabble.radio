@@ -1506,12 +1506,9 @@ private struct EndedShowView: View {
                         // to. The fields are only sent to the host, so their
                         // presence implies the viewer is the host.
                         if let plans = show.hostUpgradePlanNames, show.hostCanRecord == false {
-                            Text(
-                                "This show has no replay available. Upgrade to %@ or %@ to record future shows.",
-                                plans.plus, plans.pro
-                            )
-                            .font(RabbleFont.style(.caption))
-                            .foregroundStyle(RabbleColors.textSecondary)
+                            Text(String(localized: "This show has no replay available. Upgrade to \(plans.plus) or \(plans.pro) to record future shows."))
+                                .font(RabbleFont.style(.caption))
+                                .foregroundStyle(RabbleColors.textSecondary)
                         }
                     }
                     .foregroundStyle(RabbleColors.textSecondary)

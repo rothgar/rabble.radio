@@ -463,7 +463,7 @@ lists keep their rhythm.
 
 | Token | Size / line | Use | Web name |
 |---|---|---|---|
-| `display-xl`, `display-lg` | 36px, 30px / 1.2 | Hero and large titles (desktop, mobile) | `text-3xl`, `text-2xl` (`--text-3xl`, `--text-2xl`) |
+| `display-xl`, `display-lg` | 36px, 30px / 1.2 | Hero and large titles (desktop, mobile) | `text-display-xl`, `text-display-lg` (`--text-3xl`, `--text-2xl`) |
 | `display` | 24px / 1.2 | Page title (`h1`) | `text-display` |
 | `heading` | 20px / 1.25 | Section heading (`h2`) | `text-heading` |
 | `title`, `title-display` | 17px / 1.3 | List items, dialog titles, large buttons (`title-display` is the same size in Fraunces) | `text-title`, `text-title font-display` |
@@ -535,10 +535,11 @@ hovered card (`surface-raised`). Modals sit over `scrim`. Teal
 (`ink`) blocks with cream text are the loudest layer and are reserved for a
 header fill or one inverted card per screen.
 
-The outline is otherwise constant: the one exception is the studio container
+The outline is otherwise constant, with two exceptions: the studio container
 in the room, whose outline goes to `live` at 2px while the show is on air and
-back to `outline` at 1.5px off air. No other container's outline carries
-state.
+back to `outline` at 1.5px off air; and a plan card on the Plans page, whose
+outline goes to `accent-2` at 2px when it is the viewer's current plan. No
+other container's outline carries state.
 
 ## Shapes
 

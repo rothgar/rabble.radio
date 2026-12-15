@@ -3326,3 +3326,15 @@ to edge.
   `ios/Rabble/Views/PlansView.swift` (`kofiSupportURL`). Nothing pins the
   three copies to each other, so if the Ko-fi handle changes, grep for
   `ko-fi.com` and update all three.
+
+## android/.../ui/PlansScreen.kt (no `Role.Link` in this Compose version)
+
+- This project's Compose BOM (`2026.09.00`, `ui` 1.12.1) ships
+  `androidx.compose.ui.semantics.Role` with only `Button`, `Checkbox`,
+  `Switch`, `RadioButton`, `Tab`, `Image`, `DropdownList`, `ValuePicker` and
+  `Carousel` — no `Link`. A tappable element that opens a URL (the Ko-fi
+  support link, whose web counterpart is an `<a>`) therefore uses
+  `Role.Button`, the closest available role. Do not reach for `Role.Link`:
+  it does not exist in this version and will not compile. If the BOM is ever
+  bumped to a Compose that adds a `Link` role, switch the Ko-fi link to it and
+  update this note.

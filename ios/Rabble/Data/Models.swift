@@ -90,6 +90,37 @@ struct Replay: Codable, Hashable {
     }
 }
 
+/// One row of an ended show's recording list (mirrors the web's
+/// PublicRecordingEntry): a replay plus whether it is a published
+/// podcast episode.
+struct RecordingEntry: Codable, Hashable, Identifiable {
+    let recordingId: String
+    /// Server-relative; prefix with the API base URL.
+    let audioUrl: String
+    var contentType: String = "audio/mp4"
+    var startedAt: String = ""
+    var endedAt: String?
+    var durationSeconds: Int?
+    var sizeBytes: Int64?
+    /// True when this recording is a published podcast episode.
+    var published: Bool = false
+    var id: String { recordingId }
+
+    enum CodingKeys: String, CodingKey { case recordingId, audioUrl, contentType, startedAt, endedAt, durationSeconds, sizeBytes, published }
+
+    init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        recordingId = try c.decode(String.self, forKey: .recordingId)
+        audioUrl = try c.decode(String.self, forKey: .audioUrl)
+        contentType = c.opt(.contentType, "audio/mp4")
+        startedAt = c.opt(.startedAt, "")
+        endedAt = c.optional(.endedAt)
+        durationSeconds = c.optional(.durationSeconds)
+        sizeBytes = c.optional(.sizeBytes)
+        published = c.opt(.published, false)
+    }
+}
+
 /// One hosted show's recording, from GET /api/me/shows: enough
 /// to list and delete it from the Me screen.
 struct HostedRecording: Codable, Identifiable, Hashable {
@@ -180,6 +211,14 @@ struct ActorSuggestion: Identifiable, Hashable {
     var id: String { did }
 }
 
+/// The paid-plan display names the server sends so a host who can't record
+/// can be told which plan to upgrade to (GET /api/spaces/[id], host only).
+/// The names are the owner's to rename, so they're sent, not hard-coded.
+struct HostUpgradePlanNames: Codable, Hashable {
+    let plus: String
+    let pro: String
+}
+
 /// Mirror of PublicSpace in src/types.ts.
 struct Show: Codable, Identifiable, Hashable {
     let id: String
@@ -243,8 +282,20 @@ struct Show: Codable, Identifiable, Hashable {
     /// audiences are unlocked (src/lib/paid-features.ts). Only GET
     /// /api/spaces/[id] carries it; other responses decode it as false.
     var hostPaidFeatures: Bool = false
+    /// Host only (GET /api/spaces/[id]): whether the host's current plan lets
+    /// them record. Nil when the viewer isn't the host (the field is only
+    /// sent to the host). Drives the ended-show "upgrade to record" hint.
+    var hostCanRecord: Bool?
+    /// Host only (GET /api/spaces/[id]): the plan names to upgrade to in
+    /// order to record, for the ended-show hint. Nil for non-hosts.
+    var hostUpgradePlanNames: HostUpgradePlanNames?
     /// Host only, from GET /api/me/shows: this show's recordings.
     var recordings: [HostedRecording] = []
+    /// The show view's recording list (GET /api/spaces/[id]): every
+    /// playable recording, newest first, with the published-episode flag.
+    /// Decoded from the same `recordings` wire key as `recordings` above,
+    /// in the show view's shape; empty on endpoints that don't send it.
+    var recordingEntries: [RecordingEntry] = []
 
     /// Worth surfacing in "For you": a followed host, or a follow in the room.
     var forYou: Bool { hostFollowed || !followedInRoom.isEmpty }
@@ -256,6 +307,7 @@ struct Show: Codable, Identifiable, Hashable {
         case tags, createdAt, updatedAt, lastLiveAt, host, shareableUrl, replay, reminded, hostFollowed, hostSubscribed
         case isNamedShow, showFollowed, followedInRoom, coHosts, musicMood, musicOnStage
         case audience, inviteDids, hostPaidFeatures, recordings, saveToPds
+        case hostCanRecord, hostUpgradePlanNames
     }
 
     init(from decoder: Decoder) throws {
@@ -297,7 +349,13 @@ struct Show: Codable, Identifiable, Hashable {
         audience = c.opt(.audience, "public")
         inviteDids = c.opt(.inviteDids, [])
         hostPaidFeatures = c.opt(.hostPaidFeatures, false)
+        hostCanRecord = c.optional(.hostCanRecord)
+        hostUpgradePlanNames = c.optional(.hostUpgradePlanNames)
         recordings = c.opt(.recordings, [])
+        // Same wire key, different shape: the show view sends the playable
+        // entries, /me/shows sends the host's management list. Each decode
+        // fails (and falls back to empty) on the other endpoint's shape.
+        recordingEntries = (try? c.decode([RecordingEntry].self, forKey: .recordings)) ?? []
     }
 }
 

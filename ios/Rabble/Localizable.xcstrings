@@ -3575,6 +3575,39 @@
           }
         }
       }
+    },
+    "No recordings from this show.": {
+      "extractionState": "manual",
+      "localizations": {
+        "ja": {
+          "stringUnit": {
+            "state": "needs_review",
+            "value": "この番組の録音はありません。"
+          }
+        }
+      }
+    },
+    "Episode": {
+      "extractionState": "manual",
+      "localizations": {
+        "ja": {
+          "stringUnit": {
+            "state": "needs_review",
+            "value": "エピソード"
+          }
+        }
+      }
+    },
+    "This show has no replay available. Upgrade to %@ or %@ to record future shows.": {
+      "extractionState": "manual",
+      "localizations": {
+        "ja": {
+          "stringUnit": {
+            "state": "needs_review",
+            "value": "この番組の再生はありません。今後の番組を録音するには%@または%@にアップグレードしてください。"
+          }
+        }
+      }
     }
   },
   "version": "1.0"

@@ -122,10 +122,11 @@
       ],
       "r2_buckets": [{ "binding": "RECORDINGS", "bucket_name": "rabble-prod-recordings" }],
       "triggers": { "crons": ["*/5 * * * *"] },
-      // PDS-copy queue (issue #924); see the top-level queues block.
+      // PDS-copy queue; see the top-level queues block. Its own queue: a queue
+      // has one consumer, and rabble-dev already consumes rabble-pds-copy.
       "queues": {
-        "producers": [{ "binding": "PDS_COPY_QUEUE", "queue": "rabble-pds-copy" }],
-        "consumers": [{ "queue": "rabble-pds-copy" }]
+        "producers": [{ "binding": "PDS_COPY_QUEUE", "queue": "rabble-prod-pds-copy" }],
+        "consumers": [{ "queue": "rabble-prod-pds-copy" }]
       },
       "routes": [{ "pattern": "rabble.radio", "custom_domain": true }],
       // Production answers on rabble.radio only; no rabble-prod.*.workers.dev.

@@ -112,6 +112,26 @@ data class Replay(
     }
 }
 
+/**
+ * Mirror of PublicRecordingEntry (issue #965): one row of an ended show's
+ * recording list — a [Replay] plus whether it is a published podcast episode.
+ */
+data class RecordingEntry(
+    val replay: Replay,
+    /** True when this recording is a published podcast episode. */
+    val published: Boolean,
+) {
+    companion object {
+        fun fromJson(o: JSONObject) = RecordingEntry(
+            replay = Replay.fromJson(o),
+            published = o.optBoolean("published", false),
+        )
+
+        fun listFromJson(arr: JSONArray): List<RecordingEntry> =
+            (0 until arr.length()).map { fromJson(arr.getJSONObject(it)) }
+    }
+}
+
 /** One hosted show's recording, from GET /api/me/shows: enough
  *  to list and delete it from the Me screen. */
 data class HostedRecording(
@@ -251,59 +271,71 @@ data class Show(
     val inviteDids: List<Invitee> = emptyList(),
     /** Host-only: the host has a paid plan, so restricting who can join is unlocked. */
     val hostPaidFeatures: Boolean = false,
+    /** From GET /api/spaces/[id]: every playable recording, newest first
+     *  (issue #965); the ended/expired screen lists it instead of a join. */
+    val recordings: List<RecordingEntry> = emptyList(),
     /** Host-only, from GET /api/me/shows: this show's recordings. */
-    val recordings: List<HostedRecording> = emptyList(),
+    val hostedRecordings: List<HostedRecording> = emptyList(),
 ) {
     /** Worth surfacing in "For you": a followed host, or a follow in the room. */
     val forYou: Boolean get() = hostFollowed || followedInRoom.isNotEmpty()
 
     companion object {
-        fun fromJson(o: JSONObject) = Show(
-            id = o.getString("id"),
-            slug = o.optString("slug", ""),
-            title = o.getString("title"),
-            description = o.optNullableString("description"),
-            isLive = o.optBoolean("isLive", false),
-            status = o.optString("status", "active"),
-            scheduledAt = o.optNullableString("scheduledAt"),
-            expiresAt = o.optNullableString("expiresAt"),
-            listenerCount = o.optInt("listenerCount", 0),
-            speakerCount = o.optInt("speakerCount", 0),
-            reactionCount = o.optInt("reactionCount", 0),
-            likeCount = o.optInt("likeCount", 0),
-            sessionCount = o.optInt("sessionCount", 0),
-            totalListeners = o.optInt("totalListeners", 0),
-            hostsCount = o.optInt("hostsCount", 0),
-            audienceCount = o.optInt("audienceCount", 0),
-            shareCount = o.optInt("shareCount", 0),
-            tags = o.optJSONArray("tags")?.toStringList() ?: emptyList(),
-            createdAt = o.optString("createdAt", ""),
-            updatedAt = o.optString("updatedAt", ""),
-            lastLiveAt = o.optNullableString("lastLiveAt"),
-            host = PublicHost.fromJson(o.getJSONObject("host")),
-            shareableUrl = o.optString("shareableUrl", ""),
-            replay = o.optJSONObject("replay")?.let { Replay.fromJson(it) },
-            reminded = o.optBoolean("reminded", false),
-            hostFollowed = o.optBoolean("hostFollowed", false),
-            hostSubscribed = o.optBoolean("hostSubscribed", false),
-            isNamedShow = o.optBoolean("isNamedShow", false),
-            showFollowed = o.optBoolean("showFollowed", false),
-            followedInRoom = o.optJSONArray("followedInRoom")?.let { arr ->
-                (0 until arr.length()).mapNotNull { i -> arr.optJSONObject(i)?.let { PublicHost.fromJson(it) } }
-            } ?: emptyList(),
-            coHosts = o.optJSONArray("coHosts")?.let { arr ->
-                (0 until arr.length()).mapNotNull { i -> arr.optJSONObject(i)?.let { PublicHost.fromJson(it) } }
-            } ?: emptyList(),
-            musicMood = o.optNullableString("musicMood"),
-            musicOnStage = o.optBoolean("musicOnStage", true),
-            saveToPds = o.optBoolean("saveToPds", false),
-            audience = o.optString("audience", "public"),
-            inviteDids = o.optJSONArray("inviteDids")?.let { arr ->
-                (0 until arr.length()).mapNotNull { i -> arr.optJSONObject(i)?.let(Invitee::fromJson) }
-            } ?: emptyList(),
-            hostPaidFeatures = o.optBoolean("hostPaidFeatures", false),
-            recordings = o.optJSONArray("recordings")?.let { HostedRecording.listFromJson(it) } ?: emptyList(),
-        )
+        fun fromJson(o: JSONObject): Show {
+            // The `recordings` key carries two shapes: PublicRecordingEntry[]
+            // from GET /api/spaces/[id] (issue #965) and HostedRecording[]
+            // from GET /api/me/shows. The first element tells them apart:
+            // the former has `recordingId`, the latter `id`.
+            val recordingsArr = o.optJSONArray("recordings")
+            val hostedShape = recordingsArr?.optJSONObject(0)?.has("id") == true
+            return Show(
+                id = o.getString("id"),
+                slug = o.optString("slug", ""),
+                title = o.getString("title"),
+                description = o.optNullableString("description"),
+                isLive = o.optBoolean("isLive", false),
+                status = o.optString("status", "active"),
+                scheduledAt = o.optNullableString("scheduledAt"),
+                expiresAt = o.optNullableString("expiresAt"),
+                listenerCount = o.optInt("listenerCount", 0),
+                speakerCount = o.optInt("speakerCount", 0),
+                reactionCount = o.optInt("reactionCount", 0),
+                likeCount = o.optInt("likeCount", 0),
+                sessionCount = o.optInt("sessionCount", 0),
+                totalListeners = o.optInt("totalListeners", 0),
+                hostsCount = o.optInt("hostsCount", 0),
+                audienceCount = o.optInt("audienceCount", 0),
+                shareCount = o.optInt("shareCount", 0),
+                tags = o.optJSONArray("tags")?.toStringList() ?: emptyList(),
+                createdAt = o.optString("createdAt", ""),
+                updatedAt = o.optString("updatedAt", ""),
+                lastLiveAt = o.optNullableString("lastLiveAt"),
+                host = PublicHost.fromJson(o.getJSONObject("host")),
+                shareableUrl = o.optString("shareableUrl", ""),
+                replay = o.optJSONObject("replay")?.let { Replay.fromJson(it) },
+                reminded = o.optBoolean("reminded", false),
+                hostFollowed = o.optBoolean("hostFollowed", false),
+                hostSubscribed = o.optBoolean("hostSubscribed", false),
+                isNamedShow = o.optBoolean("isNamedShow", false),
+                showFollowed = o.optBoolean("showFollowed", false),
+                followedInRoom = o.optJSONArray("followedInRoom")?.let { arr ->
+                    (0 until arr.length()).mapNotNull { i -> arr.optJSONObject(i)?.let { PublicHost.fromJson(it) } }
+                } ?: emptyList(),
+                coHosts = o.optJSONArray("coHosts")?.let { arr ->
+                    (0 until arr.length()).mapNotNull { i -> arr.optJSONObject(i)?.let { PublicHost.fromJson(it) } }
+                } ?: emptyList(),
+                musicMood = o.optNullableString("musicMood"),
+                musicOnStage = o.optBoolean("musicOnStage", true),
+                saveToPds = o.optBoolean("saveToPds", false),
+                audience = o.optString("audience", "public"),
+                inviteDids = o.optJSONArray("inviteDids")?.let { arr ->
+                    (0 until arr.length()).mapNotNull { i -> arr.optJSONObject(i)?.let(Invitee::fromJson) }
+                } ?: emptyList(),
+                hostPaidFeatures = o.optBoolean("hostPaidFeatures", false),
+                recordings = if (hostedShape) emptyList() else recordingsArr?.let { RecordingEntry.listFromJson(it) } ?: emptyList(),
+                hostedRecordings = if (hostedShape) recordingsArr?.let { HostedRecording.listFromJson(it) } ?: emptyList() else emptyList(),
+            )
+        }
 
         fun listFromJson(arr: JSONArray): List<Show> =
             (0 until arr.length()).map { fromJson(arr.getJSONObject(it)) }

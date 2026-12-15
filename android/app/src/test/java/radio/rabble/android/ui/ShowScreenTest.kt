@@ -155,6 +155,36 @@ class ShowScreenTest {
         assertEquals(OffAirPrompt.NOTIFY, offAirPromptFor("expired"))
     }
 
+    // showScreenKindFor / offAirPillFor (issue #966: an ended or expired show
+    // shows its recordings instead of a room, and reads "Ended", not the raw
+    // status)
+
+    @Test
+    fun `showScreenKindFor routes ended and expired shows to the ended screen`() {
+        assertEquals(ShowScreenKind.ENDED, showScreenKindFor("ended"))
+        assertEquals(ShowScreenKind.ENDED, showScreenKindFor("expired"))
+    }
+
+    @Test
+    fun `showScreenKindFor keeps every other status on the room screen`() {
+        for (status in listOf("active", "live", "scheduled", "scheduled_past")) {
+            assertEquals(ShowScreenKind.ROOM, showScreenKindFor(status))
+        }
+    }
+
+    @Test
+    fun `offAirPillFor reads Ended for both ended and expired`() {
+        assertEquals(OffAirPill.ENDED, offAirPillFor("ended"))
+        assertEquals(OffAirPill.ENDED, offAirPillFor("expired"))
+    }
+
+    @Test
+    fun `offAirPillFor reads Off air while off air and falls back to the raw status otherwise`() {
+        assertEquals(OffAirPill.OFF_AIR, offAirPillFor("active"))
+        assertEquals(OffAirPill.OFF_AIR, offAirPillFor("live"))
+        assertEquals(OffAirPill.RAW, offAirPillFor("scheduled"))
+    }
+
     // shouldConfirmShowSwitch / isLastOnStage (the app-wide
     // session outliving the screen is what lets a host
     // silently swap out of their own show by opening another one).

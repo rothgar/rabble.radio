@@ -125,6 +125,8 @@ import radio.rabble.android.hostDisplayName
 import radio.rabble.android.data.ApiException
 import radio.rabble.android.data.JoinResponse
 import radio.rabble.android.data.PlanBadge
+import radio.rabble.android.data.RabbleApi
+import radio.rabble.android.data.RecordingEntry
 import radio.rabble.android.data.Show
 
 sealed interface ShowState {
@@ -181,6 +183,27 @@ internal fun offAirPromptFor(status: String): OffAirPrompt = when (status) {
     "scheduled" -> OffAirPrompt.SCHEDULED
     "active" -> OffAirPrompt.JOIN
     else -> OffAirPrompt.NOTIFY
+}
+
+/**
+ * Which screen a show's status gets (issue #966): the room, or the ended
+ * page — a page about what already aired, with no join, listen or studio
+ * button for anyone, host included.
+ */
+internal enum class ShowScreenKind { ROOM, ENDED }
+
+internal fun showScreenKindFor(status: String): ShowScreenKind = when (status) {
+    "ended", "expired" -> ShowScreenKind.ENDED
+    else -> ShowScreenKind.ROOM
+}
+
+/** The status pill of an off-air show: ended and expired both read "Ended". */
+internal enum class OffAirPill { OFF_AIR, ENDED, RAW }
+
+internal fun offAirPillFor(status: String): OffAirPill = when (status) {
+    "active", "live" -> OffAirPill.OFF_AIR
+    "ended", "expired" -> OffAirPill.ENDED
+    else -> OffAirPill.RAW
 }
 
 /**
@@ -647,7 +670,11 @@ fun ShowScreen(app: RabbleApp, showId: String, sessionVersion: Int, onLogin: () 
     }
 
     LaunchedEffect(state) {
-        if (autoJoin && !autoJoined && state is ShowState.Ready && room == RoomState.Idle) {
+        val current = state
+        // An ended show has no room to join into; the deep link just shows its recordings.
+        if (autoJoin && !autoJoined && current is ShowState.Ready && room == RoomState.Idle &&
+            showScreenKindFor(current.show.status) != ShowScreenKind.ENDED
+        ) {
             autoJoined = true
             joinShow()
         }
@@ -846,122 +873,126 @@ fun ShowScreen(app: RabbleApp, showId: String, sessionVersion: Int, onLogin: () 
                 ShowState.Loading -> Loading()
                 is ShowState.Failed -> ErrorPanel(s.message) { reload++ }
                 is ShowState.Ready -> {
-                    val connected = room as? RoomState.Connected
-                    val replay = s.show.replay
-                    val showReplay = replay != null && connected == null && !(connected?.onAir ?: s.show.isLive)
-                    // Top box: title, host, on-air state and the stage.
-                    val topBox: @Composable () -> Unit = {
-                        StudioBox(
-                            s.show,
-                            onAir = connected?.onAir ?: s.show.isLive,
-                            room = connected,
-                            avatarCentres = avatarCentres,
-                            baseUrl = app.baseUrl,
-                            isHost = isHostOfShow,
-                            moodBusy = moodBusy || musicStageBusy,
-                            onMusicPick = ::pickMusicMood,
-                            signedIn = signedIn,
-                            hostFollowing = hostFollowing,
-                            hostFollowBusy = hostFollowBusy,
-                            onToggleHostFollow = { toggleHostFollow(s.show.host.did) },
-                            onToggleMic = ::toggleMic,
-                            onShare = { share(s.show) },
-                            onInvite = ::invite,
-                            onToggleOnAir = { setOnAir(!(connected?.onAir ?: false)) },
-                            onStepDown = { stage("leave") },
-                            onOpenHost = onOpenHost,
-                            onTapMember = if (isHostOfShow) { { m -> blockTarget = m } } else null,
-                        )
-                        if (showReplay && replay != null) {
-                            // Off air with a recording: play it instead of opening an empty stage.
-                            ReplayPanel(
-                                title = s.show.title,
-                                subtitle = stringResource(R.string.show_replay_subtitle),
-                                replay = replay,
-                                audioUrl = app.api.absolute(replay.audioUrl),
-                            )
-                            if (room is RoomState.Failed) Text((room as RoomState.Failed).message, color = RabbleColors.LiveText)
-                            if (isHostOfShow) {
-                                OutlinedButton(onClick = ::joinShow, enabled = room !is RoomState.Joining, modifier = Modifier.fillMaxWidth().height(48.dp)) {
-                                    Text(if (room is RoomState.Joining) stringResource(R.string.action_opening_ellipsis) else stringResource(R.string.show_open_studio))
-                                }
-                            }
-                        }
-                        if (!showReplay) RoomPanel(
-                            show = s.show,
-                            room = room,
-                            signedIn = signedIn,
-                            isHost = isHostOfShow,
-                            weeklyShowUsage = me?.weeklyShowUsage,
-                            reminded = reminded,
-                            remindBusy = remindBusy,
-                            onToggleRemind = ::toggleRemind,
-                            hostFollowing = hostFollowing,
-                            hostFollowBusy = hostFollowBusy,
-                            onToggleHostFollow = { toggleHostFollow(s.show.host.did) },
-                            showFollowing = showFollowing,
-                            showFollowBusy = showFollowBusy,
-                            onToggleShowFollow = { toggleShowFollow(s.show.id) },
-                            claiming = claiming,
-                            onClaim = ::claimHost,
-                            onJoin = ::joinShow,
-                            onDurationLimitReached = ::endShowForDurationLimit,
-                            onListenLimitReached = ::leaveForListenLimit,
-                            onAnonLimitReached = ::leaveForAnonLimit,
-                            onLogin = onLogin,
-                            onOpenMe = onOpenMe,
-                        )
-                    }
-                    // Below: who is listening.
-                    val bottom: @Composable () -> Unit = {
-                        if (connected != null) {
-                            if (isHostOfShow) RaisedHandsPanel(connected, onInvite = ::invite)
-                            AudiencePanel(
-                                connected,
-                                avatarCentres,
-                                musicGuest = s.show.musicMood != null && connected.onAir && !s.show.musicOnStage,
+                    if (showScreenKindFor(s.show.status) == ShowScreenKind.ENDED) {
+                        EndedShowView(show = s.show, api = app.api, onOpenHost = onOpenHost)
+                    } else {
+                        val connected = room as? RoomState.Connected
+                        val replay = s.show.replay
+                        val showReplay = replay != null && connected == null && !(connected?.onAir ?: s.show.isLive)
+                        // Top box: title, host, on-air state and the stage.
+                        val topBox: @Composable () -> Unit = {
+                            StudioBox(
+                                s.show,
+                                onAir = connected?.onAir ?: s.show.isLive,
+                                room = connected,
+                                avatarCentres = avatarCentres,
+                                baseUrl = app.baseUrl,
                                 isHost = isHostOfShow,
-                                onInviteMusic = { setMusicOnStage(true) },
+                                moodBusy = moodBusy || musicStageBusy,
+                                onMusicPick = ::pickMusicMood,
+                                signedIn = signedIn,
+                                hostFollowing = hostFollowing,
+                                hostFollowBusy = hostFollowBusy,
+                                onToggleHostFollow = { toggleHostFollow(s.show.host.did) },
+                                onToggleMic = ::toggleMic,
+                                onShare = { share(s.show) },
+                                onInvite = ::invite,
+                                onToggleOnAir = { setOnAir(!(connected?.onAir ?: false)) },
+                                onStepDown = { stage("leave") },
+                                onOpenHost = onOpenHost,
                                 onTapMember = if (isHostOfShow) { { m -> blockTarget = m } } else null,
                             )
-                        } else if (isWideScreen() && !showReplay) {
-                            Card {
-                                Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                                    Text(stringResource(R.string.show_section_the_room), style = MaterialTheme.typography.labelSmall, color = RabbleColors.TextSecondary, fontWeight = FontWeight.SemiBold)
-                                    Text(
-                                        if (room is RoomState.Joining) stringResource(R.string.status_connecting_ellipsis) else stringResource(R.string.show_room_preview_body),
-                                        color = RabbleColors.TextSecondary,
-                                    )
+                            if (showReplay && replay != null) {
+                                // Off air with a recording: play it instead of opening an empty stage.
+                                ReplayPanel(
+                                    title = s.show.title,
+                                    subtitle = stringResource(R.string.show_replay_subtitle),
+                                    replay = replay,
+                                    audioUrl = app.api.absolute(replay.audioUrl),
+                                )
+                                if (room is RoomState.Failed) Text((room as RoomState.Failed).message, color = RabbleColors.LiveText)
+                                if (isHostOfShow) {
+                                    OutlinedButton(onClick = ::joinShow, enabled = room !is RoomState.Joining, modifier = Modifier.fillMaxWidth().height(48.dp)) {
+                                        Text(if (room is RoomState.Joining) stringResource(R.string.action_opening_ellipsis) else stringResource(R.string.show_open_studio))
+                                    }
+                                }
+                            }
+                            if (!showReplay) RoomPanel(
+                                show = s.show,
+                                room = room,
+                                signedIn = signedIn,
+                                isHost = isHostOfShow,
+                                weeklyShowUsage = me?.weeklyShowUsage,
+                                reminded = reminded,
+                                remindBusy = remindBusy,
+                                onToggleRemind = ::toggleRemind,
+                                hostFollowing = hostFollowing,
+                                hostFollowBusy = hostFollowBusy,
+                                onToggleHostFollow = { toggleHostFollow(s.show.host.did) },
+                                showFollowing = showFollowing,
+                                showFollowBusy = showFollowBusy,
+                                onToggleShowFollow = { toggleShowFollow(s.show.id) },
+                                claiming = claiming,
+                                onClaim = ::claimHost,
+                                onJoin = ::joinShow,
+                                onDurationLimitReached = ::endShowForDurationLimit,
+                                onListenLimitReached = ::leaveForListenLimit,
+                                onAnonLimitReached = ::leaveForAnonLimit,
+                                onLogin = onLogin,
+                                onOpenMe = onOpenMe,
+                            )
+                        }
+                        // Below: who is listening.
+                        val bottom: @Composable () -> Unit = {
+                            if (connected != null) {
+                                if (isHostOfShow) RaisedHandsPanel(connected, onInvite = ::invite)
+                                AudiencePanel(
+                                    connected,
+                                    avatarCentres,
+                                    musicGuest = s.show.musicMood != null && connected.onAir && !s.show.musicOnStage,
+                                    isHost = isHostOfShow,
+                                    onInviteMusic = { setMusicOnStage(true) },
+                                    onTapMember = if (isHostOfShow) { { m -> blockTarget = m } } else null,
+                                )
+                            } else if (isWideScreen() && !showReplay) {
+                                Card {
+                                    Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                                        Text(stringResource(R.string.show_section_the_room), style = MaterialTheme.typography.labelSmall, color = RabbleColors.TextSecondary, fontWeight = FontWeight.SemiBold)
+                                        Text(
+                                            if (room is RoomState.Joining) stringResource(R.string.status_connecting_ellipsis) else stringResource(R.string.show_room_preview_body),
+                                            color = RabbleColors.TextSecondary,
+                                        )
+                                    }
                                 }
                             }
                         }
-                    }
-                    if (isWideScreen()) {
-                        // Unfolded: stage, music and controls on the left, the audience on the right.
-                        Row(
-                            Modifier.fillMaxSize().widthIn(max = ContentMaxWidth).align(Alignment.TopCenter).padding(horizontal = 24.dp),
-                            horizontalArrangement = Arrangement.spacedBy(24.dp),
-                        ) {
+                        if (isWideScreen()) {
+                            // Unfolded: stage, music and controls on the left, the audience on the right.
+                            Row(
+                                Modifier.fillMaxSize().widthIn(max = ContentMaxWidth).align(Alignment.TopCenter).padding(horizontal = 24.dp),
+                                horizontalArrangement = Arrangement.spacedBy(24.dp),
+                            ) {
+                                Column(
+                                    Modifier.weight(1f).fillMaxHeight().verticalScroll(rememberScrollState()),
+                                    verticalArrangement = Arrangement.spacedBy(16.dp),
+                                ) { topBox(); Spacer(Modifier.height(24.dp)) }
+                                Column(
+                                    Modifier.weight(1f).fillMaxHeight().verticalScroll(rememberScrollState()),
+                                    verticalArrangement = Arrangement.spacedBy(16.dp),
+                                ) { bottom(); Spacer(Modifier.height(24.dp)) }
+                            }
+                        } else {
                             Column(
-                                Modifier.weight(1f).fillMaxHeight().verticalScroll(rememberScrollState()),
+                                Modifier
+                                    .fillMaxSize()
+                                    .padding(horizontal = 16.dp)
+                                    .verticalScroll(rememberScrollState()),
                                 verticalArrangement = Arrangement.spacedBy(16.dp),
-                            ) { topBox(); Spacer(Modifier.height(24.dp)) }
-                            Column(
-                                Modifier.weight(1f).fillMaxHeight().verticalScroll(rememberScrollState()),
-                                verticalArrangement = Arrangement.spacedBy(16.dp),
-                            ) { bottom(); Spacer(Modifier.height(24.dp)) }
-                        }
-                    } else {
-                        Column(
-                            Modifier
-                                .fillMaxSize()
-                                .padding(horizontal = 16.dp)
-                                .verticalScroll(rememberScrollState()),
-                            verticalArrangement = Arrangement.spacedBy(16.dp),
-                        ) {
-                            topBox()
-                            bottom()
-                            Spacer(Modifier.height(24.dp))
+                            ) {
+                                topBox()
+                                bottom()
+                                Spacer(Modifier.height(24.dp))
+                            }
                         }
                     }
                 }
@@ -1015,7 +1046,15 @@ private fun StudioBox(
     Card(outlineColor = outlineColor, outlineWidth = if (onAir) 2.dp else 1.5.dp) {
         Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
             Row(verticalAlignment = Alignment.CenterVertically) {
-                if (onAir) LiveBadge() else Pill(if (show.status == "active" || show.status == "live") stringResource(R.string.pill_off_air) else show.status.replaceFirstChar { it.uppercase() })
+                if (onAir) {
+                    LiveBadge()
+                } else {
+                    when (offAirPillFor(show.status)) {
+                        OffAirPill.OFF_AIR -> Pill(stringResource(R.string.pill_off_air))
+                        OffAirPill.ENDED -> Pill(stringResource(R.string.pill_ended))
+                        OffAirPill.RAW -> Pill(show.status.replaceFirstChar { it.uppercase() })
+                    }
+                }
                 Spacer(Modifier.weight(1f))
                 Text(stringResource(R.string.count_listening, room?.let { it.members.count { m -> !m.onStage } + it.anonymousListeners } ?: show.listenerCount), color = RabbleColors.TextSecondary, style = MaterialTheme.typography.labelSmall)
             }
@@ -2300,7 +2339,19 @@ internal fun ReplayPanel(title: String, subtitle: String?, replay: Replay, audio
             }.onFailure { loading = false; error = it.message ?: openRecordingError }
             return
         }
-        if (playing) { player.pause(); playing = false } else { player.start(); playing = true }
+        if (playing) {
+            player.pause()
+            playing = false
+        } else {
+            // A finished recording leaves the playhead at the end; MediaPlayer.start()
+            // there just re-completes instead of restarting on most Android versions.
+            if (positionMs >= durationMs && durationMs > 0) {
+                runCatching { player.seekTo(0) }
+                positionMs = 0
+            }
+            player.start()
+            playing = true
+        }
     }
 
     Card {
@@ -2345,6 +2396,238 @@ internal fun ReplayPanel(title: String, subtitle: String?, replay: Replay, audio
             ).joinToString(" · ")
             if (meta.isNotEmpty()) Text(meta, color = RabbleColors.TextTertiary, style = MaterialTheme.typography.labelSmall)
             error?.let { Text(it, color = RabbleColors.LiveText, style = MaterialTheme.typography.bodySmall) }
+        }
+    }
+}
+
+/**
+ * The screen for a show that is over (issue #966): a page about what
+ * already aired, not a room to enter. No join, listen or studio control
+ * for anyone, host included — just the show's past recordings, newest
+ * first, or an empty state.
+ */
+@Composable
+private fun EndedShowView(show: Show, api: RabbleApi, onOpenHost: (String) -> Unit) {
+    Column(
+        Modifier
+            .fillMaxSize()
+            .padding(horizontal = 16.dp)
+            .verticalScroll(rememberScrollState()),
+        verticalArrangement = Arrangement.spacedBy(16.dp),
+    ) {
+        Card {
+            Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                Pill(stringResource(R.string.pill_ended))
+                Text(show.title, style = MaterialTheme.typography.headlineSmall, fontWeight = FontWeight.SemiBold)
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    HostAvatar(show.host, 28)
+                    Spacer(Modifier.width(8.dp))
+                    Text(
+                        show.host.displayName ?: "@${show.host.handle}",
+                        color = RabbleColors.TextSecondary,
+                        modifier = Modifier.clickable(role = Role.Button) { onOpenHost(show.host.did) },
+                    )
+                }
+                if (show.tags.isNotEmpty()) {
+                    Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) { show.tags.forEach { Pill(it) } }
+                }
+            }
+        }
+        if (show.recordings.isEmpty()) {
+            Card {
+                Text(stringResource(R.string.show_no_recordings), color = RabbleColors.TextSecondary)
+            }
+        } else {
+            RecordingsList(recordings = show.recordings, api = api)
+        }
+        Spacer(Modifier.height(24.dp))
+    }
+}
+
+/**
+ * An ended show's recording list (issue #966): every past recording,
+ * newest first (the server's order), each playable, published episodes
+ * badged. One [MediaPlayer] serves the whole list, so a long history does
+ * not create a player per row.
+ */
+@Composable
+private fun RecordingsList(recordings: List<RecordingEntry>, api: RabbleApi) {
+    val context = LocalContext.current
+    val openRecordingError = stringResource(R.string.show_replay_error_open)
+    val player = remember { MediaPlayer() }
+    var currentId by remember { mutableStateOf<String?>(null) }
+    var prepared by remember { mutableStateOf(false) }
+    var playing by remember { mutableStateOf(false) }
+    var loading by remember { mutableStateOf(false) }
+    var positionMs by remember { mutableStateOf(0) }
+    var durationMs by remember { mutableStateOf(0) }
+    var error by remember { mutableStateOf<String?>(null) }
+
+    DisposableEffect(Unit) {
+        player.setAudioAttributes(
+            AudioAttributes.Builder()
+                .setContentType(AudioAttributes.CONTENT_TYPE_SPEECH)
+                .setUsage(AudioAttributes.USAGE_MEDIA)
+                .build()
+        )
+        onDispose { runCatching { player.release() } }
+    }
+
+    LaunchedEffect(playing) {
+        while (playing) {
+            positionMs = runCatching { player.currentPosition }.getOrDefault(positionMs)
+            delay(500)
+        }
+    }
+
+    fun toggle(entry: RecordingEntry) {
+        error = null
+        val id = entry.replay.recordingId
+        if (currentId == id && prepared) {
+            if (playing) {
+                player.pause()
+                playing = false
+            } else {
+                // A finished recording leaves the playhead at the end; MediaPlayer.start()
+                // there just re-completes instead of restarting on most Android versions.
+                if (positionMs >= durationMs && durationMs > 0) {
+                    runCatching { player.seekTo(0) }
+                    positionMs = 0
+                }
+                player.start()
+                playing = true
+            }
+            return
+        }
+        runCatching {
+            player.reset()
+            prepared = false
+            loading = true
+            player.setOnPreparedListener { mp ->
+                prepared = true
+                loading = false
+                if (mp.duration > 0) durationMs = mp.duration
+                mp.start()
+            }
+            player.setOnCompletionListener {
+                playing = false
+                positionMs = durationMs
+            }
+            player.setOnErrorListener { _, what, extra ->
+                loading = false
+                error = context.getString(R.string.show_replay_error, what, extra)
+                true
+            }
+            player.setDataSource(api.absolute(entry.replay.audioUrl))
+            player.prepareAsync()
+        }.onFailure {
+            loading = false
+            error = it.message ?: openRecordingError
+        }
+        currentId = id
+        playing = true
+        positionMs = 0
+        durationMs = (entry.replay.durationSeconds ?: 0) * 1000
+    }
+
+    Card {
+        Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+            SectionLabel(stringResource(R.string.show_recordings_section, recordings.size))
+            recordings.forEachIndexed { index, entry ->
+                RecordingRow(
+                    entry = entry,
+                    active = currentId == entry.replay.recordingId,
+                    playing = playing && currentId == entry.replay.recordingId,
+                    enabled = prepared,
+                    positionMs = positionMs,
+                    durationMs = durationMs,
+                    onToggle = { toggle(entry) },
+                    onSeek = { f ->
+                        if (prepared && durationMs > 0) {
+                            positionMs = (f * durationMs).toInt()
+                            runCatching { player.seekTo(positionMs) }
+                        }
+                    },
+                )
+                if (index != recordings.lastIndex) HorizontalDivider(color = RabbleColors.Divider)
+            }
+            error?.let { Text(it, color = RabbleColors.LiveText, style = MaterialTheme.typography.bodySmall) }
+        }
+    }
+}
+
+/**
+ * One row of an ended show's recording list: the recording's date is its
+ * label (recordings carry no title), a badge marks a published podcast
+ * episode, and the row being played gets a seek bar.
+ */
+@Composable
+private fun RecordingRow(
+    entry: RecordingEntry,
+    active: Boolean,
+    playing: Boolean,
+    enabled: Boolean,
+    positionMs: Int,
+    durationMs: Int,
+    onToggle: () -> Unit,
+    onSeek: (Float) -> Unit,
+) {
+    val replay = entry.replay
+    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+        Button(
+            onClick = onToggle,
+            modifier = Modifier.size(48.dp),
+            contentPadding = androidx.compose.foundation.layout.PaddingValues(0.dp),
+        ) {
+            Icon(
+                if (playing) Icons.Filled.Pause else Icons.Filled.PlayArrow,
+                contentDescription = if (playing) stringResource(R.string.action_pause) else stringResource(R.string.action_play),
+            )
+        }
+        Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                Text(
+                    formatWhen(replay.startedAt),
+                    style = MaterialTheme.typography.bodyMedium,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                    modifier = Modifier.weight(1f),
+                )
+                if (entry.published) {
+                    Box(
+                        Modifier
+                            .clip(RoundedCornerShape(999.dp))
+                            .background(RabbleColors.AccentMuted)
+                            .padding(horizontal = 8.dp, vertical = 2.dp),
+                    ) {
+                        Text(
+                            stringResource(R.string.episode_badge),
+                            color = RabbleColors.Accent2Dark,
+                            style = MaterialTheme.typography.labelSmall,
+                            fontWeight = FontWeight.SemiBold,
+                        )
+                    }
+                }
+                replay.durationSeconds?.let {
+                    Text(formatClock(it * 1000), color = RabbleColors.TextSecondary, style = MaterialTheme.typography.labelSmall)
+                }
+            }
+            if (active) {
+                val positionDesc = stringResource(R.string.show_playback_position_desc)
+                Slider(
+                    value = if (durationMs > 0) positionMs.toFloat() / durationMs else 0f,
+                    onValueChange = onSeek,
+                    enabled = enabled,
+                    modifier = Modifier.semantics {
+                        contentDescription = positionDesc
+                        stateDescription = "${formatClock(positionMs)} of ${formatClock(durationMs)}"
+                    },
+                )
+                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
+                    Text(formatClock(positionMs), color = RabbleColors.TextSecondary, style = MaterialTheme.typography.labelSmall)
+                    Text(formatClock(durationMs), color = RabbleColors.TextSecondary, style = MaterialTheme.typography.labelSmall)
+                }
+            }
         }
     }
 }

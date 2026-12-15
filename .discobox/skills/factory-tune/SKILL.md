@@ -13,9 +13,9 @@ decides the rest.
 
 ## 1. Read the evidence
 
-The digest is the source included next to the repository (`ls /workspace`;
-the directory holding `README.md` and `boxes.jsonl`). Its `README.md` says
-what each file holds. Then read what earlier tune-ups proposed and what the
+The digest is an included source at `/.discobox/sources/factory-digest`
+(if it is not there, `find / -maxdepth 4 -name boxes.jsonl`). Its
+`README.md` says what each file holds. Then read what earlier tune-ups proposed and what the
 owner said:
 
 ```bash

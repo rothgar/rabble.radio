@@ -21,7 +21,7 @@ mkdir -p "$digest"
 "$here/factory-tune-digest.sh" "$digest"
 
 id=$("$DISCOBOX" run -d -H "$TUNE_HARNESS" -i "$digest" "$TUNE_SOURCE" \
-  -p 'Run /factory-tune. The digest is the factory-digest source in /workspace.' | awk '/^sbx_/ {print $1; exit}')
+  -p 'Run /factory-tune. The digest is at /.discobox/sources/factory-digest.' | awk '/^sbx_/ {print $1; exit}')
 [ -n "$id" ] || { echo "factory-tune: no box started" >&2; exit 1; }
 "$DISCOBOX" tag "$id" job=tune --description "Weekly factory tune-up" >/dev/null 2>&1 || true
 echo "factory-tune: box $id, transcript $log"

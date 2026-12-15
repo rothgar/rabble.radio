@@ -60,15 +60,6 @@ export default function AboutPage(): ReactElement {
             >
               {t('justinLink')}
             </a>
-            <a
-              href="https://ko-fi.com/jgarr"
-              target="_blank"
-              rel="noopener noreferrer"
-              className="inline-flex min-h-touch w-fit items-center text-[var(--color-accent-2-700)] hover:underline"
-              data-testid="about-kofi-link"
-            >
-              {t('kofiLink')}
-            </a>
           </div>
         </Card>
 

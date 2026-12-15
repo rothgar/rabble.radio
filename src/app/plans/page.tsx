@@ -100,6 +100,19 @@ export default async function PlansPage(): Promise<ReactElement> {
           })}
         </div>
 
+        <div className="flex flex-col gap-1" data-testid="plans-support">
+          <p className="text-caption text-[var(--color-text-secondary)]">{t('supportNote')}</p>
+          <a
+            href="https://ko-fi.com/jgarr"
+            target="_blank"
+            rel="noopener noreferrer"
+            className="inline-flex min-h-touch w-fit items-center text-[var(--color-accent-2-700)] hover:underline"
+            data-testid="plans-kofi-link"
+          >
+            {t('kofiLink')}
+          </a>
+        </div>
+
         {user && stripeCustomerId ? (
           <Card className="flex flex-col gap-2" data-testid="manage-subscription-card">
             <p className="text-label font-semibold text-[var(--color-text)]">{t('manageSubscriptionTitle')}</p>

@@ -111,6 +111,16 @@ describe('/plans', () => {
     expect(screen.queryByTestId('manage-subscription-button')).not.toBeInTheDocument();
   });
 
+  it('offers to support on Ko-fi without a plan, below the plan cards', async () => {
+    const { default: PlansPage } = await import('@/app/plans/page');
+    render(await PlansPage());
+    const link = screen.getByTestId('plans-kofi-link');
+    expect(link.getAttribute('href')).toBe('https://ko-fi.com/jgarr');
+    expect(screen.getByTestId('plans-support')).toHaveTextContent(
+      'Prefer not to subscribe? You can still support Rabble directly.'
+    );
+  });
+
   it('links to the cancellation and refund terms', async () => {
     const { default: PlansPage } = await import('@/app/plans/page');
     render(await PlansPage());

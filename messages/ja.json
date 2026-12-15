@@ -40,7 +40,6 @@
     "whoBehindTitle": "運営者について",
     "whoBehindBio": "JustinはSidero LabsでField CTOを務め、ポッドキャスト「Fork Around and Find Out」のホストも務めています。「クラウドネイティブ界のスティーブン・スピルバーグ」「テック界のビル・ナイズ」とも称され、アカデミー賞受賞作品、Disney+配信プラットフォーム、Amazon EKSへの貢献など、多彩なキャリアを持っています。休日はモダンレトロPCの制作や『モアナ』の鑑賞を楽しんでいます。",
     "justinLink": "JustinGarrison.com",
-    "kofiLink": "Ko-fiでサポートする",
     "contactTitle": "お問い合わせ",
     "contactLead": "ご質問やサポートは",
     "contactTail": "まで。バグやアイデアがあれば、ここから直接送ってください。"
@@ -231,7 +230,9 @@
     "manageSubscriptionTitle": "お支払い",
     "manageSubscription": "サブスクリプションを管理",
     "termsNote": "サブスクリプションは毎月更新され、いつでも解約できます。月の途中までの利用分は返金されません。",
-    "termsLink": "利用規約と返金ポリシー"
+    "termsLink": "利用規約と返金ポリシー",
+    "supportNote": "プランに登録せずにRabbleを応援することもできます。",
+    "kofiLink": "Ko-fiでサポートする"
   },
   "SubscribeButton": {
     "starting": "開始しています…",

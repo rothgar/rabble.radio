@@ -105,7 +105,10 @@ export async function GET(
       : undefined;
   const [decorated] = await decoratePublicSpaces(
     [toPublicSpace(space, origin, { inviteDids })],
-    viewer?.did ?? null
+    viewer?.did ?? null,
+    // The show view is the one consumer of the full recording list
+    // (issue #965); list endpoints keep their payloads lean.
+    { withRecordings: true }
   );
   // Attach the accepted co-hosts (issue #682/#754): the field the mobile apps
   // read to recognise a co-host as a host off air (their "is this my show"

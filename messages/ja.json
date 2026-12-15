@@ -384,7 +384,8 @@
     "listenToRecording": "{title}の録音を再生します。",
     "browserCannotPlay": "このブラウザではこの録音を再生できません。",
     "downloadInstead": "代わりにダウンロードします。",
-    "recordedDate": "録音日: {date}"
+    "recordedDate": "録音日: {date}",
+    "episodeBadge": "エピソード"
   },
   "RecordingDownload": {
     "recordingHeader": "録音",
@@ -479,7 +480,8 @@
     "statusScheduled": "予約済み",
     "statusOffAir": "オフエア",
     "statusEnded": "終了",
-    "noReplayUpgradeHint": "この番組の再生はありません。今後の番組を録音するには{plusPlan}または{proPlan}にアップグレードしてください。"
+    "noReplayUpgradeHint": "この番組の再生はありません。今後の番組を録音するには{plusPlan}または{proPlan}にアップグレードしてください。",
+    "noRecordings": "この番組の録音はありません。"
   },
   "ReactionBar": {
     "sendReaction": "リアクションを送る",

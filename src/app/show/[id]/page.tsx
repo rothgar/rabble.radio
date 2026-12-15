@@ -474,6 +474,7 @@ export default function SpacePage(): ReactElement {
           shareableUrl={view.shareableUrl}
           recording={state.recording}
           replay={view.replay ?? null}
+          recordings={view.recordings ?? []}
           reminded={view.reminded ?? false}
           hostSubscribed={view.hostSubscribed ?? false}
           isNamedShow={view.isNamedShow}

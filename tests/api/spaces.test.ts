@@ -30,6 +30,7 @@ const {
   mockCreateRecording,
   mockFindActiveRecordingForSpace,
   mockBuildRecordingKey,
+  mockGetAvailableRecordingsForSpaces,
   mockLogger,
   mockPushHostFollowersOnScheduled,
   mockIsAdmin,
@@ -68,6 +69,7 @@ const {
   mockCreateRecording: vi.fn(),
   mockFindActiveRecordingForSpace: vi.fn(),
   mockBuildRecordingKey: vi.fn(),
+  mockGetAvailableRecordingsForSpaces: vi.fn(async () => new Map()),
   mockLogger: {
     info: vi.fn(),
     warn: vi.fn(),
@@ -194,6 +196,7 @@ vi.mock('@/lib/atproto', () => ({
 
 vi.mock('@/lib/recording', () => ({
   getLatestAvailableRecordings: vi.fn(async () => new Map()),
+  getAvailableRecordingsForSpaces: mockGetAvailableRecordingsForSpaces,
   recordingDurationSeconds: vi.fn(() => null),
   createRecording: mockCreateRecording,
   findActiveRecordingForSpace: mockFindActiveRecordingForSpace,
@@ -1471,6 +1474,65 @@ describe('GET /api/spaces/[id]', () => {
     const body = await res.json();
     expect(body.space.id).toBe('sp1');
     expect(mockGetSpaceById).toHaveBeenCalledWith('sp1');
+  });
+
+  it('attaches the show recording list for the show view (issue #965)', async () => {
+    mockGetSpaceById.mockResolvedValueOnce(makeSpaceRow());
+    mockGetAvailableRecordingsForSpaces.mockResolvedValueOnce(
+      new Map([
+        [
+          'sp1',
+          [
+            {
+              id: 'rec1',
+              spaceId: 'sp1',
+              egressId: 'eg1',
+              status: 'available',
+              startedAt: new Date('2026-11-07T00:00:00Z'),
+              endedAt: new Date('2026-11-07T00:40:30Z'),
+              expiresAt: new Date('2026-12-07T00:00:00Z'),
+              s3Key: 'k',
+              s3Bucket: 'b',
+              contentType: 'audio/mp4',
+              sizeBytes: 1234,
+              downloadUrl: null,
+              hostDid: 'did:plc:host123',
+              published: true,
+              publishedAt: null,
+              pdsUploadStatus: null,
+              pdsBlobCid: null,
+              pdsSharedRecordUri: null,
+              pdsRecordUri: null,
+              pdsUploadError: null,
+              createdAt: new Date(),
+              updatedAt: new Date(),
+            },
+          ],
+        ],
+      ])
+    );
+
+    const { GET } = await import('@/app/api/spaces/[id]/route');
+    const res = await GET(new NextRequest('http://localhost/api/spaces/sp1'), {
+      params: Promise.resolve({ id: 'sp1' }),
+    });
+    expect(res.status).toBe(200);
+    const body = await res.json();
+    expect(mockGetAvailableRecordingsForSpaces).toHaveBeenCalledWith(['sp1']);
+    expect(body.space.recordings).toEqual([
+      {
+        recordingId: 'rec1',
+        audioUrl: '/api/recordings/rec1/audio',
+        contentType: 'audio/mp4',
+        startedAt: '2026-11-07T00:00:00.000Z',
+        endedAt: '2026-11-07T00:40:30.000Z',
+        // recordingDurationSeconds is stubbed out in this file's recording
+        // mock, so the duration comes back null here.
+        durationSeconds: null,
+        sizeBytes: 1234,
+        published: true,
+      },
+    ]);
   });
 
   it('falls back to slug lookup and returns 404 if missing', async () => {

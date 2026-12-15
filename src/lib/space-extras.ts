@@ -13,7 +13,12 @@
 // Kept out of `toPublicSpace` so that stays a pure mapper.
 
 import type { PlanBadge, PublicHost, PublicReplay, PublicSpace } from '@/types';
-import { getLatestAvailableRecordings, recordingDurationSeconds, type RecordingRow } from '@/lib/recording';
+import {
+  getAvailableRecordingsForSpaces,
+  getLatestAvailableRecordings,
+  recordingDurationSeconds,
+  type RecordingRow,
+} from '@/lib/recording';
 import { getRemindedSpaceIds } from '@/lib/reminders';
 import { getFollowedHostDids } from '@/lib/host-follows';
 import { getFollowedSpaceIds } from '@/lib/show-follows';
@@ -78,19 +83,32 @@ export async function withPlanBadges(space: PublicSpace): Promise<PublicSpace> {
   return (await attachPlanBadges([space]))[0];
 }
 
+export interface DecorateOptions {
+  /**
+   * Also attach each show's full recording list (issue #965). Only the show
+   * view asks for it: list endpoints would otherwise ship every show's whole
+   * episode history down with them.
+   */
+  withRecordings?: boolean;
+}
+
 export async function decoratePublicSpaces(
   spaces: PublicSpace[],
-  viewerDid: string | null
+  viewerDid: string | null,
+  { withRecordings = false }: DecorateOptions = {}
 ): Promise<PublicSpace[]> {
   if (spaces.length === 0) return spaces;
   const ids = spaces.map((s) => s.id);
   const offAirIds = spaces.filter((s) => !s.isLive).map((s) => s.id);
   const liveIds = spaces.filter((s) => s.isLive).map((s) => s.id);
   // Every lookup is a decoration: if one fails the listing still renders.
-  const [replays, reminded, subscribed, showFollowed, followed, present, tunedIn, speakers, cumulative] = await Promise.all([
+  const [replays, recordings, reminded, subscribed, showFollowed, followed, present, tunedIn, speakers, cumulative] = await Promise.all([
     Promise.resolve()
       .then(() => getLatestAvailableRecordings(offAirIds))
       .catch(() => new Map<string, RecordingRow>()),
+    Promise.resolve()
+      .then(() => (withRecordings ? getAvailableRecordingsForSpaces(ids) : new Map<string, RecordingRow[]>()))
+      .catch(() => new Map<string, RecordingRow[]>()),
     Promise.resolve()
       .then(() => getRemindedSpaceIds(viewerDid, ids))
       .catch(() => new Set<string>()),
@@ -168,6 +186,14 @@ export async function decoratePublicSpaces(
     return {
       ...s,
       replay: rec ? toPublicReplay(rec) : null,
+      ...(withRecordings
+        ? {
+            recordings: (recordings.get(s.id) ?? []).map((r) => ({
+              ...toPublicReplay(r),
+              published: r.published,
+            })),
+          }
+        : {}),
       reminded: reminded.has(s.id),
       onStageHosts: [s.host, ...extraHosts].slice(0, 4),
       hostSubscribed: subscribed.has(s.host.did),

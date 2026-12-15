@@ -35,7 +35,11 @@ export interface HostedRecording {
   downloadCount: number;
 }
 
-export type HostedShowSummary = PublicSpace & { recordings: HostedRecording[] };
+// Omit, not intersect: PublicSpace's own optional `recordings` (issue #965)
+// is a different shape from this endpoint's HostedRecording list.
+export type HostedShowSummary = Omit<PublicSpace, 'recordings'> & {
+  recordings: HostedRecording[];
+};
 
 export interface JoinedShowSummary {
   sessionId: string;

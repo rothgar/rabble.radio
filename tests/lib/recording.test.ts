@@ -49,6 +49,7 @@ import {
   deleteRecording,
   deleteRecordingObjects,
   expireOldRecordings,
+  getAvailableRecordingsForSpaces,
   getHostShowPodcasts,
   getPodcastHosts,
   getPublishedEpisodesForFollowedHosts,
@@ -105,6 +106,42 @@ describe('row mapping', () => {
     const pub = toPublicRecording(rec!);
     expect(pub.startedAt).toBe('2026-11-01T10:00:00.000Z');
     expect(pub.published).toBe(true);
+  });
+});
+
+describe('getAvailableRecordingsForSpaces', () => {
+  it('returns an empty map without querying for no spaces', async () => {
+    await expect(getAvailableRecordingsForSpaces([])).resolves.toEqual(new Map());
+    expect(m.findMany).not.toHaveBeenCalled();
+  });
+
+  it('asks for available recordings and published episodes, newest first', async () => {
+    m.findMany.mockResolvedValueOnce([
+      row({ id: 'rec-new', startedAt: '2026-12-01T10:00:00.000Z' }),
+      row({ id: 'rec-old', startedAt: '2026-11-01T10:00:00.000Z' }),
+    ]);
+    const out = await getAvailableRecordingsForSpaces(['sp1', 'sp2']);
+    expect(m.findMany).toHaveBeenCalledWith({
+      where: {
+        spaceId: { in: ['sp1', 'sp2'] },
+        OR: [{ status: 'available' }, { published: true }],
+      },
+      orderBy: { startedAt: 'desc' },
+    });
+    const rows = out.get('sp1') ?? [];
+    expect(rows.map((r) => r.id)).toEqual(['rec-new', 'rec-old']);
+  });
+
+  it('groups rows by space, keeping newest first within each', async () => {
+    m.findMany.mockResolvedValueOnce([
+      row({ id: 'b2', startedAt: '2026-12-02T10:00:00.000Z' }),
+      row({ id: 'a2', spaceId: 'sp2', startedAt: '2026-12-01T10:00:00.000Z' }),
+      row({ id: 'b1', startedAt: '2026-11-01T10:00:00.000Z' }),
+      row({ id: 'a1', spaceId: 'sp2', startedAt: '2026-10-01T10:00:00.000Z' }),
+    ]);
+    const out = await getAvailableRecordingsForSpaces(['sp1', 'sp2']);
+    expect(out.get('sp1')?.map((r) => r.id)).toEqual(['b2', 'b1']);
+    expect(out.get('sp2')?.map((r) => r.id)).toEqual(['a2', 'a1']);
   });
 });
 

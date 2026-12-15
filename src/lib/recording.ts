@@ -649,6 +649,34 @@ export async function getLatestAvailableRecordings(
   return out;
 }
 
+/**
+ * Every playable recording of the given spaces, newest first per space
+ * (issue #965): each `available` recording plus every published episode,
+ * which outlives the 30-day retention of unpublished ones. Expired rows
+ * (past retention, object deleted) are left out: they are neither
+ * `available` nor published.
+ */
+export async function getAvailableRecordingsForSpaces(
+  spaceIds: string[]
+): Promise<Map<string, RecordingRow[]>> {
+  const out = new Map<string, RecordingRow[]>();
+  if (spaceIds.length === 0) return out;
+  const rows = await prisma.recording.findMany({
+    where: {
+      spaceId: { in: spaceIds },
+      OR: [{ status: 'available' }, { published: true }],
+    },
+    orderBy: { startedAt: 'desc' },
+  });
+  for (const raw of rows) {
+    const row = rowToRecording(raw as unknown as Record<string, unknown>);
+    const list = out.get(row.spaceId) ?? [];
+    list.push(row);
+    out.set(row.spaceId, list);
+  }
+  return out;
+}
+
 /** Seconds between start and end, when both are known. */
 export function recordingDurationSeconds(row: RecordingRow): number | null {
   if (!row.endedAt) return null;

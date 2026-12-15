@@ -14,7 +14,14 @@ import { formatSize, formatLocalDateTime } from '@/lib/format';
 
 export interface ReplayPlayerProps {
   replay: PublicReplay;
-  title: string;
+  /**
+   * The show's title, for the "Listen to the recording of …" line. Omit it
+   * in list rows (issue #965), where the recording's own date is the label
+   * and the line would just repeat the page header.
+   */
+  title?: string;
+  /** Marks a published podcast episode in a recording list (issue #965). */
+  episode?: boolean;
 }
 
 export function formatDuration(seconds: number | null): string {
@@ -25,7 +32,7 @@ export function formatDuration(seconds: number | null): string {
   return h > 0 ? `${h}h ${m}m` : m > 0 ? `${m}m ${s}s` : `${s}s`;
 }
 
-export function ReplayPlayer({ replay, title }: ReplayPlayerProps): ReactElement {
+export function ReplayPlayer({ replay, title, episode = false }: ReplayPlayerProps): ReactElement {
   const t = useTranslations('ReplayPlayer');
   const locale = useLocale();
   const recorded = new Date(replay.startedAt);
@@ -48,9 +55,19 @@ export function ReplayPlayer({ replay, title }: ReplayPlayerProps): ReactElement
         <span className="inline-flex items-center rounded-full bg-[var(--color-highlight-muted)] px-3 py-1 text-xs font-semibold uppercase tracking-wide text-[var(--color-accent-2-700)]">
           {t('replayBadge')}
         </span>
+        {episode ? (
+          <span
+            className="inline-flex items-center rounded-full bg-[var(--color-accent-muted)] px-3 py-1 text-xs font-semibold uppercase tracking-wide text-[var(--color-accent-2-700)]"
+            data-testid="episode-badge"
+          >
+            {t('episodeBadge')}
+          </span>
+        ) : null}
         <span className="text-caption text-[var(--color-text-secondary)]">{t('offAir')}</span>
       </div>
-      <p className="text-body text-[var(--color-text)]">{t('listenToRecording', { title })}</p>
+      {title ? (
+        <p className="text-body text-[var(--color-text)]">{t('listenToRecording', { title })}</p>
+      ) : null}
       {/* eslint-disable-next-line jsx-a11y/media-has-caption */}
       <audio
         controls

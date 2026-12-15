@@ -451,7 +451,7 @@ describe('SpacePageClient scheduled and replay branches', () => {
     renderPage(
       <SpacePageClient {...baseProps()} isAuthenticated={false} isHost={false} isLive={false} status="ended" reminded={false} />
     );
-    expect(screen.getByTestId('space-off-air')).toBeTruthy();
+    expect(screen.getByTestId('space-ended')).toBeTruthy();
     expect(screen.queryByTestId('enter-studio')).toBeNull();
     expect(screen.queryByTestId('join-button')).toBeNull();
   });
@@ -468,7 +468,7 @@ describe('SpacePageClient scheduled and replay branches', () => {
         hostUpgradePlanNames={{ plus: 'Plus', pro: 'Pro' }}
       />
     );
-    expect(screen.getByTestId('space-join-card')).toBeTruthy();
+    expect(screen.getByTestId('ended-empty')).toBeTruthy();
     expect(screen.getByTestId('no-replay-upgrade-hint')).toHaveTextContent(
       'This show has no replay available. Upgrade to Plus or Pro to record future shows.'
     );
@@ -500,6 +500,64 @@ describe('SpacePageClient scheduled and replay branches', () => {
       />
     );
     expect(screen.queryByTestId('no-replay-upgrade-hint')).toBeNull();
+  });
+
+  it('lists an ended show recordings newest first, marking published episodes (issue #965)', () => {
+    renderPage(
+      <SpacePageClient
+        {...baseProps()}
+        isHost={false}
+        isAuthenticated={false}
+        isLive={false}
+        status="ended"
+        reminded={false}
+        recordings={[
+          {
+            recordingId: 'rec-new',
+            audioUrl: '/api/recordings/rec-new/audio',
+            contentType: 'audio/mpeg',
+            startedAt: '2026-12-01T18:00:00.000Z',
+            endedAt: '2026-12-01T19:00:00.000Z',
+            durationSeconds: 3600,
+            sizeBytes: 1000,
+            published: true,
+          },
+          {
+            recordingId: 'rec-old',
+            audioUrl: '/api/recordings/rec-old/audio',
+            contentType: 'audio/mpeg',
+            startedAt: '2026-11-24T18:00:00.000Z',
+            endedAt: '2026-11-24T19:00:00.000Z',
+            durationSeconds: 3600,
+            sizeBytes: 1000,
+            published: false,
+          },
+        ]}
+      />
+    );
+    const players = screen.getAllByTestId('replay-player');
+    expect(players).toHaveLength(2);
+    // Newest first, and only the published row carries the episode badge.
+    expect(screen.getByTestId('episode-badge')).toBeTruthy();
+    expect(screen.queryByTestId('join-button')).toBeNull();
+    expect(screen.queryByTestId('enter-studio')).toBeNull();
+  });
+
+  it('shows the empty state for an ended show with no recordings (issue #965)', () => {
+    renderPage(
+      <SpacePageClient
+        {...baseProps()}
+        isHost={false}
+        isAuthenticated={false}
+        isLive={false}
+        status="ended"
+        reminded={false}
+      />
+    );
+    expect(screen.getByTestId('ended-empty')).toBeTruthy();
+    expect(screen.getByTestId('ended-empty').textContent).toMatch(/No recordings from this show/i);
+    expect(screen.queryByTestId('replay-player')).toBeNull();
+    expect(screen.queryByTestId('join-button')).toBeNull();
   });
 
   it('lets an anonymous listener join an off-air show early and wait for it to go live (issue #380)', async () => {

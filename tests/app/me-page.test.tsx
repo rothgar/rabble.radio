@@ -13,6 +13,7 @@ const m = vi.hoisted(() => ({
   getJoinedShows: vi.fn(),
   getRecordingsForHost: vi.fn(),
   getOrCreateFollowingFeedToken: vi.fn(),
+  getEpisodeDownloadTotals: vi.fn(),
   showLimitsFor: vi.fn(),
   getSpaceById: vi.fn(),
   canAccessSpace: vi.fn(),
@@ -51,6 +52,9 @@ vi.mock('@/lib/recording', () => ({
     expiresAt: '2026-12-01T10:00:00.000Z',
     publishedAt: null,
   }),
+}));
+vi.mock('@/lib/episode-downloads', () => ({
+  getEpisodeDownloadTotals: m.getEpisodeDownloadTotals,
 }));
 vi.mock('@/lib/feed-token', () => ({
   getOrCreateFollowingFeedToken: m.getOrCreateFollowingFeedToken,
@@ -95,6 +99,7 @@ beforeEach(() => {
   m.getHostedSpaces.mockResolvedValue([]);
   m.getJoinedShows.mockResolvedValue([]);
   m.getRecordingsForHost.mockResolvedValue([]);
+  m.getEpisodeDownloadTotals.mockResolvedValue(new Map());
   // The page re-checks the access gate for each joined show (issue #758);
   // by default the lookup succeeds and the gate passes.
   m.getSpaceById.mockImplementation(async (id: string) => ({
@@ -198,6 +203,42 @@ describe('/me', () => {
     expect(joined).toHaveTextContent('Other show');
     expect(joined).toHaveTextContent('@other.bsky.social');
     expect(screen.getByTestId('joined-show-role')).toHaveTextContent('Listened');
+  });
+
+  it('shows the host per-episode and per-show download totals (issue #940)', async () => {
+    m.getHostedSpaces.mockResolvedValueOnce([hostedSpace()]);
+    m.getRecordingsForHost.mockResolvedValueOnce([
+      {
+        id: 'rec1',
+        spaceId: 'sp1',
+        status: 'available',
+        sizeBytes: 2048,
+        published: true,
+        contentType: 'video/mp4',
+      },
+      {
+        id: 'rec2',
+        spaceId: 'sp1',
+        status: 'available',
+        sizeBytes: 2048,
+        published: true,
+        contentType: 'video/mp4',
+      },
+    ]);
+    m.getEpisodeDownloadTotals.mockResolvedValueOnce(
+      new Map([
+        ['rec1', 12],
+        ['rec2', 7],
+      ])
+    );
+    const { default: MePage } = await import('@/app/me/page');
+    render(await MePage());
+
+    // Per-episode counts render on each recording row.
+    expect(screen.getByTestId('recording-rec1')).toHaveTextContent('12 downloads');
+    expect(screen.getByTestId('recording-rec2')).toHaveTextContent('7 downloads');
+    // The per-show total (12 + 7) appears in the show's stats line.
+    expect(screen.getByTestId('hosted-show-stats')).toHaveTextContent('19 downloads');
   });
 
   it('hides a joined show the viewer can no longer access (issue #758)', async () => {

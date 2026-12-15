@@ -602,6 +602,7 @@
     "like": "like",
     "likes": "likes",
     "onAirTime": "{duration} on air",
+    "downloadsCount": "{count, plural, one {# download} other {# downloads}}",
     "coHostsTitle": "Co-hosts",
     "coHostsHint": "People who can host this show with you.",
     "inviteCoHost": "Invite a co-host",

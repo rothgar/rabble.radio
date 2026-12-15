@@ -422,6 +422,38 @@ describe('<HostedShowCard />', () => {
     expect(screen.getByTestId('hosted-show-podcast-feed')).toHaveAttribute('data-enabled', 'false');
   });
 
+  it('shows per-episode and per-show download totals to the host (issue #940)', () => {
+    render(
+      <HostedShowCard
+        space={space()}
+        recordings={[
+          { ...available, published: true, publishedAt: '2026-11-02T00:00:00.000Z', downloadCount: 12 },
+          { ...available, id: 'rec2', published: true, publishedAt: '2026-11-02T00:00:00.000Z', downloadCount: 7 },
+        ]}
+        downloadTotal={19}
+        isOwner
+      />
+    );
+    // Per-episode counts render on each published episode's row.
+    expect(screen.getByTestId('recording-rec1')).toHaveTextContent('12 downloads');
+    expect(screen.getByTestId('recording-rec2')).toHaveTextContent('7 downloads');
+    // The per-show total lands in the stats line.
+    expect(screen.getByTestId('hosted-show-stats')).toHaveTextContent('19 downloads');
+  });
+
+  it('shows no download count for an unpublished episode (issue #940)', () => {
+    render(
+      <HostedShowCard
+        space={space()}
+        recordings={[{ ...available, downloadCount: 5 }]}
+        downloadTotal={5}
+        isOwner
+      />
+    );
+    // An unpublished episode has no feed to be downloaded from, so no count.
+    expect(screen.getByTestId('recording-rec1')).not.toHaveTextContent('downloads');
+  });
+
   it('hides owner-only controls from a co-host (issue #682)', () => {
     render(
       <HostedShowCard

@@ -160,3 +160,36 @@ describe('checkHostEligibility', () => {
     expect(result.unknown).toBe(true);
   });
 });
+
+describe('HOST_ELIGIBILITY_BYPASS_DIDS (issue #944)', () => {
+  it('lets a listed DID host without the follower/follow minimums', async () => {
+    const result = await checkHostEligibility(USER, { failOpen: false }, {
+      HOST_ELIGIBILITY_BYPASS_DIDS: USER.did,
+    });
+    expect(result).toEqual({ eligible: true, followers: 0, follows: 0 });
+    // Exempt before the profile lookup: no round-trip to Bluesky.
+    expect(m.findUnique).not.toHaveBeenCalled();
+  });
+
+  it('still refuses a 0-follower account that is not on the list', async () => {
+    m.findUnique.mockResolvedValue({ followersCount: 0, followsCount: 0, fetchedAt: new Date() });
+    const result = await checkHostEligibility(USER, { failOpen: false }, {
+      HOST_ELIGIBILITY_BYPASS_DIDS: 'did:plc:someone-else',
+    });
+    expect(result.eligible).toBe(false);
+    // Today's refusal message, unchanged.
+    expect(hostIneligibleMessage(result)).toBe(
+      'Hosting needs 100 followers and 20 follows on Bluesky; you have 0 and 0.'
+    );
+  });
+
+  it('bypasses nobody when the list is unset, empty, or malformed', async () => {
+    m.findUnique.mockResolvedValue({ followersCount: 0, followsCount: 0, fetchedAt: new Date() });
+    for (const value of [undefined, '', '   ', 'not-a-did']) {
+      const result = await checkHostEligibility(USER, { failOpen: false }, {
+        HOST_ELIGIBILITY_BYPASS_DIDS: value,
+      });
+      expect(result.eligible, `value=${JSON.stringify(value)}`).toBe(false);
+    }
+  });
+});

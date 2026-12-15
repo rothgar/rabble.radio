@@ -113,6 +113,13 @@ describe('isAdmin', () => {
   it('adminDids trims and lowercases entries and drops anything that is not a DID', () => {
     expect(adminDids({ ADMIN_DIDS: ' DID:PLC:A , @Bob ' })).toEqual(new Set(['did:plc:a']));
   });
+
+  it('is not granted by the host-eligibility bypass list (issue #944)', () => {
+    // A DID on HOST_ELIGIBILITY_BYPASS_DIDS may host, but that must not make
+    // it an admin: isAdmin reads only ADMIN_DIDS.
+    const env = { ADMIN_DIDS: '', HOST_ELIGIBILITY_BYPASS_DIDS: 'did:plc:reviewer' };
+    expect(isAdmin({ did: 'did:plc:reviewer', handle: 'reviewer.bsky.social' }, env)).toBe(false);
+  });
 });
 
 describe('getPlatformOverview', () => {

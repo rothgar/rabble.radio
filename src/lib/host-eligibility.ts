@@ -14,6 +14,7 @@
 import { prisma } from '@/lib/db';
 import { logger } from '@/lib/logger';
 import { isAdmin } from '@/lib/admin';
+import { readEnv } from '@/lib/payments';
 
 export const MIN_FOLLOWERS = 100;
 export const MIN_FOLLOWS = 20;
@@ -110,15 +111,29 @@ export interface HostEligibility {
 }
 
 /**
+ * The DIDs exempt from the follower/follow minimums (issue #944): a
+ * comma-separated allowlist read the same way as APPLE_SANDBOX_REVIEW_DIDS
+ * (src/lib/app-store.ts). Empty by default, so nobody is exempt until the
+ * owner sets it. A DID on it skips the follower/follow minimums only — it
+ * gains none of an admin's other powers.
+ */
+function hostEligibilityBypassDids(env: Record<string, string | undefined>): Set<string> {
+  const raw = readEnv('HOST_ELIGIBILITY_BYPASS_DIDS', env);
+  return new Set(raw ? raw.split(',').map((d) => d.trim()).filter(Boolean) : []);
+}
+
+/**
  * Whether `user` may host. `failOpen` controls what happens when the
  * profile lookup fails with no cache to fall back on: `false` (show
  * creation) refuses; `true` (going on air) lets it through.
  */
 export async function checkHostEligibility(
   user: { did: string; handle: string },
-  opts: { failOpen: boolean }
+  opts: { failOpen: boolean },
+  env: Record<string, string | undefined> = process.env
 ): Promise<HostEligibility> {
-  if (isAdmin(user)) return { eligible: true, followers: 0, follows: 0 };
+  if (isAdmin(user, env)) return { eligible: true, followers: 0, follows: 0 };
+  if (hostEligibilityBypassDids(env).has(user.did)) return { eligible: true, followers: 0, follows: 0 };
   const counts = await getProfileCounts(user.did);
   if (!counts) {
     logger.warn('host_eligibility.lookup_unavailable', { did: user.did, failOpen: opts.failOpen });

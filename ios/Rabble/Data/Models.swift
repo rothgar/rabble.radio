@@ -211,6 +211,14 @@ struct ActorSuggestion: Identifiable, Hashable {
     var id: String { did }
 }
 
+/// The paid-plan display names the server sends so a host who can't record
+/// can be told which plan to upgrade to (GET /api/spaces/[id], host only).
+/// The names are the owner's to rename, so they're sent, not hard-coded.
+struct HostUpgradePlanNames: Codable, Hashable {
+    let plus: String
+    let pro: String
+}
+
 /// Mirror of PublicSpace in src/types.ts.
 struct Show: Codable, Identifiable, Hashable {
     let id: String
@@ -274,6 +282,13 @@ struct Show: Codable, Identifiable, Hashable {
     /// audiences are unlocked (src/lib/paid-features.ts). Only GET
     /// /api/spaces/[id] carries it; other responses decode it as false.
     var hostPaidFeatures: Bool = false
+    /// Host only (GET /api/spaces/[id]): whether the host's current plan lets
+    /// them record. Nil when the viewer isn't the host (the field is only
+    /// sent to the host). Drives the ended-show "upgrade to record" hint.
+    var hostCanRecord: Bool?
+    /// Host only (GET /api/spaces/[id]): the plan names to upgrade to in
+    /// order to record, for the ended-show hint. Nil for non-hosts.
+    var hostUpgradePlanNames: HostUpgradePlanNames?
     /// Host only, from GET /api/me/shows: this show's recordings.
     var recordings: [HostedRecording] = []
     /// The show view's recording list (GET /api/spaces/[id]): every
@@ -292,6 +307,7 @@ struct Show: Codable, Identifiable, Hashable {
         case tags, createdAt, updatedAt, lastLiveAt, host, shareableUrl, replay, reminded, hostFollowed, hostSubscribed
         case isNamedShow, showFollowed, followedInRoom, coHosts, musicMood, musicOnStage
         case audience, inviteDids, hostPaidFeatures, recordings, saveToPds
+        case hostCanRecord, hostUpgradePlanNames
     }
 
     init(from decoder: Decoder) throws {
@@ -333,6 +349,8 @@ struct Show: Codable, Identifiable, Hashable {
         audience = c.opt(.audience, "public")
         inviteDids = c.opt(.inviteDids, [])
         hostPaidFeatures = c.opt(.hostPaidFeatures, false)
+        hostCanRecord = c.optional(.hostCanRecord)
+        hostUpgradePlanNames = c.optional(.hostUpgradePlanNames)
         recordings = c.opt(.recordings, [])
         // Same wire key, different shape: the show view sends the playable
         // entries, /me/shows sends the host's management list. Each decode

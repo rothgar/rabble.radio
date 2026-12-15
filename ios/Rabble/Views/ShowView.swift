@@ -1499,10 +1499,24 @@ private struct EndedShowView: View {
             VStack(spacing: 16) {
                 header
                 if show.recordingEntries.isEmpty {
-                    Text(String(localized: "No recordings from this show."))
-                        .foregroundStyle(RabbleColors.textSecondary)
-                        .frame(maxWidth: .infinity, alignment: .leading)
-                        .card()
+                    VStack(alignment: .leading, spacing: 6) {
+                        Text(String(localized: "No recordings from this show."))
+                        // Host-only, mirrors the web's ended-page hint: a host
+                        // whose plan can't record is told which plan to upgrade
+                        // to. The fields are only sent to the host, so their
+                        // presence implies the viewer is the host.
+                        if let plans = show.hostUpgradePlanNames, show.hostCanRecord == false {
+                            Text(
+                                "This show has no replay available. Upgrade to %@ or %@ to record future shows.",
+                                plans.plus, plans.pro
+                            )
+                            .font(RabbleFont.style(.caption))
+                            .foregroundStyle(RabbleColors.textSecondary)
+                        }
+                    }
+                    .foregroundStyle(RabbleColors.textSecondary)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                    .card()
                 } else {
                     ForEach(show.recordingEntries) { entry in
                         EndedRecordingRow(entry: entry, audioUrl: api.absolute(entry.audioUrl))

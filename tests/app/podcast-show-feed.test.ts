@@ -98,7 +98,7 @@ describe('renderShowPodcastFeed', () => {
       'href="https://rabble.rodeo/podcast/alice.bsky.social/show/sp1/feed.xml" rel="self"'
     );
     expect(xml).toContain(
-      '<enclosure url="https://rabble.rodeo/api/recordings/rec1/audio" length="4096" type="video/mp4" />'
+      '<enclosure url="https://rabble.rodeo/api/recordings/rec1/audio?src=feed" length="4096" type="video/mp4" />'
     );
     // The cover art is the resolved artwork URL (uploaded art, else the
     // generated cover) — the same value the public space view exposes.

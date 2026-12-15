@@ -71,7 +71,7 @@ describe('renderFollowingFeed', () => {
     expect(xml.startsWith('<?xml version="1.0" encoding="UTF-8"?>')).toBe(true);
     expect(xml).toContain('<title>Shows Lee &lt;Listener&gt; follows on Rabble Radio</title>');
     expect(xml).toContain(
-      '<enclosure url="https://rabble.rodeo/api/recordings/rec1/audio" length="4096" type="video/mp4" />'
+      '<enclosure url="https://rabble.rodeo/api/recordings/rec1/audio?src=feed" length="4096" type="video/mp4" />'
     );
     expect(xml).toContain('href="https://rabble.rodeo/podcast/following/tok123/feed.xml" rel="self"');
   });

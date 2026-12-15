@@ -69,7 +69,7 @@ describe('renderPodcastFeed', () => {
     expect(xml).toContain('<title>Alice &lt;Live&gt; on Rabble Radio</title>');
     expect(xml).toContain('<title>Friday &amp; jams (2026-11-01)</title>');
     expect(xml).toContain(
-      '<enclosure url="https://rabble.rodeo/api/recordings/rec1/audio" length="4096" type="video/mp4" />'
+      '<enclosure url="https://rabble.rodeo/api/recordings/rec1/audio?src=feed" length="4096" type="video/mp4" />'
     );
     expect(xml).toContain('<guid isPermaLink="false">rec1</guid>');
     expect(xml).toContain('<category>Music</category>');

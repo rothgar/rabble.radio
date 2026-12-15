@@ -12,7 +12,7 @@ import Link from 'next/link';
 import type { ReactElement } from 'react';
 import type { PublicSpace } from '@/types';
 import { TagChip } from '@/components/TagChip';
-import { PlanRing } from '@/components/ui';
+import { Avatar } from '@/components/ui';
 import { useTranslations } from 'next-intl';
 
 interface StationShowCardProps {
@@ -26,24 +26,16 @@ const AUDIENCE_AVATAR_CAP = 4;
 
 function HostAvatar({ show }: { show: PublicSpace }): ReactElement {
   return (
-    <PlanRing badge={show.host.planBadge} className="shrink-0">
-      <span
-        className="flex h-9 w-9 shrink-0 items-center justify-center overflow-hidden rounded-full bg-[var(--color-surface-raised)] text-xs font-medium text-[var(--color-text)]"
-        data-testid="station-show-host"
-        title={`@${show.host.handle}`}
-      >
-        {show.host.avatarUrl ? (
-          // eslint-disable-next-line @next/next/no-img-element
-          <img
-            src={show.host.avatarUrl}
-            alt=""
-            className="h-full w-full object-cover"
-          />
-        ) : (
-          <span>{show.host.handle.slice(0, 2).toUpperCase()}</span>
-        )}
-      </span>
-    </PlanRing>
+    <Avatar
+      size={36}
+      name={show.host.handle}
+      url={show.host.avatarUrl}
+      badge={show.host.planBadge}
+      tone="raised"
+      className="shrink-0"
+      data-testid="station-show-host"
+      title={`@${show.host.handle}`}
+    />
   );
 }
 

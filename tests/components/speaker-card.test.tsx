@@ -255,11 +255,13 @@ describe('<SpeakerCard /> plan ring', () => {
 
   it('sits outside the idle ring when the speaker is quiet', () => {
     render(<SpeakerCard {...baseProps()} planBadge="producer" />);
+    // The idle ring is the 1.5px quiet hairline, so the plan ring sits just
+    // outside it.
     expect(
       (screen.getByTestId('plan-ring').firstElementChild as HTMLElement).style.getPropertyValue(
         '--plan-ring-inset'
       )
-    ).toBe('2px');
+    ).toBe('1.5px');
   });
 
   it('does not resize the tile when the speaker starts talking', () => {

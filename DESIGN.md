@@ -656,8 +656,16 @@ live: Join, Notify me, Follow the host, Tip and Follow the show all take
 `<Button pill>` on the web; Follow the host also carries the host's round
 avatar in place of its bell icon. This card is round as a set — a show that
 is already live keeps its square Join/Listen/Open-the-studio controls
-(hand-rolled in `SpacePageClient.tsx`, not yet `Button`), so a round and a
-square button never appear together.
+(`<Button>` in `SpacePageClient.tsx`), so a round and a square button never
+appear together.
+
+`--color-live` (the on-air red) is a **status** colour: it marks a show
+that is live (badges, the on-air dot, the live card's border) and fills
+the two controls that act on the on-air state itself — the Go-On-Air
+toggle and the leave-room confirm in the room's control bar. A control
+that starts or joins playback (Listen, Replay, Join) is `primary`/`accent`,
+never the live red: that red says "this is on air right now", not
+"press to play".
 
 ### Cards and panels
 
@@ -674,6 +682,39 @@ layers, 12px and 16px corners, over `scrim`.
 placeholder in `on-surface-tertiary`. Labels sit above the field in `label`;
 help and error text below in `label` using `on-surface-secondary` or
 `error-text`.
+
+### Avatars
+
+Every avatar that carries a plan ring is drawn by the one primitive,
+`<Avatar>` (`ui/Avatar`), which owns the circle, its state ring, the plan
+ring, and the space between them. A few small avatars are still
+hand-rolled and carry no plan ring: `FollowHostButton`'s 20px leading
+avatar, the station page's host facepile, the handle-suggestion dropdown,
+and the stage invite list's row avatars.
+
+The **state ring** is the band the avatar wears for its own state, drawn as a
+box-shadow so it never moves the layout:
+
+| State | Width | Colour | Meaning |
+|---|---|---|---|
+| `none` | 0 | — | no state (icons, tiles) |
+| `quiet` | 1.5px | `outline` | the resting hairline on every avatar |
+| `you` | 2px | `accent` | this is you |
+| `speaking` | 3px | `accent` | this person is talking |
+| `pile` | 2px | `bg` | overlap separator in a facepile |
+
+The **plan ring** (below) is drawn *outside* the state ring, inset by the
+state ring's width, so the two never overlap. The avatar reserves a "well" —
+padding equal to the deepest ring it can draw plus 4px — so a tile never grows
+when its state or plan changes; a row's height is fixed by its deepest
+possible ring, not the one drawn right now.
+
+Under 32px (`MIN_RING_AVATAR_PX`) an avatar drops the well and the plan badge
+and draws only the `pile` ring: a facepile is too small to carry a ring, so
+the avatars separate with a page-background band instead. A broken or missing
+image falls back to the name's initials, and an `overlay` (raised hand, muted
+mic, the live dot) is pinned to the circle, not the well, so it stays centred
+on the face however wide the well is.
 
 ### Chips, badges and labels
 

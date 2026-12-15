@@ -20,7 +20,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState, type ReactElement } from 'react';
 import { useTranslations } from 'next-intl';
 import { Brain, Martini, MusicNotes, Play, Sparkle, SpeakerSimpleSlash, VinylRecord } from '@phosphor-icons/react';
-import { PlanRing } from '@/components/ui';
+import { Avatar } from '@/components/ui';
 import { attribution, getMood, guestName, MOODS, musicUrl, playlistFor } from '@/lib/music';
 
 export const MUSIC_VOLUME = 0.35;
@@ -139,24 +139,41 @@ export function MusicCard({ spaceId, moodId, active, isHost, onMoodChange, isLiv
 
   const MoodIcon = mood ? (MOOD_ICONS[mood.id] ?? MusicNotes) : MusicNotes;
 
-  const avatarInner = (
-    <div
-      className="flex h-16 w-16 items-center justify-center overflow-hidden rounded-full bg-[var(--color-ink)] sm:h-20 sm:w-20"
-      style={{ boxShadow: '0 0 0 2px var(--color-neutral-800)' }}
+  // The music tile shares the stage grid with the speakers, so it reserves
+  // the same well (the deepest ring a speaker can draw) to keep the row's
+  // tops aligned. It draws the quiet hairline, not a speaking ring: a
+  // station is not a person. The mood icon and the muted/blocked badges are
+  // pinned to the circle, not the well.
+  const avatarWithRing = (
+    <Avatar
+      size="h-16 w-16 sm:h-20 sm:w-20"
+      name={t('music')}
+      tone="ink"
+      ring="quiet"
+      maxRing="speaking"
       data-testid="music-avatar"
+      overlay={
+        !playing ? (
+          <span
+            aria-hidden
+            data-testid="music-muted-badge"
+            className="pointer-events-none absolute bottom-1 right-1 flex h-6 w-6 items-center justify-center rounded-full border-2 border-[var(--color-bg)] bg-[var(--color-error)] text-white"
+          >
+            <SpeakerSimpleSlash size={14} weight="fill" />
+          </span>
+        ) : blocked ? (
+          <span
+            aria-hidden
+            data-testid="music-blocked-badge"
+            className="pointer-events-none absolute bottom-1 right-1 flex h-6 w-6 items-center justify-center rounded-full border-2 border-[var(--color-bg)] bg-[var(--color-accent)] text-white"
+          >
+            <Play size={12} weight="fill" />
+          </span>
+        ) : undefined
+      }
     >
       <MoodIcon size={28} weight="fill" className="text-[var(--color-text-on-ink)]" />
-    </div>
-  );
-
-  // The same well the speakers beside it reserve: this tile shares the
-  // stage grid with them, the tiles are columns, and what has to line up is
-  // the top of the circle. It holds no ring — a station is not a person —
-  // only the space, which is what keeps the line straight.
-  const welled = (
-    <PlanRing badge={null} reserve={3}>
-      {avatarInner}
-    </PlanRing>
+    </Avatar>
   );
 
   const avatar = (
@@ -170,7 +187,7 @@ export function MusicCard({ spaceId, moodId, active, isHost, onMoodChange, isLiv
           aria-expanded={menuOpen}
           data-testid="music-menu-trigger"
         >
-          {welled}
+          {avatarWithRing}
         </button>
       ) : blocked ? (
         <button
@@ -180,28 +197,11 @@ export function MusicCard({ spaceId, moodId, active, isHost, onMoodChange, isLiv
           aria-label={t('playMusic')}
           data-testid="music-card-play"
         >
-          {welled}
+          {avatarWithRing}
         </button>
       ) : (
-        welled
+        avatarWithRing
       )}
-      {!playing ? (
-        <span
-          aria-hidden
-          data-testid="music-muted-badge"
-          className="pointer-events-none absolute bottom-1 right-1 flex h-6 w-6 items-center justify-center rounded-full border-2 border-[var(--color-bg)] bg-[var(--color-error)] text-white"
-        >
-          <SpeakerSimpleSlash size={14} weight="fill" />
-        </span>
-      ) : blocked ? (
-        <span
-          aria-hidden
-          data-testid="music-blocked-badge"
-          className="pointer-events-none absolute bottom-1 right-1 flex h-6 w-6 items-center justify-center rounded-full border-2 border-[var(--color-bg)] bg-[var(--color-accent)] text-white"
-        >
-          <Play size={12} weight="fill" />
-        </span>
-      ) : null}
     </div>
   );
 

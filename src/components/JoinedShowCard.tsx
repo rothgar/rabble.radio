@@ -5,7 +5,7 @@
 
 import type { ReactElement } from 'react';
 import { useTranslations } from 'next-intl';
-import { Card, PlanRing } from '@/components/ui';
+import { Avatar, Card } from '@/components/ui';
 import { formatLocalDateTime } from '@/lib/format';
 import type { PlanBadge } from '@/lib/plan-badge';
 
@@ -46,16 +46,14 @@ export function JoinedShowCard({ show }: { show: JoinedShowView }): ReactElement
       className="flex items-center gap-3"
       data-testid={`joined-show-${show.sessionId}`}
     >
-      <PlanRing badge={show.space.host.planBadge} className="shrink-0">
-        <span className="flex h-10 w-10 shrink-0 items-center justify-center overflow-hidden rounded-full bg-[var(--color-ink)] text-caption font-semibold text-[var(--color-text-on-ink)]">
-          {show.space.host.avatarUrl ? (
-            // eslint-disable-next-line @next/next/no-img-element
-            <img src={show.space.host.avatarUrl} alt="" className="h-full w-full object-cover" />
-          ) : (
-            show.space.host.handle.slice(0, 2).toUpperCase()
-          )}
-        </span>
-      </PlanRing>
+      <Avatar
+        size={40}
+        name={show.space.host.handle}
+        url={show.space.host.avatarUrl}
+        badge={show.space.host.planBadge}
+        tone="ink"
+        className="shrink-0"
+      />
       <span className="flex min-w-0 flex-1 flex-col gap-0.5">
         <span className="truncate text-body font-semibold text-[var(--color-text)]">{show.space.title}</span>
         <span className="truncate text-caption text-[var(--color-text-secondary)]">

@@ -1,11 +1,10 @@
 'use client';
 
-import { useState } from 'react';
 import type { ReactElement, RefObject } from 'react';
 import { useTranslations } from 'next-intl';
 import { MusicNotes } from '@phosphor-icons/react';
 import { ShareEntry } from '@/components/ShareEntry';
-import { PlanRing } from '@/components/ui';
+import { Avatar } from '@/components/ui';
 import type { PlanBadge } from '@/lib/plan-badge';
 
 export interface AudienceMember {
@@ -34,12 +33,6 @@ export interface AudienceBubblesProps {
   musicGuest?: boolean;
 }
 
-function initialsFor(name: string): string {
-  const trimmed = (name || '').trim();
-  if (!trimmed) return '??';
-  return trimmed.slice(0, 2).toUpperCase();
-}
-
 function Bubble({
   name,
   handle,
@@ -48,7 +41,6 @@ function Bubble({
   testId,
   avatarRef,
   highlight,
-  label,
   icon,
   handRaised,
   planBadge = null,
@@ -60,52 +52,41 @@ function Bubble({
   testId: string;
   avatarRef?: RefObject<HTMLDivElement | null>;
   highlight?: boolean;
-  label?: string;
   icon?: ReactElement;
   handRaised?: boolean;
   planBadge?: PlanBadge | null;
 }): ReactElement {
   const t = useTranslations('AudienceBubbles');
-  const [broken, setBroken] = useState(false);
+  // The raised-hand badge is pinned to the circle (via the Avatar's overlay),
+  // not to the well, so it sits on the avatar's edge rather than floating a
+  // well-width away from it.
   const inner = (
-    <div className="relative">
-      <PlanRing badge={planBadge} inset={highlight ? 2 : 1} reserve={2}>
-        <div
-          ref={avatarRef}
-          className={
-            'relative flex h-[52px] w-[52px] items-center justify-center overflow-hidden rounded-full ' +
-            (highlight
-              ? 'bg-[var(--color-ink)] ring-2 ring-[var(--color-accent)]'
-              : 'bg-[var(--color-ink)] ring-1 ring-[var(--color-border)]')
-          }
-          data-testid={`${testId}-avatar-${identity}`}
-          data-local-avatar={highlight ? 'true' : undefined}
-        >
-          {icon ?? (avatarUrl && !broken ? (
-            // eslint-disable-next-line @next/next/no-img-element
-            <img
-              src={avatarUrl}
-              alt=""
-              className="h-full w-full object-cover"
-              onError={() => setBroken(true)}
-            />
-          ) : (
-            <span className="text-xs font-medium text-[var(--color-text-on-ink)]">
-              {label ?? initialsFor(name)}
+    <span ref={avatarRef} className="relative inline-flex">
+      <Avatar
+        size={52}
+        name={name}
+        url={icon ? null : avatarUrl}
+        tone="ink"
+        ring={highlight ? 'you' : 'quiet'}
+        maxRing="you"
+        badge={planBadge}
+        data-testid={`${testId}-avatar-${identity}`}
+        data-local-avatar={highlight ? 'true' : undefined}
+        overlay={
+          handRaised ? (
+            <span
+              className="absolute right-0 top-0 inline-flex h-5 w-5 items-center justify-center rounded-full border border-[var(--color-border)] bg-[var(--color-highlight)] text-[11px] leading-none"
+              aria-label={t('handRaised')}
+              data-testid={`${testId}-hand-${identity}`}
+            >
+              ✋
             </span>
-          ))}
-        </div>
-      </PlanRing>
-      {handRaised ? (
-        <span
-          className="absolute right-0 top-0 inline-flex h-5 w-5 items-center justify-center rounded-full border border-[var(--color-border)] bg-[var(--color-highlight)] text-[11px] leading-none"
-          aria-label={t('handRaised')}
-          data-testid={`${testId}-hand-${identity}`}
-        >
-          ✋
-        </span>
-      ) : null}
-    </div>
+          ) : undefined
+        }
+      >
+        {icon}
+      </Avatar>
+    </span>
   );
   return (
     <div
@@ -144,7 +125,6 @@ export function AudienceBubbles({
   title,
   musicGuest = false,
 }: AudienceBubblesProps): ReactElement {
-  const t = useTranslations('AudienceBubbles');
   return (
     <div
       className="flex flex-wrap items-end gap-3"
@@ -161,7 +141,6 @@ export function AudienceBubbles({
         testId="audience-bubble"
         avatarRef={localAvatarRef}
         highlight
-        label={t('you')}
       />
       {audience.map((member) => (
         <Bubble

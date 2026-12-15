@@ -30,7 +30,7 @@ import { SpacePageClient } from '@/components/SpacePageClient';
 import { ShareButtons } from '@/components/ShareButtons';
 import { SiteHeader } from '@/components/SiteHeader';
 import { Footer } from '@/components/Footer';
-import { PageLayout } from '@/components/ui';
+import { Button, PageLayout } from '@/components/ui';
 import type { PublicSpace, PublicUser } from '@/types';
 
 /**
@@ -347,16 +347,18 @@ export default function SpacePage(): ReactElement {
             <p className="text-sm text-[var(--color-live-text)]">
               {state.error ?? t('loadError')}
             </p>
-            <button
+            <Button
               type="button"
               onClick={() => {
                 void load(id);
               }}
-              className="inline-flex min-h-touch items-center self-start rounded-md border border-[var(--color-border-strong)] px-3 py-1.5 text-xs font-medium text-[var(--color-text)] hover:bg-[var(--color-surface-raised)]"
+              variant="secondary"
+              size="sm"
+              className="self-start"
               data-testid="space-retry-button"
             >
               {t('retry')}
-            </button>
+            </Button>
           </section>
         </PageLayout>
         <Footer />

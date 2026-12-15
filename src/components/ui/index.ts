@@ -6,3 +6,5 @@ export { SignalMark } from './SignalMark';
 export type { SignalMotion } from './SignalMark';
 export { PlanRing, MIN_RING_AVATAR_PX } from './PlanRing';
 export type { PlanRingProps } from './PlanRing';
+export { Avatar } from './Avatar';
+export type { AvatarProps, AvatarRing, AvatarTone } from './Avatar';

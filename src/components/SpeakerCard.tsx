@@ -6,7 +6,7 @@ import { createPortal } from 'react-dom';
 import Link from 'next/link';
 import { MicrophoneSlash } from '@phosphor-icons/react';
 import { useTranslations } from 'next-intl';
-import { Button, PlanRing } from '@/components/ui';
+import { Avatar, Button } from '@/components/ui';
 import { useFollowToggle } from '@/lib/use-follow-toggle';
 import type { PlanBadge } from '@/lib/plan-badge';
 
@@ -52,12 +52,6 @@ export interface SpeakerCardProps {
   onSelfMuteToggle?: () => void;
 }
 
-function initialsFor(name: string): string {
-  const trimmed = (name || '').trim();
-  if (!trimmed) return '??';
-  return trimmed.slice(0, 2).toUpperCase();
-}
-
 export function SpeakerCard({
   identity,
   name,
@@ -80,7 +74,6 @@ export function SpeakerCard({
   const t = useTranslations('SpeakerCard');
   const tBottomBar = useTranslations('BottomControlBar');
   const [menuOpen, setMenuOpen] = useState(false);
-  const [avatarBroken, setAvatarBroken] = useState(false);
   const [reportOpen, setReportOpen] = useState(false);
   const [reportReason, setReportReason] = useState('');
   const [blockOpen, setBlockOpen] = useState(false);
@@ -143,63 +136,43 @@ export function SpeakerCard({
     ? `https://bsky.app/profile/${encodeURIComponent(handle)}`
     : undefined;
 
-  const avatarInner = (
-    <div
-      ref={avatarRef}
-      className={
-        'flex h-16 w-16 items-center justify-center overflow-hidden rounded-full sm:h-20 sm:w-20 ' +
-        (isSpeaking
-          ? 'bg-[var(--color-ink)]'
-          : 'bg-[var(--color-ink)]')
-      }
-      style={{
-        boxShadow: isSpeaking
-          ? '0 0 0 3px var(--color-accent)'
-          : '0 0 0 2px var(--color-neutral-800)',
-      }}
+  // The Avatar primitive draws the state ring (speaking vs idle) and the
+  // paid-plan ring together, reserving the well against the deepest ring
+  // (speaking, 3px) so the tile never reflows when this person starts or
+  // stops talking. The muted-mic badge is pinned to the circle, not the well.
+  const avatarWithRing = (
+    <Avatar
+      size="h-16 w-16 sm:h-20 sm:w-20"
+      name={name}
+      url={avatarUrl}
+      tone="ink"
+      ring={isSpeaking ? 'speaking' : 'quiet'}
+      maxRing="speaking"
+      badge={planBadge}
       data-testid={`speaker-avatar-${identity}`}
       data-speaking={isSpeaking ? 'true' : 'false'}
       data-local={isLocal ? 'true' : 'false'}
       data-local-avatar={isLocal ? 'true' : undefined}
-    >
-      {avatarUrl && !avatarBroken ? (
-        // eslint-disable-next-line @next/next/no-img-element
-        <img
-          src={avatarUrl}
-          alt=""
-          className="h-full w-full object-cover"
-          data-testid={`speaker-avatar-img-${identity}`}
-          onError={() => setAvatarBroken(true)}
-        />
-      ) : (
-        <span
-          className="text-base font-medium text-[var(--color-text-on-ink)]"
-          data-testid={`speaker-avatar-fallback-${identity}`}
-        >
-          {initialsFor(name)}
-        </span>
-      )}
-    </div>
-  );
-
-  // The plan ring sits outside the speaking/idle ring avatarInner already
-  // draws, so it needs that ring's width — which on this
-  // surface is live, since `isSpeaking` is LiveKit's voice-activity flag.
-  // The well is reserved against the deepest of the two (`reserve={3}`)
-  // rather than the current one, or the tile would grow 2px every time this
-  // person spoke and `speakers-grid`, which stretches its row to the tallest
-  // card, would push the page below it down with them. The wrapper below no
-  // longer pads: one element reserves the space, and it is the one that
-  // knows how far the band reaches. Reserved for Pirates too, so tiles never
-  // change size with the people in them.
-  const ringed = (
-    <PlanRing badge={planBadge} inset={isSpeaking ? 3 : 2} reserve={3}>
-      {avatarInner}
-    </PlanRing>
+      overlay={
+        isMuted ? (
+          <span
+            aria-hidden
+            data-testid={`speaker-muted-badge-${identity}`}
+            className="pointer-events-none absolute bottom-1 right-1 flex h-6 w-6 items-center justify-center rounded-full border-2 border-[var(--color-bg)] bg-[var(--color-error)] text-white"
+          >
+            <MicrophoneSlash size={14} weight="fill" />
+          </span>
+        ) : undefined
+      }
+    />
   );
 
   const avatar = (
-    <div className="relative inline-flex" data-testid={`speaker-avatar-wrap-${identity}`}>
+    <div
+      ref={avatarRef}
+      className="relative inline-flex"
+      data-testid={`speaker-avatar-wrap-${identity}`}
+    >
       {showMenu ? (
         <button
           type="button"
@@ -209,7 +182,7 @@ export function SpeakerCard({
           aria-expanded={menuOpen}
           data-testid={`speaker-menu-trigger-${identity}`}
         >
-          {ringed}
+          {avatarWithRing}
         </button>
       ) : followHost ? (
         <button
@@ -227,7 +200,7 @@ export function SpeakerCard({
           className="cursor-pointer appearance-none rounded-full focus:outline-none focus-visible:ring-2 focus-visible:ring-[var(--color-accent)] disabled:opacity-50"
           data-testid={`speaker-follow-host-${identity}`}
         >
-          {ringed}
+          {avatarWithRing}
         </button>
       ) : onSelfMuteToggle ? (
         <button
@@ -237,20 +210,11 @@ export function SpeakerCard({
           className="cursor-pointer appearance-none rounded-full focus:outline-none focus-visible:ring-2 focus-visible:ring-[var(--color-accent)]"
           data-testid={`speaker-self-mute-${identity}`}
         >
-          {ringed}
+          {avatarWithRing}
         </button>
       ) : (
-        ringed
+        avatarWithRing
       )}
-      {isMuted ? (
-        <span
-          aria-hidden
-          data-testid={`speaker-muted-badge-${identity}`}
-          className="pointer-events-none absolute bottom-1 right-1 flex h-6 w-6 items-center justify-center rounded-full border-2 border-[var(--color-bg)] bg-[var(--color-error)] text-white"
-        >
-          <MicrophoneSlash size={14} weight="fill" />
-        </span>
-      ) : null}
     </div>
   );
 

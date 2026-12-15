@@ -7,6 +7,7 @@
 // their own stations.
 
 import Link from 'next/link';
+import { Button } from '@/components/ui';
 import type { Metadata } from 'next';
 import type { ReactElement } from 'react';
 import { getTranslations } from 'next-intl/server';
@@ -176,12 +177,14 @@ export default async function StationPage({
           <p className="max-w-md text-sm text-[var(--color-text-tertiary)]">
             {t('showWhenTagged', { tag: decoded })}
           </p>
-          <Link
+          <Button
             href="/stations/new"
-            className="inline-flex min-h-touch items-center rounded-md bg-[var(--color-accent)] px-3 py-2 text-sm font-medium text-white hover:bg-[var(--color-accent-hover)]"
+            variant="primary"
+            size="sm"
+            data-testid="station-create-show"
           >
             {t('createShow')}
-          </Link>
+          </Button>
         </div>
       ) : (
         <ul className="flex flex-col gap-3" data-testid="station-shows">

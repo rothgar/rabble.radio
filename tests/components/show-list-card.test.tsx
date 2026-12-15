@@ -143,9 +143,9 @@ describe('plan ring', () => {
     render(<ShowListCard space={show({})} />);
     const ring = screen.getAllByTestId('plan-ring')[0];
     expect(ring.firstElementChild).not.toHaveAttribute('data-plan-badge');
-    // The well is reserved for a Pirate too: the host avatar draws `ring-1`,
-    // so inset 1 plus the deepest band's 4px.
-    expect(ring.style.padding).toBe('5px');
+    // The well is reserved for a Pirate too: the host avatar draws the 1.5px
+    // quiet hairline, so inset 1.5 plus the deepest band's 4px.
+    expect(ring.style.padding).toBe('5.5px');
   });
 
   it('leaves the 18px in-room facepile unringed', () => {

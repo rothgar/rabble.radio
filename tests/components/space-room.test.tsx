@@ -1776,7 +1776,7 @@ describe('<SpaceRoom /> the viewer\'s own ring in the room nav', () => {
     const well = navWell(getByTestId);
     expect(well.firstElementChild).not.toHaveAttribute('data-plan-badge');
     // The well is still reserved, so the nav doesn't shift when it resolves.
-    expect(well.style.padding).toBe('5px');
+    expect(well.style.padding).toBe('5.5px');
   });
 
   // The one case on this surface where a defect would show someone else's
@@ -1804,7 +1804,7 @@ describe('<SpaceRoom /> the viewer\'s own ring in the room nav', () => {
     });
     const well = navWell(getByTestId);
     expect(well.firstElementChild).not.toHaveAttribute('data-plan-badge');
-    expect(well.style.padding).toBe('5px');
+    expect(well.style.padding).toBe('5.5px');
     // The identity never reaches the bulk oracle at all.
     expect(asked.filter((url) => url.includes('anon'))).toEqual([]);
   });

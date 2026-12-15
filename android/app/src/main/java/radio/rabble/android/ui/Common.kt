@@ -186,11 +186,26 @@ fun Avatar(
     modifier: Modifier = Modifier,
 ) {
     val initials = name.trim().removePrefix("@").take(2).uppercase()
-    var base = Modifier
+    // A facepile under MIN_PLAN_RING_AVATAR_DP is too small to carry a state
+    // ring, so it wears the 2dp `pile` band (page background) that separates
+    // overlapping avatars; every other avatar wears its state ring, defaulting
+    // to the quiet 1.5dp hairline (DESIGN.md "Avatars"; the web's
+    // `small ? 'pile' : ring`).
+    val isPile = size < MIN_PLAN_RING_AVATAR_DP
+    val ringWidth = when {
+        isPile -> 2.dp
+        ring != null -> 2.dp
+        else -> 1.5.dp
+    }
+    val ringColor = when {
+        isPile -> RabbleColors.Bg
+        else -> ring ?: RabbleColors.Border
+    }
+    val base = Modifier
         .size(size.dp)
         .clip(CircleShape)
         .background(RabbleColors.SurfaceRaised)
-    if (ring != null) base = base.border(2.dp, ring, CircleShape)
+        .border(ringWidth, ringColor, CircleShape)
     Box(modifier.then(base), contentAlignment = Alignment.Center) {
         if (avatarUrl != null) {
             AsyncImage(

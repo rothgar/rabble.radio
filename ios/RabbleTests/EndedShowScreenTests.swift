@@ -34,7 +34,7 @@ final class EndedShowScreenTests: XCTestCase {
     func testShowViewRecordingsDecodeIntoRecordingEntries() throws {
         let show = try decodeShow("""
         {
-          \(showFields())
+          \(showFields()),
           "recordings": [
             { "recordingId": "r1", "audioUrl": "/api/recordings/r1/audio",
               "startedAt": "2026-12-01T10:00:00.000Z", "durationSeconds": 600,
@@ -58,7 +58,7 @@ final class EndedShowScreenTests: XCTestCase {
     func testMeShowsRecordingsStayOutOfRecordingEntries() throws {
         let show = try decodeShow("""
         {
-          \(showFields())
+          \(showFields()),
           "recordings": [
             { "id": "r1", "status": "available", "startedAt": "2026-12-01T10:00:00.000Z",
               "sizeBytes": 1048576, "downloadCount": 3 }

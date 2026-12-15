@@ -34,6 +34,10 @@ discoboxes don't have it, so run commands plainly there.
   or dates in comments — git and the issues hold that history. A workaround is
   not justified by a comment: file an issue for its root cause, and keep the
   comment to a one-line note of the workaround, instead of writing an essay.
+- A fix for a security-audit finding about an authorization check, an
+  accounting invariant, or a race checks every other call site and branch
+  that shares the same check or state transition, not only the line the
+  finding named.
 - Commit straight to `main` is the repo convention. A push to `main` deploys
   rabble.rodeo (development) through `.github/workflows/deploy.yml`
   (`docs/DEPLOY.md`), so the three commands above must pass before pushing.

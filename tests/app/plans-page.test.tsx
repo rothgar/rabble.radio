@@ -10,6 +10,7 @@ import { render, screen } from '@testing-library/react';
 const m = vi.hoisted(() => ({
   getCurrentUser: vi.fn(),
   limitsFor: vi.fn(),
+  activeSubscriptionFor: vi.fn(),
   subscriptionsEnabled: vi.fn(),
   stripeCustomerIdFor: vi.fn(),
 }));
@@ -18,6 +19,7 @@ vi.mock('@/lib/session', () => ({ getCurrentUser: m.getCurrentUser }));
 vi.mock('@/lib/plans', async (importOriginal) => ({
   ...(await importOriginal<typeof import('@/lib/plans')>()),
   limitsFor: m.limitsFor,
+  activeSubscriptionFor: m.activeSubscriptionFor,
 }));
 vi.mock('@/lib/subscriptions', () => ({
   subscriptionsEnabled: m.subscriptionsEnabled,
@@ -43,6 +45,8 @@ const FREE_LIMITS = {
   maxListeners: 100,
   maxStageSize: 3,
   maxShowMinutes: 75,
+  maxShowsPerWeek: 3,
+  maxListenSecondsPerWeek: 14400,
   canRecord: false,
   hasPodcastFeed: false,
 };
@@ -52,6 +56,7 @@ beforeEach(() => {
   m.getCurrentUser.mockResolvedValue(null);
   m.subscriptionsEnabled.mockReturnValue(true);
   m.stripeCustomerIdFor.mockResolvedValue(null);
+  m.activeSubscriptionFor.mockResolvedValue(null);
 });
 
 describe('/plans', () => {
@@ -65,13 +70,16 @@ describe('/plans', () => {
     expect(screen.getAllByText('Sign in to subscribe').length).toBe(2);
   });
 
-  it('hides every Subscribe button and sign-in link while Stripe is not configured', async () => {
+  it('shows a disabled button and a "soon" note, not a sign-in link, while Stripe is not configured', async () => {
     m.subscriptionsEnabled.mockReturnValue(false);
     const { default: PlansPage } = await import('@/app/plans/page');
     render(await PlansPage());
     expect(screen.queryByTestId('subscribe-plus')).not.toBeInTheDocument();
     expect(screen.queryByTestId('subscribe-pro')).not.toBeInTheDocument();
+    // A signed-out visitor is not sent to sign in for a purchase that cannot
+    // happen; the disabled button and its note explain the closed shop.
     expect(screen.queryByText('Sign in to subscribe')).not.toBeInTheDocument();
+    expect(screen.getAllByText('Subscriptions open soon.').length).toBe(2);
   });
 
   it('highlights the signed-in viewer\'s current plan and offers the other two', async () => {
@@ -109,6 +117,83 @@ describe('/plans', () => {
     const { default: PlansPage } = await import('@/app/plans/page');
     render(await PlansPage());
     expect(screen.queryByTestId('manage-subscription-button')).not.toBeInTheDocument();
+  });
+
+  it('lists every benefit on the Producer card', async () => {
+    const { default: PlansPage } = await import('@/app/plans/page');
+    render(await PlansPage());
+    const pro = screen.getByTestId('plan-card-pro');
+    expect(pro).toHaveTextContent('No app listener cap');
+    expect(pro).toHaveTextContent('6 on stage');
+    expect(pro).toHaveTextContent('Shows of any length');
+    expect(pro).toHaveTextContent('Unlimited shows');
+    expect(pro).toHaveTextContent('Unlimited listening');
+    expect(pro).toHaveTextContent('Recording');
+    expect(pro).toHaveTextContent('Podcast feed');
+    expect(pro).toHaveTextContent('Scheduling, audiences and co-hosts');
+  });
+
+  it('lists every benefit on the Pirate card, without the paid-only lines', async () => {
+    const { default: PlansPage } = await import('@/app/plans/page');
+    render(await PlansPage());
+    const pirate = screen.getByTestId('plan-card-free');
+    expect(pirate).toHaveTextContent('100 listeners');
+    expect(pirate).toHaveTextContent('3 on stage');
+    expect(pirate).toHaveTextContent('75-minute shows');
+    expect(pirate).toHaveTextContent('3 shows a week');
+    expect(pirate).toHaveTextContent('4 hours of listening a week');
+    expect(pirate).not.toHaveTextContent('Recording');
+    expect(pirate).not.toHaveTextContent('Podcast feed');
+    expect(pirate).not.toHaveTextContent('Scheduling, audiences and co-hosts');
+  });
+
+  it('lists the paid-only features on the DJ card', async () => {
+    const { default: PlansPage } = await import('@/app/plans/page');
+    render(await PlansPage());
+    const dj = screen.getByTestId('plan-card-plus');
+    expect(dj).toHaveTextContent('250 listeners');
+    expect(dj).toHaveTextContent('120-minute shows');
+    expect(dj).toHaveTextContent('10 shows a week');
+    expect(dj).toHaveTextContent('Unlimited listening');
+    expect(dj).toHaveTextContent('Recording');
+    expect(dj).toHaveTextContent('Scheduling, audiences and co-hosts');
+    expect(dj).not.toHaveTextContent('Podcast feed');
+  });
+
+  it('points an App Store subscriber at the App Store instead of a second purchase', async () => {
+    m.getCurrentUser.mockResolvedValue({ did: 'did:plc:alice', handle: 'alice.test' });
+    m.limitsFor.mockResolvedValue({ ...FREE_LIMITS, plan: 'plus', source: 'subscription' });
+    m.activeSubscriptionFor.mockResolvedValue({ plan: 'plus', provider: 'app_store' });
+    const { default: PlansPage } = await import('@/app/plans/page');
+    render(await PlansPage());
+    expect(screen.getByTestId('plan-card-pro')).toHaveTextContent('Managed in the App Store.');
+    expect(screen.queryByTestId('subscribe-pro')).not.toBeInTheDocument();
+  });
+
+  it('points a Google Play subscriber at Google Play instead of a second purchase', async () => {
+    m.getCurrentUser.mockResolvedValue({ did: 'did:plc:alice', handle: 'alice.test' });
+    m.limitsFor.mockResolvedValue({ ...FREE_LIMITS, plan: 'plus', source: 'subscription' });
+    m.activeSubscriptionFor.mockResolvedValue({ plan: 'plus', provider: 'play' });
+    const { default: PlansPage } = await import('@/app/plans/page');
+    render(await PlansPage());
+    expect(screen.getByTestId('plan-card-pro')).toHaveTextContent('Managed on Google Play.');
+    expect(screen.queryByTestId('subscribe-pro')).not.toBeInTheDocument();
+  });
+
+  it('shows the admin note only for a viewer on the Admin plan', async () => {
+    m.getCurrentUser.mockResolvedValue({ did: 'did:plc:alice', handle: 'alice.test' });
+    m.limitsFor.mockResolvedValue({ ...FREE_LIMITS, plan: 'admin', source: 'free' });
+    const { default: PlansPage } = await import('@/app/plans/page');
+    render(await PlansPage());
+    expect(screen.getByTestId('plans-admin-note')).toHaveTextContent("You're on Admin");
+  });
+
+  it('does not show the admin note for a non-admin viewer', async () => {
+    m.getCurrentUser.mockResolvedValue({ did: 'did:plc:alice', handle: 'alice.test' });
+    m.limitsFor.mockResolvedValue(FREE_LIMITS);
+    const { default: PlansPage } = await import('@/app/plans/page');
+    render(await PlansPage());
+    expect(screen.queryByTestId('plans-admin-note')).not.toBeInTheDocument();
   });
 
   it('offers to support on Ko-fi without a plan, below the plan cards', async () => {

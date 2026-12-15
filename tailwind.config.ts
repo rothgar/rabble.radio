@@ -72,6 +72,8 @@ const config: Config = {
         title:   ['var(--text-md)',   { lineHeight: '1.3' }],
         heading: ['var(--text-lg)',   { lineHeight: '1.25' }],
         display: ['var(--text-xl)',   { lineHeight: '1.2' }],
+        'display-lg': ['var(--text-2xl)', { lineHeight: '1.2' }],
+        'display-xl': ['var(--text-3xl)', { lineHeight: '1.2' }],
       },
     },
   },

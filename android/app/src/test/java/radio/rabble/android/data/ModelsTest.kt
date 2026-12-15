@@ -1346,4 +1346,47 @@ class ModelsTest {
         assertFalse(info.play.enabled)
         assertNull(info.play.productIdPlus)
     }
+
+    // Show.fromJson `recordings` — the key carries two shapes (issue #965):
+    // PublicRecordingEntry[] from GET /api/spaces/[id] and HostedRecording[]
+    // from GET /api/me/shows, told apart by the first element's keys.
+
+    @Test
+    fun `Show parses the show-view recordings into recordings`() {
+        val json = """
+            {"id":"s1","title":"T","host":{"did":"did:example:1","handle":"h"},
+             "recordings":[
+               {"recordingId":"r2","audioUrl":"/media/2.mp4","startedAt":"2026-12-01T00:00:00Z","published":true},
+               {"recordingId":"r1","audioUrl":"/media/1.mp4","startedAt":"2026-11-30T00:00:00Z"}
+             ]}
+        """.trimIndent()
+        val show = Show.fromJson(JSONObject(json))
+        assertEquals(2, show.recordings.size)
+        assertEquals("r2", show.recordings[0].replay.recordingId)
+        assertTrue(show.recordings[0].published)
+        assertFalse(show.recordings[1].published)
+        assertTrue(show.hostedRecordings.isEmpty())
+    }
+
+    @Test
+    fun `Show parses the me-shape recordings into hostedRecordings`() {
+        val json = """
+            {"id":"s1","title":"T","host":{"did":"did:example:1","handle":"h"},
+             "recordings":[
+               {"id":"rec-1","status":"available","startedAt":"2026-12-01T00:00:00Z","sizeBytes":123,"downloadCount":4}
+             ]}
+        """.trimIndent()
+        val show = Show.fromJson(JSONObject(json))
+        assertTrue(show.recordings.isEmpty())
+        assertEquals(1, show.hostedRecordings.size)
+        assertEquals("rec-1", show.hostedRecordings[0].id)
+        assertEquals(4, show.hostedRecordings[0].downloadCount)
+    }
+
+    @Test
+    fun `Show defaults both recording lists to empty when the key is absent`() {
+        val show = Show.fromJson(JSONObject("""{"id":"s1","title":"T","host":{"did":"did:example:1","handle":"h"}}"""))
+        assertTrue(show.recordings.isEmpty())
+        assertTrue(show.hostedRecordings.isEmpty())
+    }
 }

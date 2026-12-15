@@ -37,6 +37,10 @@
     <string name="member_fallback_listener">リスナー</string>
     <string name="pill_off_air">オフエア</string>
     <string name="pill_replay">アーカイブ</string>
+    <string name="pill_ended">終了</string>
+    <string name="episode_badge">エピソード</string>
+    <string name="show_no_recordings">この番組の録音はありません。</string>
+    <string name="show_recordings_section">録音 · %1$d</string>
     <string name="admin">管理</string>
     <string name="status_listened">視聴しました</string>
     <string name="status_on_stage">ステージで発言しました</string>

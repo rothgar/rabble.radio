@@ -492,7 +492,7 @@ private fun HostedShowCard(
     val showCount = pluralStringResource(R.plurals.show_count, show.sessionCount, show.sessionCount)
     val listenerCount = pluralStringResource(R.plurals.listener_count, show.totalListeners, show.totalListeners)
     val likeCount = pluralStringResource(R.plurals.like_count, show.likeCount, show.likeCount)
-    val downloadTotal = show.recordings.sumOf { it.downloadCount }
+    val downloadTotal = show.hostedRecordings.sumOf { it.downloadCount }
     val downloadCountText = if (downloadTotal > 0) {
         pluralStringResource(R.plurals.download_count, downloadTotal, downloadTotal)
     } else {
@@ -539,9 +539,9 @@ private fun HostedShowCard(
             if (show.tags.isNotEmpty()) {
                 Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) { show.tags.forEach { Pill(it) } }
             }
-            if (show.recordings.isNotEmpty()) {
+            if (show.hostedRecordings.isNotEmpty()) {
                 Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                    show.recordings.forEach { recording ->
+                    show.hostedRecordings.forEach { recording ->
                         RecordingDeleteRow(recording = recording, api = api, onDeleted = onChanged)
                     }
                 }

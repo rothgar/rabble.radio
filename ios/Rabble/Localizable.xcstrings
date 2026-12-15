@@ -2894,17 +2894,6 @@
         }
       }
     },
-    "Support Rabble on Ko-fi": {
-      "extractionState": "manual",
-      "localizations": {
-        "ja": {
-          "stringUnit": {
-            "state": "needs_review",
-            "value": "Ko-fiでRabbleをサポート"
-          }
-        }
-      }
-    },
     "Version %@": {
       "extractionState": "manual",
       "localizations": {

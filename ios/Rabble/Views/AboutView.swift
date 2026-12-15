@@ -1,9 +1,8 @@
 import SwiftUI
 import UIKit
 
-/// The "About" entry on My shows: app name, version, and the Ko-fi support
-/// link. Tapping the version row seven times in a row reveals the hidden
-/// server switch (issue #570).
+/// The "About" entry on My shows: app name and version. Tapping the version
+/// row seven times in a row reveals the hidden server switch (issue #570).
 struct AboutView: View {
     @EnvironmentObject private var env: AppEnvironment
 
@@ -13,8 +12,6 @@ struct AboutView: View {
     @State private var tapCount = 0
     @State private var lastTap: Date?
     @State private var showServerPicker = false
-
-    private static let kofiURL = URL(string: "https://ko-fi.com/jgarr")!
 
     var body: some View {
         ScrollView {
@@ -27,9 +24,6 @@ struct AboutView: View {
                     }
                 }
                 .card()
-                Button("Support Rabble on Ko-fi") { UIApplication.shared.open(Self.kofiURL) }
-                    .buttonStyle(.borderedProminent)
-                    .wideButton()
             }
             .frame(maxWidth: contentMaxWidth)
             .padding(16)

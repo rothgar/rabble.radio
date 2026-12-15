@@ -324,6 +324,17 @@ dry run. Before the first real deploy:
    period (`grace_period` status) — a row in `billing_retry` grants nothing
    on its own.
 
+   Separately, `HOST_ELIGIBILITY_BYPASS_DIDS` (set in both the top-level
+   `vars` and `env.production.vars`) is a comma-separated allowlist of DIDs
+   exempt from the host follower/follow minimums (issue #944): a DID on it may
+   host without the 100-follower / 20-follow minimums that
+   `src/lib/host-eligibility.ts` otherwise enforces. It gains none of an
+   admin's other powers and is still subject to every plan limit — it only
+   skips the follower/follow rule. It is set to the App Review account
+   (`did:plc:pyv6nj42ei4z6xm4o3utq7mh`, `rabble-review.bsky.social`) so
+   Apple's and Google's reviewers, and our own Play-build testing, can host a
+   show without an established account.
+
    `wrangler secret list --env production` shows what is set.
 
    Not a secret: Cloudflare Web Analytics (Core Web Vitals) is off until the

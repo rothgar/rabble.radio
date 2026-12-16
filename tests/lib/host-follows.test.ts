@@ -38,9 +38,10 @@ beforeEach(() => {
 describe('setHostFollow / hasHostFollow', () => {
   it('upserts when turning on and deletes when turning off', async () => {
     expect(await setHostFollow('did:h', 'did:a', true)).toBe(true);
+    // A follow made with the in-app button always notifies (issue #977).
     expect(m.upsert).toHaveBeenCalledWith({
       where: { hostDid_did: { hostDid: 'did:h', did: 'did:a' } },
-      create: { hostDid: 'did:h', did: 'did:a' },
+      create: { hostDid: 'did:h', did: 'did:a', notify: true },
       update: {},
     });
     expect(await setHostFollow('did:h', 'did:a', false)).toBe(false);
@@ -105,9 +106,10 @@ describe('takeDueHostFollows', () => {
     m.findMany.mockResolvedValueOnce([{ hostDid: 'did:h' }]);
     const due = await takeDueHostFollows('did:a', NOW);
     expect(m.spaceFindMany).toHaveBeenCalledWith(expect.objectContaining({ where: { isLive: true } }));
-    // Bounded by who is on air, not by how many hosts the viewer follows.
+    // Bounded by who is on air, not by how many hosts the viewer follows,
+    // and only follows whose bell is on (issue #977).
     expect(m.findMany).toHaveBeenCalledWith({
-      where: { did: 'did:a', notifiedAt: null, hostDid: { in: ['did:h'] } },
+      where: { did: 'did:a', notifiedAt: null, notify: true, hostDid: { in: ['did:h'] } },
       select: { hostDid: true },
     });
     expect(due).toEqual([
@@ -142,7 +144,7 @@ describe('takeDueHostFollows', () => {
     ]);
     const due = await takeDueHostFollows('did:a', NOW);
     expect(m.findMany).toHaveBeenCalledWith({
-      where: { did: 'did:a', notifiedAt: null, hostDid: { in: ['did:owner', 'did:guest'] } },
+      where: { did: 'did:a', notifiedAt: null, notify: true, hostDid: { in: ['did:owner', 'did:guest'] } },
       select: { hostDid: true },
     });
     expect(due).toEqual([

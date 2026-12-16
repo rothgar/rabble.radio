@@ -1,0 +1,12 @@
+-- Issue #977: notifications follow the Bluesky bell, not every follow.
+-- HostFollow.notify gates the go-live/scheduling push fan-out and the due
+-- poll: manual follows always notify, imported follows only while the
+-- user's Bluesky bell (activity subscription) for the host is on. The
+-- daily resync keeps the flag in step with the bell list in both
+-- directions.
+--
+-- Existing rows default to TRUE (notify): a manual follow must keep
+-- notifying, and an imported row's bell state is unknown until the next
+-- resync reads it, so rows keep their current behaviour until then
+-- rather than being bulk-muted.
+ALTER TABLE "HostFollow" ADD COLUMN "notify" BOOLEAN NOT NULL DEFAULT TRUE;

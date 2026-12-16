@@ -778,6 +778,11 @@ model HostFollow {
   source     String    @default("manual")
   createdAt  DateTime  @default(now())
   notifiedAt DateTime?
+  /// Whether this follow receives go-live and scheduling pushes. Manual
+  /// follows always notify; imported follows mirror the user's Bluesky bell
+  /// (activity subscription) for the host, which the daily resync keeps in
+  /// step (issue #977).
+  notify     Boolean   @default(true)
 
   @@id([hostDid, did])
   @@index([did])

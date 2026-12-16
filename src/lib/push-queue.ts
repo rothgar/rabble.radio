@@ -165,9 +165,11 @@ async function loadDueRecipients(msg: PushFanoutMessage): Promise<{ did: string 
         select: { did: true },
       });
     case 'host_follows':
+      // notify: true — only bell-on follows are fanned out (issue #977).
       return prisma.hostFollow.findMany({
         where: {
           hostDid: msg.hostDid,
+          notify: true,
           OR: [{ notifiedAt: null }, { notifiedAt: { lt: new Date(msg.eventTime) } }],
           ...cursor,
         },
@@ -191,9 +193,9 @@ async function loadDueRecipients(msg: PushFanoutMessage): Promise<{ did: string 
       // Because it neither filters nor marks, a redelivered queue message
       // notifies again — an accepted trade-off (a duplicate "scheduled a show"
       // push on a rare redelivery) rather than persisting dedup state for a
-      // one-shot notification.
+      // one-shot notification. notify: true keeps it bell-gated (issue #977).
       return prisma.hostFollow.findMany({
-        where: { hostDid: msg.hostDid, ...cursor },
+        where: { hostDid: msg.hostDid, notify: true, ...cursor },
         orderBy: { did: 'asc' },
         take,
         select: { did: true },

@@ -368,6 +368,12 @@ to edge.
   straight into the warn log; issue #334's first draft of the three
   `push.ts` catch blocks above made this exact mistake at all three call
   sites before review caught it.
+- `src/lib/follow-import.ts`'s `resyncDueFollowImports` per-user catch (the
+  `follow_import.resync_failed` warn) has the same exposure: the
+  `in:`-filtered `updateMany` calls in `importHostFollows` can throw a Prisma
+  validation error whose `.message` embeds the batch's host DIDs, and that
+  catch logs `err.message`. Redact it to `name`/`code` like the rule above so
+  a batch of host DIDs never lands in the warn log.
 - The bind limit isn't only a `updateMany`/`in:` problem: `setShowInvites`
   (`src/lib/audience.ts`, issue #331) writes a host's invite allowlist with
   one `createMany`, 3 bound params per row (`spaceId`, `did`, `handle`), so

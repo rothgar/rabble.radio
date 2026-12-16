@@ -1,0 +1,30 @@
+{
+  "lexicon": 1,
+  "id": "radio.rabble.show.subscription",
+  "revision": 0,
+  "description": "A rabble.radio show follow, stored in the follower's own repo. Mirrors standard.site's subscription record: a strong reference to the followed show's radio.rabble.show record. The record key is derived from the show it points at, so re-following updates the same record and unfollowing deletes one known key.",
+  "defs": {
+    "main": {
+      "type": "record",
+      "key": "custom",
+      "maxLength": 50,
+      "description": "A follow of a rabble.radio show, written to the follower's own repo. The record key is derived from the show it points at, so a repeat follow updates the same record and an unfollow deletes one known key.",
+      "record": {
+        "type": "object",
+        "required": ["show", "createdAt"],
+        "properties": {
+          "show": {
+            "type": "string",
+            "format": "at-uri",
+            "description": "The AT URI of the followed show's radio.rabble.show record, in the host's repo."
+          },
+          "createdAt": {
+            "type": "string",
+            "format": "datetime",
+            "description": "When the follow was made, ISO 8601."
+          }
+        }
+      }
+    }
+  }
+}

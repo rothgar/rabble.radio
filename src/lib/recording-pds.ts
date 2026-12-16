@@ -28,6 +28,7 @@ import { listAcceptedCoHosts } from '@/lib/cohosts';
 import { isRestrictedAudience } from '@/lib/audience';
 import { prisma } from '@/lib/db';
 import { agentForDid } from '@/lib/atproto';
+import { showRecordAtUri } from '@/lib/show-records';
 import type { RecordingRow } from '@/lib/recording';
 
 // The single source of truth for the two record namespaces written here. If the
@@ -124,18 +125,22 @@ export interface RecordingSidecarInput {
   recordingUri: string;
   spaceId: string;
   createdAt: string;
+  /** AT URI of the show's `radio.rabble.show` record, when known. */
+  showUri?: string;
 }
 
 /** Build the `radio.rabble.show.recording` sidecar record. */
 export function buildRecordingSidecar(
   input: RecordingSidecarInput
 ): Record<string, unknown> {
-  return {
+  const record: Record<string, unknown> = {
     $type: RECORDING_SIDECAR_NSID,
     recording: input.recordingUri,
     spaceId: input.spaceId,
     createdAt: input.createdAt,
   };
+  if (input.showUri) record.show = input.showUri;
+  return record;
 }
 
 /** The stable, public URL a PDS copy streams from while the record is live. */
@@ -348,6 +353,7 @@ export async function copyRecordingToPds(recording: RecordingRow): Promise<void>
       recordingUri: shared.uri,
       spaceId: recording.spaceId,
       createdAt: nowIso,
+      showUri: showRecordAtUri(space.hostId, space.id),
     });
     const { data: sidecarRecord } = await agent.com.atproto.repo.createRecord({
       repo: ownerDid,

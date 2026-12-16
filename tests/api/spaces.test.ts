@@ -45,6 +45,8 @@ const {
   mockLimitsFor,
   mockIsBlocked,
   mockShowHostFindMany,
+  mockPublishShowRecord,
+  mockDeleteShowRecord,
 } = vi.hoisted(() => ({
   mockCreateSpace: vi.fn(),
   mockGetSpaces: vi.fn(),
@@ -93,6 +95,8 @@ const {
   mockLimitsFor: vi.fn(async () => ({ canRecord: true })),
   mockIsBlocked: vi.fn(async () => false),
   mockShowHostFindMany: vi.fn<() => Promise<unknown[]>>(async () => []),
+  mockPublishShowRecord: vi.fn(async () => ({ ok: true })),
+  mockDeleteShowRecord: vi.fn(async () => ({ ok: true })),
 }));
 
 vi.mock('@/lib/paid-features', () => ({
@@ -147,6 +151,11 @@ vi.mock('@/lib/spaces', () => ({
   setCalendarEvent: mockSetCalendarEvent,
   updateSpace: mockUpdateSpace,
   SPACE_STATUS: { SCHEDULED: 'scheduled', ACTIVE: 'active', LIVE: 'live', ENDED: 'ended', EXPIRED: 'expired' },
+}));
+
+vi.mock('@/lib/show-records', () => ({
+  publishShowRecord: mockPublishShowRecord,
+  deleteShowRecord: mockDeleteShowRecord,
 }));
 
 vi.mock('@/lib/session', () => ({
@@ -378,6 +387,17 @@ describe('POST /api/spaces', () => {
       scheduledAt: null,
       isDefaultTitled: false,
       audience: 'public',
+    });
+    // The show's `radio.rabble.show` record is published to the host's repo
+    // (issue #978).
+    expect(mockPublishShowRecord).toHaveBeenCalledWith({
+      hostDid: 'did:plc:host123',
+      spaceId: 'sp1',
+      name: 'New room',
+      description: null,
+      url: 'https://rabble.invalid/show/sp1',
+      createdAt: '2025-01-02T00:00:00.000Z',
+      artKey: null,
     });
   });
 
@@ -1008,6 +1028,37 @@ describe('POST /api/spaces', () => {
     expect(denied.status).toBe(404);
     expect(mockReopenSpace).toHaveBeenCalledTimes(1);
     expect(mockCreateSpace).not.toHaveBeenCalled();
+  });
+
+  it('deletes the show record when a reopened show is made restricted (issue #978)', async () => {
+    // The show was public (so it has a `radio.rabble.show` record in the host's
+    // PDS repo); reopening it as restricted must delete that record rather than
+    // leave a stale public one behind.
+    mockGetCurrentUser.mockResolvedValueOnce({ did: 'did:plc:host123', handle: 'alice.bsky.social' });
+    mockResolveSpaceForUser.mockResolvedValueOnce({
+      space: makeSpaceRow({ id: 'sp2', audience: 'public' }),
+      isHost: true,
+    });
+    mockReopenSpace.mockResolvedValueOnce(makeSpaceRow({ id: 'sp2', status: 'active' }));
+    mockUpdateSpace.mockResolvedValueOnce(makeSpaceRow({ id: 'sp2', audience: 'followers' }));
+    mockCreateHostToken.mockResolvedValueOnce({
+      token: 't',
+      wsUrl: 'ws://livekit:7880',
+      roomName: 'space-sp2',
+      identity: 'did:plc:host123',
+    });
+
+    const { POST } = await import('@/app/api/spaces/route');
+    const res = await POST(
+      new NextRequest('http://localhost/api/spaces', {
+        method: 'POST',
+        headers: { 'content-type': 'application/json' },
+        body: JSON.stringify({ startNow: true, spaceId: 'sp2', audience: 'followers' }),
+      })
+    );
+    expect(res.status).toBe(201);
+    expect(mockDeleteShowRecord).toHaveBeenCalledWith('did:plc:host123', 'sp2');
+    expect(mockPublishShowRecord).not.toHaveBeenCalled();
   });
 
   it('cancels a still-scheduled show\'s calendar event when it is reopened early (startNow + spaceId)', async () => {

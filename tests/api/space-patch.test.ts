@@ -29,6 +29,8 @@ const m = vi.hoisted(() => ({
   // The PDS-copy decision is computed server-side (issue #939); uploads are
   // off by default, so the computed value is false.
   showSavesToPds: vi.fn(() => false),
+  publishShowRecord: vi.fn(async () => ({ ok: true })),
+  deleteShowRecord: vi.fn(async () => ({ ok: true })),
 }));
 
 vi.mock('@/lib/paid-features', () => ({
@@ -100,6 +102,10 @@ vi.mock('@/lib/db', () => ({
     showHost: { findUnique: m.showHostFindUnique },
   },
 }));
+vi.mock('@/lib/show-records', () => ({
+  publishShowRecord: m.publishShowRecord,
+  deleteShowRecord: m.deleteShowRecord,
+}));
 vi.mock('@/lib/logger', () => ({
   logger: { info: vi.fn(), warn: vi.fn(), error: vi.fn(), debug: vi.fn() },
 }));
@@ -113,6 +119,7 @@ function space(overrides: Record<string, unknown> = {}) {
     isLive: false,
     tags: [],
     audience: 'public',
+    createdAt: new Date('2025-01-01T00:00:00Z'),
     host: { did: 'did:plc:host', handle: 'alice.bsky.social' },
     ...overrides,
   };
@@ -198,6 +205,9 @@ describe('PATCH /api/spaces/[id]', () => {
     });
     // Off air: nothing is republished to Bluesky.
     expect(m.publishLiveStatus).not.toHaveBeenCalled();
+    // A public show's title/description edit republishes its PDS record.
+    expect(m.publishShowRecord).toHaveBeenCalledTimes(1);
+    expect(m.deleteShowRecord).not.toHaveBeenCalled();
   });
 
   it('saves a music mood, clears it with null, and rejects unknown moods', async () => {
@@ -502,6 +512,15 @@ describe('PATCH /api/spaces/[id]', () => {
         expect.objectContaining({ rkey: 'sp1', status: 'community.lexicon.calendar.event#cancelled' })
       );
       expect(m.setCalendarEvent).toHaveBeenCalledWith('sp1', null);
+    });
+
+    it('deletes the PDS show record when a public show is made restricted', async () => {
+      m.updateSpace.mockResolvedValueOnce(space({ audience: 'invited' }));
+      const { PATCH } = await import('@/app/api/spaces/[id]/route');
+      const res = await PATCH(patch({ audience: 'invited' }), ctx);
+      expect(res.status).toBe(200);
+      expect(m.deleteShowRecord).toHaveBeenCalledWith('did:plc:host', 'sp1');
+      expect(m.publishShowRecord).not.toHaveBeenCalled();
     });
   });
 });

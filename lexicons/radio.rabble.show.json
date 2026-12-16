@@ -1,0 +1,46 @@
+{
+  "lexicon": 1,
+  "id": "radio.rabble.show",
+  "revision": 0,
+  "description": "A rabble.radio show, written to its host's own repo when the show is created or edited and deleted with the show. The record key is the show's space id.",
+  "defs": {
+    "main": {
+      "type": "record",
+      "key": "custom",
+      "maxLength": 64,
+      "description": "A rabble.radio show. Written to the host's own repo (rkey = the show's space id) when the show is created or edited, and deleted with the show.",
+      "record": {
+        "type": "object",
+        "required": ["name", "url", "createdAt"],
+        "properties": {
+          "name": {
+            "type": "string",
+            "maxLength": 200,
+            "description": "The show's title."
+          },
+          "description": {
+            "type": "string",
+            "maxLength": 2000,
+            "description": "The show's description, if it has one."
+          },
+          "url": {
+            "type": "string",
+            "format": "uri",
+            "description": "The public URL of the show on rabble.radio."
+          },
+          "icon": {
+            "type": "blob",
+            "accept": ["image/png", "image/jpeg"],
+            "maxSize": 5242880,
+            "description": "The show's artwork, present only when the host has uploaded custom album art."
+          },
+          "createdAt": {
+            "type": "string",
+            "format": "datetime",
+            "description": "When the show was created, ISO 8601."
+          }
+        }
+      }
+    }
+  }
+}

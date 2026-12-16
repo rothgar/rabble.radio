@@ -9,6 +9,11 @@ const m = vi.hoisted(() => ({
   getSpaceBySlug: vi.fn(),
   hasShowFollow: vi.fn(),
   setShowFollow: vi.fn(),
+  writeShowSubscription: vi.fn(async () => ({ ok: true })),
+  deleteShowSubscription: vi.fn(async () => ({ ok: true })),
+  showRecordAtUri: vi.fn(
+    (host: string, id: string) => `at://${host}/radio.rabble.show/${id}`
+  ),
 }));
 
 vi.mock('@/lib/session', () => ({ getCurrentUser: m.getCurrentUser }));
@@ -20,6 +25,11 @@ vi.mock('@/lib/spaces', () => ({
 vi.mock('@/lib/show-follows', () => ({
   hasShowFollow: m.hasShowFollow,
   setShowFollow: m.setShowFollow,
+}));
+vi.mock('@/lib/show-records', () => ({
+  writeShowSubscription: m.writeShowSubscription,
+  deleteShowSubscription: m.deleteShowSubscription,
+  showRecordAtUri: m.showRecordAtUri,
 }));
 
 // These tests exercise the follow endpoint, not the audience/block gate.
@@ -88,5 +98,27 @@ describe('/api/spaces/[id]/follow', () => {
     expect(res.status).toBe(200);
     expect(await res.json()).toEqual({ following: true });
     expect(m.setShowFollow).toHaveBeenCalledWith('sp1', USER.did, true);
+  });
+
+  it('writes the PDS subscription record before the index row on follow', async () => {
+    m.setShowFollow.mockResolvedValue(true);
+    const res = await followPost(post({ on: true }), ctx);
+    expect(res.status).toBe(200);
+    expect(m.writeShowSubscription).toHaveBeenCalledWith(
+      USER.did,
+      'at://did:plc:host/radio.rabble.show/sp1'
+    );
+    expect(m.deleteShowSubscription).not.toHaveBeenCalled();
+  });
+
+  it('deletes the PDS subscription record on unfollow', async () => {
+    m.setShowFollow.mockResolvedValue(false);
+    const res = await followPost(post({ on: false }), ctx);
+    expect(res.status).toBe(200);
+    expect(m.deleteShowSubscription).toHaveBeenCalledWith(
+      USER.did,
+      'at://did:plc:host/radio.rabble.show/sp1'
+    );
+    expect(m.writeShowSubscription).not.toHaveBeenCalled();
   });
 });

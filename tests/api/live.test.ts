@@ -57,9 +57,9 @@ const {
   mockToPublicSpace,
   mockSetAudienceSubscriptions,
   mockBroadcastRoomData,
-  mockPushRemindersOnAir,
-  mockPushHostFollowersOnAir,
-  mockPushShowFollowersOnAir,
+  mockEnqueuePushEvent,
+  mockResetHostFollows,
+  mockResetShowFollows,
   mockStartRecording,
   mockFindActiveRecordingForSpace,
   mockCheckHostEligibility,
@@ -89,9 +89,9 @@ const {
   mockToPublicSpace: vi.fn(),
   mockSetAudienceSubscriptions: vi.fn(async () => 0),
   mockBroadcastRoomData: vi.fn(async () => true),
-  mockPushRemindersOnAir: vi.fn(async () => ({ users: 0, delivered: 0 })),
-  mockPushHostFollowersOnAir: vi.fn(async () => ({ users: 0, delivered: 0 })),
-  mockPushShowFollowersOnAir: vi.fn(async () => ({ users: 0, delivered: 0 })),
+  mockEnqueuePushEvent: vi.fn(),
+  mockResetHostFollows: vi.fn(async () => undefined),
+  mockResetShowFollows: vi.fn(async () => undefined),
   mockStartRecording: vi.fn(async () => null),
   mockFindActiveRecordingForSpace: vi.fn(async () => null),
   mockCheckHostEligibility: vi.fn(),
@@ -154,10 +154,16 @@ vi.mock('@/lib/paid-features', () => ({
   PLAN_REQUIRED: 'plan_required',
 }));
 
-vi.mock('@/lib/push', () => ({
-  pushRemindersOnAir: mockPushRemindersOnAir,
-  pushHostFollowersOnAir: mockPushHostFollowersOnAir,
-  pushShowFollowersOnAir: mockPushShowFollowersOnAir,
+vi.mock('@/lib/push-queue', () => ({
+  enqueuePushEvent: mockEnqueuePushEvent,
+}));
+
+vi.mock('@/lib/host-follows', () => ({
+  resetHostFollowNotifications: mockResetHostFollows,
+}));
+
+vi.mock('@/lib/show-follows', () => ({
+  resetShowFollowNotifications: mockResetShowFollows,
 }));
 
 vi.mock('@/lib/livekit', () => ({
@@ -388,36 +394,19 @@ describe('POST /api/spaces/[id]/live', () => {
         endsAt: expect.any(String),
       })
     );
-    // Reminders for this show and this host's followers both get pushed.
-    expect(mockPushRemindersOnAir).toHaveBeenCalledWith(
-      {
-        id: 'sp1',
-        title: 'My room',
-        hostId: 'did:plc:host123',
-        audience: 'public',
-        host: { handle: 'alice.bsky.social', displayName: null },
-      },
-      'https://rabble.invalid'
-    );
-    expect(mockPushHostFollowersOnAir).toHaveBeenCalledWith(
-      {
-        id: 'sp1',
-        title: 'My room',
-        audience: 'public',
-        host: { did: 'did:plc:host123', handle: 'alice.bsky.social', displayName: null },
-      },
-      'https://rabble.invalid'
-    );
-    expect(mockPushShowFollowersOnAir).toHaveBeenCalledWith(
-      {
-        id: 'sp1',
-        title: 'My room',
-        hostId: 'did:plc:host123',
-        audience: 'public',
-        host: { handle: 'alice.bsky.social', displayName: null },
-      },
-      'https://rabble.invalid'
-    );
+    // The go-live no longer fans out inline: it enqueues one on-air event and
+    // returns (issue #972). Which fan-outs actually run (reminders always;
+    // host/show followers only when the audience admits them) is decided by the
+    // queue consumer, not here.
+    expect(mockEnqueuePushEvent).toHaveBeenCalledWith('on_air', 'sp1', {
+      did: 'did:plc:host123',
+      handle: 'alice.bsky.social',
+      displayName: null,
+    });
+    // A public show re-arms the in-app due-poll by clearing the followers'
+    // notified flag (the queue consumer only marks it forward, never back).
+    expect(mockResetHostFollows).toHaveBeenCalledWith('did:plc:host123');
+    expect(mockResetShowFollows).toHaveBeenCalledWith('sp1');
   });
 
   it("start: publishes the live status in the host's own stored locale (issue #500)", async () => {
@@ -1617,8 +1606,17 @@ describe('POST /api/spaces/[id]/live', () => {
     });
     expect(res.status).toBe(200);
     expect(mockPublishLiveStatus).not.toHaveBeenCalled();
-    expect(mockPushHostFollowersOnAir).toHaveBeenCalled();
-    expect(mockPushShowFollowersOnAir).toHaveBeenCalled();
+    // The route enqueues the on-air event; the consumer's planFanouts decides
+    // that a followers/following audience gets the follower fan-outs.
+    expect(mockEnqueuePushEvent).toHaveBeenCalledWith('on_air', 'sp1', {
+      did: 'did:plc:host123',
+      handle: 'alice.bsky.social',
+      displayName: null,
+    });
+    // A followers audience admits the follower fan-outs, so the in-app
+    // due-poll is re-armed too.
+    expect(mockResetHostFollows).toHaveBeenCalledWith('did:plc:host123');
+    expect(mockResetShowFollows).toHaveBeenCalledWith('sp1');
   });
 
   it('start: a "followers,invited" combo (issue #675) still pushes to followers since followers is OR\'d in', async () => {
@@ -1638,8 +1636,16 @@ describe('POST /api/spaces/[id]/live', () => {
     });
     expect(res.status).toBe(200);
     expect(mockPublishLiveStatus).not.toHaveBeenCalled();
-    expect(mockPushHostFollowersOnAir).toHaveBeenCalled();
-    expect(mockPushShowFollowersOnAir).toHaveBeenCalled();
+    // The route enqueues the on-air event; the consumer's planFanouts decides
+    // that a followers/following audience gets the follower fan-outs.
+    expect(mockEnqueuePushEvent).toHaveBeenCalledWith('on_air', 'sp1', {
+      did: 'did:plc:host123',
+      handle: 'alice.bsky.social',
+      displayName: null,
+    });
+    // followers is OR'd in, so the in-app due-poll is re-armed too.
+    expect(mockResetHostFollows).toHaveBeenCalledWith('did:plc:host123');
+    expect(mockResetShowFollows).toHaveBeenCalledWith('sp1');
   });
 
   it('start: an "invited" show skips the public go-live post and the followers/show-followers push', async () => {
@@ -1659,10 +1665,17 @@ describe('POST /api/spaces/[id]/live', () => {
     });
     expect(res.status).toBe(200);
     expect(mockPublishLiveStatus).not.toHaveBeenCalled();
-    expect(mockPushHostFollowersOnAir).not.toHaveBeenCalled();
-    expect(mockPushShowFollowersOnAir).not.toHaveBeenCalled();
-    // Reminders for this exact show still fire regardless of audience.
-    expect(mockPushRemindersOnAir).toHaveBeenCalled();
+    // The route enqueues the on-air event for every audience; it is the
+    // consumer's planFanouts that drops the follower fan-outs for a restricted
+    // "invited" show (reminders only), not the route. No follower fan-out means
+    // the in-app due-poll is not re-armed either.
+    expect(mockEnqueuePushEvent).toHaveBeenCalledWith('on_air', 'sp1', {
+      did: 'did:plc:host123',
+      handle: 'alice.bsky.social',
+      displayName: null,
+    });
+    expect(mockResetHostFollows).not.toHaveBeenCalled();
+    expect(mockResetShowFollows).not.toHaveBeenCalled();
   });
 
   it('start: an audience value this build does not recognise pushes to no one (issue #743)', async () => {
@@ -1686,8 +1699,18 @@ describe('POST /api/spaces/[id]/live', () => {
       params: Promise.resolve({ id: 'sp1' }),
     });
     expect(res.status).toBe(200);
-    expect(mockPushHostFollowersOnAir).not.toHaveBeenCalled();
-    expect(mockPushShowFollowersOnAir).not.toHaveBeenCalled();
+    // The route enqueues unconditionally; failing closed on an unrecognised
+    // audience (reminders only, no follower fan-outs) is the consumer's
+    // planFanouts job, which re-reads the audience and fails closed the same
+    // way the old inline gate did. No follower fan-out, so the in-app due-poll
+    // is not re-armed either.
+    expect(mockEnqueuePushEvent).toHaveBeenCalledWith('on_air', 'sp1', {
+      did: 'did:plc:host123',
+      handle: 'alice.bsky.social',
+      displayName: null,
+    });
+    expect(mockResetHostFollows).not.toHaveBeenCalled();
+    expect(mockResetShowFollows).not.toHaveBeenCalled();
   });
 
   it('start: refuses with 403 plan_required for a restricted show whose host has no paid plan (issue #515)', async () => {

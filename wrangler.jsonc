@@ -26,9 +26,20 @@
   // the queue consumer (custom-worker.ts) forwards it to the internal
   // /api/recordings/pds-copy route, which streams the recording to the owner's
   // PDS. The queue itself is a Cloudflare resource (created via wrangler/dash).
+  //
+  // Push-notification queue (issue #972): the go-live / scheduled-show flows
+  // enqueue one message per show event; the consumer (custom-worker.ts)
+  // forwards it to /api/push/fanout, which pages through the recipients in
+  // bounded batches instead of fanning out inside the host's request.
   "queues": {
-    "producers": [{ "binding": "PDS_COPY_QUEUE", "queue": "rabble-pds-copy" }],
-    "consumers": [{ "queue": "rabble-pds-copy" }]
+    "producers": [
+      { "binding": "PDS_COPY_QUEUE", "queue": "rabble-pds-copy" },
+      { "binding": "PUSH_NOTIFY_QUEUE", "queue": "rabble-push-notifications" }
+    ],
+    "consumers": [
+      { "queue": "rabble-pds-copy" },
+      { "queue": "rabble-push-notifications" }
+    ]
   },
   "routes": [{ "pattern": "rabble.rodeo", "custom_domain": true }],
   "observability": { "enabled": true },
@@ -123,10 +134,18 @@
       "r2_buckets": [{ "binding": "RECORDINGS", "bucket_name": "rabble-prod-recordings" }],
       "triggers": { "crons": ["*/5 * * * *"] },
       // PDS-copy queue; see the top-level queues block. Its own queue: a queue
-      // has one consumer, and rabble-dev already consumes rabble-pds-copy.
+      // has one consumer, and rabble-dev already consumes rabble-pds-copy. The
+      // push-notification queue (issue #972) follows the same per-environment
+      // pattern: rabble-prod-push-notifications, consumed by rabble-prod.
       "queues": {
-        "producers": [{ "binding": "PDS_COPY_QUEUE", "queue": "rabble-prod-pds-copy" }],
-        "consumers": [{ "queue": "rabble-prod-pds-copy" }]
+        "producers": [
+          { "binding": "PDS_COPY_QUEUE", "queue": "rabble-prod-pds-copy" },
+          { "binding": "PUSH_NOTIFY_QUEUE", "queue": "rabble-prod-push-notifications" }
+        ],
+        "consumers": [
+          { "queue": "rabble-prod-pds-copy" },
+          { "queue": "rabble-prod-push-notifications" }
+        ]
       },
       "routes": [{ "pattern": "rabble.radio", "custom_domain": true }],
       // Production answers on rabble.radio only; no rabble-prod.*.workers.dev.

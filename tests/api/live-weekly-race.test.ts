@@ -45,6 +45,15 @@ vi.mock('@/lib/db', () => ({
   toSqliteIso: (d: Date) => d.toISOString().replace('Z', '+00:00'),
 }));
 
+// The go-live route re-arms the in-app due-poll (issue #972); these are no-ops
+// here so the fake prisma above is never touched by the reset.
+vi.mock('@/lib/host-follows', () => ({
+  resetHostFollowNotifications: vi.fn(async () => undefined),
+}));
+vi.mock('@/lib/show-follows', () => ({
+  resetShowFollowNotifications: vi.fn(async () => undefined),
+}));
+
 // The real weekly-show-limit module runs against the fake prisma above;
 // only the plan lookup is mocked.
 vi.mock('@/lib/show-limits', () => ({

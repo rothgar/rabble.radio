@@ -99,6 +99,15 @@ vi.mock('@/lib/db', () => ({
   },
 }));
 
+// The go-live route re-arms the in-app due-poll (issue #972); no-op these so
+// the fake prisma above is never touched by the reset.
+vi.mock('@/lib/host-follows', () => ({
+  resetHostFollowNotifications: vi.fn(async () => undefined),
+}));
+vi.mock('@/lib/show-follows', () => ({
+  resetShowFollowNotifications: vi.fn(async () => undefined),
+}));
+
 vi.mock('@/lib/spaces', async (importOriginal) => {
   const actual = await importOriginal<typeof import('@/lib/spaces')>();
 

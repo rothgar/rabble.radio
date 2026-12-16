@@ -32,7 +32,7 @@ const {
   mockBuildRecordingKey,
   mockGetAvailableRecordingsForSpaces,
   mockLogger,
-  mockPushHostFollowersOnScheduled,
+  mockEnqueuePushEvent,
   mockIsAdmin,
   mockEnsureSystemHostUser,
   mockSpaceCount,
@@ -77,7 +77,7 @@ const {
     debug: vi.fn(),
     child: vi.fn(),
   },
-  mockPushHostFollowersOnScheduled: vi.fn(),
+  mockEnqueuePushEvent: vi.fn(),
   mockIsAdmin: vi.fn(),
   mockEnsureSystemHostUser: vi.fn(),
   mockSpaceCount: vi.fn(),
@@ -213,8 +213,8 @@ vi.mock('@/lib/logger', () => ({
   logger: mockLogger,
 }));
 
-vi.mock('@/lib/push', () => ({
-  pushHostFollowersOnScheduled: mockPushHostFollowersOnScheduled,
+vi.mock('@/lib/push-queue', () => ({
+  enqueuePushEvent: mockEnqueuePushEvent,
 }));
 
 vi.mock('@/lib/stage', async () => {
@@ -686,17 +686,13 @@ describe('POST /api/spaces', () => {
       uri: 'at://did:plc:host123/community.lexicon.calendar.event/sp_sched',
       cid: 'bafyreie1',
     });
-    // Tell the host's followers right away (issue #240).
-    expect(mockPushHostFollowersOnScheduled).toHaveBeenCalledWith(
-      {
-        id: 'sp_sched',
-        title: 'Later',
-        audience: 'public',
-        scheduledAt: scheduled,
-        host: { id: 'u1', did: 'did:plc:host123', handle: 'alice.bsky.social', displayName: 'Alice', avatarUrl: null },
-      },
-      'http://localhost'
-    );
+    // Tell the host's followers right away (issue #240). Enqueued, not sent
+    // inline: the fan-out runs in the queue consumer (issue #972).
+    expect(mockEnqueuePushEvent).toHaveBeenCalledWith('scheduled', 'sp_sched', {
+      did: 'did:plc:host123',
+      handle: 'alice.bsky.social',
+      displayName: 'Alice',
+    });
   });
 
   it('still creates the scheduled space when the calendar event publish fails', async () => {
@@ -786,7 +782,7 @@ describe('POST /api/spaces', () => {
       handle: 'alice.bsky.social',
     });
     // startNow never schedules a show, so no "scheduled" push either.
-    expect(mockPushHostFollowersOnScheduled).not.toHaveBeenCalled();
+    expect(mockEnqueuePushEvent).not.toHaveBeenCalled();
     expect(mockFindUserByDid).toHaveBeenCalledWith({
       where: { did: 'did:plc:host123' },
       select: { avatarUrl: true },
@@ -1282,7 +1278,7 @@ describe('POST /api/spaces', () => {
       });
       // No reopen/startNow/calendar-publish machinery runs for it.
       expect(mockPublishCalendarEvent).not.toHaveBeenCalled();
-      expect(mockPushHostFollowersOnScheduled).not.toHaveBeenCalled();
+      expect(mockEnqueuePushEvent).not.toHaveBeenCalled();
     });
 
     it('rejects combining hostless with startNow', async () => {

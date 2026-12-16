@@ -59,9 +59,11 @@ import {
   startShowSession,
 } from '@/lib/metrics';
 import { isShowHost, listAcceptedCoHosts, mayHostAiring, withCoHosts } from '@/lib/cohosts';
-import { pushHostFollowersOnAir, pushRemindersOnAir, pushShowFollowersOnAir } from '@/lib/push';
+import { enqueuePushEvent } from '@/lib/push-queue';
 import { endLiveShow } from '@/lib/live';
 import { audienceModes, isRestrictedAudience, SPACE_AUDIENCE } from '@/lib/audience';
+import { resetHostFollowNotifications } from '@/lib/host-follows';
+import { resetShowFollowNotifications } from '@/lib/show-follows';
 import {
   checkHostEligibility,
   hostIneligibleMessage,
@@ -821,53 +823,34 @@ export async function POST(
         maxShowMinutes: limits.maxShowMinutes,
       });
 
-      // Web Push to everyone who asked to be notified. Best-effort and
-      // awaited: the Worker may not keep running after the response. The
-      // notification's URL must be the canonical public origin, never the
-      // request Host.
-      await pushRemindersOnAir(
-        {
-          id: space.id,
-          title: space.title,
-          hostId: space.hostId,
-          audience: space.audience,
-          host: { handle: user.handle, displayName: null },
-        },
-        defaultPublicOrigin()
-      );
-      // A show restricted to "invited" alone skips the followers/show-
-      // followers push: that audience was never promised entry. The
-      // "followers"/"following" modes still get it. The gate is
-      // isRestrictedAudience, not `modes.length === 0`: audienceModes() also
-      // returns [] for an unrecognised audience value (a newer build's mode,
-      // or a rollback reading an older row), which must fail closed, not read
-      // as "public".
-      const modes = audienceModes(space.audience);
+      // Web Push to everyone who asked to be notified. Enqueued, not awaited:
+      // the fan-out runs in the queue consumer (issue #972) so a host with
+      // many followers can't exhaust this request's D1 budget or hold the
+      // response open. Which fan-outs actually run (reminders always; host/
+      // show followers only when the audience admits them) is decided by the
+      // consumer in planFanouts, which re-reads the audience and fails closed
+      // on an unrecognised value the same way the old inline gate did.
+      //
+      // The in-app due-poll (takeDueHostFollows / takeDueShowFollows) keys on
+      // notifiedAt IS NULL, so it only re-fires for a session if the flag is
+      // cleared first. The old inline push did that reset here; the queue
+      // consumer only marks notifiedAt forward, so re-arm it in the request
+      // that knows the audience — but only when the audience admits the
+      // follower fan-outs, so a restricted show doesn't re-arm a banner its
+      // followers were never promised (same gate as the old inline push).
       if (
         !isRestrictedAudience(space.audience) ||
-        modes.includes(SPACE_AUDIENCE.FOLLOWERS) ||
-        modes.includes(SPACE_AUDIENCE.FOLLOWING)
+        audienceModes(space.audience).includes(SPACE_AUDIENCE.FOLLOWERS) ||
+        audienceModes(space.audience).includes(SPACE_AUDIENCE.FOLLOWING)
       ) {
-        await pushHostFollowersOnAir(
-          {
-            id: space.id,
-            title: space.title,
-            audience: space.audience,
-            host: { did: user.did, handle: user.handle, displayName: null },
-          },
-          defaultPublicOrigin()
-        );
-        await pushShowFollowersOnAir(
-          {
-            id: space.id,
-            title: space.title,
-            hostId: space.hostId,
-            audience: space.audience,
-            host: { handle: user.handle, displayName: null },
-          },
-          defaultPublicOrigin()
-        );
+        await resetHostFollowNotifications(user.did);
+        await resetShowFollowNotifications(space.id);
       }
+      enqueuePushEvent('on_air', space.id, {
+        did: user.did,
+        handle: user.handle,
+        displayName: null,
+      });
 
       // Recording is best-effort: if the Egress service is unreachable or
       // misconfigured we still want the host to be live. We only return an

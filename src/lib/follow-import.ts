@@ -180,9 +180,12 @@ export async function resyncDueFollowImports(
       await importHostFollows(user.did, follows, now, belled);
       succeeded += 1;
     } catch (err) {
+      // name/code only, never .message: a Prisma validation error's message
+      // embeds the batch's host DIDs (src/lib/db.ts's withQueryTelemetry).
       logger.warn('follow_import.resync_failed', {
         did: user.did,
-        error: err instanceof Error ? err.message : String(err),
+        errorName: err instanceof Error ? err.name : typeof err,
+        errorCode: (err as { code?: unknown })?.code,
       });
     }
   }

@@ -802,8 +802,8 @@ const ACTIVITY_SUBSCRIPTIONS_PAGE = 100;
  * (activity subscriptions, issue #977), read through the user's OAuth
  * session. Unlike fetchBlockedDids this never throws: it returns null when
  * the list can't be read (expired or missing session, AppView error, a
- * failed page mid-way) so callers can leave whatever notify flags they
- * have in place instead of guessing.
+ * failed page mid-way, or a list longer than `max`) so callers can leave
+ * whatever notify flags they have in place instead of guessing.
  */
 export async function fetchActivitySubscriptions(
   did: string,
@@ -819,7 +819,7 @@ export async function fetchActivitySubscriptions(
   const out: string[] = [];
   let cursor: string | undefined;
   try {
-    while (out.length < max) {
+    for (;;) {
       const { data } = await agent.app.bsky.notification.listActivitySubscriptions({
         limit: ACTIVITY_SUBSCRIPTIONS_PAGE,
         cursor,
@@ -828,6 +828,10 @@ export async function fetchActivitySubscriptions(
       for (const sub of page) {
         if (typeof sub.did === 'string') out.push(sub.did);
       }
+      // A list longer than `max` can't be represented by the caller's Set,
+      // and a truncated one would wrongly mute every host past the cut, so
+      // treat it as unreadable rather than acting on a partial list.
+      if (out.length > max) return null;
       if (!data.cursor || page.length === 0) break;
       cursor = data.cursor;
     }
@@ -836,7 +840,7 @@ export async function fetchActivitySubscriptions(
     // flag off for every host past the failure point.
     return null;
   }
-  return new Set(out.slice(0, max));
+  return new Set(out);
 }
 
 /**

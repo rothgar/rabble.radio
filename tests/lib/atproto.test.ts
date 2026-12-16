@@ -623,7 +623,18 @@ describe('fetchActivitySubscriptions', () => {
     expect(second.searchParams.get('cursor')).toBe('c1');
   });
 
-  it('stops at the cap', async () => {
+  it('returns the full set when it fits exactly at the cap', async () => {
+    // Exactly `max` entries and no further pages: the whole list fits.
+    fetchHandlerMock.mockImplementation(async () =>
+      subsResponse(Array.from({ length: 150 }, (_, i) => `did:plc:sub${i}`))
+    );
+    const out = await fetchActivitySubscriptions('did:plc:host123', 150);
+    expect(out).toHaveLength(150);
+  });
+
+  it('returns null when the bell list exceeds the cap rather than a truncated set', async () => {
+    // An endless stream of distinct DIDs: the list is longer than `max`, so a
+    // truncated Set must not be returned as if it were complete.
     let page = 0;
     fetchHandlerMock.mockImplementation(async () => {
       const n = page++;
@@ -633,7 +644,7 @@ describe('fetchActivitySubscriptions', () => {
       );
     });
     const out = await fetchActivitySubscriptions('did:plc:host123', 150);
-    expect(out).toHaveLength(150);
+    expect(out).toBeNull();
   });
 
   it('returns null when the session cannot be restored', async () => {

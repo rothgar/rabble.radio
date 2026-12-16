@@ -163,7 +163,10 @@ For a flow `pnpm test:e2e` already covers (home, below), run that instead of
 screenshotting by hand: `playwright.config.ts` drives the box's own
 `chromium` against the `web` boot service and checks both light and dark in
 one run. Reach for manual screenshots for everything the suite doesn't cover
-yet.
+yet. The WebKit and Firefox projects need system libraries that pre-harness
+installs in the background on a new box: wait for
+`~/.cache/rabble-browser-deps.done` (progress in
+`/tmp/rabble-browser-deps.log`) before running them.
 
 `chromium` is installed in the box (the `browser` feature; if it is not there
 yet, wait a minute). Phone width first, then desktop; light and dark:

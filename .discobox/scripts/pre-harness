@@ -108,6 +108,24 @@ PROPS
   fi
 fi
 
+# Playwright's WebKit and Firefox builds (`pnpm test:e2e`'s iphone-webkit and
+# desktop projects) need system libraries the box image lacks, GStreamer among
+# them. apt reaches the mirrors only through the egress proxy, which sudo would
+# drop. Minutes through the proxy, so it runs in the background.
+deps_marker="$HOME/.cache/rabble-browser-deps.done"
+if [ ! -f "$deps_marker" ] && ! pgrep -f 'install-deps webkit' >/dev/null \
+    && sudo -n true 2>/dev/null; then
+  pw_cli="$(readlink -f node_modules/@playwright/test/cli.js 2>/dev/null || true)"
+  if [ -f "$pw_cli" ]; then
+    log "installing WebKit and Firefox system libraries in the background (log: /tmp/rabble-browser-deps.log)"
+    mkdir -p "$(dirname "$deps_marker")"
+    nohup sh -c '
+      sudo -n --preserve-env=http_proxy,https_proxy,HTTP_PROXY,HTTPS_PROXY,no_proxy,NO_PROXY \
+        "$1" "$2" install-deps webkit firefox && touch "$3"
+    ' _ "$(command -v node)" "$pw_cli" "$deps_marker" >/tmp/rabble-browser-deps.log 2>&1 &
+  fi
+fi
+
 # Skills that harness configs install in ~/.claude/skills arrive without the
 # executable bit; give it back to their scripts (a #! first line) so a skill
 # can run its own launcher (impeccable, hig_lint.py).

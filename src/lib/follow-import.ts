@@ -12,18 +12,39 @@ import { prisma } from '@/lib/db';
 import { logger } from '@/lib/logger';
 import { runInBackground } from '@/lib/background';
 import { fetchFollowsFromBluesky, FOLLOWS_MAX } from '@/lib/follows';
+import { chunk, BIND_CHUNK_SIZE } from '@/lib/bind-limit';
 
 /** How long since the last import before a user is due for another. */
 export const FOLLOW_IMPORT_RESYNC_INTERVAL_MS = 24 * 60 * 60 * 1000;
-/** Users resynced per cron tick; the five-minute cadence covers far more than this many per day. */
-export const FOLLOW_IMPORT_BATCH_SIZE = 25;
+/**
+ * Cron ticks per day: the resync route is hit every five minutes, so 288
+ * times a day. The per-tick batch is sized from the user count against this
+ * so the whole base is re-synced at least once a day (resyncDueFollowImports).
+ */
+export const RESYNC_TICKS_PER_DAY = (24 * 60) / 5;
+
+/**
+ * Of the candidate host DIDs, the ones that have a rabble account of their
+ * own (a User row). Chunked under D1's bind-parameter limit; the result is a
+ * Set so callers can filter a list while preserving its order.
+ */
+async function rabbleHostDids(hostDids: string[]): Promise<Set<string>> {
+  const found = new Set<string>();
+  for (const batch of chunk(hostDids, BIND_CHUNK_SIZE)) {
+    const rows = await prisma.user.findMany({ where: { did: { in: batch } }, select: { did: true } });
+    for (const row of rows) found.add(row.did);
+  }
+  return found;
+}
 
 /**
  * Reconcile one user's imported HostFollow rows against `followedDids`:
  * add rows for newly-followed accounts and drop rows this import added for
- * accounts no longer followed. Never creates or removes a `source: "manual"`
- * row. Stamps `User.followsImportedAt` so the daily resync knows this user
- * is current.
+ * accounts no longer followed. Only accounts that have a rabble account of
+ * their own (a User row) get a row — the rest can't go on air here, so a
+ * HostFollow for them is dead weight. Never creates or removes a
+ * `source: "manual"` row. Stamps `User.followsImportedAt` so the daily
+ * resync knows this user is current.
  */
 export async function importHostFollows(
   did: string,
@@ -42,7 +63,9 @@ export async function importHostFollows(
   // if the user still follows them on Bluesky, this re-creates it on the
   // next resync. That's the owner's call (issue #240) — resync mirrors the
   // Bluesky graph; to stop it for good, unfollow the host on Bluesky too.
-  const toCreate = [...wanted].filter((hostDid) => !existingDids.has(hostDid));
+  const candidates = [...wanted].filter((hostDid) => !existingDids.has(hostDid));
+  const rabbleHosts = await rabbleHostDids(candidates);
+  const toCreate = candidates.filter((hostDid) => rabbleHosts.has(hostDid));
   const toRemove = existing
     .filter((r) => r.source === 'import' && !wanted.has(r.hostDid))
     .map((r) => r.hostDid);
@@ -74,17 +97,20 @@ export function importFollowsOnSignup(did: string, fetchImpl: typeof fetch = fet
 }
 
 /**
- * One cron tick of the daily resync: the `batchSize` users whose import is
- * oldest (or who have never been imported) get their Bluesky follows
- * re-fetched and reconciled. A failed fetch for one user is logged and
- * skipped — their `followsImportedAt` is left alone, so they're picked up
- * again on a later tick.
+ * One cron tick of the daily resync: the users whose import is oldest (or
+ * who have never been imported) get their Bluesky follows re-fetched and
+ * reconciled. The per-tick batch is sized from the user count —
+ * `ceil(users / RESYNC_TICKS_PER_DAY)` — so the whole base is covered within
+ * a day even as it grows, instead of a fixed batch that tops out. A failed
+ * fetch for one user is logged and skipped — their `followsImportedAt` is
+ * left alone, so they're picked up again on a later tick.
  */
 export async function resyncDueFollowImports(
   now: Date = new Date(),
-  fetchImpl: typeof fetch = fetch,
-  batchSize: number = FOLLOW_IMPORT_BATCH_SIZE
+  fetchImpl: typeof fetch = fetch
 ): Promise<{ attempted: number; succeeded: number }> {
+  const totalUsers = await prisma.user.count();
+  const batchSize = Math.max(1, Math.ceil(totalUsers / RESYNC_TICKS_PER_DAY));
   const cutoff = new Date(now.getTime() - FOLLOW_IMPORT_RESYNC_INTERVAL_MS);
   const due = await prisma.user.findMany({
     where: { bannedAt: null, OR: [{ followsImportedAt: null }, { followsImportedAt: { lt: cutoff } }] },

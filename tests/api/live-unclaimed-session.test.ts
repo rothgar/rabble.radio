@@ -166,6 +166,15 @@ vi.mock('@/lib/push', () => ({
   pushShowFollowersOnAir: mockPushShowFollowersOnAir,
 }));
 
+// The go-live route re-arms the in-app due-poll (issue #972); no-op these so
+// the route's control flow is what's under test, not the DB writes.
+vi.mock('@/lib/host-follows', () => ({
+  resetHostFollowNotifications: vi.fn(async () => undefined),
+}));
+vi.mock('@/lib/show-follows', () => ({
+  resetShowFollowNotifications: vi.fn(async () => undefined),
+}));
+
 vi.mock('@/lib/show-limits', () => ({
   showLimitsFor: vi.fn(async () => ({
     maxShowsPerWeek: null,

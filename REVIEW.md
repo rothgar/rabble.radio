@@ -393,6 +393,27 @@ to edge.
   `src/lib/bind-limit.ts`'s own comment explains — a future review proposing
   to delete it as dead weight should read that comment and issue #712 first.
 
+## src/lib/push-queue.ts (queue fan-out due-logic must stay in sync with the in-app poll and the go-live reset)
+
+- The queue-based fan-out (issue #972) replaced the inline push. Its due-test
+  for `host_follows`/`show_follows` (`loadDueRecipients`) is
+  `notifiedAt IS NULL OR notifiedAt < eventTime` — deliberately BROADER than
+  the in-app poll's `notifiedAt IS NULL` (`takeDueHostFollows` /
+  `takeDueShowFollows`, `src/lib/host-follows.ts` / `show-follows.ts`). The
+  two only agree because the go-live route
+  (`src/app/api/spaces/[id]/live/route.ts`) re-runs
+  `resetHostFollowNotifications` / `resetShowFollowNotifications` *before* it
+  enqueues: the reset sets `notifiedAt` back to NULL, so both the poll
+  (`IS NULL`) and the queue (`IS NULL OR < eventTime`) see the same due set.
+  That reset is gated by the SAME audience condition as `planFanouts`
+  (public, or a followers/following mode) — a restricted show must not
+  re-arm a banner its followers were never promised. If you change the reset's
+  gate, the queue's due-test, or the poll's due-test, re-check all three
+  together: drop the reset and repeat followers silently lose the in-app
+  banner (the poll only ever sees `IS NULL`, and a repeat follower's
+  `notifiedAt` is no longer NULL); widen the queue's due-test without the
+  reset and it re-notifies people the poll considers already handled.
+
 ## src/lib/atproto-runtime.ts (resolveDidMigrationTarget)
 
 - `resolveDidMigrationTarget` looks for a `did:`-prefixed entry in a PLC

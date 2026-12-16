@@ -78,12 +78,17 @@ export default {
     }
   },
 
-  // PDS-copy queue consumer (issue #924). The end-of-show flow enqueues a
-  // recording id; we forward it to the internal PDS-copy route, which runs in
-  // the OpenNext fetch-handler context (the only place the D1/Prisma context
-  // is available) and streams the recording to the owner's PDS.
+  // Queue consumer. Two queues feed this worker (wrangler.jsonc):
+  //  - PDS-copy (issue #924): a recording id, forwarded to the internal
+  //    /api/recordings/pds-copy route, which streams the recording to the
+  //    owner's PDS.
+  //  - Push notifications (issue #972): a show event ({ kind, spaceId, ... }),
+  //    forwarded to /api/push/fanout, which pages through the recipients in
+  //    bounded batches instead of fanning out inside the host's request.
+  // Both routes run in the OpenNext fetch-handler context, the only place the
+  // D1/Prisma context is available, and are guarded by the cron token.
   async queue(
-    batch: { messages: Array<{ body: { recordingId?: unknown } }> },
+    batch: { messages: Array<{ body: Record<string, unknown> | null | undefined }> },
     env: Env,
     ctx: Ctx
   ): Promise<void> {
@@ -92,16 +97,31 @@ export default {
     if (typeof g.__rabbleCronToken !== 'string') g.__rabbleCronToken = crypto.randomUUID();
     const headers = { 'x-rabble-cron': g.__rabbleCronToken as string };
     for (const message of batch.messages) {
-      const recordingId = message.body?.recordingId;
-      if (typeof recordingId !== 'string' || !recordingId) continue;
-      const request = new Request(`${base}/api/recordings/pds-copy`, {
-        method: 'POST',
-        headers,
-        body: JSON.stringify({ recordingId }),
-      });
-      // Await so the message is only acked once the copy attempt has run; the
-      // copy is idempotent, so a retry after a failure is safe.
-      await handler.fetch(request, env, ctx);
+      const body = message.body;
+      if (!body) continue;
+      // PDS-copy (issue #924): { recordingId }
+      if (typeof body.recordingId === 'string' && body.recordingId) {
+        const request = new Request(`${base}/api/recordings/pds-copy`, {
+          method: 'POST',
+          headers,
+          body: JSON.stringify({ recordingId: body.recordingId }),
+        });
+        // Await so the message is only acked once the copy attempt has run;
+        // the copy is idempotent, so a retry after a failure is safe.
+        await handler.fetch(request, env, ctx);
+        continue;
+      }
+      // Push-notification fan-out (issue #972): { kind, spaceId, ... }.
+      if (typeof body.kind === 'string' && typeof body.spaceId === 'string') {
+        const request = new Request(`${base}/api/push/fanout`, {
+          method: 'POST',
+          headers,
+          body: JSON.stringify(body),
+        });
+        // Await so the message is only acked once the (one page of) fan-out
+        // has run; the per-page work is idempotent, so a retry is safe.
+        await handler.fetch(request, env, ctx);
+      }
     }
   },
 };

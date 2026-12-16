@@ -50,7 +50,7 @@ import {
   SPACE_AUDIENCE,
 } from '@/lib/audience';
 import { createHostToken } from '@/lib/livekit';
-import { pushHostFollowersOnScheduled } from '@/lib/push';
+import { enqueuePushEvent } from '@/lib/push-queue';
 import { getCurrentUser } from '@/lib/session';
 import { isAdmin } from '@/lib/admin';
 import {
@@ -516,12 +516,14 @@ export async function POST(request: NextRequest): Promise<NextResponse> {
       });
     }
     // Tell the host's followers right away so they can save it to their
-    // calendar (issue #240); best-effort, same tolerance as the calendar
-    // publish above.
-    await pushHostFollowersOnScheduled(
-      { id: space.id, title: space.title, audience: space.audience, scheduledAt, host: space.host },
-      origin
-    );
+    // calendar (issue #240). Enqueued, not awaited: the fan-out runs in the
+    // queue consumer (issue #972) so a large follower base can't hold this
+    // request open.
+    enqueuePushEvent('scheduled', space.id, {
+      did: space.host.did,
+      handle: space.host.handle,
+      displayName: space.host.displayName,
+    });
   }
 
   // ---- Start-now flow ---------------------------------------------------

@@ -308,7 +308,9 @@ type OnAirText = Pick<PushPayload, 'title' | 'body'>;
  * most `SUPPORTED_LOCALES.length` calls into next-intl regardless of how
  * many people are in the fan-out.
  */
-async function onAirTextByLocale(build: (t: Awaited<ReturnType<typeof getTranslations>>) => OnAirText) {
+export async function onAirTextByLocale(
+  build: (t: Awaited<ReturnType<typeof getTranslations>>) => OnAirText
+) {
   const entries = await Promise.all(
     SUPPORTED_LOCALES.map(async (locale) => {
       const t = await getTranslations({ locale, namespace: 'Push' });
@@ -331,7 +333,7 @@ async function onAirTextByLocale(build: (t: Awaited<ReturnType<typeof getTransla
  * per-recipient "followers" lookups concurrency-capped, instead of one
  * awaited round-trip per recipient inside the awaited go-live request.
  */
-async function filterAccessibleRecipients(
+export async function filterAccessibleRecipients(
   space: { id: string; hostId: string; audience: string },
   recipients: { did: string }[]
 ): Promise<{ did: string }[]> {

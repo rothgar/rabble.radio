@@ -7,11 +7,18 @@
 // (resyncDueFollowImports) so unfollows on Bluesky eventually drop the row
 // here too. A manual follow (the Follow button, `source: "manual"`) is
 // never touched by the sync in either direction.
+//
+// Since issue #977 the sync also keeps each imported row's `notify` flag in
+// step with the user's Bluesky bell (activity subscription) for the host:
+// on where the bell is on, off where it isn't. When the bell list can't be
+// read (expired session, AppView error) the flags are left exactly as they
+// are rather than guessed at.
 
 import { prisma } from '@/lib/db';
 import { logger } from '@/lib/logger';
 import { runInBackground } from '@/lib/background';
 import { fetchFollowsFromBluesky, FOLLOWS_MAX } from '@/lib/follows';
+import { fetchActivitySubscriptions } from '@/lib/atproto';
 import { chunk, BIND_CHUNK_SIZE } from '@/lib/bind-limit';
 
 /** How long since the last import before a user is due for another. */
@@ -45,16 +52,23 @@ async function rabbleHostDids(hostDids: string[]): Promise<Set<string>> {
  * HostFollow for them is dead weight. Never creates or removes a
  * `source: "manual"` row. Stamps `User.followsImportedAt` so the daily
  * resync knows this user is current.
+ *
+ * When `belledDids` is given (the DIDs the user has turned the Bluesky
+ * bell on for, issue #977), imported rows' `notify` flag is set to match
+ * it in both directions, and new rows are created already matching it.
+ * When it is null (the bell list couldn't be read) the flags are left
+ * exactly as they are.
  */
 export async function importHostFollows(
   did: string,
   followedDids: string[],
-  now: Date = new Date()
+  now: Date = new Date(),
+  belledDids: Set<string> | null = null
 ): Promise<{ added: number; removed: number }> {
   const wanted = new Set(followedDids.filter((hostDid) => hostDid !== did));
   const existing = await prisma.hostFollow.findMany({
     where: { did },
-    select: { hostDid: true, source: true },
+    select: { hostDid: true, source: true, notify: true },
   });
   const existingDids = new Set(existing.map((r) => r.hostDid));
 
@@ -72,13 +86,43 @@ export async function importHostFollows(
 
   if (toCreate.length > 0) {
     await prisma.hostFollow.createMany({
-      data: toCreate.map((hostDid) => ({ hostDid, did, source: 'import' })),
+      data: toCreate.map((hostDid) => ({
+        hostDid,
+        did,
+        source: 'import',
+        // Without a readable bell list the column default (on) stands, so a
+        // failed bell read never silently mutes anyone.
+        notify: belledDids ? belledDids.has(hostDid) : true,
+      })),
     });
   }
   if (toRemove.length > 0) {
     await prisma.hostFollow.deleteMany({
       where: { did, hostDid: { in: toRemove }, source: 'import' },
     });
+  }
+  if (belledDids) {
+    // Both directions: turn on what gained a bell, turn off what lost one.
+    // Only import-sourced rows are touched — a manual follow keeps
+    // notifying no matter what the bell says.
+    const toEnable = existing
+      .filter((r) => r.source === 'import' && !r.notify && belledDids.has(r.hostDid))
+      .map((r) => r.hostDid);
+    const toDisable = existing
+      .filter((r) => r.source === 'import' && r.notify && !belledDids.has(r.hostDid))
+      .map((r) => r.hostDid);
+    for (const batch of chunk(toEnable, BIND_CHUNK_SIZE)) {
+      await prisma.hostFollow.updateMany({
+        where: { did, hostDid: { in: batch }, source: 'import' },
+        data: { notify: true },
+      });
+    }
+    for (const batch of chunk(toDisable, BIND_CHUNK_SIZE)) {
+      await prisma.hostFollow.updateMany({
+        where: { did, hostDid: { in: batch }, source: 'import' },
+        data: { notify: false },
+      });
+    }
   }
   await prisma.user.update({ where: { did }, data: { followsImportedAt: now } }).catch(() => undefined);
 
@@ -87,11 +131,16 @@ export async function importHostFollows(
 
 /**
  * Fetch a user's current Bluesky follows and import them. Best-effort and
- * non-blocking: called from the OAuth callback for a brand-new signup.
+ * non-blocking: called from the OAuth callback for a brand-new signup. The
+ * bell list is read alongside the follows so the imported rows' notify
+ * flags start out right (issue #977); a failed bell read just leaves the
+ * flags at their default until the daily resync.
  */
 export function importFollowsOnSignup(did: string, fetchImpl: typeof fetch = fetch): void {
   runInBackground(
-    fetchFollowsFromBluesky(did, fetchImpl, FOLLOWS_MAX).then((follows) => importHostFollows(did, follows)),
+    Promise.all([fetchFollowsFromBluesky(did, fetchImpl, FOLLOWS_MAX), fetchActivitySubscriptions(did)]).then(
+      ([follows, belled]) => importHostFollows(did, follows, new Date(), belled)
+    ),
     'follow_import.signup'
   );
 }
@@ -122,13 +171,21 @@ export async function resyncDueFollowImports(
   let succeeded = 0;
   for (const user of due) {
     try {
-      const follows = await fetchFollowsFromBluesky(user.did, fetchImpl, FOLLOWS_MAX);
-      await importHostFollows(user.did, follows, now);
+      // The bell list (issue #977) is read through the user's OAuth
+      // session; a failed read just leaves the notify flags as they are.
+      const [follows, belled] = await Promise.all([
+        fetchFollowsFromBluesky(user.did, fetchImpl, FOLLOWS_MAX),
+        fetchActivitySubscriptions(user.did),
+      ]);
+      await importHostFollows(user.did, follows, now, belled);
       succeeded += 1;
     } catch (err) {
+      // name/code only, never .message: a Prisma validation error's message
+      // embeds the batch's host DIDs (src/lib/db.ts's withQueryTelemetry).
       logger.warn('follow_import.resync_failed', {
         did: user.did,
-        error: err instanceof Error ? err.message : String(err),
+        errorName: err instanceof Error ? err.name : typeof err,
+        errorCode: (err as { code?: unknown })?.code,
       });
     }
   }

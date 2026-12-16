@@ -446,8 +446,11 @@ export async function pushHostFollowersOnAir(
 ): Promise<{ users: number; delivered: number }> {
   try {
     await resetHostFollowNotifications(space.host.did);
+    // notify: true — only follows whose bell is on get the push (issue
+    // #977); the flag is kept in step with the user's Bluesky bell by the
+    // daily resync.
     const allFollows = await prisma.hostFollow.findMany({
-      where: { hostDid: space.host.did, notifiedAt: null },
+      where: { hostDid: space.host.did, notifiedAt: null, notify: true },
       select: { did: true },
     });
     if (allFollows.length === 0) return { users: 0, delivered: 0 };
@@ -533,8 +536,9 @@ export async function pushHostFollowersOnScheduled(
   fetchImpl: typeof fetch = fetch
 ): Promise<{ users: number; delivered: number }> {
   try {
+    // notify: true — see pushHostFollowersOnAir (issue #977).
     const allFollows = await prisma.hostFollow.findMany({
-      where: { hostDid: space.host.did },
+      where: { hostDid: space.host.did, notify: true },
       select: { did: true },
     });
     if (allFollows.length === 0) return { users: 0, delivered: 0 };

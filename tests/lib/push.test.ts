@@ -450,6 +450,11 @@ describe('pushHostFollowersOnAir', () => {
       fetchImpl
     );
     expect(out).toEqual({ users: 2, delivered: 1 });
+    // Only follows whose bell is on get the on-air push (issue #977).
+    expect(m.hostFollowFindMany).toHaveBeenCalledWith({
+      where: { hostDid: 'did:host', notifiedAt: null, notify: true },
+      select: { did: true },
+    });
     expect(m.resetHostFollowNotifications).toHaveBeenCalledWith('did:host');
     expect(m.buildPushPayload).toHaveBeenCalledWith(
       expect.objectContaining({
@@ -542,7 +547,8 @@ describe('pushHostFollowersOnScheduled', () => {
       fetchImpl
     );
     expect(out).toEqual({ users: 2, delivered: 1 });
-    expect(m.hostFollowFindMany).toHaveBeenCalledWith({ where: { hostDid: 'did:host' }, select: { did: true } });
+    // Only follows whose bell is on get the scheduling push (issue #977).
+    expect(m.hostFollowFindMany).toHaveBeenCalledWith({ where: { hostDid: 'did:host', notify: true }, select: { did: true } });
     expect(m.resetHostFollowNotifications).not.toHaveBeenCalled();
     expect(m.hostFollowUpdateMany).not.toHaveBeenCalled();
     expect(m.buildPushPayload).toHaveBeenCalledWith(

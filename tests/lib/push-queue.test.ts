@@ -349,6 +349,25 @@ describe('processFanoutPage paging', () => {
     const out = await processFanoutPage(pageMsg('host_follows', null));
     expect(out).toEqual({ hasMore: false, lastDid: null, users: 0, delivered: 0 });
   });
+
+  it('bell-gates the queue fan-out: host and scheduled host follows only load bell-on follows', async () => {
+    m.hostFollowFindMany.mockResolvedValue([]);
+
+    await processFanoutPage(pageMsg('host_follows', null));
+    expect(m.hostFollowFindMany).toHaveBeenLastCalledWith(
+      expect.objectContaining({
+        where: expect.objectContaining({ hostDid: 'did:host', notify: true }),
+      })
+    );
+
+    m.hostFollowFindMany.mockClear();
+    await processFanoutPage(pageMsg('scheduled_host_follows', null));
+    expect(m.hostFollowFindMany).toHaveBeenLastCalledWith(
+      expect.objectContaining({
+        where: expect.objectContaining({ hostDid: 'did:host', notify: true }),
+      })
+    );
+  });
 });
 
 describe('enqueuePushEvent / enqueueFanoutMessage', () => {

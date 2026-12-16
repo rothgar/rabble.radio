@@ -21,7 +21,9 @@ export async function setHostFollow(hostDid: string, did: string, on: boolean): 
   if (on) {
     await prisma.hostFollow.upsert({
       where: { hostDid_did: { hostDid, did } },
-      create: { hostDid, did },
+      // A follow made with the in-app button always notifies (issue #977);
+      // the column default is the same, but say it where the decision is.
+      create: { hostDid, did, notify: true },
       update: {},
     });
     return true;
@@ -105,8 +107,11 @@ export async function takeDueHostFollows(did: string, now: Date = new Date()): P
   // never itself cross the bind limit this fix exists to stay under.
   const followedDids = new Set<string>();
   for (const batch of chunk([...onAirDids], BIND_CHUNK_SIZE)) {
+    // notify: true — a follow whose bell is off (issue #977) is not due,
+    // and its notifiedAt is left alone so it is due the moment the bell
+    // comes back on.
     const rows = await prisma.hostFollow.findMany({
-      where: { did, notifiedAt: null, hostDid: { in: batch } },
+      where: { did, notifiedAt: null, notify: true, hostDid: { in: batch } },
       select: { hostDid: true },
     });
     for (const row of rows) followedDids.add(row.hostDid);

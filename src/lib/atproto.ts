@@ -795,6 +795,53 @@ export async function listLinkPosts(
 }
 
 const BLOCKS_PAGE_SIZE = 100;
+const ACTIVITY_SUBSCRIPTIONS_PAGE = 100;
+
+/**
+ * The DIDs the user has turned the Bluesky notification bell on for
+ * (activity subscriptions, issue #977), read through the user's OAuth
+ * session. Unlike fetchBlockedDids this never throws: it returns null when
+ * the list can't be read (expired or missing session, AppView error, a
+ * failed page mid-way, or a list longer than `max`) so callers can leave
+ * whatever notify flags they have in place instead of guessing.
+ */
+export async function fetchActivitySubscriptions(
+  did: string,
+  max = 2000
+): Promise<Set<string> | null> {
+  let session: { fetchHandler: OAuthSessionLike['fetchHandler'] };
+  try {
+    session = await resolveOAuthSession(did);
+  } catch {
+    return null;
+  }
+  const agent = agentFor(session);
+  const out: string[] = [];
+  let cursor: string | undefined;
+  try {
+    for (;;) {
+      const { data } = await agent.app.bsky.notification.listActivitySubscriptions({
+        limit: ACTIVITY_SUBSCRIPTIONS_PAGE,
+        cursor,
+      });
+      const page = data.subscriptions;
+      for (const sub of page) {
+        if (typeof sub.did === 'string') out.push(sub.did);
+      }
+      // A list longer than `max` can't be represented by the caller's Set,
+      // and a truncated one would wrongly mute every host past the cut, so
+      // treat it as unreadable rather than acting on a partial list.
+      if (out.length > max) return null;
+      if (!data.cursor || page.length === 0) break;
+      cursor = data.cursor;
+    }
+  } catch {
+    // A partial list would be worse than none: applying it would turn the
+    // flag off for every host past the failure point.
+    return null;
+  }
+  return new Set(out);
+}
 
 /**
  * Page through the signed-in user's own block list. Unlike follows,

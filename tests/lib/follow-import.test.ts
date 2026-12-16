@@ -6,23 +6,33 @@ const m = vi.hoisted(() => ({
   hostFollowFindMany: vi.fn(),
   createMany: vi.fn(),
   deleteMany: vi.fn(),
+  updateMany: vi.fn(),
   userUpdate: vi.fn(),
   userFindMany: vi.fn(),
   userCount: vi.fn(),
   fetchFollowsFromBluesky: vi.fn(),
+  fetchActivitySubscriptions: vi.fn(),
   runInBackground: vi.fn(),
   loggerWarn: vi.fn(),
 }));
 
 vi.mock('@/lib/db', () => ({
   prisma: {
-    hostFollow: { findMany: m.hostFollowFindMany, createMany: m.createMany, deleteMany: m.deleteMany },
+    hostFollow: {
+      findMany: m.hostFollowFindMany,
+      createMany: m.createMany,
+      deleteMany: m.deleteMany,
+      updateMany: m.updateMany,
+    },
     user: { update: m.userUpdate, findMany: m.userFindMany, count: m.userCount },
   },
 }));
 vi.mock('@/lib/follows', () => ({
   fetchFollowsFromBluesky: m.fetchFollowsFromBluesky,
   FOLLOWS_MAX: 2000,
+}));
+vi.mock('@/lib/atproto', () => ({
+  fetchActivitySubscriptions: m.fetchActivitySubscriptions,
 }));
 vi.mock('@/lib/background', () => ({ runInBackground: m.runInBackground }));
 vi.mock('@/lib/logger', () => ({ logger: { warn: m.loggerWarn, info: vi.fn(), error: vi.fn() } }));
@@ -48,13 +58,15 @@ describe('importHostFollows', () => {
     const { added, removed } = await importHostFollows('did:me', ['did:a', 'did:b'], NOW);
     expect(added).toBe(2);
     expect(removed).toBe(0);
+    // No bell list read (null): new rows keep the notifying default.
     expect(m.createMany).toHaveBeenCalledWith({
       data: [
-        { hostDid: 'did:a', did: 'did:me', source: 'import' },
-        { hostDid: 'did:b', did: 'did:me', source: 'import' },
+        { hostDid: 'did:a', did: 'did:me', source: 'import', notify: true },
+        { hostDid: 'did:b', did: 'did:me', source: 'import', notify: true },
       ],
     });
     expect(m.deleteMany).not.toHaveBeenCalled();
+    expect(m.updateMany).not.toHaveBeenCalled();
     expect(m.userUpdate).toHaveBeenCalledWith({ where: { did: 'did:me' }, data: { followsImportedAt: NOW } });
   });
 
@@ -66,8 +78,8 @@ describe('importHostFollows', () => {
     expect(added).toBe(2);
     expect(m.createMany).toHaveBeenCalledWith({
       data: [
-        { hostDid: 'did:a', did: 'did:me', source: 'import' },
-        { hostDid: 'did:c', did: 'did:me', source: 'import' },
+        { hostDid: 'did:a', did: 'did:me', source: 'import', notify: true },
+        { hostDid: 'did:c', did: 'did:me', source: 'import', notify: true },
       ],
     });
   });
@@ -82,8 +94,8 @@ describe('importHostFollows', () => {
 
   it('never creates a row for a host already followed, manually or imported', async () => {
     m.hostFollowFindMany.mockResolvedValueOnce([
-      { hostDid: 'did:a', source: 'manual' },
-      { hostDid: 'did:b', source: 'import' },
+      { hostDid: 'did:a', source: 'manual', notify: true },
+      { hostDid: 'did:b', source: 'import', notify: true },
     ]);
     const { added } = await importHostFollows('did:me', ['did:a', 'did:b'], NOW);
     expect(added).toBe(0);
@@ -92,8 +104,8 @@ describe('importHostFollows', () => {
 
   it('drops an import-sourced row for an account no longer followed, but never a manual one', async () => {
     m.hostFollowFindMany.mockResolvedValueOnce([
-      { hostDid: 'did:gone-import', source: 'import' },
-      { hostDid: 'did:gone-manual', source: 'manual' },
+      { hostDid: 'did:gone-import', source: 'import', notify: true },
+      { hostDid: 'did:gone-manual', source: 'manual', notify: true },
     ]);
     const { removed } = await importHostFollows('did:me', [], NOW);
     expect(removed).toBe(1);
@@ -106,8 +118,8 @@ describe('importHostFollows', () => {
     // A manual follow of a non-rabble account (did:non-rabble) alongside an
     // imported follow of a rabble account (did:a) that is no longer followed.
     m.hostFollowFindMany.mockResolvedValueOnce([
-      { hostDid: 'did:non-rabble', source: 'manual' },
-      { hostDid: 'did:a', source: 'import' },
+      { hostDid: 'did:non-rabble', source: 'manual', notify: true },
+      { hostDid: 'did:a', source: 'import', notify: true },
     ]);
     const { removed } = await importHostFollows('did:me', [], NOW);
     // Only the import-sourced row is dropped; the manual row is untouched.
@@ -122,13 +134,84 @@ describe('importHostFollows', () => {
     m.userFindMany.mockResolvedValueOnce([{ did: 'did:a' }]);
     const { added } = await importHostFollows('did:me', ['did:me', 'did:a'], NOW);
     expect(added).toBe(1);
-    expect(m.createMany).toHaveBeenCalledWith({ data: [{ hostDid: 'did:a', did: 'did:me', source: 'import' }] });
+    expect(m.createMany).toHaveBeenCalledWith({
+      data: [{ hostDid: 'did:a', did: 'did:me', source: 'import', notify: true }],
+    });
+  });
+});
+
+describe('importHostFollows with a bell list (issue #977)', () => {
+  it('sets the notify flag of new rows from the bell list', async () => {
+    m.hostFollowFindMany.mockResolvedValueOnce([]);
+    m.userFindMany.mockResolvedValueOnce([{ did: 'did:a' }, { did: 'did:b' }]);
+    await importHostFollows('did:me', ['did:a', 'did:b'], NOW, new Set(['did:a']));
+    expect(m.createMany).toHaveBeenCalledWith({
+      data: [
+        { hostDid: 'did:a', did: 'did:me', source: 'import', notify: true },
+        { hostDid: 'did:b', did: 'did:me', source: 'import', notify: false },
+      ],
+    });
+  });
+
+  it('turns the flag on for an imported row whose host gained a bell', async () => {
+    m.hostFollowFindMany.mockResolvedValueOnce([
+      { hostDid: 'did:a', source: 'import', notify: false },
+    ]);
+    await importHostFollows('did:me', ['did:a'], NOW, new Set(['did:a']));
+    expect(m.updateMany).toHaveBeenCalledWith({
+      where: { did: 'did:me', hostDid: { in: ['did:a'] }, source: 'import' },
+      data: { notify: true },
+    });
+  });
+
+  it('turns the flag off for an imported row whose host lost its bell', async () => {
+    m.hostFollowFindMany.mockResolvedValueOnce([
+      { hostDid: 'did:a', source: 'import', notify: true },
+    ]);
+    await importHostFollows('did:me', ['did:a'], NOW, new Set());
+    expect(m.updateMany).toHaveBeenCalledWith({
+      where: { did: 'did:me', hostDid: { in: ['did:a'] }, source: 'import' },
+      data: { notify: false },
+    });
+  });
+
+  it('never touches the notify flag of a manual follow', async () => {
+    m.hostFollowFindMany.mockResolvedValueOnce([
+      { hostDid: 'did:a', source: 'manual', notify: true },
+      { hostDid: 'did:b', source: 'import', notify: true },
+    ]);
+    // Bell is on for neither host: the imported row must be turned off, the
+    // manual row must be left alone.
+    await importHostFollows('did:me', ['did:a', 'did:b'], NOW, new Set());
+    const calls = m.updateMany.mock.calls;
+    expect(calls).toHaveLength(1);
+    expect(calls[0][0]).toEqual({
+      where: { did: 'did:me', hostDid: { in: ['did:b'] }, source: 'import' },
+      data: { notify: false },
+    });
+  });
+
+  it('leaves every flag untouched when the bell list could not be read', async () => {
+    const existing = [
+      { hostDid: 'did:a', source: 'import', notify: true },
+      { hostDid: 'did:b', source: 'manual', notify: true },
+    ];
+    m.hostFollowFindMany.mockResolvedValue(existing);
+    await importHostFollows('did:me', ['did:a', 'did:b'], NOW, null);
+    expect(m.updateMany).not.toHaveBeenCalled();
+    // New rows fall back to the notifying default rather than being muted.
+    m.userFindMany.mockResolvedValueOnce([{ did: 'did:c' }]);
+    await importHostFollows('did:me', ['did:a', 'did:b', 'did:c'], NOW, null);
+    expect(m.createMany).toHaveBeenCalledWith({
+      data: [{ hostDid: 'did:c', did: 'did:me', source: 'import', notify: true }],
+    });
   });
 });
 
 describe('importFollowsOnSignup', () => {
-  it('fetches the signup Bluesky follows and imports them in the background', async () => {
+  it('fetches the signup Bluesky follows and bell list and imports them in the background', async () => {
     m.fetchFollowsFromBluesky.mockResolvedValueOnce(['did:a']);
+    m.fetchActivitySubscriptions.mockResolvedValueOnce(new Set(['did:a']));
     m.hostFollowFindMany.mockResolvedValueOnce([]);
     m.userFindMany.mockResolvedValueOnce([{ did: 'did:a' }]);
     const fetchImpl = vi.fn() as unknown as typeof fetch;
@@ -136,7 +219,10 @@ describe('importFollowsOnSignup', () => {
     expect(m.runInBackground).toHaveBeenCalledWith(expect.any(Promise), 'follow_import.signup');
     await (m.runInBackground.mock.calls[0][0] as Promise<unknown>);
     expect(m.fetchFollowsFromBluesky).toHaveBeenCalledWith('did:me', fetchImpl, 2000);
-    expect(m.createMany).toHaveBeenCalledWith({ data: [{ hostDid: 'did:a', did: 'did:me', source: 'import' }] });
+    expect(m.fetchActivitySubscriptions).toHaveBeenCalledWith('did:me');
+    expect(m.createMany).toHaveBeenCalledWith({
+      data: [{ hostDid: 'did:a', did: 'did:me', source: 'import', notify: true }],
+    });
   });
 });
 
@@ -146,6 +232,7 @@ describe('resyncDueFollowImports', () => {
     m.userCount.mockResolvedValue(7200);
     m.userFindMany.mockResolvedValueOnce([{ did: 'did:a' }, { did: 'did:b' }]);
     m.fetchFollowsFromBluesky.mockResolvedValue([]);
+    m.fetchActivitySubscriptions.mockResolvedValue(new Set(['did:a']));
     m.hostFollowFindMany.mockResolvedValue([]);
     const { attempted, succeeded } = await resyncDueFollowImports(NOW, vi.fn() as unknown as typeof fetch);
     expect(attempted).toBe(2);
@@ -163,6 +250,8 @@ describe('resyncDueFollowImports', () => {
       })
     );
     expect(m.fetchFollowsFromBluesky).toHaveBeenCalledTimes(2);
+    // The bell list is read for every user in the batch.
+    expect(m.fetchActivitySubscriptions).toHaveBeenCalledTimes(2);
   });
 
   it('grows the batch as the user base grows so the whole base is covered in a day', async () => {
@@ -182,6 +271,22 @@ describe('resyncDueFollowImports', () => {
     expect(succeeded).toBe(0);
     expect(m.userUpdate).not.toHaveBeenCalled();
     expect(m.loggerWarn).toHaveBeenCalledWith('follow_import.resync_failed', expect.objectContaining({ did: 'did:a' }));
+  });
+
+  it('still imports the follows when the bell list cannot be read', async () => {
+    m.userCount.mockResolvedValue(7200);
+    m.userFindMany
+      .mockResolvedValueOnce([{ did: 'did:a' }]) // the due users
+      .mockResolvedValueOnce([{ did: 'did:h' }]); // did:h has a rabble account
+    m.fetchFollowsFromBluesky.mockResolvedValueOnce(['did:h']);
+    m.fetchActivitySubscriptions.mockResolvedValueOnce(null);
+    m.hostFollowFindMany.mockResolvedValueOnce([]);
+    const { succeeded } = await resyncDueFollowImports(NOW);
+    expect(succeeded).toBe(1);
+    // No bell list: the new row keeps the notifying default.
+    expect(m.createMany).toHaveBeenCalledWith({
+      data: [{ hostDid: 'did:h', did: 'did:a', source: 'import', notify: true }],
+    });
   });
 
   it('does nothing when no one is due', async () => {

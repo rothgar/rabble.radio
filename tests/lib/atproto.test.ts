@@ -7,13 +7,17 @@
 
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 
-const fetchHandlerMock = vi.fn();
+const { fetchHandlerMock, restoreImpl } = vi.hoisted(() => {
+  const fetchHandlerMock = vi.fn();
+  const restoreImpl = vi.fn(
+    async (_did: string) => ({ fetchHandler: fetchHandlerMock })
+  );
+  return { fetchHandlerMock, restoreImpl };
+});
 
 vi.mock('@/lib/auth', () => ({
   getOAuthClient: () => ({
-    restore: async (_did: string) => ({
-      fetchHandler: fetchHandlerMock,
-    }),
+    restore: (did: string) => restoreImpl(did),
   }),
 }));
 
@@ -27,6 +31,7 @@ import {
   buildPopularShowAnnouncementRecord,
   createAppPasswordSession,
   deleteLiveStatus,
+  fetchActivitySubscriptions,
   fetchBlockedDids,
   listLinkPosts,
   listMentionNotifications,
@@ -580,6 +585,81 @@ describe('fetchBlockedDids', () => {
       jsonErrorResponse(500, 'InternalServerError', 'boom')
     );
     await expect(fetchBlockedDids('did:plc:host123')).rejects.toThrow(/boom/);
+  });
+});
+
+describe('fetchActivitySubscriptions', () => {
+  function subsResponse(dids: string[], cursor?: string): Response {
+    return jsonResponse({
+      subscriptions: dids.map((did) => ({
+        did,
+        handle: `${did.split(':').pop()}.test`,
+      })),
+      ...(cursor ? { cursor } : {}),
+    });
+  }
+
+  it('returns the belled DIDs through the OAuth session', async () => {
+    fetchHandlerMock.mockResolvedValueOnce(
+      subsResponse(['did:plc:suba', 'did:plc:subb'])
+    );
+    const out = await fetchActivitySubscriptions('did:plc:host123');
+    expect(out).toEqual(new Set(['did:plc:suba', 'did:plc:subb']));
+
+    const [calledPathname, calledInit] = fetchHandlerMock.mock.calls[0];
+    expect(String(calledPathname)).toMatch(
+      /^\/xrpc\/app\.bsky\.notification\.listActivitySubscriptions\?/
+    );
+    expect(String(calledInit.method).toLowerCase()).toBe('get');
+  });
+
+  it('pages through the cursor', async () => {
+    fetchHandlerMock
+      .mockResolvedValueOnce(subsResponse(['did:plc:suba'], 'c1'))
+      .mockResolvedValueOnce(subsResponse(['did:plc:subb']));
+    const out = await fetchActivitySubscriptions('did:plc:host123');
+    expect(out).toEqual(new Set(['did:plc:suba', 'did:plc:subb']));
+    const second = new URL(`https://x${fetchHandlerMock.mock.calls[1][0]}`);
+    expect(second.searchParams.get('cursor')).toBe('c1');
+  });
+
+  it('returns the full set when it fits exactly at the cap', async () => {
+    // Exactly `max` entries and no further pages: the whole list fits.
+    fetchHandlerMock.mockImplementation(async () =>
+      subsResponse(Array.from({ length: 150 }, (_, i) => `did:plc:sub${i}`))
+    );
+    const out = await fetchActivitySubscriptions('did:plc:host123', 150);
+    expect(out).toHaveLength(150);
+  });
+
+  it('returns null when the bell list exceeds the cap rather than a truncated set', async () => {
+    // An endless stream of distinct DIDs: the list is longer than `max`, so a
+    // truncated Set must not be returned as if it were complete.
+    let page = 0;
+    fetchHandlerMock.mockImplementation(async () => {
+      const n = page++;
+      return subsResponse(
+        Array.from({ length: 100 }, (_, i) => `did:plc:sub${n * 100 + i}`),
+        'more'
+      );
+    });
+    const out = await fetchActivitySubscriptions('did:plc:host123', 150);
+    expect(out).toBeNull();
+  });
+
+  it('returns null when the session cannot be restored', async () => {
+    restoreImpl.mockRejectedValueOnce(new Error('no session'));
+    expect(await fetchActivitySubscriptions('did:plc:host123')).toBeNull();
+    expect(fetchHandlerMock).not.toHaveBeenCalled();
+  });
+
+  it('returns null on an AppView error rather than a partial list', async () => {
+    fetchHandlerMock
+      .mockResolvedValueOnce(subsResponse(['did:plc:suba'], 'c1'))
+      .mockResolvedValueOnce(
+        jsonErrorResponse(500, 'InternalServerError', 'boom')
+      );
+    expect(await fetchActivitySubscriptions('did:plc:host123')).toBeNull();
   });
 });
 

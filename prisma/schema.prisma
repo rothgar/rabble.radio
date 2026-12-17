@@ -37,6 +37,11 @@ model User {
   /// (issue #240): set on signup and refreshed at most once a day by the
   /// cron resync (src/lib/follow-import.ts). Null until the first import runs.
   followsImportedAt DateTime?
+  /// Last time the cron resync attempted this user's follows, success or
+  /// failure (issue #980). Used only to order the resync queue so a
+  /// chronically failing user rotates to the back instead of holding the
+  /// head slot of every tick. Null until the first resync attempt.
+  followsResyncAttemptedAt DateTime?
   /// Capability token for this listener's aggregated podcast feed (issue
   /// #241): /podcast/following/[token]/feed.xml lists every published
   /// episode from a host in HostFollow, manual or imported. Minted lazily

@@ -269,8 +269,61 @@ describe('resyncDueFollowImports', () => {
     const { attempted, succeeded } = await resyncDueFollowImports(NOW);
     expect(attempted).toBe(1);
     expect(succeeded).toBe(0);
-    expect(m.userUpdate).not.toHaveBeenCalled();
+    // The failed attempt is stamped so the user rotates to the back of the
+    // queue, but followsImportedAt stays untouched: they are still due.
+    expect(m.userUpdate).toHaveBeenCalledTimes(1);
+    expect(m.userUpdate).toHaveBeenCalledWith({
+      where: { did: 'did:a' },
+      data: { followsResyncAttemptedAt: NOW },
+    });
     expect(m.loggerWarn).toHaveBeenCalledWith('follow_import.resync_failed', expect.objectContaining({ did: 'did:a' }));
+  });
+
+  it('stamps the attempt time on success and failure alike', async () => {
+    m.userCount.mockResolvedValue(7200);
+    m.userFindMany.mockResolvedValueOnce([{ did: 'did:a' }, { did: 'did:b' }]);
+    m.fetchFollowsFromBluesky
+      .mockResolvedValueOnce([])
+      .mockRejectedValueOnce(new Error('bluesky down'));
+    m.fetchActivitySubscriptions.mockResolvedValue(new Set());
+    m.hostFollowFindMany.mockResolvedValue([]);
+    const { succeeded } = await resyncDueFollowImports(NOW);
+    expect(succeeded).toBe(1);
+    expect(m.userUpdate).toHaveBeenCalledWith({
+      where: { did: 'did:a' },
+      data: { followsResyncAttemptedAt: NOW },
+    });
+    expect(m.userUpdate).toHaveBeenCalledWith({
+      where: { did: 'did:b' },
+      data: { followsResyncAttemptedAt: NOW },
+    });
+  });
+
+  it('orders the due queue by last attempt so a failing user rotates to the back', async () => {
+    m.userCount.mockResolvedValue(7200);
+    m.userFindMany.mockResolvedValueOnce([{ did: 'did:a' }]);
+    m.fetchFollowsFromBluesky.mockResolvedValue([]);
+    m.fetchActivitySubscriptions.mockResolvedValue(new Set());
+    m.hostFollowFindMany.mockResolvedValue([]);
+    await resyncDueFollowImports(NOW);
+    expect(m.userFindMany).toHaveBeenCalledWith(
+      expect.objectContaining({
+        orderBy: [{ followsResyncAttemptedAt: 'asc' }, { createdAt: 'asc' }],
+      })
+    );
+  });
+
+  it('keeps resyncing later users when an earlier user fails', async () => {
+    m.userCount.mockResolvedValue(7200);
+    m.userFindMany.mockResolvedValueOnce([{ did: 'did:a' }, { did: 'did:b' }]);
+    m.fetchFollowsFromBluesky
+      .mockRejectedValueOnce(new Error('bluesky down'))
+      .mockResolvedValueOnce([]);
+    m.fetchActivitySubscriptions.mockResolvedValue(new Set());
+    m.hostFollowFindMany.mockResolvedValue([]);
+    const { attempted, succeeded } = await resyncDueFollowImports(NOW);
+    expect(attempted).toBe(2);
+    expect(succeeded).toBe(1);
   });
 
   it('still imports the follows when the bell list cannot be read', async () => {

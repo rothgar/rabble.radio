@@ -36,7 +36,9 @@ final class RabbleAPI {
     }
 
     func listShows() async throws -> [Show] {
-        try await request(SpacesResponse.self, path: "/api/spaces?locale=\(appLocale)").spaces
+        var comps = URLComponents(url: baseURL.appending(path: "/api/spaces"), resolvingAgainstBaseURL: false)!
+        comps.queryItems = [URLQueryItem(name: "locale", value: appLocale)]
+        return try await request(SpacesResponse.self, url: comps.url!).spaces
     }
 
     func stations() async throws -> [Station] {
@@ -67,7 +69,9 @@ final class RabbleAPI {
 
     /// A host's own public page: profile, shows, episodes and stations.
     func hostPage(hostDid: String) async throws -> HostPage {
-        try await request(HostPage.self, path: "/api/hosts/\(hostDid)?locale=\(appLocale)")
+        var comps = URLComponents(url: baseURL.appending(path: "/api/hosts/\(hostDid)"), resolvingAgainstBaseURL: false)!
+        comps.queryItems = [URLQueryItem(name: "locale", value: appLocale)]
+        return try await request(HostPage.self, url: comps.url!)
     }
 
     /// Host only: delete a whole show, its recordings and S3 objects.

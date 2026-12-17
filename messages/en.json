@@ -1027,5 +1027,10 @@
     "noEpisodesHint": "Episodes the host publishes will appear here.",
     "audioFallback": "Your browser can't play this audio.",
     "download": "Download"
+  },
+  "SuggestedShows": {
+    "letsTalk": "Let's talk: {topic}",
+    "preGame": "Pre-game: {away} @ {home}",
+    "postGame": "Post-game: {away} @ {home}"
   }
 }

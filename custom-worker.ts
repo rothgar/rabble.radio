@@ -67,6 +67,7 @@ export default {
       '/api/spaces/announce-popular',
       '/api/spaces/end-overlong',
       '/api/spaces/remove-listen-limited',
+      '/api/spaces/suggest',
       '/api/users/resync-follows',
       '/api/mentions/collect',
       '/api/plan-limit-events/prune',

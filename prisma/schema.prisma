@@ -212,6 +212,11 @@ model Space {
   /// (src/app/api/spaces/route.ts); the host cannot change it (issue #1004).
   /// Public lists are filtered by the viewer's locale on this column.
   language       String    @default("en")
+  /// Non-null only for the automatic suggested placeholders (issue #1006):
+  /// the source key that produced them (e.g. "bsky:<topicId>",
+  /// "espn:<eventId>", "evergreen:<topic>"). Null for regular shows and for
+  /// hostless placeholders an admin created by hand.
+  suggestedSource String?
   createdAt      DateTime  @default(now())
   updatedAt      DateTime  @updatedAt
 

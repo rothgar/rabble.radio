@@ -1027,5 +1027,10 @@
     "noEpisodesHint": "ホストが公開したエピソードがここに表示されます。",
     "audioFallback": "このブラウザでは再生できません。",
     "download": "ダウンロード"
+  },
+  "SuggestedShows": {
+    "letsTalk": "{topic}について語ろう",
+    "preGame": "試合前トーク：{away} 対 {home}",
+    "postGame": "試合後トーク：{away} 対 {home}"
   }
 }

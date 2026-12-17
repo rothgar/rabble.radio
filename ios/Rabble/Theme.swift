@@ -664,17 +664,17 @@ struct ShowCard: View {
                 ShowStat(
                     icon: "person.2",
                     count: show.audienceCount,
-                    label: String(format: String(localized: "%@ audience"), show.audienceCount),
+                    label: String(format: String(localized: "%lld audience"), show.audienceCount),
                 )
                 ShowStat(
                     icon: "mic",
                     count: show.hostsCount,
-                    label: String(format: String(localized: show.hostsCount == 1 ? "%@ host" : "%@ hosts"), show.hostsCount),
+                    label: String(format: String(localized: show.hostsCount == 1 ? "%lld host" : "%lld hosts"), show.hostsCount),
                 )
                 ShowStat(
                     icon: "arrow.triangle.2.circlepath",
                     count: show.shareCount,
-                    label: String(format: String(localized: show.shareCount == 1 ? "%@ share" : "%@ shares"), show.shareCount),
+                    label: String(format: String(localized: show.shareCount == 1 ? "%lld share" : "%lld shares"), show.shareCount),
                 )
             }
             .font(RabbleFont.style(.caption))

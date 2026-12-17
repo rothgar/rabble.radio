@@ -950,8 +950,11 @@ async function readActivitySubscriptions(
   // expiry — `undefined` — is not "known valid"), and the token must outlive
   // the library's auto-refresh window so the read can never trigger a refresh
   // (issue #997). Otherwise a dormant or near-expiry token would keep a
-  // dormant user's grant alive (issue #984).
-  if (!refresh && typeof session.getTokenInfo === 'function') {
+  // dormant user's grant alive (issue #984). A session that cannot report its
+  // token's validity at all can't prove the token is still valid, so the read
+  // fails closed rather than sending a possibly-stale token to the PDS.
+  if (!refresh) {
+    if (typeof session.getTokenInfo !== 'function') return null;
     const info = await session.getTokenInfo(false);
     if (info?.expired !== false) return null;
     const expiresAt = info.expiresAt?.getTime?.();

@@ -43,13 +43,16 @@ describe('StationShowCard host link (issue #680)', () => {
 describe('StationShowCard metrics', () => {
   it('shows the cumulative audience, not the live listener count', () => {
     renderCard();
-    expect(screen.getByTestId('station-show-audience-count').textContent).toBe('9 audience');
+    const count = screen.getByTestId('station-show-audience-count');
+    expect(count.textContent).toBe('9');
+    expect(count).toHaveAttribute('aria-label', '9 audience');
   });
 
   it('shows the cumulative hosts and shares, not on-stage count or reactions', () => {
     const metrics = renderCard();
-    expect(metrics.textContent).toContain('2 hosts');
-    expect(metrics.textContent).toContain('4 shares');
+    // Icon + bare number only; the full wording is the accessible name.
+    expect(metrics.querySelector('[aria-label="2 hosts"]')).toBeTruthy();
+    expect(metrics.querySelector('[aria-label="4 shares"]')).toBeTruthy();
     expect(metrics.textContent).not.toContain('reactions');
     expect(metrics.textContent).not.toContain('listening');
   });
@@ -57,10 +60,10 @@ describe('StationShowCard metrics', () => {
   it('singularizes "host" and "share" for a count of exactly one', () => {
     render(<ul><StationShowCard show={show({ hostsCount: 1, shareCount: 1 })} activeTag="Music" /></ul>);
     const metrics = screen.getByTestId('station-show-metrics');
-    expect(metrics.textContent).toMatch(/1 host\b/);
-    expect(metrics.textContent).not.toMatch(/1 hosts/);
-    expect(metrics.textContent).toMatch(/1 share\b/);
-    expect(metrics.textContent).not.toMatch(/1 shares/);
+    expect(metrics.querySelector('[aria-label="1 host"]')).toBeTruthy();
+    expect(metrics.querySelector('[aria-label="1 share"]')).toBeTruthy();
+    expect(metrics.querySelector('[aria-label="1 hosts"]')).toBeNull();
+    expect(metrics.querySelector('[aria-label="1 shares"]')).toBeNull();
   });
 
   it('defaults every metric to zero when the show has never had a session', () => {
@@ -72,9 +75,11 @@ describe('StationShowCard metrics', () => {
         />
       </ul>
     );
-    expect(screen.getByTestId('station-show-audience-count').textContent).toBe('0 audience');
+    const audience = screen.getByTestId('station-show-audience-count');
+    expect(audience.textContent).toBe('0');
+    expect(audience).toHaveAttribute('aria-label', '0 audience');
     const metrics = screen.getByTestId('station-show-metrics');
-    expect(metrics.textContent).toContain('0 hosts');
-    expect(metrics.textContent).toContain('0 shares');
+    expect(metrics.querySelector('[aria-label="0 hosts"]')).toBeTruthy();
+    expect(metrics.querySelector('[aria-label="0 shares"]')).toBeTruthy();
   });
 });

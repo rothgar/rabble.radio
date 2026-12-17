@@ -42,7 +42,9 @@ describe('ShowListCard', () => {
     );
     expect(screen.getByTestId('show-list-card-sp1').dataset.kind).toBe('listen');
     expect(screen.getByTestId('show-list-action').textContent).toBe('Listen');
-    expect(screen.getByText(/9 audience · 2 hosts/)).toBeTruthy();
+    // Counts render as icon + bare number; the wording is the accessible name.
+    expect(screen.getByRole('img', { name: '9 audience' })).toBeTruthy();
+    expect(screen.getByRole('img', { name: '2 hosts' })).toBeTruthy();
   });
 
   it('uses the live background and shows topics and shares when on air', () => {
@@ -54,7 +56,7 @@ describe('ShowListCard', () => {
     const card = screen.getByTestId('show-list-card-sp1');
     expect(card.className).toContain('--color-live-muted');
     const meta = screen.getByTestId('show-list-live-meta');
-    expect(meta.textContent).toContain('5 shares');
+    expect(meta.querySelector('[aria-label="5 shares"]')).toBeTruthy();
     expect(screen.getByTestId('tag-chip-music')).toBeTruthy();
     expect(screen.getByTestId('tag-chip-news')).toBeTruthy();
   });
@@ -66,9 +68,11 @@ describe('ShowListCard', () => {
 
   it('shows cumulative counts off air too, and omits them entirely when the show has never run', () => {
     const { rerender } = render(<ShowListCard space={show({ audienceCount: 12, hostsCount: 1 })} />);
-    expect(screen.getByText(/12 audience · 1 host\b/)).toBeTruthy();
+    expect(screen.getByRole('img', { name: '12 audience' })).toBeTruthy();
+    expect(screen.getByRole('img', { name: '1 host' })).toBeTruthy();
     rerender(<ShowListCard space={show({ audienceCount: 0, hostsCount: 0 })} />);
-    expect(screen.queryByText(/audience/)).toBeNull();
+    expect(screen.queryByRole('img', { name: /audience/ })).toBeNull();
+    expect(screen.queryByRole('img', { name: /host/ })).toBeNull();
   });
 
   it('shows the supporter badge beside a tipped host, not an untipped one', () => {

@@ -2751,13 +2751,57 @@
         }
       }
     },
-    "%@ audience": {
+    "%lld audience": {
       "extractionState": "manual",
       "localizations": {
         "ja": {
           "stringUnit": {
             "state": "needs_review",
-            "value": "視聴者 %@人"
+            "value": "視聴者 %lld人"
+          }
+        }
+      }
+    },
+    "%lld host": {
+      "extractionState": "manual",
+      "localizations": {
+        "ja": {
+          "stringUnit": {
+            "state": "needs_review",
+            "value": "ホスト %lld名"
+          }
+        }
+      }
+    },
+    "%lld hosts": {
+      "extractionState": "manual",
+      "localizations": {
+        "ja": {
+          "stringUnit": {
+            "state": "needs_review",
+            "value": "ホスト %lld名"
+          }
+        }
+      }
+    },
+    "%lld share": {
+      "extractionState": "manual",
+      "localizations": {
+        "ja": {
+          "stringUnit": {
+            "state": "needs_review",
+            "value": "共有 %lld件"
+          }
+        }
+      }
+    },
+    "%lld shares": {
+      "extractionState": "manual",
+      "localizations": {
+        "ja": {
+          "stringUnit": {
+            "state": "needs_review",
+            "value": "共有 %lld件"
           }
         }
       }

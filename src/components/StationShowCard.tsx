@@ -13,6 +13,7 @@ import type { ReactElement } from 'react';
 import type { PublicSpace } from '@/types';
 import { TagChip } from '@/components/TagChip';
 import { Avatar } from '@/components/ui';
+import { AudienceIcon, MicIcon, RepostIcon, StatCount } from '@/components/ui/StatIcons';
 import { useTranslations } from 'next-intl';
 
 interface StationShowCardProps {
@@ -55,9 +56,13 @@ function AudienceStack({ count }: { count: number }): ReactElement {
           </span>
         ))}
       </span>
-      <span className="text-xs text-[var(--color-text-secondary)]" data-testid="station-show-audience-count">
-        {t('audienceCount', { count })}
-      </span>
+      <StatCount
+        icon={<AudienceIcon />}
+        count={count}
+        label={t('audienceCount', { count })}
+        className="text-xs text-[var(--color-text-secondary)]"
+        testId="station-show-audience-count"
+      />
     </span>
   );
 }
@@ -96,12 +101,16 @@ export function StationShowCard({
             className="flex flex-wrap items-center gap-3 text-xs text-[var(--color-text-secondary)]"
             data-testid="station-show-metrics"
           >
-            <span title={t('hostsTitle')}>
-              🎙️ {t('hostsCount', { count: show.hostsCount ?? 0 })}
-            </span>
-            <span title={t('sharesTitle')}>
-              🔗 {t('sharesCount', { count: show.shareCount ?? 0 })}
-            </span>
+            <StatCount
+              icon={<MicIcon />}
+              count={show.hostsCount ?? 0}
+              label={t('hostsCount', { count: show.hostsCount ?? 0 })}
+            />
+            <StatCount
+              icon={<RepostIcon />}
+              count={show.shareCount ?? 0}
+              label={t('sharesCount', { count: show.shareCount ?? 0 })}
+            />
           </div>
         </Link>
       </div>

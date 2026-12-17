@@ -837,7 +837,6 @@
     "replay": "Replay",
     "scheduled": "Scheduled",
     "followingHost": "You follow the host",
-    "sharesTitle": "Shares",
     "shares": "{count, plural, one {# share} other {# shares}}",
     "listen": "Listen",
     "join": "Join",
@@ -929,8 +928,6 @@
   },
   "StationShowCard": {
     "audienceCount": "{count} audience",
-    "hostsTitle": "Hosts",
-    "sharesTitle": "Shares",
     "hostsCount": "{count, plural, one {# host} other {# hosts}}",
     "sharesCount": "{count, plural, one {# share} other {# shares}}"
   },

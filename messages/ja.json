@@ -837,7 +837,6 @@
     "replay": "アーカイブ",
     "scheduled": "予約済み",
     "followingHost": "ホストをフォロー中",
-    "sharesTitle": "共有",
     "shares": "{count} 件の共有",
     "listen": "聴く",
     "join": "参加する",
@@ -929,8 +928,6 @@
   },
   "StationShowCard": {
     "audienceCount": "{count}人のリスナー",
-    "hostsTitle": "ホスト",
-    "sharesTitle": "シェア",
     "hostsCount": "{count, plural, one {# 人のホスト} other {# 人のホスト}}",
     "sharesCount": "{count, plural, one {# シェア} other {# シェア}}"
   },

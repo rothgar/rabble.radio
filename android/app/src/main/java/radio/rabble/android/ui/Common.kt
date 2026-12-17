@@ -27,8 +27,13 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.outlined.Mic
+import androidx.compose.material.icons.outlined.People
+import androidx.compose.material.icons.outlined.Sync
 import androidx.compose.material3.Button
 import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
@@ -47,6 +52,7 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.drawscope.scale
+import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.graphics.vector.PathParser
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.pluralStringResource
@@ -54,7 +60,6 @@ import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.contentDescription
-import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
@@ -506,22 +511,43 @@ fun ShowCard(
                 }
             }
             Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-                Text(stringResource(R.string.count_audience, show.audienceCount), color = RabbleColors.TextSecondary, style = MaterialTheme.typography.labelSmall)
-                Text(
+                ShowStat(Icons.Outlined.People, show.audienceCount, stringResource(R.string.count_audience, show.audienceCount))
+                ShowStat(
+                    Icons.Outlined.Mic,
+                    show.hostsCount,
                     pluralStringResource(R.plurals.host_count, show.hostsCount, show.hostsCount),
-                    color = RabbleColors.TextSecondary,
-                    style = MaterialTheme.typography.labelSmall,
                 )
-                Text(
+                ShowStat(
+                    Icons.Outlined.Sync,
+                    show.shareCount,
                     pluralStringResource(R.plurals.share_count, show.shareCount, show.shareCount),
-                    color = RabbleColors.TextSecondary,
-                    style = MaterialTheme.typography.labelSmall,
                 )
             }
             if (show.tags.isNotEmpty()) {
                 Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) { show.tags.forEach { Pill(it) } }
             }
         }
+    }
+}
+
+/**
+ * One show-card stat: icon plus bare count. The full wording ("9 audience",
+ * "2 hosts", …) is the card's accessible name for the pair.
+ */
+@Composable
+private fun ShowStat(icon: ImageVector, count: Int, label: String) {
+    Row(
+        horizontalArrangement = Arrangement.spacedBy(4.dp),
+        verticalAlignment = Alignment.CenterVertically,
+        modifier = Modifier.clearAndSetSemantics { contentDescription = label },
+    ) {
+        Icon(
+            imageVector = icon,
+            contentDescription = null,
+            modifier = Modifier.size(14.dp),
+            tint = RabbleColors.TextSecondary,
+        )
+        Text("$count", color = RabbleColors.TextSecondary, style = MaterialTheme.typography.labelSmall)
     }
 }
 

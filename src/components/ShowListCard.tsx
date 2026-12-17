@@ -13,6 +13,7 @@ import type { PublicSpace } from '@/types';
 import { formatLocalDateTime } from '@/lib/format';
 import { TagChip } from '@/components/TagChip';
 import { SupporterBadge } from '@/components/SupporterBadge';
+import { AudienceIcon, MicIcon, RepostIcon, StatCount } from '@/components/ui/StatIcons';
 import { Avatar, Button } from '@/components/ui';
 
 export interface ShowListCardProps {
@@ -35,6 +36,8 @@ export function ShowListCard({ space, rank }: ShowListCardProps): ReactElement {
   const t = useTranslations('ShowListCard');
   const locale = useLocale();
   const hostName = space.host.displayName?.trim() || `@${space.host.handle}`;
+  const audienceCount = space.audienceCount ?? 0;
+  const hostsCount = space.hostsCount ?? 0;
   const action = actionFor(space);
   const actionLabel =
     action.kind === 'listen'
@@ -109,18 +112,26 @@ export function ShowListCard({ space, rank }: ShowListCardProps): ReactElement {
         </div>
         <p className="truncate text-caption text-[var(--color-text-secondary)]">
           {hostName}
-          {space.status === 'scheduled' && space.scheduledAt
-            ? ` · ${t('startsAt', { date: formatLocalDateTime(space.scheduledAt, locale) })}`
-            : (space.audienceCount ?? 0) > 0 || (space.hostsCount ?? 0) > 0
-              ? ` · ${t('audienceCount', { count: space.audienceCount ?? 0 })} · ${t('hostsCount', { count: space.hostsCount ?? 0 })}`
-              : ''}
+          {space.status === 'scheduled' && space.scheduledAt ? (
+            ` · ${t('startsAt', { date: formatLocalDateTime(space.scheduledAt, locale) })}`
+          ) : audienceCount > 0 || hostsCount > 0 ? (
+            <span className="inline-flex items-center gap-1">
+              <span aria-hidden> ·</span>
+              <StatCount icon={<AudienceIcon />} count={audienceCount} label={t('audienceCount', { count: audienceCount })} />
+              <span aria-hidden>·</span>
+              <StatCount icon={<MicIcon />} count={hostsCount} label={t('hostsCount', { count: hostsCount })} />
+            </span>
+          ) : null}
         </p>
         {space.isLive && (space.tags.length > 0 || (space.shareCount ?? 0) > 0) ? (
           <div className="mt-1 flex flex-wrap items-center gap-1.5" data-testid="show-list-live-meta">
             {(space.shareCount ?? 0) > 0 ? (
-              <span className="text-caption text-[var(--color-text-secondary)]" title={t('sharesTitle')}>
-                🔗 {t('shares', { count: space.shareCount ?? 0 })}
-              </span>
+              <StatCount
+                icon={<RepostIcon />}
+                count={space.shareCount ?? 0}
+                label={t('shares', { count: space.shareCount ?? 0 })}
+                className="text-caption text-[var(--color-text-secondary)]"
+              />
             ) : null}
             {space.tags.map((t) => (
               <TagChip key={t} tag={t} />

@@ -90,6 +90,10 @@ vi.mock('@/lib/db', () => ({
   },
 }));
 
+vi.mock('@/lib/show-records', () => ({
+  deleteShowRecord: vi.fn(async () => ({ ok: true })),
+}));
+
 vi.mock('@/lib/logger', () => ({
   logger: m.logger,
 }));

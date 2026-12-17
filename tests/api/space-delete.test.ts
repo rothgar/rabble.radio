@@ -73,6 +73,10 @@ vi.mock('@/lib/recording', () => ({
 
 vi.mock('@/lib/db', () => ({ prisma }));
 
+vi.mock('@/lib/show-records', () => ({
+  deleteShowRecord: vi.fn(async () => ({ ok: true })),
+}));
+
 vi.mock('@/lib/logger', () => ({
   logger: mockLogger,
 }));
@@ -196,6 +200,9 @@ describe('DELETE /api/spaces/[id]', () => {
     expect(prisma.space.delete).toHaveBeenCalledWith({
       where: { id: 'sp1' },
     });
+    // The show's `radio.rabble.show` PDS record is removed too (issue #978).
+    const { deleteShowRecord } = await import('@/lib/show-records');
+    expect(deleteShowRecord).toHaveBeenCalledWith('did:plc:host123', 'sp1');
   });
 
   it('ends the live show (stopping its egress) before deleting the space row', async () => {

@@ -63,6 +63,7 @@ import { ensureSystemHostUser, SYSTEM_HOST_DID } from '@/lib/system-host';
 import { jsonError, readJson, requireUser } from '@/lib/api';
 import { decoratePublicSpaces, withPlanBadges } from '@/lib/space-extras';
 import { normalizeTags } from '@/lib/tags';
+import { deleteShowRecord, publishShowRecord } from '@/lib/show-records';
 import { prisma } from '@/lib/db';
 import { canUsePaidFeatures, PAID_FEATURE_MESSAGES, PLAN_REQUIRED } from '@/lib/paid-features';
 import { inviteCoHost, MAX_SHOW_COHOSTS } from '@/lib/cohosts';
@@ -488,6 +489,32 @@ export async function POST(request: NextRequest): Promise<NextResponse> {
   }
 
   const origin = originFromRequest(request);
+
+  // ---- Publish the show's `radio.rabble.show` record (issue #978) --------
+  // Only a public show gets a record: a restricted show's record would sit in
+  // the host's public PDS repo, leaking its title/description/icon/URL to
+  // anyone who can read it — the same reason the live banner and calendar
+  // event are skipped for a restricted show (issue #331).
+  // Best-effort: a PDS hiccup never blocks the create/reopen that already
+  // succeeded in D1. Written through the host's own OAuth session, so it is a
+  // no-op (logged, not thrown) when the host has no usable session.
+  if (!isRestrictedAudience(space.audience)) {
+    await publishShowRecord({
+      hostDid: space.host.did,
+      spaceId: space.id,
+      name: space.title,
+      description: space.description,
+      url: `${defaultPublicOrigin()}/show/${space.id}`,
+      createdAt: space.createdAt.toISOString(),
+      artKey: space.podcastArtKey ?? null,
+    });
+  } else if (reopened) {
+    // A reopen can flip a previously-public show to a restricted audience
+    // (reopenPatch.audience). That must not leave the old public record behind
+    // — delete it, mirroring the PATCH handler. A fresh create has no prior
+    // record, so only a reopen needs the delete.
+    await deleteShowRecord(space.host.did, space.id);
+  }
 
   // ---- Publish the calendar event for a scheduled space ------------------
   // Best-effort: scheduling already succeeds in D1 above, so a failed

@@ -51,6 +51,7 @@ import {
   findActiveRecordingForSpace,
   listRecordingObjectsForSpace,
 } from '@/lib/recording';
+import { deleteShowRecord, publishShowRecord } from '@/lib/show-records';
 import { prisma } from '@/lib/db';
 import { logger } from '@/lib/logger';
 import { check, ValidationError, validationErrorResponse } from '@/lib/validation';
@@ -466,6 +467,33 @@ export async function PATCH(
       }
     }
 
+    // Keep the show's `radio.rabble.show` record in step with its title,
+    // description and visibility (issue #978). A restricted show must not have
+    // a public record — it would leak its title/description/icon/URL to anyone
+    // who can read the host's PDS repo — so a change that leaves it restricted
+    // deletes any record, while a public show keeps its record current.
+    // Best-effort, written through the host's own session (a co-host's edit
+    // still lands in the owner's repo).
+    if (
+      patch.title !== undefined ||
+      patch.description !== undefined ||
+      patch.audience !== undefined
+    ) {
+      if (isRestrictedAudience(updated.audience)) {
+        await deleteShowRecord(updated.hostId, updated.id);
+      } else {
+        await publishShowRecord({
+          hostDid: updated.hostId,
+          spaceId: updated.id,
+          name: updated.title,
+          description: updated.description,
+          url: `${defaultPublicOrigin()}/show/${updated.id}`,
+          createdAt: updated.createdAt.toISOString(),
+          artKey: updated.podcastArtKey ?? null,
+        });
+      }
+    }
+
     await broadcastRoomData(roomName, {
       type: 'space_updated',
       spaceId: updated.id,
@@ -564,6 +592,10 @@ export async function DELETE(
         });
       }
     }
+
+    // Delete the show's `radio.rabble.show` record from the host's repo
+    // (issue #978). Best-effort: a PDS hiccup never blocks the space delete.
+    await deleteShowRecord(space.hostId, space.id);
 
     // Read the recordings' S3 locations before the space row (and so its
     // Recording rows, which cascade) is gone: deleting the objects first

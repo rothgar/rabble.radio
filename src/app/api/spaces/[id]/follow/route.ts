@@ -12,6 +12,11 @@ import { NextResponse, type NextRequest } from 'next/server';
 import { jsonError, readJson, requireUser } from '@/lib/api';
 import { resolveGatedSpace } from '@/lib/space-access';
 import { hasShowFollow, setShowFollow } from '@/lib/show-follows';
+import {
+  deleteShowSubscription,
+  showRecordAtUri,
+  writeShowSubscription,
+} from '@/lib/show-records';
 
 export const dynamic = 'force-dynamic';
 export const runtime = 'nodejs';
@@ -46,6 +51,9 @@ export async function POST(
     ? await resolveGatedSpace(id, user.did)
     : { space: null, allowed: false };
   if (!space) return jsonError(404, 'not_found');
+  // The AT-URI of this show's `radio.rabble.show` record, in the host's repo:
+  // the target of the follower's `radio.rabble.show.subscription` record.
+  const showAtUri = showRecordAtUri(space.host.did, space.id);
   // The access gate runs before any body validation (issue #758): a viewer
   // who fails it gets the same 404 as a missing show whatever the body says,
   // so the request can never confirm the show exists.
@@ -56,6 +64,7 @@ export async function POST(
     // same 404 as a missing show, never a 200 that would confirm the show
     // exists (issue #758).
     if (body && body.on === false) {
+      await deleteShowSubscription(user.did, showAtUri).catch(() => {});
       await setShowFollow(space.id, user.did, false).catch(() => {});
     }
     return jsonError(404, 'not_found');
@@ -68,6 +77,14 @@ export async function POST(
   }
   if (body.on && space.host.did === user.did) {
     return jsonError(400, 'validation_error', 'You cannot follow your own show.');
+  }
+  // The PDS record is written/deleted before the index row (issue #978): the
+  // `ShowFollow` row stays rabble's source of truth, the PDS record is the
+  // public copy. Both are best-effort — a PDS hiccup never blocks the follow.
+  if (body.on) {
+    await writeShowSubscription(user.did, showAtUri);
+  } else {
+    await deleteShowSubscription(user.did, showAtUri);
   }
   const following = await setShowFollow(space.id, user.did, body.on);
   return NextResponse.json({ following }, { status: 200 });

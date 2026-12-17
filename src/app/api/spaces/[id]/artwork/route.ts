@@ -15,7 +15,9 @@ import { NextResponse, type NextRequest } from 'next/server';
 import { createHash } from 'node:crypto';
 import { getCloudflareContext } from '@opennextjs/cloudflare';
 import { jsonError, requireUser } from '@/lib/api';
-import { resolveSpaceForUser } from '@/lib/spaces';
+import { defaultPublicOrigin, resolveSpaceForUser } from '@/lib/spaces';
+import { isRestrictedAudience } from '@/lib/audience';
+import { publishShowRecord } from '@/lib/show-records';
 import { imageMeta } from '@/lib/image-meta';
 import { limitsFor } from '@/lib/plans';
 import { PAID_FEATURE_MESSAGES, PLAN_REQUIRED } from '@/lib/paid-features';
@@ -132,6 +134,22 @@ export async function PUT(
     await bucket.delete(previousKey).catch(() => undefined);
   }
 
+  // Keep the show's public `radio.rabble.show` record's icon in step with the
+  // new art (issue #978). A restricted show has no such record — publishing
+  // one would leak its metadata to anyone who can read the host's repo
+  // (issue #331) — so it is skipped.
+  if (!isRestrictedAudience(resolved.space.audience)) {
+    await publishShowRecord({
+      hostDid: resolved.space.hostId,
+      spaceId: resolved.space.id,
+      name: resolved.space.title,
+      description: resolved.space.description,
+      url: `${defaultPublicOrigin()}/show/${resolved.space.id}`,
+      createdAt: resolved.space.createdAt.toISOString(),
+      artKey: key,
+    });
+  }
+
   return NextResponse.json(
     {
       ok: true,
@@ -165,6 +183,19 @@ export async function DELETE(
       where: { id: space.id },
       data: { podcastArtKey: null, podcastArtWidth: null, podcastArtHeight: null },
     });
+    // Drop the icon from the show's public `radio.rabble.show` record to match
+    // (issue #978); skipped for a restricted show, which has no such record.
+    if (!isRestrictedAudience(space.audience)) {
+      await publishShowRecord({
+        hostDid: space.hostId,
+        spaceId: space.id,
+        name: space.title,
+        description: space.description,
+        url: `${defaultPublicOrigin()}/show/${space.id}`,
+        createdAt: space.createdAt.toISOString(),
+        artKey: null,
+      });
+    }
   }
   return NextResponse.json({ ok: true }, { status: 200 });
 }

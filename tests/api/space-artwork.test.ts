@@ -14,13 +14,18 @@ const m = vi.hoisted(() => {
     resolveSpaceForUser: vi.fn(),
     limitsFor: vi.fn(),
     prismaSpaceUpdate: vi.fn(async () => ({ count: 1 })),
+    publishShowRecord: vi.fn(async () => ({ ok: true })),
     bucket,
     env: { RECORDINGS: undefined as unknown },
   };
 });
 
 vi.mock('@/lib/session', () => ({ getCurrentUser: m.getCurrentUser }));
-vi.mock('@/lib/spaces', () => ({ resolveSpaceForUser: m.resolveSpaceForUser }));
+vi.mock('@/lib/spaces', () => ({
+  resolveSpaceForUser: m.resolveSpaceForUser,
+  defaultPublicOrigin: () => 'https://rabble.invalid',
+}));
+vi.mock('@/lib/show-records', () => ({ publishShowRecord: m.publishShowRecord }));
 vi.mock('@/lib/plans', async (importOriginal) => {
   // Keep the real module (PLAN_DISPLAY_NAMES etc.) and only stub limitsFor.
   const actual = await importOriginal<typeof import('@/lib/plans')>();
@@ -211,6 +216,45 @@ describe('PUT /api/spaces/[id]/artwork', () => {
     const res = await PUT(put(png(1400, 1400)), ctx);
     expect(res.status).toBe(503);
   });
+
+  it('republishes the show record with the new art for a public show', async () => {
+    m.resolveSpaceForUser.mockResolvedValueOnce({
+      space: space({
+        audience: 'public',
+        hostId: 'did:plc:host',
+        title: 'My Show',
+        description: 'A show',
+        createdAt: new Date('2025-01-01T00:00:00Z'),
+      }),
+      isHost: true,
+    });
+    const res = await PUT(put(png(1400, 1400)), ctx);
+    expect(res.status).toBe(200);
+    expect(m.publishShowRecord).toHaveBeenCalledTimes(1);
+    expect(m.publishShowRecord).toHaveBeenCalledWith(
+      expect.objectContaining({
+        hostDid: 'did:plc:host',
+        spaceId: 'sp1',
+        name: 'My Show',
+        artKey: expect.stringMatching(/^artwork\/sp1\/[0-9a-f]{32}\.png$/),
+      })
+    );
+  });
+
+  it('does not publish a record when a restricted show changes its art', async () => {
+    m.resolveSpaceForUser.mockResolvedValueOnce({
+      space: space({
+        audience: 'followers',
+        hostId: 'did:plc:host',
+        title: 'My Show',
+        createdAt: new Date('2025-01-01T00:00:00Z'),
+      }),
+      isHost: true,
+    });
+    const res = await PUT(put(png(1400, 1400)), ctx);
+    expect(res.status).toBe(200);
+    expect(m.publishShowRecord).not.toHaveBeenCalled();
+  });
 });
 
 describe('DELETE /api/spaces/[id]/artwork', () => {
@@ -243,5 +287,23 @@ describe('DELETE /api/spaces/[id]/artwork', () => {
     expect(res.status).toBe(200);
     expect(m.bucket.delete).not.toHaveBeenCalled();
     expect(m.prismaSpaceUpdate).not.toHaveBeenCalled();
+  });
+
+  it('drops the icon from the show record when a public show clears its art', async () => {
+    m.resolveSpaceForUser.mockResolvedValueOnce({
+      space: space({
+        audience: 'public',
+        hostId: 'did:plc:host',
+        title: 'My Show',
+        podcastArtKey: 'artwork/sp1/oldhash.png',
+        createdAt: new Date('2025-01-01T00:00:00Z'),
+      }),
+      isHost: true,
+    });
+    const res = await DELETE(del(), ctx);
+    expect(res.status).toBe(200);
+    expect(m.publishShowRecord).toHaveBeenCalledWith(
+      expect.objectContaining({ hostDid: 'did:plc:host', spaceId: 'sp1', artKey: null })
+    );
   });
 });

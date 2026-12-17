@@ -26,8 +26,18 @@ class RabbleApi(
 ) {
     private val jsonType = "application/json; charset=utf-8".toMediaType()
 
+    /**
+     * The app's UI language: the device locale's primary language subtag
+     * ("ja", "en", …). Sent on list calls so the server scopes them to it,
+     * and on show creation so the server sets the new show's language from
+     * it. Locales the server doesn't support are ignored there, where the
+     * Accept-Language header (sent on every request) takes over.
+     */
+    private val appLocale: String
+        get() = java.util.Locale.getDefault().language
+
     suspend fun listShows(): List<Show> =
-        Show.listFromJson(request(get("/api/spaces")).getJSONArray("spaces"))
+        Show.listFromJson(request(get("/api/spaces?locale=$appLocale")).getJSONArray("spaces"))
 
     /**
      * Free-text search against a show's title, description, host handle/
@@ -38,7 +48,7 @@ class RabbleApi(
         val q = query.trim()
         if (q.isEmpty()) return emptyList()
         val encoded = java.net.URLEncoder.encode(q, "UTF-8")
-        return Show.listFromJson(request(get("/api/search?q=$encoded")).getJSONArray("spaces"))
+        return Show.listFromJson(request(get("/api/search?q=$encoded&locale=$appLocale")).getJSONArray("spaces"))
     }
 
     suspend fun stations(): List<Station> {
@@ -63,7 +73,7 @@ class RabbleApi(
      * /join, which mints a host token for the owner anyway.
      */
     suspend fun startShow(showId: String? = null): Show {
-        val body = JSONObject().put("startNow", true)
+        val body = JSONObject().put("startNow", true).put("locale", appLocale)
         if (showId != null) body.put("spaceId", showId)
         return Show.fromJson(request(post("/api/spaces", body)).getJSONObject("space"))
     }
@@ -82,7 +92,7 @@ class RabbleApi(
         audience: String? = null,
         inviteDids: List<Invitee>? = null,
     ): Show {
-        val body = JSONObject()
+        val body = JSONObject().put("locale", appLocale)
         if (!title.isNullOrBlank()) body.put("title", title)
         body.put("tags", JSONArray(tags))
         if (startNow) {
@@ -133,7 +143,8 @@ class RabbleApi(
     suspend fun myShows(): MyShows = MyShows.fromJson(request(get("/api/me/shows")))
 
     /** A host's own public page: profile, shows, podcast cards and stations. */
-    suspend fun hostPage(hostDid: String): HostPage = HostPage.fromJson(request(get("/api/hosts/$hostDid")))
+    suspend fun hostPage(hostDid: String): HostPage =
+        HostPage.fromJson(request(get("/api/hosts/$hostDid?locale=$appLocale")))
 
     /** Host only: delete a whole show, its recordings and S3 objects. */
     suspend fun deleteShow(showId: String) {

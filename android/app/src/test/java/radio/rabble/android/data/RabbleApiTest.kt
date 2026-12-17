@@ -105,22 +105,99 @@ class RabbleApiTest {
     // search
 
     @Test
-    fun `search asks the search route with the encoded query and parses its spaces`() = runBlocking {
-        server.enqueue(MockResponse().setBody("""{"query":"ship","spaces":[$minimalShowJson]}"""))
+    fun `search asks the search route with the encoded query, the device language, and parses its spaces`() =
+        runBlocking {
+            val previous = Locale.getDefault()
+            try {
+                Locale.setDefault(Locale.JAPANESE)
+                server.enqueue(MockResponse().setBody("""{"query":"ship","spaces":[$minimalShowJson]}"""))
 
-        val shows = api.search("ship it")
+                val shows = api.search("ship it")
 
-        val request = server.takeRequest()
-        assertEquals("GET", request.method)
-        assertEquals("/api/search?q=ship+it", request.path)
-        assertEquals("bs_spaces_session=abc", request.getHeader("Cookie"))
-        assertEquals("Ship It Friday", shows.single().title)
-    }
+                val request = server.takeRequest()
+                assertEquals("GET", request.method)
+                assertEquals("/api/search?q=ship+it&locale=ja", request.path)
+                assertEquals("bs_spaces_session=abc", request.getHeader("Cookie"))
+                assertEquals("Ship It Friday", shows.single().title)
+            } finally {
+                Locale.setDefault(previous)
+            }
+        }
 
     @Test
     fun `search with a blank query asks nothing and returns nothing`() = runBlocking {
         assertEquals(emptyList<Show>(), api.search("   "))
         assertEquals(0, server.requestCount)
+    }
+
+    // locale
+
+    @Test
+    fun `listShows sends the device language as a locale query param`() = runBlocking {
+        val previous = Locale.getDefault()
+        try {
+            Locale.setDefault(Locale.JAPANESE)
+            server.enqueue(MockResponse().setBody("""{"spaces":[$minimalShowJson]}"""))
+
+            api.listShows()
+
+            assertEquals("/api/spaces?locale=ja", server.takeRequest().path)
+        } finally {
+            Locale.setDefault(previous)
+        }
+    }
+
+    @Test
+    fun `hostPage sends the device language as a locale query param`() = runBlocking {
+        val previous = Locale.getDefault()
+        try {
+            Locale.setDefault(Locale.JAPANESE)
+            server.enqueue(MockResponse().setBody("""{"host":{"did":"did:plc:h","handle":"h.bsky.social"}}"""))
+
+            api.hostPage("did:plc:h")
+
+            assertEquals("/api/hosts/did:plc:h?locale=ja", server.takeRequest().path)
+        } finally {
+            Locale.setDefault(previous)
+        }
+    }
+
+    @Test
+    fun `createShow sends the device language in the body`() = runBlocking {
+        val previous = Locale.getDefault()
+        try {
+            Locale.setDefault(Locale.JAPANESE)
+            server.enqueue(MockResponse().setBody("""{"space":$minimalShowJson}"""))
+
+            api.createShow(title = "Test", tags = emptyList(), startNow = true)
+
+            val request = server.takeRequest()
+            assertEquals("POST", request.method)
+            assertEquals("/api/spaces", request.path)
+            assertEquals("ja", JSONObject(request.body.readUtf8()).getString("locale"))
+        } finally {
+            Locale.setDefault(previous)
+        }
+    }
+
+    @Test
+    fun `startShow sends the device language in the body`() = runBlocking {
+        val previous = Locale.getDefault()
+        try {
+            Locale.setDefault(Locale.JAPANESE)
+            server.enqueue(MockResponse().setBody("""{"space":$minimalShowJson}"""))
+
+            api.startShow()
+
+            val request = server.takeRequest()
+            assertEquals("POST", request.method)
+            assertEquals("/api/spaces", request.path)
+            val body = JSONObject(request.body.readUtf8())
+            assertTrue(body.getBoolean("startNow"))
+            assertEquals("ja", body.getString("locale"))
+        } finally {
+            Locale.setDefault(previous)
+        }
     }
 
     // stageAction

@@ -80,6 +80,20 @@ const SHOWS = [
     description: 'A slower look at the week. Scheduled, starts in a moment.',
     status: 'scheduled', tags: ['News & Politics', 'People & Blogs'], listeners: 0, speakers: 0, reactions: 0, scheduledAgo: 10 * MIN,
   },
+  // Japanese-language shows so ja-locale viewers (and the ja UI tests) have
+  // content in their own language; the en shows above cover the default locale.
+  {
+    host: 6, slug: 'demo-tokyo-midnight-jazz', title: '東京ミッドナイトジャズ',
+    description: '深夜のジャズとジャズ・ヴォーカル。ヘッドフォンをおすすめします。',
+    status: 'live', musicMood: 'groove', tags: ['Music'], lang: 'ja',
+    listeners: 24, speakers: 1, reactions: 156, startedAgo: 45 * MIN,
+  },
+  {
+    host: 6, slug: 'demo-kyoto-morning-briefing', title: '京都モーニングブリーフィング',
+    description: '朝のニュースと天気予報。一日の始まりを一緒に。',
+    status: 'active', musicMood: 'lounge', tags: ['News & Politics'], lang: 'ja',
+    listeners: 0, speakers: 0, reactions: 18,
+  },
 ].map((s, i) => ({ ...s, id: `demo_space_${i + 1}` }));
 
 const sql = [];
@@ -100,10 +114,10 @@ if (!removeOnly) {
     const scheduledAt = s.status === 'scheduled' ? iso(plus(-s.scheduledAgo)) : null;
     const lastLiveAt = isLive ? iso(plus(-s.startedAgo)) : null;
     sql.push(
-      `INSERT INTO "Space" ("id","slug","title","description","hostId","isLive","scheduledAt","expiresAt","emptySince","status","listenerCount","speakerCount","reactionCount","likeCount","sessionCount","totalListeners","hostedSeconds","lastLiveAt","musicMood","createdAt","updatedAt") VALUES (` +
+      `INSERT INTO "Space" ("id","slug","title","description","hostId","isLive","scheduledAt","expiresAt","emptySince","status","language","listenerCount","speakerCount","reactionCount","likeCount","sessionCount","totalListeners","hostedSeconds","lastLiveAt","musicMood","createdAt","updatedAt") VALUES (` +
         [
           q(s.id), q(s.slug), q(s.title), q(s.description), q(host.did), isLive ? 1 : 0, q(scheduledAt),
-          q(s.status === 'scheduled' ? null : NEXT_YEAR), q(FAR_FUTURE), q(s.status),
+          q(s.status === 'scheduled' ? null : NEXT_YEAR), q(FAR_FUTURE), q(s.status), q(s.lang ?? 'en'),
           s.listeners, s.speakers, s.reactions, Math.round(s.reactions / 9), isLive ? 4 : 3,
           s.listeners * 6 + 40, (isLive ? 4 : 3) * 55 * 60, q(lastLiveAt), q(s.musicMood ?? null), q(createdAt), q(iso(now)),
         ].join(',') +

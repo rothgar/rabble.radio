@@ -70,6 +70,11 @@ export interface SpaceModel {
   audience: string;
   /** The show's language (a SUPPORTED_LOCALES value); lists filter on it (issue #1004). */
   language: string;
+  /**
+   * Non-null only for the automatic suggested placeholders (issue #1006):
+   * the source key that produced the show (e.g. "bsky:<topicId>").
+   */
+  suggestedSource: string | null;
   tags: string[];
   createdAt: Date;
   updatedAt: Date;
@@ -133,6 +138,18 @@ export interface CreateSpaceInput {
    * #1004). The route validates it is a supported locale.
    */
   language?: Locale;
+  /**
+   * Marks an automatic suggested placeholder (issue #1006) with the source
+   * key that produced it (e.g. "bsky:<topicId>"). Null/undefined for regular
+   * shows and admin-created hostless placeholders.
+   */
+  suggestedSource?: string;
+  /**
+   * Override the TTL used to compute `expiresAt`. The suggested-placeholder
+   * cron passes its own 60-minute window; everything else keeps the
+   * system-host/empty-room defaults.
+   */
+  ttlMs?: number;
 }
 
 export interface CreateSpaceOptions {
@@ -188,6 +205,15 @@ export const UNREADABLE_SPACE_TTL_MS = 24 * 60 * 60 * 1000;
  * room rule (expireStaleSpaces enforces this TTL directly instead).
  */
 export const SYSTEM_HOST_SPACE_TTL_MS = 2 * 60 * 60 * 1000;
+
+/**
+ * How long an automatic suggested placeholder (issue #1006) stays open
+ * before the suggestion cron ends it and creates a replacement. Shorter
+ * than SYSTEM_HOST_SPACE_TTL_MS on purpose: suggested shows rotate hourly,
+ * while a hostless placeholder an admin created by hand keeps the 2-hour
+ * cap above.
+ */
+export const SUGGESTED_PLACEHOLDER_TTL_MS = 60 * 60 * 1000;
 
 /**
  * Generate a short, URL-safe random suffix (base36) for slug uniqueness.
@@ -296,7 +322,11 @@ export async function createSpace(
   // directly rather than via occupancy).
   // expiresAt is a hard upper-bound fallback for the sweep.
   // For scheduled spaces, leave expiresAt/emptySince null until they go live.
-  const ttlMs = isSystemHost(input.hostId) ? SYSTEM_HOST_SPACE_TTL_MS : EMPTY_SPACE_TTL_MS;
+  // An automatic suggested placeholder (issue #1006) passes its own shorter
+  // TTL so the cron's 60-minute expiry is also the row's hard cap.
+  const ttlMs =
+    input.ttlMs ??
+    (isSystemHost(input.hostId) ? SYSTEM_HOST_SPACE_TTL_MS : EMPTY_SPACE_TTL_MS);
   const expiresAt = isFutureSchedule
     ? null
     : new Date(now.getTime() + ttlMs);
@@ -318,6 +348,8 @@ export async function createSpace(
       // The show's language: the creator's locale, resolved by the route
       // (issue #1004). Falls back to the schema default when omitted.
       language: input.language,
+      // Non-null only for automatic suggested placeholders (issue #1006).
+      suggestedSource: input.suggestedSource ?? null,
     },
     include: spaceInclude,
   });

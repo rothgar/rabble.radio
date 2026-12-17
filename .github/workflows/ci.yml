@@ -222,7 +222,7 @@ jobs:
           echo "dev server did not answer /api/health after 150s" >&2
           cat /tmp/next-dev.log
           exit 1
-      - name: Warm the show and join routes before the simulator boots
+      - name: Warm the home, show, and join routes before the simulator boots
         # /api/health is a static 200 and says nothing about the routes the
         # suite actually drives: Next's dev server compiles each route on
         # its first request, and createRoom() (src/lib/livekit.ts) pays for
@@ -230,11 +230,15 @@ jobs:
         # it's called too. Whichever suite XCTest happens to run first was
         # eating both inside its own waitForExistence budget (#212) — pay
         # them here instead, before any suite boots the simulator. Retries
-        # with the same shape as the dev-server poll above it: these two
-        # routes pull in a much heavier dependency graph (Prisma,
+        # with the same shape as the dev-server poll above it: these routes
+        # pull in a much heavier dependency graph (Prisma,
         # livekit-server-sdk, atproto, stage/metrics) than /api/health, so a
         # single slow cold compile shouldn't hard-fail the job on one shot —
         # a retry hits the route already-compiled from the failed attempt.
+        #
+        # GET /api/spaces is the home screen's first call (HomeView's
+        # listShows) and the one the Japanese-locale suite — which runs
+        # first, so it eats the cold compile — asserts against.
         run: |
           warm() {
             for i in $(seq 1 3); do
@@ -243,6 +247,11 @@ jobs:
             done
             return 1
           }
+          if ! warm http://localhost:3000/api/spaces; then
+            echo "warm-up GET /api/spaces failed after 3 attempts" >&2
+            cat /tmp/next-dev.log
+            exit 1
+          fi
           if ! warm http://localhost:3000/api/spaces/demo_space_1; then
             echo "warm-up GET /api/spaces/demo_space_1 failed after 3 attempts" >&2
             cat /tmp/next-dev.log

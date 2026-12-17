@@ -60,7 +60,6 @@ import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.contentDescription
-import androidx.compose.ui.semantics.isStaticText
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
@@ -540,10 +539,7 @@ private fun ShowStat(icon: ImageVector, count: Int, label: String) {
     Row(
         horizontalArrangement = Arrangement.spacedBy(4.dp),
         verticalAlignment = Alignment.CenterVertically,
-        modifier = Modifier.clearAndSetSemantics {
-            contentDescription = label
-            isStaticText = true
-        },
+        modifier = Modifier.clearAndSetSemantics { contentDescription = label },
     ) {
         Icon(
             imageVector = icon,

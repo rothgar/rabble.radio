@@ -3416,3 +3416,21 @@ to edge.
   bottom bar stays invisible for the chip's whole ~3.2s life. When a new
   start position can sit behind the bottom bar, fall back to the
   bottom-centre position, which is always visible.
+
+## .github/workflows/ci.yml (iOS job's OOM-retry signature)
+
+- Issue #1017's one-shot retry on the XCUITest suite greps
+  `build/ui-tests.log` for "Lost connection to the application", "peer may
+  have been unloaded" and "mach_error=10000003" before deciding a failure
+  was jetsam reaping the app-under-test rather than a real test failure.
+  Verified (not just assumed) against the three real OOM-killed runs the
+  issue reports (50101575485, 50109591829, 50117853104): all three contain
+  "Lost connection to the application"; only two of the three also contain
+  the other two strings. The grep is `-E` alternation, so any one match is
+  enough — the pattern as written covers all three observed runs. If a
+  future Xcode/toolchain bump changes this wording, the retry degrades to
+  never firing, i.e. back to today's behaviour (one red, unretried FAIL) —
+  it cannot turn a real failure green, so a wording drift here is a missed
+  retry, not a false pass. Re-verify this pattern against a newly
+  OOM-killed run's uploaded `ui-tests.log` artifact (the job already
+  uploads it) after any Xcode bump, rather than trusting it still matches.

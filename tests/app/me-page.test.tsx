@@ -4,7 +4,7 @@
 // renders hosted stations (with recordings) and joined shows.
 
 import { describe, it, expect, vi, beforeEach } from 'vitest';
-import { render, screen } from '@testing-library/react';
+import { fireEvent, render, screen, waitFor } from '@testing-library/react';
 
 const m = vi.hoisted(() => ({
   getCurrentUser: vi.fn(),
@@ -87,8 +87,24 @@ function hostedSpace(overrides: Record<string, unknown> = {}) {
   };
 }
 
+// The Me page's share buttons talk to the Web Share API and the clipboard;
+// stand both in so tests can assert on the URLs they carry.
+const shareMock = vi.fn().mockResolvedValue(undefined);
+const writeTextMock = vi.fn().mockResolvedValue(undefined);
+
 beforeEach(() => {
   vi.clearAllMocks();
+  shareMock.mockClear();
+  writeTextMock.mockClear();
+  // The Me page offers Web Share API share buttons; give them a clipboard and
+  // a share sheet to talk to so no test hits the real (absent) browser APIs.
+  // (happy-dom exposes clipboard as a getter, so define it rather than assign.)
+  Object.defineProperty(navigator, 'share', { value: shareMock, configurable: true, writable: true });
+  Object.defineProperty(navigator, 'clipboard', {
+    value: { writeText: writeTextMock },
+    configurable: true,
+    writable: true,
+  });
   m.getCurrentUser.mockResolvedValue({ did: 'did:plc:me', handle: 'me.bsky.social' });
   m.getUserByDid.mockResolvedValue({
     did: 'did:plc:me',
@@ -135,10 +151,40 @@ describe('/me', () => {
     expect(screen.getByTestId('me-podcast-feed-url')).toHaveTextContent(
       'https://rabble.rodeo/podcast/me.bsky.social/feed.xml'
     );
-    expect(screen.getByTestId('me-following-feed-url')).toHaveTextContent(
-      'https://rabble.rodeo/podcast/following/feedtoken123/feed.xml'
-    );
+    // The following-feed URL is no longer printed as text; its copy and share
+    // buttons carry it instead (issue #993).
+    expect(screen.getByTestId('me-following-feed-copy')).toBeInTheDocument();
+    expect(screen.getByTestId('me-following-feed-share')).toBeInTheDocument();
+    expect(screen.queryByText(/feedtoken123/)).not.toBeInTheDocument();
     expect(screen.getAllByTestId('start-show-button').length).toBeGreaterThan(0);
+  });
+
+  it('shares the profile and the following feed without printing the URLs', async () => {
+    const { default: MePage } = await import('@/app/me/page');
+    render(await MePage());
+
+    fireEvent.click(screen.getByTestId('me-profile-share'));
+    await waitFor(() =>
+      expect(shareMock).toHaveBeenCalledWith(
+        expect.objectContaining({ url: 'https://rabble.rodeo/hosts/me.bsky.social' })
+      )
+    );
+
+    fireEvent.click(screen.getByTestId('me-following-feed-share'));
+    await waitFor(() =>
+      expect(shareMock).toHaveBeenCalledWith(
+        expect.objectContaining({
+          url: 'https://rabble.rodeo/podcast/following/feedtoken123/feed.xml',
+        })
+      )
+    );
+
+    fireEvent.click(screen.getByTestId('me-following-feed-copy'));
+    await waitFor(() =>
+      expect(writeTextMock).toHaveBeenCalledWith(
+        'https://rabble.rodeo/podcast/following/feedtoken123/feed.xml'
+      )
+    );
   });
 
   it('shows the user\'s plan and limits (issue #478)', async () => {
@@ -197,6 +243,8 @@ describe('/me', () => {
     const hosted = screen.getByTestId('hosted-show-sp1');
     expect(hosted).toHaveTextContent('Friday jams');
     expect(screen.getByTestId('hosted-show-stats')).toHaveTextContent('4 shows · 40 listeners · 2 likes · 1h 30m on air');
+    // The card shows when its latest episode was recorded (issue #993).
+    expect(screen.getByTestId('hosted-show-last-recorded')).toHaveTextContent('Last recorded Nov 1, 2026');
     expect(screen.getByTestId('recording-rec1')).toHaveAttribute('data-published', 'true');
 
     const joined = screen.getByTestId('joined-show-sess1');

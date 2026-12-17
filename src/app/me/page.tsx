@@ -22,6 +22,7 @@ import { StartShowButton } from '@/components/StartShowButton';
 import { HostedShowCard, type HostedRecording } from '@/components/HostedShowCard';
 import { JoinedShowCard, type JoinedShowView } from '@/components/JoinedShowCard';
 import { CoHostInviteCards, type CoHostInvite } from '@/components/CoHostInviteCards';
+import { ProfileShareButton, UrlShareActions } from '@/components/ShareUrlActions';
 import { getPendingCoHostInvites, listCoHostsForSpaces, type CoHostRow } from '@/lib/cohosts';
 import { Avatar, Card, PageLayout } from '@/components/ui';
 
@@ -132,6 +133,7 @@ export default async function MePage(): Promise<ReactElement> {
 
   const handle = profile?.handle ?? user.handle;
   const name = profile?.displayName?.trim() || `@${handle}`;
+  const profileUrl = `${origin}/hosts/${encodeURIComponent(handle)}`;
   const feedUrl = `${origin}/podcast/${encodeURIComponent(handle)}/feed.xml`;
   const followingFeedUrl = `${origin}/podcast/following/${encodeURIComponent(followingFeedToken)}/feed.xml`;
   // getPublishedEpisodesForHost (the feed this count describes) filters to
@@ -161,6 +163,7 @@ export default async function MePage(): Promise<ReactElement> {
               <h1 className="truncate text-heading font-bold tracking-tight">{name}</h1>
               <p className="truncate text-label text-[var(--color-text-secondary)]">@{handle}</p>
             </div>
+            <ProfileShareButton url={profileUrl} title={name} />
           </div>
           <StartShowButton size="lg" />
         </header>
@@ -246,16 +249,15 @@ export default async function MePage(): Promise<ReactElement> {
 
         <section className="flex flex-col gap-3" data-testid="me-following-feed-section">
           <h2 className="text-title font-semibold">{t('followingTitle')}</h2>
-          <Card className="flex flex-col gap-1" data-testid="me-following-feed">
+          <Card className="flex flex-col gap-2" data-testid="me-following-feed">
             <p className="text-label font-semibold text-[var(--color-text)]">{t('followingFeedTitle')}</p>
             <p className="text-caption text-[var(--color-text-secondary)]">{t('followingFeedDescription')}</p>
-            <a
-              href={followingFeedUrl}
-              className="break-all text-caption text-[var(--color-accent-2-700)] hover:underline"
-              data-testid="me-following-feed-url"
-            >
-              {followingFeedUrl}
-            </a>
+            <UrlShareActions
+              url={followingFeedUrl}
+              title={t('followingFeedTitle')}
+              text={t('followingFeedDescription')}
+              testIdPrefix="me-following-feed"
+            />
           </Card>
         </section>
 

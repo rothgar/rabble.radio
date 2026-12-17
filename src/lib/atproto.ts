@@ -91,9 +91,21 @@ interface OAuthSessionLike {
    * than an absolute URL.
    */
   fetchHandler: (pathname: string, init?: RequestInit) => Promise<Response>;
+  /**
+   * Reports the stored token's validity without contacting the PDS. Used by
+   * the resync cron to tell a still-active user from a dormant one (issue
+   * #984) so it can skip the latter without making an authenticated call.
+   * Optional so minimal test mocks can omit it.
+   */
+  getTokenInfo?: (
+    refresh?: boolean | 'auto'
+  ) => Promise<{ expired?: boolean; expiresAt?: Date; [key: string]: unknown }>;
 }
 
-async function resolveOAuthSession(did: string): Promise<OAuthSessionLike> {
+async function resolveOAuthSession(
+  did: string,
+  refresh?: boolean
+): Promise<OAuthSessionLike> {
   const { getOAuthClient } = await import('@/lib/auth');
   const { logger } = await import('@/lib/logger');
   const client = await getOAuthClient();
@@ -102,9 +114,9 @@ async function resolveOAuthSession(did: string): Promise<OAuthSessionLike> {
   try {
     session = await (
       client as unknown as {
-        restore: (sub: string) => Promise<OAuthSessionLike>;
+        restore: (sub: string, refresh?: boolean) => Promise<OAuthSessionLike>;
       }
-    ).restore(did);
+    ).restore(did, refresh);
   } catch (err) {
     logger.error('atproto.resolve_oauth_session.failed', { did, err });
     throw err;
@@ -812,11 +824,18 @@ export const ACTIVITY_SUBSCRIPTIONS_BUDGET_MS = 10_000;
  * failed page mid-way, a list longer than `max`, more pages than the cap
  * below, or the read outliving its time budget) so callers can leave
  * whatever notify flags they have in place instead of guessing.
+ *
+ * `refresh` controls whether the read may refresh a stale token (issue
+ * #984). It defaults to the library's auto behaviour (refresh only if the
+ * token is about to expire). The resync cron passes `false`: it must never
+ * refresh a token on a user's behalf, and it skips users whose token is
+ * already stale rather than making an authenticated call on their behalf.
  */
 export async function fetchActivitySubscriptions(
   did: string,
   max = 2000,
-  budgetMs: number = ACTIVITY_SUBSCRIPTIONS_BUDGET_MS
+  budgetMs: number = ACTIVITY_SUBSCRIPTIONS_BUDGET_MS,
+  refresh: boolean = true
 ): Promise<Set<string> | null> {
   // The read goes through the user's own PDS, which they may run
   // themselves, so it races a deadline that resolves to "unreadable"
@@ -826,18 +845,48 @@ export async function fetchActivitySubscriptions(
     timer = setTimeout(() => resolve(null), budgetMs);
   });
   try {
-    return await Promise.race([readActivitySubscriptions(did, max), deadline]);
+    return await Promise.race([readActivitySubscriptions(did, max, refresh), deadline]);
   } finally {
     clearTimeout(timer);
   }
 }
 
-async function readActivitySubscriptions(did: string, max: number): Promise<Set<string> | null> {
-  let session: { fetchHandler: OAuthSessionLike['fetchHandler'] };
+/**
+ * Read a user's bell list for the daily follow resync (issue #984). Unlike
+ * the generic read above, this does not proactively refresh the user's
+ * token: it restores the session without a refresh and returns null
+ * (leaving their notify flags untouched) when the token is already stale, so
+ * a signed-out or dormant user's grant is not kept alive by the cron. The
+ * bell-list read still flows through the session's fetch handler, which may
+ * auto-refresh a token in its near-expiry window — but only for a user whose
+ * token is still valid, never a dormant one (a stale token is skipped before
+ * any authenticated call is made).
+ */
+export function fetchActivitySubscriptionsForResync(
+  did: string
+): Promise<Set<string> | null> {
+  return fetchActivitySubscriptions(did, 2000, ACTIVITY_SUBSCRIPTIONS_BUDGET_MS, false);
+}
+
+async function readActivitySubscriptions(
+  did: string,
+  max: number,
+  refresh = true
+): Promise<Set<string> | null> {
+  let session: OAuthSessionLike;
   try {
-    session = await resolveOAuthSession(did);
+    // `false` means "never refresh": the resync cron must not keep a
+    // dormant user's grant alive by renewing their token (issue #984).
+    session = await resolveOAuthSession(did, refresh ? undefined : false);
   } catch {
     return null;
+  }
+  // When we're not allowed to refresh, also refuse to act on a token that
+  // is already stale: making an authenticated call for a dormant user is
+  // exactly what the resync must not do (issue #984).
+  if (!refresh && typeof session.getTokenInfo === 'function') {
+    const info = await session.getTokenInfo(false);
+    if (info?.expired) return null;
   }
   const agent = agentFor(session);
   const out: string[] = [];

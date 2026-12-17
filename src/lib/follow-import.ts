@@ -18,7 +18,10 @@ import { prisma } from '@/lib/db';
 import { logger } from '@/lib/logger';
 import { runInBackground } from '@/lib/background';
 import { fetchFollowsFromBluesky, FOLLOWS_MAX } from '@/lib/follows';
-import { fetchActivitySubscriptions } from '@/lib/atproto';
+import {
+  fetchActivitySubscriptions,
+  fetchActivitySubscriptionsForResync,
+} from '@/lib/atproto';
 import { chunk, BIND_CHUNK_SIZE } from '@/lib/bind-limit';
 
 /** How long since the last import before a user is due for another. */
@@ -177,11 +180,14 @@ export async function resyncDueFollowImports(
   let succeeded = 0;
   for (const user of due) {
     try {
-      // The bell list (issue #977) is read through the user's OAuth
-      // session; a failed read just leaves the notify flags as they are.
+      // The bell list (issue #977) is read through the user's OAuth session;
+      // a failed read just leaves the notify flags as they are. The resync
+      // variant never refreshes the token and skips users whose token is
+      // already stale, so a dormant user's grant is not kept alive (issue
+      // #984).
       const [follows, belled] = await Promise.all([
         fetchFollowsFromBluesky(user.did, fetchImpl, FOLLOWS_MAX),
-        fetchActivitySubscriptions(user.did),
+        fetchActivitySubscriptionsForResync(user.did),
       ]);
       await importHostFollows(user.did, follows, now, belled);
       succeeded += 1;

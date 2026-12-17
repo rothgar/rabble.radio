@@ -2977,19 +2977,20 @@ to edge.
 - `fetchActivitySubscriptionsForResync` (issue #984) restores the OAuth
   session with `refresh=false` and skips a user whose token is already stale
   (`getTokenInfo(false).expired`), so the daily resync cron never makes an
-  authenticated call for a dormant user. But "does not refresh the token" is
-  not absolute: the bell-list read still flows through the session's
-  `fetchHandler`, which calls the library's `getTokenSet('auto')` and WILL
-  auto-refresh a token in its near-expiry window (~10-40s before expiry, per
-  the library's `isStale`) — even though we passed `refresh=false` to
-  `restore`. That is harmless here because a dormant user's long-expired
-  token is caught by the `getTokenInfo` check and skipped *before* any
-  authenticated call, so the auto-refresh only ever fires for a user whose
-  token is still valid (an active user, not a dormant one). Don't read the
-  "does not refresh the token" wording on this function as a guarantee that
-  no refresh can ever happen on this path — the guarantee that matters for
-  #984 is the *skip-stale-tokens-first* ordering, not the absence of any
-  refresh.
+  authenticated call for a dormant user. The bell-list read itself goes
+  through a dedicated no-refresh handler (`noRefreshFetchHandler`), *not* the
+  session's own `fetchHandler`: it reads the stored token set via
+  `getTokenSet(false)` and signs the request with the session's DPoP wrapper,
+  so it never triggers a token refresh. If the session lacks the internals
+  that handler needs (`dpopFetch` / `getTokenSet`), the read fails closed
+  (returns null) instead of falling back to the session's own auto-refreshing
+  `fetchHandler` (issue #1000); a canary test pins that the installed
+  `OAuthSession` still exposes both members, so a library upgrade that renames
+  or removes them fails CI before the read silently changes behaviour. Don't
+  treat "does not refresh the token" as a free-standing guarantee: the
+  guarantee that matters for #984 is the *skip-stale-tokens-first* ordering
+  plus this no-refresh read path, not the `refresh=false` flag alone — if you
+  change either, re-check both.
 
 ## src/lib/subscriptions.ts (activePlanWhere must grant the plan across a provider's own non-Stripe active statuses)
 

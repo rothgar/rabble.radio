@@ -661,6 +661,42 @@ describe('fetchActivitySubscriptions', () => {
       );
     expect(await fetchActivitySubscriptions('did:plc:host123')).toBeNull();
   });
+
+  it('returns null within the budget when the PDS never answers', async () => {
+    // A PDS that never answers must not hold the resync tick (issue #980):
+    // the read gives up when the budget expires instead of hanging.
+    fetchHandlerMock.mockImplementation(
+      () => new Promise<Response>(() => {})
+    );
+    const started = Date.now();
+    const out = await fetchActivitySubscriptions('did:plc:host123', 2000, 100);
+    expect(out).toBeNull();
+    expect(Date.now() - started).toBeLessThan(5000);
+  });
+
+  it('returns null within the budget when the session restore never resolves', async () => {
+    restoreImpl.mockImplementationOnce(
+      () => new Promise(() => {})
+    );
+    const started = Date.now();
+    const out = await fetchActivitySubscriptions('did:plc:host123', 2000, 100);
+    expect(out).toBeNull();
+    expect(Date.now() - started).toBeLessThan(5000);
+    expect(fetchHandlerMock).not.toHaveBeenCalled();
+  });
+
+  it('stops after a bounded number of pages when the PDS drips one item per page', async () => {
+    // A PDS answering one subscription per page with a cursor must not
+    // drive one request per DID up to the cap (issue #980).
+    let n = 0;
+    fetchHandlerMock.mockImplementation(async () =>
+      subsResponse([`did:plc:sub${n++}`], 'more')
+    );
+    const out = await fetchActivitySubscriptions('did:plc:host123');
+    expect(out).toBeNull();
+    // 2000 DID cap / 100 per page = 20 pages, no more.
+    expect(fetchHandlerMock).toHaveBeenCalledTimes(20);
+  });
 });
 
 describe('buildAppProfileRecord', () => {

@@ -2498,17 +2498,6 @@
         }
       }
     },
-    "Your following feed": {
-      "extractionState": "manual",
-      "localizations": {
-        "ja": {
-          "stringUnit": {
-            "state": "needs_review",
-            "value": "あなたのフォローフィード"
-          }
-        }
-      }
-    },
     "Your report was saved with the screen, room state, and device details we captured. No audio is recorded.": {
       "extractionState": "manual",
       "localizations": {
@@ -3605,6 +3594,61 @@
           "stringUnit": {
             "state": "needs_review",
             "value": "この番組の再生はありません。今後の番組を録音するには%@または%@にアップグレードしてください。"
+          }
+        }
+      }
+    },
+    "Hosts you follow": {
+      "extractionState": "manual",
+      "localizations": {
+        "ja": {
+          "stringUnit": {
+            "state": "needs_review",
+            "value": "フォロー中のホスト"
+          }
+        }
+      }
+    },
+    "Last recorded %@": {
+      "extractionState": "manual",
+      "localizations": {
+        "ja": {
+          "stringUnit": {
+            "state": "needs_review",
+            "value": "最終録音: %@"
+          }
+        }
+      }
+    },
+    "Not recorded yet": {
+      "extractionState": "manual",
+      "localizations": {
+        "ja": {
+          "stringUnit": {
+            "state": "needs_review",
+            "value": "まだ録音されていません"
+          }
+        }
+      }
+    },
+    "Share profile": {
+      "extractionState": "manual",
+      "localizations": {
+        "ja": {
+          "stringUnit": {
+            "state": "needs_review",
+            "value": "プロフィールをシェア"
+          }
+        }
+      }
+    },
+    "Check out %@ on Rabble Radio.": {
+      "extractionState": "manual",
+      "localizations": {
+        "ja": {
+          "stringUnit": {
+            "state": "needs_review",
+            "value": "Rabble Radioの%@をチェックしてください。"
           }
         }
       }

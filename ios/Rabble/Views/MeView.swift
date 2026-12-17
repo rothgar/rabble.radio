@@ -149,6 +149,19 @@ struct MeView: View {
         return env.api.absolute("/show/\(show.id)")
     }
 
+    /// The show's latest recording date, mirroring the web and Android cards.
+    private func lastRecordedText(for show: Show) -> String {
+        let latest = show.recordings
+            .compactMap { parseISODate($0.startedAt) }
+            .max()
+        guard let latest else { return String(localized: "Not recorded yet") }
+        let f = DateFormatter()
+        f.locale = .autoupdatingCurrent
+        f.dateStyle = .medium
+        f.timeStyle = .none
+        return String(localized: "Last recorded \(f.string(from: latest))")
+    }
+
     @ViewBuilder
     private func content(_ me: Me, _ shows: MyShows) -> some View {
         ScrollView {
@@ -224,6 +237,16 @@ struct MeView: View {
                     Text(me.label).font(RabbleFont.style(.headline)).lineLimit(1)
                     Text("@\(me.handle)").font(RabbleFont.style(.caption)).foregroundStyle(RabbleColors.textSecondary).lineLimit(1)
                 }
+                Spacer(minLength: 8)
+                ShareLink(
+                    item: env.api.absolute("/hosts/\(me.handle)"),
+                    subject: Text(me.label),
+                    message: Text("Check out \(me.label) on Rabble Radio.")
+                ) {
+                    Image(systemName: "square.and.arrow.up")
+                }
+                .frame(minWidth: 44, minHeight: 44)
+                .accessibilityLabel(Text("Share profile"))
             }
             Text("Start a show to open your studio. Sessions land in your default show unless you start one from a different show below.")
                 .font(RabbleFont.style(.caption)).foregroundStyle(RabbleColors.textSecondary)
@@ -246,15 +269,14 @@ struct MeView: View {
     /// feed's raw XML in Safari with nothing installed to hand it to.
     private func followingFeedCard(_ me: Me) -> some View {
         VStack(alignment: .leading, spacing: 8) {
-            Text("Your following feed").font(RabbleFont.style(.headline))
+            Text("Hosts you follow").font(RabbleFont.style(.headline))
             Text("Every published episode from a host you follow, in one feed. Keep this link to yourself — anyone who has it can read it.")
                 .font(RabbleFont.style(.caption)).foregroundStyle(RabbleColors.textSecondary)
-            Text(me.followingFeedUrl).font(RabbleFont.style(.caption)).foregroundStyle(RabbleColors.accent).lineLimit(1)
             if let url = URL(string: me.followingFeedUrl) {
                 HStack(spacing: 8) {
                     ShareLink(
                         item: url,
-                        subject: Text("Your following feed"),
+                        subject: Text("Hosts you follow"),
                         message: Text("Every published episode from a host I follow on Rabble Radio.")
                     ) {
                         Label("Share", systemImage: "square.and.arrow.up")
@@ -293,6 +315,8 @@ struct MeView: View {
                     Text(show.title).font(RabbleFont.style(.headline)).lineLimit(2)
                     Text(stats)
                         .font(RabbleFont.style(.caption)).foregroundStyle(RabbleColors.textSecondary)
+                    Text(lastRecordedText(for: show))
+                        .font(RabbleFont.style(.caption)).foregroundStyle(RabbleColors.textTertiary)
                 }
                 Spacer(minLength: 8)
                 if show.isLive {

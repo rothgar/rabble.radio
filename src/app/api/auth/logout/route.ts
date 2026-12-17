@@ -4,7 +4,8 @@
 // Clears the session cookie and redirects to `/`.
 
 import { NextResponse } from 'next/server';
-import { destroySession } from '@/lib/session';
+import { destroySession, getSession } from '@/lib/session';
+import { prisma } from '@/lib/db';
 
 export const dynamic = 'force-dynamic';
 export const runtime = 'nodejs';
@@ -22,7 +23,17 @@ function canonicalBaseUrl(request: Request): string {
 }
 
 async function handleLogout(request: Request): Promise<NextResponse> {
+  // Read the DID before clearing the cookie so we can flag the user as signed
+  // out: the follow-resync cron skips signed-out users rather than making an
+  // authenticated read on their behalf (issue #997). The OAuth session itself
+  // is left in place on purpose — the PDS recording copy and the end-of-show
+  // teardown still need it to act on the user's behalf after they sign out.
+  const session = await getSession();
+  const did = session.bluesky?.did;
   await destroySession();
+  if (did) {
+    await prisma.user.updateMany({ where: { did }, data: { signedOutAt: new Date() } });
+  }
   const url = new URL('/', canonicalBaseUrl(request));
   return NextResponse.redirect(url, { status: 302 });
 }

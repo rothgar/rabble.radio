@@ -22,6 +22,7 @@ const {
   mockFindFirst,
   mockExecuteRaw,
   mockOAuthStateFindUnique,
+  mockUserUpdateMany,
   mockGetProfile,
   mockResolveDidMigrationTarget,
   mockResolveHandleToDid,
@@ -37,6 +38,7 @@ const {
     mockFindFirst: vi.fn(),
     mockExecuteRaw: vi.fn(),
     mockOAuthStateFindUnique: vi.fn(),
+    mockUserUpdateMany: vi.fn(),
     mockGetProfile: vi.fn(),
     mockResolveDidMigrationTarget: vi.fn(),
     mockResolveHandleToDid: vi.fn(),
@@ -78,6 +80,7 @@ vi.mock('@/lib/db', () => {
     findFirst: mockFindFirst,
     findMany: vi.fn(),
     create: vi.fn(),
+    updateMany: mockUserUpdateMany,
   };
   const oAuthState = { findUnique: mockOAuthStateFindUnique };
   return {
@@ -714,6 +717,13 @@ describe('GET /api/auth/logout', () => {
     expect(res.status).toBe(302);
     expect(res.headers.get('location')).toBe('http://localhost/');
     expect(cookieJar.has('bs_spaces_session')).toBe(false);
+    // Sign-out flags the user as signed out so the follow-resync cron skips
+    // them (issue #997). The OAuth session itself is left in place on purpose:
+    // the PDS copy and end-of-show teardown still need it after sign-out.
+    expect(mockUserUpdateMany).toHaveBeenCalledWith(
+      expect.objectContaining({ where: { did: 'did:plc:abc' } })
+    );
+    expect(mockUserUpdateMany.mock.calls[0][0].data.signedOutAt).toBeInstanceOf(Date);
   });
 });
 

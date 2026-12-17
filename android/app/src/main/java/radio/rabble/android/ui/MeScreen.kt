@@ -16,6 +16,7 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
@@ -27,7 +28,6 @@ import androidx.compose.foundation.lazy.grid.items
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.automirrored.filled.ArrowForward
-import androidx.compose.material.icons.filled.ContentCopy
 import androidx.compose.material.icons.filled.MoreVert
 import androidx.compose.material.icons.filled.Share
 import androidx.compose.material3.AlertDialog
@@ -51,6 +51,7 @@ import androidx.compose.material3.pulltorefresh.rememberPullToRefreshState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateMapOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
@@ -58,13 +59,21 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
+import java.time.OffsetDateTime
+import java.time.ZoneId
+import java.time.format.DateTimeFormatter
+import java.time.format.FormatStyle
+import kotlin.math.roundToInt
 import kotlinx.coroutines.async
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
@@ -216,6 +225,16 @@ private fun MeContent(
     onLogout: () -> Unit,
 ) {
     val pullState = rememberPullToRefreshState()
+    // Every hosted-show card shares one minimum height: the tallest card's top
+    // section plus the action-button row. Giving every card the same height
+    // keeps each grid row's cards equal height with their action buttons
+    // bottom-aligned, without having to work out which cards share a row.
+    val density = LocalDensity.current
+    val topHeights = remember { mutableStateMapOf<String, Int>() }
+    val globalMinHeight = Dp(
+        ((topHeights.values.maxOrNull() ?: 0) + with(density) { 56.dp.toPx() }.roundToInt())
+            .toFloat() / density.density
+    )
     PullToRefreshBox(
         isRefreshing = isRefreshing,
         onRefresh = onRefresh,
@@ -233,7 +252,9 @@ private fun MeContent(
     Box(Modifier.fillMaxSize().padding(padding), contentAlignment = Alignment.TopCenter) {
         LazyVerticalGrid(
             columns = GridCells.Adaptive(minSize = 320.dp),
-            modifier = Modifier.fillMaxSize().widthIn(max = ContentMaxWidth),
+            modifier = Modifier
+                .fillMaxSize()
+                .widthIn(max = ContentMaxWidth),
             contentPadding = PaddingValues(16.dp),
             horizontalArrangement = Arrangement.spacedBy(12.dp),
             verticalArrangement = Arrangement.spacedBy(12.dp),
@@ -273,6 +294,8 @@ private fun MeContent(
                     onStart = { onStart(show.id) },
                     onShare = { onShare(show) },
                     onChanged = onRefresh,
+                    minHeight = globalMinHeight,
+                    onTopHeight = { topHeights[show.id] = it },
                 )
             }
             item(span = { GridItemSpan(maxLineSpan) }) {
@@ -280,7 +303,6 @@ private fun MeContent(
             }
             item(span = { GridItemSpan(maxLineSpan) }) {
                 FollowingFeedCard(
-                    feedUrl = s.me.followingFeedUrl,
                     links = s.me.followingFeedLinks,
                     onShare = { onShareFeedUrl(s.me.followingFeedUrl) },
                     onCopy = { onCopyFeedUrl(s.me.followingFeedUrl) },
@@ -342,13 +364,6 @@ private fun MeContent(
 @Composable
 private fun ProfileHeader(me: Me, profileUrl: String, onOpenPlans: () -> Unit) {
     val context = LocalContext.current
-    var copied by remember { mutableStateOf(false) }
-    LaunchedEffect(copied) {
-        if (copied) {
-            delay(2000)
-            copied = false
-        }
-    }
     Card {
         Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
             Row(verticalAlignment = Alignment.CenterVertically) {
@@ -359,20 +374,16 @@ private fun ProfileHeader(me: Me, profileUrl: String, onOpenPlans: () -> Unit) {
                     style = MaterialTheme.typography.titleMedium,
                     fontWeight = FontWeight.SemiBold,
                     maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                    modifier = Modifier.weight(1f),
                 )
-            }
-            OutlinedButton(
-                onClick = {
-                    val clip = ClipData.newPlainText("profile", profileUrl)
-                    val clipboard = context.getSystemService(ClipboardManager::class.java)
-                    clipboard?.setPrimaryClip(clip)
-                    copied = true
-                },
-                modifier = Modifier.fillMaxWidth().height(44.dp),
-            ) {
-                Icon(Icons.Default.ContentCopy, contentDescription = null, modifier = Modifier.width(18.dp))
-                Spacer(Modifier.width(8.dp))
-                Text(if (copied) stringResource(R.string.action_copied) else stringResource(R.string.me_copy_profile_link))
+                IconButton(onClick = { shareProfileUrl(context, profileUrl) }) {
+                    Icon(
+                        Icons.Default.Share,
+                        contentDescription = stringResource(R.string.me_share_profile_link_desc),
+                        tint = RabbleColors.Accent,
+                    )
+                }
             }
             me.planName?.let { planName ->
                 Row(verticalAlignment = Alignment.CenterVertically) {
@@ -398,7 +409,6 @@ private fun ProfileHeader(me: Me, profileUrl: String, onOpenPlans: () -> Unit) {
  */
 @Composable
 private fun FollowingFeedCard(
-    feedUrl: String,
     links: List<PodcatcherLink>,
     onShare: () -> Unit,
     onCopy: () -> Unit,
@@ -438,7 +448,6 @@ private fun FollowingFeedCard(
                 color = RabbleColors.TextSecondary,
                 style = MaterialTheme.typography.bodySmall,
             )
-            Text(feedUrl, color = RabbleColors.Accent, style = MaterialTheme.typography.labelSmall, maxLines = 1)
             buttons.chunked(2).forEach { row ->
                 Row(
                     Modifier.fillMaxWidth(),
@@ -456,6 +465,15 @@ private fun FollowingFeedCard(
     }
 }
 
+/** Opens the system share sheet with the profile URL; the sheet offers Copy. */
+private fun shareProfileUrl(context: Context, url: String) {
+    val send = Intent(Intent.ACTION_SEND).apply {
+        type = "text/plain"
+        putExtra(Intent.EXTRA_TEXT, url)
+    }
+    context.startActivity(Intent.createChooser(send, context.getString(R.string.share_profile_chooser_title)))
+}
+
 /** Fire-and-forget ACTION_VIEW; a missing handler is not an error. */
 private fun openUrl(context: Context, url: String) {
     try {
@@ -463,6 +481,13 @@ private fun openUrl(context: Context, url: String) {
     } catch (_: ActivityNotFoundException) {
     }
 }
+
+/** The newest recording's start, or null when the show has none. */
+internal fun lastRecordedAt(recordings: List<HostedRecording>): OffsetDateTime? =
+    recordings
+        .mapNotNull { it.startedAt.takeIf(String::isNotBlank) }
+        .mapNotNull { runCatching { OffsetDateTime.parse(it) }.getOrNull() }
+        .maxOrNull()
 
 /**
  * One hosted show: status, lifetime numbers, share link, new session, each
@@ -478,6 +503,8 @@ private fun HostedShowCard(
     onStart: () -> Unit,
     onShare: () -> Unit,
     onChanged: () -> Unit,
+    minHeight: Dp,
+    onTopHeight: (Int) -> Unit,
 ) {
     val scope = rememberCoroutineScope()
     var deleteShowBusy by remember(show.id) { mutableStateOf(false) }
@@ -509,44 +536,90 @@ private fun HostedShowCard(
             append(downloadCountText)
         }
     }
+    val lastRecorded = lastRecordedAt(show.hostedRecordings)
+    val lastRecordedText = if (lastRecorded == null) {
+        stringResource(R.string.me_not_recorded_yet)
+    } else {
+        stringResource(
+            R.string.me_last_recorded,
+            lastRecorded.atZoneSameInstant(ZoneId.systemDefault()).format(DateTimeFormatter.ofLocalizedDate(FormatStyle.MEDIUM)),
+        )
+    }
 
+    // Every card shares one minimum height (the tallest card's top section plus
+    // the action-button row). The top section sits at the top of the card and
+    // the action buttons are pinned to the bottom, so the buttons line up across
+    // a row of equal-height cards.
     Card {
-        Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                Column(Modifier.weight(1f)) {
-                    Text(show.title, style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold, maxLines = 2)
-                    Text(
-                        statsLine,
-                        color = RabbleColors.TextSecondary,
-                        style = MaterialTheme.typography.labelSmall,
-                    )
-                }
-                Spacer(Modifier.width(8.dp))
-                when {
-                    show.isLive -> LiveBadge()
-                    show.status == "scheduled" -> Pill(stringResource(R.string.pill_scheduled))
-                    show.replay != null -> Pill(stringResource(R.string.pill_replay))
-                    show.status == "active" -> Pill(stringResource(R.string.pill_off_air))
-                }
-                Spacer(Modifier.width(4.dp))
-                IconButton(onClick = onShare) {
-                    Icon(Icons.Default.Share, contentDescription = stringResource(R.string.share_show_link_desc), tint = RabbleColors.Accent)
-                }
-                IconButton(onClick = { showMenu = true }) {
-                    Icon(Icons.Default.MoreVert, contentDescription = stringResource(R.string.me_show_options_desc), tint = RabbleColors.TextSecondary)
-                }
-            }
-            if (show.tags.isNotEmpty()) {
-                Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) { show.tags.forEach { Pill(it) } }
-            }
-            if (show.hostedRecordings.isNotEmpty()) {
-                Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                    show.hostedRecordings.forEach { recording ->
-                        RecordingDeleteRow(recording = recording, api = api, onDeleted = onChanged)
+        Box(Modifier.fillMaxWidth().heightIn(min = minHeight)) {
+            Column(
+                Modifier
+                    .align(Alignment.TopStart)
+                    .fillMaxWidth()
+                    .onSizeChanged { onTopHeight(it.height) },
+                verticalArrangement = Arrangement.spacedBy(10.dp),
+            ) {
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Column(Modifier.weight(1f)) {
+                        Text(show.title, style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold, maxLines = 2)
+                        Text(
+                            statsLine,
+                            color = RabbleColors.TextSecondary,
+                            style = MaterialTheme.typography.labelSmall,
+                        )
+                        Text(
+                            lastRecordedText,
+                            color = RabbleColors.TextTertiary,
+                            style = MaterialTheme.typography.labelSmall,
+                        )
+                    }
+                    Spacer(Modifier.width(8.dp))
+                    when {
+                        show.isLive -> LiveBadge()
+                        show.status == "scheduled" -> Pill(stringResource(R.string.pill_scheduled))
+                        show.replay != null -> Pill(stringResource(R.string.pill_replay))
+                        show.status == "active" -> Pill(stringResource(R.string.pill_off_air))
+                    }
+                    Spacer(Modifier.width(4.dp))
+                    IconButton(onClick = onShare) {
+                        Icon(Icons.Default.Share, contentDescription = stringResource(R.string.share_show_link_desc), tint = RabbleColors.Accent)
+                    }
+                    Box {
+                        IconButton(onClick = { showMenu = true }) {
+                            Icon(Icons.Default.MoreVert, contentDescription = stringResource(R.string.me_show_options_desc), tint = RabbleColors.TextSecondary)
+                        }
+                        DropdownMenu(expanded = showMenu, onDismissRequest = { showMenu = false }) {
+                            DropdownMenuItem(
+                                text = { Text(stringResource(R.string.me_delete_show), color = RabbleColors.LiveText) },
+                                onClick = {
+                                    showMenu = false
+                                    confirmDeleteShow = true
+                                },
+                            )
+                        }
                     }
                 }
+                if (show.tags.isNotEmpty()) {
+                    Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) { show.tags.forEach { Pill(it) } }
+                }
+                if (show.hostedRecordings.isNotEmpty()) {
+                    Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                        show.hostedRecordings.forEach { recording ->
+                            RecordingDeleteRow(recording = recording, api = api, onDeleted = onChanged)
+                        }
+                    }
+                }
+                if (deleteShowError != null) {
+                    Text(deleteShowError.orEmpty(), color = RabbleColors.LiveText, style = MaterialTheme.typography.labelSmall)
+                }
             }
-            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            Row(
+                Modifier
+                    .align(Alignment.BottomCenter)
+                    .fillMaxWidth()
+                    .height(44.dp),
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+            ) {
                 if (show.isLive) {
                     Button(onClick = onOpen, modifier = Modifier.weight(1f).height(44.dp)) { Text(stringResource(R.string.show_back_to_room)) }
                 } else {
@@ -556,20 +629,7 @@ private fun HostedShowCard(
                     OutlinedButton(onClick = onOpen, modifier = Modifier.weight(1f).height(44.dp)) { Text(stringResource(R.string.show_page)) }
                 }
             }
-            if (deleteShowError != null) {
-                Text(deleteShowError.orEmpty(), color = RabbleColors.LiveText, style = MaterialTheme.typography.labelSmall)
-            }
         }
-    }
-
-    DropdownMenu(expanded = showMenu, onDismissRequest = { showMenu = false }) {
-        DropdownMenuItem(
-            text = { Text(stringResource(R.string.me_delete_show), color = RabbleColors.LiveText) },
-            onClick = {
-                showMenu = false
-                confirmDeleteShow = true
-            },
-        )
     }
 
     if (confirmDeleteShow) {

@@ -130,7 +130,7 @@
     <string name="show_invite_no_listeners">No listeners yet.</string>
     <string name="show_invite_all_invited">Everyone\'s already invited.</string>
     <string name="show_invite_no_matches">No listeners match that search.</string>
-    <string name="following_feed_title">Your following feed</string>
+    <string name="following_feed_title">Hosts you follow</string>
     <string name="following_feed_description">Published episodes from the hosts you follow. Anyone with this link can read it.</string>
     <string name="share_feed_chooser_title">Share following feed</string>
     <string name="clip_label_following_feed_url">Following feed URL</string>
@@ -140,7 +140,10 @@
     <string name="me_following_section">FOLLOWING</string>
     <string name="me_account_section">ACCOUNT</string>
     <string name="me_your_plan">Your plan: %1$s</string>
-    <string name="me_copy_profile_link">Copy profile link</string>
+    <string name="me_share_profile_link_desc">Share profile link</string>
+    <string name="share_profile_chooser_title">Share profile</string>
+    <string name="me_last_recorded">Last recorded %1$s</string>
+    <string name="me_not_recorded_yet">Not recorded yet</string>
     <string name="me_show_options_desc">Show options</string>
     <string name="me_episodes_empty">Episodes from hosts you follow land here.</string>
     <string name="me_joined_section">SHOWS YOU JOINED · %1$d</string>

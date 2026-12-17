@@ -125,12 +125,7 @@ struct ShowView: View {
             Button("Join stage") { model.stage("accept") }
             Button("Not now", role: .cancel) { model.stage("decline") }
         } message: {
-            VStack(alignment: .leading, spacing: 8) {
-                Text("Join as a speaker, muted until you choose to unmute.")
-                if model.show?.saveToPds == true {
-                    Text("Note: this show's recording is also saved to the host's account, where it's public.")
-                }
-            }
+            Text("Join as a speaker, muted until you choose to unmute.")
         }
         // Host's block-scope choice, mirroring the web block dialog:
         // "this show only" vs. "all AT apps".
@@ -395,62 +390,55 @@ private struct StudioBox: View {
                 FlowLayout(spacing: 6) { ForEach(show.tags, id: \.self) { Pill(text: Text(verbatim: $0)) } }
             }
 
-            // The stage lives in the top box. Empty seats are drawn as placeholders.
-            // Music shows up on stage like any other guest: visible to everyone once
-            // a mood is set, and to the host beforehand too so there's a tile to tap
-            // to pick one. The host is excluded here: the row above already shows
-            // their avatar and name.
-            SectionLabel(text: Text("ON STAGE")).padding(.top, 4)
-            if show.saveToPds {
-                Text("This show's recording is also saved to the host's account, where it's public.")
-                    .font(RabbleFont.style(.caption))
-                    .foregroundStyle(RabbleColors.textSecondary)
-                    .frame(maxWidth: .infinity, alignment: .leading)
-                    .padding(.horizontal, 12)
-                    .padding(.vertical, 8)
-                    .background(RabbleColors.surface)
-                    .clipShape(RoundedRectangle(cornerRadius: 8, style: .continuous))
-                    .overlay(RoundedRectangle(cornerRadius: 8, style: .continuous).strokeBorder(RabbleColors.border, lineWidth: 1))
-            }
-            let stage = room.map { stageMembers($0.members) } ?? []
-            // musicOnStage only matters while live: off air, music is always on
-            // stage once a mood is set (there is no audience placement to fall
-            // back to). Mirrors SpaceRoom.tsx's Inner.
-            let musicStaysOnStage = room.map { !$0.onAir || show.musicOnStage } ?? true
-            let showMusicTile = room != nil && ((show.musicMood != nil && musicStaysOnStage) || (isHost && !(room?.onAir ?? false)))
-            if stage.isEmpty, !showMusicTile {
-                HStack(spacing: 12) {
-                    ForEach(0..<3, id: \.self) { _ in PlaceholderSeat() }
-                }
-                Text(room == nil ? "Join to see who's on stage." : "No one on stage yet.")
-                    .font(RabbleFont.style(.caption)).foregroundStyle(RabbleColors.textTertiary)
-            } else {
-                // Pseudo-host tiles (mirroring SpaceRoom.tsx's ShareEntry/
-                // StageInviteEntry): a share tile for everyone, and a host-only invite
-                // tile that disappears once the stage reaches the plan's cap.
-                FlowLayout(spacing: 12) {
-                    if showMusicTile, let room {
-                        MusicTile(
-                            baseURL: baseURL,
-                            spaceId: show.id,
-                            moodId: show.musicMood,
-                            active: show.musicMood != nil && musicStaysOnStage && (!room.onAir || !room.remoteAudio),
-                            canPick: isHost,
-                            busy: moodBusy,
-                            onPick: onMusicPick,
-                            isLive: room.onAir
-                        )
+            // The stage lives in the top box. Empty seats are drawn as
+            // placeholders. Music shows up on stage like any other guest:
+            // visible to everyone once a mood is set, and to the host
+            // beforehand too so there's a tile to tap to pick one. The host
+            // is excluded here: the row above already shows their avatar and
+            // name. Off air, only the host and people on stage see the stage;
+            // plain listeners don't (mirrors the web's pre-show view).
+            if onAir || (room?.onStage ?? false) {
+                SectionLabel(text: Text("ON STAGE")).padding(.top, 4)
+                let stage = room.map { stageMembers($0.members) } ?? []
+                // musicOnStage only matters while live: off air, music is always on
+                // stage once a mood is set (there is no audience placement to fall
+                // back to). Mirrors SpaceRoom.tsx's Inner.
+                let musicStaysOnStage = room.map { !$0.onAir || show.musicOnStage } ?? true
+                let showMusicTile = room != nil && ((show.musicMood != nil && musicStaysOnStage) || (isHost && !(room?.onAir ?? false)))
+                if stage.isEmpty, !showMusicTile {
+                    HStack(spacing: 12) {
+                        ForEach(0..<3, id: \.self) { _ in PlaceholderSeat() }
                     }
-                    ForEach(stage) { member in
-                        MemberTile(member: member, large: true, onTap: tapAction(for: member))
-                    }
-                    ShareStageTile(url: shareURL, title: show.title)
-                    if isHost, let onInvite, let room, room.stageCap == nil {
-                        InviteStageTile(
-                            audience: room.members.filter { !$0.onStage },
-                            invited: room.invited,
-                            onInvite: onInvite
-                        )
+                    Text(room == nil ? "Join to see who's on stage." : "No one on stage yet.")
+                        .font(RabbleFont.style(.caption)).foregroundStyle(RabbleColors.textTertiary)
+                } else {
+                    // Pseudo-host tiles (mirroring SpaceRoom.tsx's ShareEntry/
+                    // StageInviteEntry): a share tile for everyone, and a host-only invite
+                    // tile that disappears once the stage reaches the plan's cap.
+                    FlowLayout(spacing: 12) {
+                        if showMusicTile, let room {
+                            MusicTile(
+                                baseURL: baseURL,
+                                spaceId: show.id,
+                                moodId: show.musicMood,
+                                active: show.musicMood != nil && musicStaysOnStage && (!room.onAir || !room.remoteAudio),
+                                canPick: isHost,
+                                busy: moodBusy,
+                                onPick: onMusicPick,
+                                isLive: room.onAir
+                            )
+                        }
+                        ForEach(stage) { member in
+                            MemberTile(member: member, large: true, onTap: tapAction(for: member))
+                        }
+                        ShareStageTile(url: shareURL, title: show.title)
+                        if isHost, let onInvite, let room, room.stageCap == nil {
+                            InviteStageTile(
+                                audience: room.members.filter { !$0.onStage },
+                                invited: room.invited,
+                                onInvite: onInvite
+                            )
+                        }
                     }
                 }
             }
@@ -712,19 +700,20 @@ private struct RoomPanel: View {
         if case .failed(let message) = model.room {
             Text(message).foregroundStyle(RabbleColors.liveText)
         }
-        if model.signedIn, show.host.isSystem {
-            // Hostless placeholder show: any signed-in viewer
-            // can become its host, live or off air alike.
-            Text("Nobody is hosting this show yet.")
-                .foregroundStyle(RabbleColors.textSecondary)
-            Button(model.claiming ? "Becoming the host…" : "Become the host") {
-                model.claimHost()
+        if show.host.isSystem {
+            // Hostless placeholder show: the only action is taking the
+            // host seat, live or off air alike.
+            if model.signedIn {
+                Button(model.claiming ? "Hosting this show…" : "Host this show") {
+                    model.claimHost()
+                }
+                .buttonStyle(.borderedProminent)
+                .disabled(model.claiming)
+                .wideButton()
+            } else {
+                Button("Sign in", action: onLogin).buttonStyle(.bordered).wideButton()
             }
-            .buttonStyle(.borderedProminent)
-            .disabled(model.claiming)
-            .wideButton()
-        }
-        if !show.isLive, !model.isHostOfShow {
+        } else if !show.isLive, !model.isHostOfShow {
             // Scheduled, just off air, or ended: three different prompts.
             let scheduled = show.status == "scheduled"
             let offAir = show.status == "active"
@@ -751,10 +740,6 @@ private struct RoomPanel: View {
                     .buttonStyle(.borderedProminent)
                     .disabled(model.remindBusy)
                     .wideButton()
-                    Text(model.reminded
-                         ? "We'll notify you when the host goes on air. Tap again to cancel. Checks run when the app wakes up, about every 15 minutes."
-                         : "Get a notification when the host goes on air.")
-                        .font(RabbleFont.style(.caption)).foregroundStyle(RabbleColors.textTertiary)
                 } else {
                     Button("Sign in to get notified", action: onLogin).buttonStyle(.bordered).wideButton()
                 }
@@ -769,10 +754,6 @@ private struct RoomPanel: View {
                 .buttonStyle(.bordered)
                 .disabled(model.hostFollowBusy)
                 .wideButton()
-                Text(model.hostFollowing
-                     ? "We'll tell you whenever \(show.host.label) goes on air, on any show. Tap again to stop."
-                     : "Get notified whenever \(show.host.label) goes on air, on any show, not just this one.")
-                    .font(RabbleFont.style(.caption)).foregroundStyle(RabbleColors.textTertiary)
             }
             if model.signedIn, show.isNamedShow {
                 Button {
@@ -784,10 +765,6 @@ private struct RoomPanel: View {
                 .buttonStyle(.bordered)
                 .disabled(model.showFollowBusy)
                 .wideButton()
-                Text(model.showFollowing
-                     ? "We'll tell you whenever \(show.title) goes on air. Tap again to stop."
-                     : "Get notified whenever \(show.title) goes on air.")
-                    .font(RabbleFont.style(.caption)).foregroundStyle(RabbleColors.textTertiary)
             }
             if offAir {
                 // Off air, not scheduled: every listener, signed in or anonymous, can
@@ -795,8 +772,6 @@ private struct RoomPanel: View {
                 Button(String(localized: "Join")) { model.joinShow() }
                     .buttonStyle(.borderedProminent)
                     .wideButton()
-                Text("You'll be in the audience, ready the moment the host goes on air.")
-                    .font(RabbleFont.style(.caption)).foregroundStyle(RabbleColors.textTertiary)
                 if !model.signedIn {
                     // Join replaced the anonymous viewer's only reminder affordance here;
                     // keep a way to sign in so this screen isn't a dead end.
@@ -804,8 +779,6 @@ private struct RoomPanel: View {
                 }
             }
         } else if !model.signedIn {
-            Text("Listen without an account. You count toward the listener total but stay invisible; sign in to take the stage.")
-                .foregroundStyle(RabbleColors.textSecondary)
             HStack(spacing: 8) {
                 Button {
                     joinTapped = true
@@ -821,10 +794,6 @@ private struct RoomPanel: View {
                 Button("Sign in", action: onLogin).buttonStyle(.bordered).wideButton()
             }
         } else {
-            Text(show.isLive
-                 ? "The show is on air. Joining puts you in the audience."
-                 : "The host is off air. You can join and wait in the studio; audio starts when they go on air.")
-                .foregroundStyle(RabbleColors.textSecondary)
             Button {
                 joinTapped = true
                 model.joinShow()
@@ -865,11 +834,15 @@ private struct RoomPanel: View {
                 Text("Your show reached its \(limitReachedMinutes)-minute limit.")
                     .font(RabbleFont.style(.body)).fontWeight(.semibold).foregroundStyle(RabbleColors.liveText)
             }
-            Text(room.isHost
-                 ? "Off air: only the stage can hear each other. Invite co-hosts from the web, name the show with Edit, then go on air to broadcast and record."
-                 : room.onStage ? "Off air: only the stage can hear each other right now."
-                 : "Off air: you'll hear audio as soon as the host goes on air.")
-                .font(RabbleFont.style(.caption)).foregroundStyle(RabbleColors.textSecondary)
+            // Listeners get no off-air notice; only the host and people on
+            // stage do (mirrors the web's pre-show banner).
+            if room.isHost {
+                Text("Off air: only the stage can hear each other. Invite co-hosts from the web, name the show with Edit, then go on air to broadcast and record.")
+                    .font(RabbleFont.style(.caption)).foregroundStyle(RabbleColors.textSecondary)
+            } else if room.onStage {
+                Text("Off air: only the stage can hear each other right now.")
+                    .font(RabbleFont.style(.caption)).foregroundStyle(RabbleColors.textSecondary)
+            }
             if room.isHost {
                 WeeklyShowUsageNotice(usage: model.me?.weeklyShowUsage ?? WeeklyShowUsage(), onUpgrade: { nav.push(.plans) })
             }

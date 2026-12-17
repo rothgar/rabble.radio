@@ -758,22 +758,11 @@ fun ShowScreen(app: RabbleApp, showId: String, sessionVersion: Int, onLogin: () 
     if (connectedRoom?.invitePending == true) {
         val host = (state as? ShowState.Ready)?.show?.host
         val hostName = hostDisplayName(host, stringResource(R.string.show_host_fallback))
-        val saveToPds = (state as? ShowState.Ready)?.show?.saveToPds == true
         AlertDialog(
             onDismissRequest = {},
             title = { Text(stringResource(R.string.show_invite_title, hostName)) },
             text = {
-                Column {
-                    Text(stringResource(R.string.show_invite_body))
-                    if (saveToPds) {
-                        Text(
-                            stringResource(R.string.show_pds_notice_invite),
-                            color = RabbleColors.TextSecondary,
-                            style = MaterialTheme.typography.bodySmall,
-                            modifier = Modifier.padding(top = 8.dp),
-                        )
-                    }
-                }
+                Text(stringResource(R.string.show_invite_body))
             },
             confirmButton = {
                 TextButton(onClick = { stage("accept") }, enabled = !connectedRoom.stageBusy, modifier = Modifier.height(44.dp)) { Text(stringResource(R.string.show_join_stage)) }
@@ -1087,64 +1076,61 @@ private fun StudioBox(
             }
             if (show.tags.isNotEmpty()) Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) { show.tags.forEach { Pill(it) } }
 
-            // The stage lives in the top box. Empty seats are drawn as placeholders.
-            // Music shows up on stage like any other guest: visible to everyone once
-            // a mood is set, and to the host beforehand too so there's a tile to tap
-            // to pick one. The host is excluded here: the row above already shows
-            // their avatar and name.
-            Text(stringResource(R.string.show_section_on_stage), style = MaterialTheme.typography.labelSmall, color = RabbleColors.TextSecondary, fontWeight = FontWeight.SemiBold)
-            if (show.saveToPds) {
-                Text(
-                    stringResource(R.string.show_pds_notice_stage),
-                    color = RabbleColors.TextSecondary,
-                    style = MaterialTheme.typography.bodySmall,
-                )
-            }
-            val stage = room?.members?.let(::stageMembers) ?: emptyList()
-            val musicTile: (@Composable () -> Unit)? = room?.let { r ->
-                // musicOnStage only matters while live: off air, music is always on
-                // stage once a mood is set (there is no audience placement to fall
-                // back to). Mirrors SpaceRoom.tsx's Inner.
-                val musicStaysOnStage = !r.onAir || show.musicOnStage
-                if ((show.musicMood != null && musicStaysOnStage) || (isHost && !r.onAir)) {
-                    {
-                        MusicTile(
-                            baseUrl = baseUrl,
-                            spaceId = show.id,
-                            moodId = show.musicMood,
-                            active = show.musicMood != null && musicStaysOnStage && (!r.onAir || !r.remoteAudio),
-                            canPick = isHost,
-                            busy = moodBusy,
-                            onPick = onMusicPick,
-                            isLive = r.onAir,
-                        )
-                    }
-                } else null
-            }
-            if (stage.isEmpty() && musicTile == null) {
-                Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-                    repeat(3) { PlaceholderSeat() }
+            // The stage lives in the top box. Empty seats are drawn as
+            // placeholders. Music shows up on stage like any other guest:
+            // visible to everyone once a mood is set, and to the host
+            // beforehand too so there's a tile to tap to pick one. The host
+            // is excluded here: the row above already shows their avatar and
+            // name. Off air, only the host and people on stage see the stage;
+            // plain listeners don't (mirrors the web's pre-show view).
+            if (onAir || (room?.join?.role != null && room.join.role != "audience")) {
+                Text(stringResource(R.string.show_section_on_stage), style = MaterialTheme.typography.labelSmall, color = RabbleColors.TextSecondary, fontWeight = FontWeight.SemiBold)
+                val stage = room?.members?.let(::stageMembers) ?: emptyList()
+                val musicTile: (@Composable () -> Unit)? = room?.let { r ->
+                    // musicOnStage only matters while live: off air, music is always on
+                    // stage once a mood is set (there is no audience placement to fall
+                    // back to). Mirrors SpaceRoom.tsx's Inner.
+                    val musicStaysOnStage = !r.onAir || show.musicOnStage
+                    if ((show.musicMood != null && musicStaysOnStage) || (isHost && !r.onAir)) {
+                        {
+                            MusicTile(
+                                baseUrl = baseUrl,
+                                spaceId = show.id,
+                                moodId = show.musicMood,
+                                active = show.musicMood != null && musicStaysOnStage && (!r.onAir || !r.remoteAudio),
+                                canPick = isHost,
+                                busy = moodBusy,
+                                onPick = onMusicPick,
+                                isLive = r.onAir,
+                            )
+                        }
+                    } else null
                 }
-                Text(
-                    if (room == null) stringResource(R.string.show_stage_empty_guest) else stringResource(R.string.show_stage_empty_member),
-                    color = RabbleColors.TextTertiary,
-                    style = MaterialTheme.typography.labelSmall,
-                )
-            } else {
-                // Pseudo-host tiles (mirroring SpaceRoom.tsx's ShareEntry/
-                // StageInviteEntry): a share tile for everyone, and a host-only invite
-                // tile that disappears once the stage reaches the plan's cap.
-                val cap = room?.let(::stageCapFor)
-                FlowRow(horizontalArrangement = Arrangement.spacedBy(12.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
-                    musicTile?.invoke()
-                    stage.forEach { m -> MemberTile(m, large = true, onAvatarCentre = { c -> avatarCentres[m.identity] = c }, onTap = onTapMember?.let { cb -> { cb(m) } }) }
-                    ShareStageTile(onShare = onShare)
-                    if (isHost && room != null && cap == null) {
-                        InviteStageTile(
-                            audience = room.members.filter { !it.onStage },
-                            invited = room.invited,
-                            onInvite = onInvite,
-                        )
+                if (stage.isEmpty() && musicTile == null) {
+                    Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                        repeat(3) { PlaceholderSeat() }
+                    }
+                    Text(
+                        if (room == null) stringResource(R.string.show_stage_empty_guest) else stringResource(R.string.show_stage_empty_member),
+                        color = RabbleColors.TextTertiary,
+                        style = MaterialTheme.typography.labelSmall,
+                    )
+                } else {
+                    // Pseudo-host tiles (mirroring SpaceRoom.tsx's ShareEntry/
+                    // StageInviteEntry): a share tile for everyone, and a host-only invite
+                    // tile that disappears once the stage reaches the plan's cap.
+                    val cap = room?.let(::stageCapFor)
+                    FlowRow(horizontalArrangement = Arrangement.spacedBy(12.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                        musicTile?.invoke()
+                        stage.forEach { m -> MemberTile(m, large = true, onAvatarCentre = { c -> avatarCentres[m.identity] = c }, onTap = onTapMember?.let { cb -> { cb(m) } }) }
+                        ShareStageTile(onShare = onShare)
+                        if (isHost && room != null && cap == null) {
+                            InviteStageTile(
+                                audience = room.members.filter { !it.onStage },
+                                invited = room.invited,
+                                onInvite = onInvite,
+                            )
+                        }
                     }
                 }
             }
@@ -1440,15 +1426,20 @@ private fun RoomPanel(
                             }
                         }
                     }
-                    if (signedIn && show.host.isSystem) {
-                        // Hostless placeholder show: any signed-in viewer
-                        // can become its host, live or off air alike.
-                        Text(stringResource(R.string.show_hostless_notice), color = RabbleColors.TextSecondary)
-                        Button(onClick = onClaim, enabled = !claiming, modifier = Modifier.fillMaxWidth().height(48.dp)) {
-                            Text(if (claiming) stringResource(R.string.show_becoming_host) else stringResource(R.string.show_become_host))
+                    if (show.host.isSystem) {
+                        // A hostless placeholder has nobody to join, follow,
+                        // or get notified about: the only action is taking
+                        // the host seat, or signing in to take it.
+                        if (signedIn) {
+                            Button(onClick = onClaim, enabled = !claiming, modifier = Modifier.fillMaxWidth().height(48.dp)) {
+                                Text(if (claiming) stringResource(R.string.show_becoming_host) else stringResource(R.string.show_become_host))
+                            }
+                        } else {
+                            OutlinedButton(onClick = onLogin, modifier = Modifier.fillMaxWidth().height(48.dp)) {
+                                Text(stringResource(R.string.action_sign_in))
+                            }
                         }
-                    }
-                    if (!show.isLive && !isHost) {
+                    } else if (!show.isLive && !isHost) {
                         // Scheduled, just off air, or ended: three different prompts.
                         val offAirPrompt = offAirPromptFor(show.status)
                         val offAir = offAirPrompt == OffAirPrompt.JOIN
@@ -1472,17 +1463,11 @@ private fun RoomPanel(
                                     Spacer(Modifier.width(8.dp))
                                     Text(if (remindBusy) stringResource(R.string.action_saving_ellipsis) else if (reminded) stringResource(R.string.show_notified_on) else stringResource(R.string.show_notify_me))
                                 }
-                                Text(
-                                    if (reminded) stringResource(R.string.show_notify_on_body)
-                                    else stringResource(R.string.show_notify_off_body),
-                                    color = RabbleColors.TextTertiary,
-                                    style = MaterialTheme.typography.bodySmall,
-                                )
                             } else {
                                 OutlinedButton(onClick = onLogin, modifier = Modifier.fillMaxWidth().height(48.dp)) { Text(stringResource(R.string.show_sign_in_notify)) }
                             }
                         }
-                        if (signedIn && !show.host.isSystem) {
+                        if (signedIn) {
                             val hostName = show.host.displayName ?: "@${show.host.handle}"
                             OutlinedButton(
                                 onClick = onToggleHostFollow,
@@ -1494,12 +1479,6 @@ private fun RoomPanel(
                                 Spacer(Modifier.width(8.dp))
                                 Text(if (hostFollowBusy) stringResource(R.string.action_saving_ellipsis) else if (hostFollowing) stringResource(R.string.show_following_host, hostName) else stringResource(R.string.show_follow_host, hostName))
                             }
-                            Text(
-                                if (hostFollowing) stringResource(R.string.show_host_follow_on_body, hostName)
-                                else stringResource(R.string.show_host_follow_off_body, hostName),
-                                color = RabbleColors.TextTertiary,
-                                style = MaterialTheme.typography.bodySmall,
-                            )
                         }
                         if (signedIn && show.isNamedShow) {
                             OutlinedButton(
@@ -1512,12 +1491,6 @@ private fun RoomPanel(
                                 Spacer(Modifier.width(8.dp))
                                 Text(if (showFollowBusy) stringResource(R.string.action_saving_ellipsis) else if (showFollowing) stringResource(R.string.show_following_host, show.title) else stringResource(R.string.show_follow_host, show.title))
                             }
-                            Text(
-                                if (showFollowing) stringResource(R.string.show_follow_on_body, show.title)
-                                else stringResource(R.string.show_follow_off_body, show.title),
-                                color = RabbleColors.TextTertiary,
-                                style = MaterialTheme.typography.bodySmall,
-                            )
                         }
                         if (offAir) {
                             // Off air, not scheduled: every listener, signed in or anonymous, can
@@ -1525,11 +1498,6 @@ private fun RoomPanel(
                             Button(onClick = onJoin, modifier = Modifier.fillMaxWidth().height(48.dp)) {
                                 Text(stringResource(R.string.action_join))
                             }
-                            Text(
-                                stringResource(R.string.show_off_air_join_caption),
-                                color = RabbleColors.TextTertiary,
-                                style = MaterialTheme.typography.bodySmall,
-                            )
                             if (!signedIn) {
                                 // Join replaced the anonymous viewer's only reminder affordance
                                 // here; keep a way to sign in so this screen isn't a dead end.
@@ -1539,10 +1507,6 @@ private fun RoomPanel(
                             }
                         }
                     } else if (!signedIn) {
-                        Text(
-                            stringResource(R.string.show_anon_listen_body),
-                            color = RabbleColors.TextSecondary,
-                        )
                         Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                             Button(onClick = { joinTapped = true; onJoin() }, modifier = Modifier.weight(1f).height(48.dp)) {
                                 SignalMark(moment = if (joinTapped) SignalMoment.In else SignalMoment.Quiet, size = 18.dp)
@@ -1552,10 +1516,6 @@ private fun RoomPanel(
                             OutlinedButton(onClick = onLogin, modifier = Modifier.weight(1f).height(48.dp)) { Text(stringResource(R.string.action_sign_in)) }
                         }
                     } else {
-                        Text(
-                            if (show.isLive) stringResource(R.string.show_join_live_body) else stringResource(R.string.show_join_offair_body),
-                            color = RabbleColors.TextSecondary,
-                        )
                         Button(onClick = { joinTapped = true; onJoin() }, modifier = Modifier.fillMaxWidth().height(48.dp)) {
                             SignalMark(moment = if (joinTapped) SignalMoment.In else SignalMoment.Quiet, size = 18.dp)
                             Spacer(Modifier.width(8.dp))
@@ -1605,15 +1565,16 @@ private fun RoomPanel(
                                 fontWeight = FontWeight.SemiBold,
                             )
                         }
-                        Text(
-                            when {
-                                room.join.role == "host" -> stringResource(R.string.show_offair_host_body)
-                                onStage -> stringResource(R.string.show_offair_stage_body)
-                                else -> stringResource(R.string.show_offair_audience_body)
-                            },
-                            color = RabbleColors.TextSecondary,
-                            style = MaterialTheme.typography.bodySmall,
-                        )
+                        // Listeners get no off-air notice; only the host and
+                        // people on stage do (mirrors the web's pre-show banner).
+                        val offAirBody = when {
+                            room.join.role == "host" -> stringResource(R.string.show_offair_host_body)
+                            onStage -> stringResource(R.string.show_offair_stage_body)
+                            else -> null
+                        }
+                        offAirBody?.let {
+                            Text(it, color = RabbleColors.TextSecondary, style = MaterialTheme.typography.bodySmall)
+                        }
                         if (room.join.role == "host") {
                             weeklyShowUsage?.let { WeeklyShowUsageNotice(it) }
                         }

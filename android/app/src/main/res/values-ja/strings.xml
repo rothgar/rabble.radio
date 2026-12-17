@@ -188,9 +188,8 @@
 
     <string name="show_error_load">番組を読み込めませんでした。</string>
     <string name="show_notice_moved_to_audience">ホストがあなたを視聴者に戻しました。</string>
-    <string name="show_hostless_notice">まだこの番組をホストしている人がいません。</string>
-    <string name="show_become_host">ホストになる</string>
-    <string name="show_becoming_host">ホストになっています…</string>
+    <string name="show_become_host">この番組をホストする</string>
+    <string name="show_becoming_host">ホストしています…</string>
     <string name="show_notice_host_changed">%1$sさんがこの番組のホストになりました。</string>
     <string name="show_error_connect">ルームに接続できませんでした。</string>
     <string name="show_error_invite">招待を送信できませんでした。</string>
@@ -221,8 +220,6 @@
     <string name="show_invite_title">%1$s さんがステージに招待しています</string>
     <string name="show_invite_body">スピーカーとして参加します。ミュート解除するまで、音声が送信されません。</string>
     <string name="show_join_stage">ステージに参加</string>
-    <string name="show_pds_notice_stage">このショーの録音は、ホストのアカウントにも公開されて保存されます。</string>
-    <string name="show_pds_notice_invite">注意：このショーの録音は、ホストのアカウントにも公開されて保存されます。</string>
     <string name="show_title_fallback">番組</string>
     <string name="show_replay_subtitle">この番組は放送終了しています。</string>
     <string name="show_open_studio">スタジオを開く</string>
@@ -236,25 +233,14 @@
     <string name="show_not_started_scheduled">番組はまだ始まっていません — %1$s に予定されています。</string>
     <string name="show_off_air_notify_prompt">ホストは現在オフエアです。配信が始まったらすぐにお知らせします。</string>
     <string name="show_off_air_join_prompt">ホストは現在オフエアです。参加すると、配信が始まった瞬間に視聴者になれます。</string>
-    <string name="show_off_air_join_caption">視聴者として、ホストが配信を始めた瞬間に聴けるようになります。</string>
     <string name="show_notified_on">通知が設定されました</string>
     <string name="show_notify_me">通知する</string>
-    <string name="show_notify_on_body">ホストが配信を始めたら通知します。もう一度タップすると解除されます。確認は約15分ごとに行われます。</string>
-    <string name="show_notify_off_body">ホストが配信を始めると、アプリを閉じていても通知します。</string>
     <string name="show_sign_in_notify">サインインして通知を受け取る</string>
     <string name="show_following_host">%1$s フォロー中</string>
     <string name="show_follow_host">%1$s をフォロー</string>
-    <string name="show_host_follow_on_body">%1$s がどの番組でも配信を始めるとお知らせします。もう一度タップすると解除されます。</string>
-    <string name="show_host_follow_off_body">%1$s がどの番組でも配信を始めると通知します。この番組だけではありません。</string>
-    <string name="show_follow_on_body">%1$s が配信を始めるとお知らせします。もう一度タップすると解除されます。</string>
-    <string name="show_follow_off_body">%1$s が配信を始めると通知します。</string>
-    <string name="show_anon_listen_body">アカウントなしで聴けます。視聴者数には数えられますが、姿は表示されません。ステージに上がるにはサインインしてください。</string>
-    <string name="show_join_live_body">番組は配信中です。参加すると視聴者になります。</string>
-    <string name="show_join_offair_body">ホストはオフエアです。参加してスタジオで待つことができます。配信が始まると音声が流れます。</string>
     <string name="show_status_anonymous">匿名で視聴中</string>
     <string name="show_offair_host_body">オフエア: ステージ同士だけ聞こえています。ウェブから共同ホストを招待し、「編集」で番組名を付けてから、配信を開始すると放送と録音が始まります。</string>
     <string name="show_offair_stage_body">オフエア: 現在はステージ同士だけ聞こえています。</string>
-    <string name="show_offair_audience_body">オフエア: ホストが配信を始めるとすぐに音声が聞こえます。</string>
     <string name="show_go_off_air">配信を終える</string>
     <string name="show_go_on_air">配信を始める</string>
     <string name="show_duration_ends_in">この番組は%1$s後に終了します</string>

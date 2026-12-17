@@ -692,7 +692,7 @@ to edge.
   `connected` room needs this step to still run before it; don't trust a
   green `RabbleUITests`/`ShowRoomUITests` run alone as proof LiveKit is
   reachable here.
-- The "Warm the show and join routes" step (issue #212) calls
+- The "Warm the home, show, and join routes" step (issue #212) calls
   `POST /api/spaces/demo_space_1/join` with plain `curl`, which only mints a
   token and never actually connects — safe today only because
   `recordJoin()` (`src/lib/metrics.ts`) no-ops when `getOpenSession` finds
@@ -707,7 +707,7 @@ to edge.
 
 - There are three independent, layered warm-ups for the same cold-start
   problem (#212, #432), and they are not redundant with each other. The
-  CI-level "Warm the show and join routes" `curl` step above pays for
+  CI-level "Warm the home, show, and join routes" `curl` step above pays for
   Next.js's first route compile and `createRoom()`'s first server-side call
   into LiveKit — it never opens a real client connection.
   `ios/scripts/run-ui-tests.sh`'s warm launch pays the app's own first process

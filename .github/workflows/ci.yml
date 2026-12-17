@@ -222,7 +222,7 @@ jobs:
           echo "dev server did not answer /api/health after 150s" >&2
           cat /tmp/next-dev.log
           exit 1
-      - name: Warm the home-screen routes before the simulator boots
+      - name: Warm the home, show, and join routes before the simulator boots
         # /api/health is a static 200 and says nothing about the routes the
         # suite actually drives: Next's dev server compiles each route on
         # its first request, and createRoom() (src/lib/livekit.ts) pays for

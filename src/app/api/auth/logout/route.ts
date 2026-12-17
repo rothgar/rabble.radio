@@ -6,6 +6,7 @@
 import { NextResponse } from 'next/server';
 import { destroySession, getSession } from '@/lib/session';
 import { prisma } from '@/lib/db';
+import { logger } from '@/lib/logger';
 
 export const dynamic = 'force-dynamic';
 export const runtime = 'nodejs';
@@ -32,7 +33,16 @@ async function handleLogout(request: Request): Promise<NextResponse> {
   const did = session.bluesky?.did;
   await destroySession();
   if (did) {
-    await prisma.user.updateMany({ where: { did }, data: { signedOutAt: new Date() } });
+    // Best-effort: a DB failure here must not block clearing the cookie,
+    // or a user on a shared device stays signed in (fails open).
+    try {
+      await prisma.user.updateMany({ where: { did }, data: { signedOutAt: new Date() } });
+    } catch (err) {
+      logger.warn('logout.signout_flag_failed', {
+        errorName: err instanceof Error ? err.name : typeof err,
+        errorCode: (err as { code?: unknown })?.code,
+      });
+    }
   }
   const url = new URL('/', canonicalBaseUrl(request));
   return NextResponse.redirect(url, { status: 302 });

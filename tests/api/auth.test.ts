@@ -725,6 +725,24 @@ describe('GET /api/auth/logout', () => {
     );
     expect(mockUserUpdateMany.mock.calls[0][0].data.signedOutAt).toBeInstanceOf(Date);
   });
+
+  it('still clears the cookie and redirects when the signed-out flag fails to write', async () => {
+    cookieJar.set(
+      'bs_spaces_session',
+      Buffer.from(JSON.stringify({ bluesky: { did: 'did:plc:abc' } }), 'utf8').toString('base64')
+    );
+    mockUserUpdateMany.mockRejectedValueOnce(new Error('D1 unavailable'));
+
+    const { GET } = await import('@/app/api/auth/logout/route');
+    const req = new NextRequest('http://localhost/api/auth/logout');
+    const res = await GET(req);
+
+    // A failed DB write must not leave the cookie in place: that would fail
+    // open and keep the user signed in on a shared device (issue #997).
+    expect(res.status).toBe(302);
+    expect(res.headers.get('location')).toBe('http://localhost/');
+    expect(cookieJar.has('bs_spaces_session')).toBe(false);
+  });
 });
 
 describe('GET /api/me', () => {

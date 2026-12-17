@@ -130,7 +130,7 @@
     <string name="show_invite_no_listeners">まだリスナーがいません。</string>
     <string name="show_invite_all_invited">全員招待済みです。</string>
     <string name="show_invite_no_matches">一致するリスナーがいません。</string>
-    <string name="following_feed_title">あなたのフォローフィード</string>
+    <string name="following_feed_title">フォロー中のホスト</string>
     <string name="following_feed_description">フォロー中のホストが公開したエピソード。このリンクを持っている人は誰でも読めます。</string>
     <string name="share_feed_chooser_title">フォローフィードをシェア</string>
     <string name="clip_label_following_feed_url">フォローフィードのURL</string>
@@ -140,7 +140,10 @@
     <string name="me_following_section">フォロー中</string>
     <string name="me_account_section">アカウント</string>
     <string name="me_your_plan">あなたのプラン: %1$s</string>
-    <string name="me_copy_profile_link">プロフィールリンクをコピー</string>
+    <string name="me_share_profile_link_desc">プロフィールリンクをシェア</string>
+    <string name="share_profile_chooser_title">プロフィールをシェア</string>
+    <string name="me_last_recorded">最終録音: %1$s</string>
+    <string name="me_not_recorded_yet">まだ録音されていません</string>
     <string name="me_show_options_desc">番組のオプション</string>
     <string name="me_episodes_empty">フォロー中のホストのエピソードがここに表示されます。</string>
     <string name="me_joined_section">参加した番組 · %1$d</string>

@@ -243,6 +243,7 @@ describe('resyncDueFollowImports', () => {
       expect.objectContaining({
         where: {
           bannedAt: null,
+          signedOutAt: null,
           OR: [
             { followsImportedAt: null },
             { followsImportedAt: { lt: new Date(NOW.getTime() - FOLLOW_IMPORT_RESYNC_INTERVAL_MS) } },
@@ -256,6 +257,22 @@ describe('resyncDueFollowImports', () => {
     // resync-specific reader that never refreshes a token (issue #984).
     expect(m.fetchActivitySubscriptionsForResync).toHaveBeenCalledTimes(2);
     expect(m.fetchActivitySubscriptions).not.toHaveBeenCalled();
+  });
+
+  it('never resyncs a user who has signed out and not come back', async () => {
+    // The OAuth session is deliberately kept on sign-out (so the PDS copy and
+    // teardown still work), so the cron cannot lean on the session's absence to
+    // tell who to skip. It stands down on the signedOutAt flag instead: a
+    // signed-out user is filtered out of the due set, so no authenticated read
+    // is ever made on their behalf (issue #997).
+    m.userCount.mockResolvedValue(7200);
+    m.userFindMany.mockResolvedValueOnce([]);
+    await resyncDueFollowImports(NOW, vi.fn() as unknown as typeof fetch);
+    expect(m.userFindMany).toHaveBeenCalledWith(
+      expect.objectContaining({
+        where: expect.objectContaining({ signedOutAt: null }),
+      })
+    );
   });
 
   it('grows the batch as the user base grows so the whole base is covered in a day', async () => {

@@ -171,7 +171,16 @@ export async function resyncDueFollowImports(
   const batchSize = Math.max(1, Math.ceil(totalUsers / RESYNC_TICKS_PER_DAY));
   const cutoff = new Date(now.getTime() - FOLLOW_IMPORT_RESYNC_INTERVAL_MS);
   const due = await prisma.user.findMany({
-    where: { bannedAt: null, OR: [{ followsImportedAt: null }, { followsImportedAt: { lt: cutoff } }] },
+    // `signedOutAt: null` keeps the cron off users who have signed out and
+    // not returned: their grant is left alone rather than kept alive by a
+    // background read (issue #997). The OAuth session is deliberately not
+    // deleted on sign-out, so this flag — not the session's absence — is what
+    // tells the cron to stand down.
+    where: {
+      bannedAt: null,
+      signedOutAt: null,
+      OR: [{ followsImportedAt: null }, { followsImportedAt: { lt: cutoff } }],
+    },
     orderBy: [{ followsResyncAttemptedAt: 'asc' }, { createdAt: 'asc' }],
     take: batchSize,
     select: { did: true },

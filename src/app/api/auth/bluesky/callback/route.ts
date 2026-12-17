@@ -149,6 +149,10 @@ export async function GET(request: NextRequest): Promise<NextResponse> {
           handle,
           displayName,
           avatarUrl,
+          // Signing in means they are no longer signed out: clear the flag the
+          // logout route sets so the follow-resync cron acts on them again
+          // (issue #997).
+          signedOutAt: null,
         },
       });
     } catch (err) {

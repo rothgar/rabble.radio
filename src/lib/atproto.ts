@@ -142,6 +142,57 @@ function agentFor(session: { fetchHandler: OAuthSessionLike['fetchHandler'] }): 
   return new Agent(session.fetchHandler.bind(session));
 }
 
+/** The subset of an OAuth token set the resync read needs to authenticate. */
+interface TokenSetLike {
+  access_token: string;
+  token_type: string;
+  aud: string;
+}
+
+/**
+ * A fetch handler for the resync read that never refreshes the user's token.
+ *
+ * The session's own `fetchHandler` auto-refreshes a token that is near
+ * expiry and force-refreshes it after a 401 `invalid_token` — both of which
+ * would keep a dormant user's grant alive (issue #997). This handler instead
+ * reads the stored token set without refreshing it and signs the request with
+ * the session's DPoP wrapper, which performs no refresh of its own. A 401 is
+ * therefore returned as-is rather than triggering a refresh.
+ *
+ * Falls back to the session's own `fetchHandler` when the internals it needs
+ * are not exposed (e.g. a minimal test mock), preserving prior behaviour.
+ */
+function noRefreshFetchHandler(session: OAuthSessionLike): OAuthSessionLike['fetchHandler'] {
+  const s = session as OAuthSessionLike & {
+    dpopFetch?: (input: URL | string, init?: RequestInit) => Promise<Response>;
+    getTokenSet?: (refresh?: boolean) => Promise<TokenSetLike>;
+  };
+  if (typeof s.dpopFetch !== 'function' || typeof s.getTokenSet !== 'function') {
+    return session.fetchHandler.bind(session);
+  }
+  // Bind to the session so the calls keep their `this` (the methods read the
+  // session's own state); destructuring them would drop that binding.
+  const dpopFetch = s.dpopFetch.bind(s);
+  const getTokenSet = s.getTokenSet.bind(s);
+  return async (pathname: string, init?: RequestInit): Promise<Response> => {
+    // `false` = "never refresh": read the stored token set as-is.
+    const tokenSet = await getTokenSet(false);
+    const url = new URL(pathname, tokenSet.aud);
+    const headers = new Headers(init?.headers);
+    headers.set('Authorization', `${tokenSet.token_type} ${tokenSet.access_token}`);
+    return dpopFetch(url, { ...init, headers });
+  };
+}
+
+/**
+ * Build the Agent the resync read uses: a no-refresh fetch handler when the
+ * read must not refresh the token, otherwise the session's own handler.
+ */
+function agentForResync(session: OAuthSessionLike, refresh: boolean): Agent {
+  if (refresh) return agentFor(session);
+  return new Agent(noRefreshFetchHandler(session));
+}
+
 /**
  * Build an {@link Agent} bound to the OAuth session stored for `did`. Used by
  * flows that act on a user's repo on their behalf (e.g. the PDS recording
@@ -815,6 +866,13 @@ const ACTIVITY_SUBSCRIPTIONS_PAGE = 100;
  * races this deadline and gives up (null) when it expires.
  */
 export const ACTIVITY_SUBSCRIPTIONS_BUDGET_MS = 10_000;
+/**
+ * How far past "now" a resync token's `expires_at` must be before the resync
+ * read is allowed to proceed (issue #997). The library auto-refreshes a token
+ * once it is within ~10–40s of expiry, so a margin larger than that window
+ * guarantees the read can never trigger a refresh of the user's grant.
+ */
+export const RESYNC_REFRESH_MARGIN_MS = 60_000;
 
 /**
  * The DIDs the user has turned the Bluesky notification bell on for
@@ -853,14 +911,13 @@ export async function fetchActivitySubscriptions(
 
 /**
  * Read a user's bell list for the daily follow resync (issue #984). Unlike
- * the generic read above, this does not proactively refresh the user's
- * token: it restores the session without a refresh and returns null
- * (leaving their notify flags untouched) when the token is already stale, so
- * a signed-out or dormant user's grant is not kept alive by the cron. The
- * bell-list read still flows through the session's fetch handler, which may
- * auto-refresh a token in its near-expiry window — but only for a user whose
- * token is still valid, never a dormant one (a stale token is skipped before
- * any authenticated call is made).
+ * the generic read above, this never refreshes the user's token: it restores
+ * the session without a refresh, proceeds only when the token is known to be
+ * valid with margin (see `readActivitySubscriptions`), and reads the bell list
+ * through a fetch handler that never refreshes — not on a near-expiry token
+ * and not on a 401 (issue #997). It returns null (leaving the notify flags
+ * untouched) whenever it can't read the list without refreshing, so a
+ * signed-out or dormant user's grant is not kept alive by the cron.
  */
 export function fetchActivitySubscriptionsForResync(
   did: string
@@ -881,14 +938,21 @@ async function readActivitySubscriptions(
   } catch {
     return null;
   }
-  // When we're not allowed to refresh, also refuse to act on a token that
-  // is already stale: making an authenticated call for a dormant user is
-  // exactly what the resync must not do (issue #984).
+  // When we're not allowed to refresh, only proceed if the token is known to
+  // be valid with margin: `expired` must be strictly `false` (an unknown
+  // expiry — `undefined` — is not "known valid"), and the token must outlive
+  // the library's auto-refresh window so the read can never trigger a refresh
+  // (issue #997). Otherwise a dormant or near-expiry token would keep a
+  // dormant user's grant alive (issue #984).
   if (!refresh && typeof session.getTokenInfo === 'function') {
     const info = await session.getTokenInfo(false);
-    if (info?.expired) return null;
+    if (info?.expired !== false) return null;
+    const expiresAt = info.expiresAt?.getTime?.();
+    if (expiresAt == null || expiresAt - Date.now() < RESYNC_REFRESH_MARGIN_MS) {
+      return null;
+    }
   }
-  const agent = agentFor(session);
+  const agent = agentForResync(session, refresh);
   const out: string[] = [];
   let cursor: string | undefined;
   // A page cap as well as the DID cap: a PDS answering one subscription

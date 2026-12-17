@@ -6,6 +6,9 @@
 // assert against.
 
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
+import { createHash } from 'node:crypto';
+import { OAuthSession, SessionGetter } from '@atproto/oauth-client';
+import { JoseKey } from '@atproto/jwk-jose';
 
 const { fetchHandlerMock, restoreImpl } = vi.hoisted(() => {
   const fetchHandlerMock = vi.fn();
@@ -716,11 +719,16 @@ describe('fetchActivitySubscriptionsForResync (issue #984)', () => {
       getTokenInfo: vi.fn(async () => ({ expired: true })),
     };
   }
-  // A session whose token is still valid (an active user).
+  // A session whose token is still valid (an active user). The token must
+  // carry a future `expires_at` well past the resync margin, or the read is
+  // refused before any authenticated call is made (issue #997).
   function freshSession() {
     return {
       fetchHandler: fetchHandlerMock,
-      getTokenInfo: vi.fn(async () => ({ expired: false })),
+      getTokenInfo: vi.fn(async () => ({
+        expired: false,
+        expiresAt: new Date(Date.now() + 3_600_000),
+      })),
     };
   }
 
@@ -752,6 +760,204 @@ describe('fetchActivitySubscriptionsForResync (issue #984)', () => {
     await fetchActivitySubscriptionsForResync('did:plc:host123');
     // The resync must restore without refreshing (restore(did, false)).
     expect(restoreImpl).toHaveBeenCalledWith('did:plc:host123', false);
+  });
+});
+
+// Issue #997: the resync read must never refresh the user's token. These tests
+// drive the library's real session classes (OAuthSession + SessionGetter)
+// rather than a hand-rolled mock, so the no-refresh pre-check and the
+// no-refresh fetch handler are exercised against the library's actual token and
+// refresh machinery.
+function sha256Base64Url(input: string): string {
+  return createHash('sha256').update(input).digest('base64url');
+}
+
+interface RealResyncFixture {
+  session: InstanceType<typeof OAuthSession>;
+  /** Throws if the session ever tries to refresh the token. */
+  refreshSpy: ReturnType<typeof vi.fn>;
+  /** Every PDS request the session's DPoP fetch made. */
+  pdsCalls: { input: unknown; init?: unknown }[];
+}
+
+/**
+ * Build a real {@link OAuthSession} backed by a real {@link SessionGetter},
+ * seeded with the given token set. The PDS is a controllable stub and the only
+ * token-refresh path is a spy, so a test can assert that no refresh happens.
+ */
+async function makeRealResyncSession(opts: {
+  did: string;
+  tokenSet: Record<string, unknown>;
+  respond: (input: unknown, init?: unknown) => Response | Promise<Response>;
+}): Promise<RealResyncFixture> {
+  const dpopKey = await JoseKey.generate(['ES256']);
+
+  // The only path that could renew the grant. If it is ever reached, a test
+  // that expects "no refresh" has failed.
+  const refreshSpy = vi.fn(async () => {
+    throw new Error('token refresh attempted during a no-refresh resync read');
+  });
+  const serverFactory = {
+    fromIssuer: async () => ({
+      refresh: refreshSpy,
+      revoke: async () => undefined,
+    }),
+  };
+
+  // In-memory session store, pre-seeded with the session under test.
+  const backing = new Map<string, unknown>();
+  const store = {
+    get: (k: string) => backing.get(k),
+    set: (k: string, v: unknown) => {
+      backing.set(k, v);
+      return undefined;
+    },
+    del: (k: string) => {
+      backing.delete(k);
+      return undefined;
+    },
+  };
+  await store.set(opts.did, {
+    dpopKey,
+    authMethod: 'dpop',
+    tokenSet: opts.tokenSet,
+  });
+
+  const runtime = {
+    usingLock: (_name: string, fn: () => unknown) => fn(),
+    hasImplementationLock: false,
+  };
+
+  const sessionGetter = new SessionGetter(
+    store as never,
+    serverFactory as never,
+    runtime as never,
+    {},
+  );
+
+  const server = {
+    dpopKey,
+    serverMetadata: { dpop_signing_alg_values_supported: ['ES256'] },
+    runtime: { sha256: (v: string) => sha256Base64Url(v) },
+    dpopNonces: {
+      get: async () => undefined,
+      set: async () => undefined,
+    },
+    revoke: async () => undefined,
+  };
+
+  const pdsCalls: { input: unknown; init?: unknown }[] = [];
+  const pdsFetch = (input: unknown, init?: unknown) => {
+    pdsCalls.push({ input, init });
+    return opts.respond(input, init);
+  };
+
+  const session = new OAuthSession(
+    server as never,
+    opts.did as never,
+    sessionGetter,
+    pdsFetch as never,
+  );
+
+  return { session, refreshSpy, pdsCalls };
+}
+
+describe('fetchActivitySubscriptionsForResync (issue #997)', () => {
+  const DID = 'did:plc:host123';
+  const PDS = 'https://pds.example';
+
+  const baseTokenSet = {
+    iss: PDS,
+    aud: PDS,
+    scope: 'atproto',
+    access_token: 'access-token',
+    token_type: 'DPoP',
+    refresh_token: 'refresh-token',
+  };
+
+  it('makes no authenticated call when the token has no expires_at', async () => {
+    const { session, refreshSpy, pdsCalls } = await makeRealResyncSession({
+      did: DID,
+      // No `expires_at`: validity is unknown, so the read must not proceed.
+      tokenSet: { ...baseTokenSet, sub: DID },
+      respond: () => jsonResponse({ subscriptions: [] }),
+    });
+    restoreImpl.mockResolvedValueOnce(session);
+
+    const out = await fetchActivitySubscriptionsForResync(DID);
+
+    expect(out).toBeNull();
+    expect(pdsCalls).toHaveLength(0);
+    expect(refreshSpy).not.toHaveBeenCalled();
+  });
+
+  it('does not refresh when the token is inside the refresh window', async () => {
+    const { session, refreshSpy, pdsCalls } = await makeRealResyncSession({
+      did: DID,
+      // Expires in 30s: inside both the library's auto-refresh window and the
+      // resync margin, so the read must bail out before touching the PDS.
+      tokenSet: {
+        ...baseTokenSet,
+        sub: DID,
+        expires_at: new Date(Date.now() + 30_000).toISOString(),
+      },
+      respond: () => jsonResponse({ subscriptions: [] }),
+    });
+    restoreImpl.mockResolvedValueOnce(session);
+
+    const out = await fetchActivitySubscriptionsForResync(DID);
+
+    expect(out).toBeNull();
+    expect(pdsCalls).toHaveLength(0);
+    expect(refreshSpy).not.toHaveBeenCalled();
+  });
+
+  it('does not refresh when the PDS answers 401 invalid_token', async () => {
+    const { session, refreshSpy, pdsCalls } = await makeRealResyncSession({
+      did: DID,
+      // Valid and far from expiry, so the read proceeds to the PDS and then
+      // meets a 401 — the case that must not trigger a refresh.
+      tokenSet: {
+        ...baseTokenSet,
+        sub: DID,
+        expires_at: new Date(Date.now() + 3_600_000).toISOString(),
+      },
+      respond: () =>
+        new Response(
+          JSON.stringify({
+            error: 'invalid_token',
+            message: 'The access token is no longer valid',
+          }),
+          {
+            status: 401,
+            headers: {
+              'content-type': 'application/json',
+              'WWW-Authenticate':
+                'DPoP error="invalid_token", error_description="The access token is no longer valid"',
+            },
+          },
+        ),
+    });
+    restoreImpl.mockResolvedValueOnce(session);
+
+    const out = await fetchActivitySubscriptionsForResync(DID);
+
+    // The read fails (the token was rejected), but it did so WITHOUT refreshing
+    // the token: the grant is not kept alive by the cron.
+    expect(out).toBeNull();
+    // Exactly one PDS attempt, and no refresh was triggered by the 401.
+    expect(pdsCalls).toHaveLength(1);
+    expect(refreshSpy).not.toHaveBeenCalled();
+  });
+
+  it('makes no authenticated call when the session cannot be restored', async () => {
+    // If the session cannot be restored (never stored, cleared, or otherwise
+    // gone), the resync must not make any authenticated call on the user's
+    // behalf — it returns null and leaves the notify flags untouched.
+    restoreImpl.mockRejectedValueOnce(new Error('no session'));
+    const out = await fetchActivitySubscriptionsForResync(DID);
+    expect(out).toBeNull();
+    expect(restoreImpl).toHaveBeenCalledWith(DID, false);
   });
 });
 

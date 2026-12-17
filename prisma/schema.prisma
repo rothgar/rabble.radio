@@ -42,6 +42,13 @@ model User {
   /// chronically failing user rotates to the back instead of holding the
   /// head slot of every tick. Null until the first resync attempt.
   followsResyncAttemptedAt DateTime?
+  /// Set when the user signs out (src/app/api/auth/logout) and cleared when
+  /// they sign back in (src/app/api/auth/bluesky/callback). Non-null means
+  /// the user has signed out and not returned, so the follow-resync cron
+  /// skips them: their Bluesky grant is left alone rather than kept alive by
+  /// a background read (issue #997). Null means they are signed in (or have
+  /// never signed out), so the cron may act on their follows.
+  signedOutAt DateTime?
   /// Capability token for this listener's aggregated podcast feed (issue
   /// #241): /podcast/following/[token]/feed.xml lists every published
   /// episode from a host in HostFollow, manual or imported. Minted lazily

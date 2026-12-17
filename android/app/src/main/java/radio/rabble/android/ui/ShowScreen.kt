@@ -113,6 +113,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.withLink
 import androidx.compose.ui.text.withStyle
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import radio.rabble.android.R
@@ -1908,6 +1909,22 @@ internal fun reactionMotion(progress: Float, reduceMotion: Boolean): ReactionMot
 internal fun reactionChipXOffset(chipWidthDp: Float): Float = -chipWidthDp / 2f
 
 /**
+ * Where a chip starts for a sender whose avatar centre sits at [yDp] in an
+ * [overlayHeightDp]-tall overlay, or null for the bottom-centre fallback. A
+ * tile that has just scrolled past the bottom edge keeps its column: the
+ * chip starts just above the bottom, no higher than 38dp above the tile, so
+ * it still reads as rising from the sender (mirrors the web's bounded lift).
+ * [allowLift] is false under reduced motion, where the chip never moves and
+ * a start position behind the bottom bar would stay invisible for its whole
+ * life, so that case falls back to the always-visible bottom-centre rise.
+ */
+internal fun reactionStartY(yDp: Dp, overlayHeightDp: Dp, allowLift: Boolean = true): Dp? = when {
+    yDp in 140.dp..overlayHeightDp -> yDp - 56.dp
+    allowLift && yDp - overlayHeightDp in 0.dp..40.dp -> (overlayHeightDp - 20.dp).coerceAtLeast(yDp - 38.dp)
+    else -> null
+}
+
+/**
  * An emoji rising from the top of someone's avatar in the people panel and
  * fading out, like the web room. Positions are root px, converted back to
  * dp for the offset modifier.
@@ -1949,12 +1966,16 @@ private fun FloatingReaction(item: FloatingEmoji, overlayOrigin: Offset, overlay
     val origin = item.origin
     val yDp = origin?.let { with(density) { (it.y - overlayOrigin.y).toDp() } }
     val overlayHeightDp = with(density) { overlayHeight.toDp() }
-    if (origin != null && yDp != null && yDp >= 140.dp && yDp <= overlayHeightDp) {
+    // Under reduced motion the chip never moves, so a start position behind
+    // the bottom bar would stay invisible: the lift is disabled and those
+    // tiles use the always-visible bottom-centre fallback instead.
+    val startY = yDp?.let { reactionStartY(it, overlayHeightDp, allowLift = !reduceMotion) }
+    if (origin != null && yDp != null && startY != null) {
         val xDp = with(density) { (origin.x - overlayOrigin.x).toDp() }
         val room = (yDp - 60.dp).coerceAtMost(220.dp)
         val rise = room * motion.motion
         val chipWidthDp = with(density) { chipWidthPx.toDp() }
-        Box(Modifier.offset(x = xDp + reactionChipXOffset(chipWidthDp.value).dp + drift, y = yDp - 56.dp - rise)) { chip() }
+        Box(Modifier.offset(x = xDp + reactionChipXOffset(chipWidthDp.value).dp + drift, y = startY - rise)) { chip() }
     } else {
         val rise = (motion.motion * 260).dp
         Box(Modifier.fillMaxSize(), contentAlignment = Alignment.BottomCenter) {

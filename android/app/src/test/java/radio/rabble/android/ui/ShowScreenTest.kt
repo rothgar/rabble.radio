@@ -1,5 +1,6 @@
 package radio.rabble.android.ui
 
+import androidx.compose.ui.unit.dp
 import java.util.Locale
 import java.util.TimeZone
 import org.junit.After
@@ -108,6 +109,47 @@ class ShowScreenTest {
     fun `reactionChipXOffset tracks whatever width the chip is redrawn at`() {
         assertEquals(-70f, reactionChipXOffset(140f), 0.001f)
         assertEquals(0f, reactionChipXOffset(0f), 0.001f)
+    }
+
+    // reactionStartY
+
+    @Test
+    fun `reactionStartY rises from the avatar when there is room above it`() {
+        assertEquals(244.dp, reactionStartY(300.dp, 800.dp))
+    }
+
+    @Test
+    fun `reactionStartY falls back when the avatar is near the top of the screen`() {
+        assertNull(reactionStartY(139.dp, 800.dp))
+    }
+
+    @Test
+    fun `reactionStartY falls back when the tile is far below the bottom edge`() {
+        assertNull(reactionStartY(841.dp, 800.dp))
+    }
+
+    @Test
+    fun `reactionStartY keeps the column for a tile just past the bottom edge`() {
+        // Just past the edge: the chip starts 20dp above the bottom, still
+        // in the sender's column.
+        assertEquals(780.dp, reactionStartY(810.dp, 800.dp))
+    }
+
+    @Test
+    fun `reactionStartY never starts higher than 38dp above the tile`() {
+        // 40dp past the edge: 38dp above the tile is lower than 20dp above
+        // the bottom, so the tile wins and the chip may start below the
+        // bottom edge, emerging from behind the bar.
+        assertEquals(802.dp, reactionStartY(840.dp, 800.dp))
+    }
+
+    @Test
+    fun `reactionStartY falls back to the bottom centre when the lift is disabled`() {
+        // Reduced motion: the chip never moves, so a start position behind
+        // the bottom bar would stay invisible.
+        assertNull(reactionStartY(810.dp, 800.dp, allowLift = false))
+        // The on-screen avatar branch is unaffected.
+        assertEquals(244.dp, reactionStartY(300.dp, 800.dp, allowLift = false))
     }
 
     // stageMembers

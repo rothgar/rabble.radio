@@ -26,8 +26,17 @@ final class RabbleAPI {
         http = URLSession(configuration: config)
     }
 
+    /// The app's UI language: the device locale's primary language code
+    /// ("ja", "en", …). Sent on list calls so the server scopes them to it,
+    /// and on show creation so the server sets the new show's language from
+    /// it. A language the server doesn't support is ignored there, where the
+    /// Accept-Language header URLSession adds takes over.
+    private var appLocale: String {
+        Locale.current.language.languageCode?.identifier ?? "en"
+    }
+
     func listShows() async throws -> [Show] {
-        try await request(SpacesResponse.self, path: "/api/spaces").spaces
+        try await request(SpacesResponse.self, path: "/api/spaces?locale=\(appLocale)").spaces
     }
 
     func stations() async throws -> [Station] {
@@ -46,7 +55,7 @@ final class RabbleAPI {
     /// air. Without `showId` the server reopens the host's default show (or
     /// creates it the first time); with one it reopens that show.
     func startShow(showId: String? = nil) async throws -> Show {
-        var body: [String: Any] = ["startNow": true]
+        var body: [String: Any] = ["startNow": true, "locale": appLocale]
         if let showId { body["spaceId"] = showId }
         return try await request(ShowEnvelope.self, path: "/api/spaces", method: "POST", json: body).space
     }
@@ -58,7 +67,7 @@ final class RabbleAPI {
 
     /// A host's own public page: profile, shows, episodes and stations.
     func hostPage(hostDid: String) async throws -> HostPage {
-        try await request(HostPage.self, path: "/api/hosts/\(hostDid)")
+        try await request(HostPage.self, path: "/api/hosts/\(hostDid)?locale=\(appLocale)")
     }
 
     /// Host only: delete a whole show, its recordings and S3 objects.
@@ -90,7 +99,7 @@ final class RabbleAPI {
                     audience: String = "public",
                     inviteDids: [Invitee] = [],
                     scheduledAt: Date? = nil) async throws -> Show {
-        var body: [String: Any] = ["tags": tags]
+        var body: [String: Any] = ["tags": tags, "locale": appLocale]
         if let title, !title.isEmpty { body["title"] = title }
         if let scheduledAt {
             body["scheduledAt"] = ISO8601DateFormatter().string(from: scheduledAt)
@@ -286,7 +295,10 @@ final class RabbleAPI {
     /// description, host handle/display name or tags match the query.
     func search(query: String) async throws -> [Show] {
         var comps = URLComponents(url: baseURL.appending(path: "/api/search"), resolvingAgainstBaseURL: false)!
-        comps.queryItems = [URLQueryItem(name: "q", value: query)]
+        comps.queryItems = [
+            URLQueryItem(name: "q", value: query),
+            URLQueryItem(name: "locale", value: appLocale),
+        ]
         return try await request(SpacesResponse.self, url: comps.url!).spaces
     }
 

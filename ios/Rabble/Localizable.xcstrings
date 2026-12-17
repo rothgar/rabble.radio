@@ -375,28 +375,6 @@
         }
       }
     },
-    "Become the host": {
-      "extractionState": "manual",
-      "localizations": {
-        "ja": {
-          "stringUnit": {
-            "state": "needs_review",
-            "value": "ホストになる"
-          }
-        }
-      }
-    },
-    "Becoming the host…": {
-      "extractionState": "manual",
-      "localizations": {
-        "ja": {
-          "stringUnit": {
-            "state": "needs_review",
-            "value": "ホストになる準備中…"
-          }
-        }
-      }
-    },
     "Browse shows by topic.": {
       "extractionState": "manual",
       "localizations": {
@@ -613,39 +591,6 @@
           "stringUnit": {
             "state": "needs_review",
             "value": "あなたへ"
-          }
-        }
-      }
-    },
-    "Get a notification when the host goes on air.": {
-      "extractionState": "manual",
-      "localizations": {
-        "ja": {
-          "stringUnit": {
-            "state": "needs_review",
-            "value": "ホストが配信を始めたら通知を受け取ります。"
-          }
-        }
-      }
-    },
-    "Get notified whenever %@ goes on air, on any show, not just this one.": {
-      "extractionState": "manual",
-      "localizations": {
-        "ja": {
-          "stringUnit": {
-            "state": "needs_review",
-            "value": "%@がどの番組でも配信を始めると通知します。"
-          }
-        }
-      }
-    },
-    "Get notified whenever %@ goes on air.": {
-      "extractionState": "manual",
-      "localizations": {
-        "ja": {
-          "stringUnit": {
-            "state": "needs_review",
-            "value": "%@が配信を始めると通知します。"
           }
         }
       }
@@ -888,17 +833,6 @@
           "stringUnit": {
             "state": "needs_review",
             "value": "%@の録音を再生します。"
-          }
-        }
-      }
-    },
-    "Listen without an account. You count toward the listener total but stay invisible; sign in to take the stage.": {
-      "extractionState": "manual",
-      "localizations": {
-        "ja": {
-          "stringUnit": {
-            "state": "needs_review",
-            "value": "アカウントなしで聴けます。リスナー数にはカウントされますが、姿は見えません。ステージに立つにはサインインしてください。"
           }
         }
       }
@@ -1156,17 +1090,6 @@
         }
       }
     },
-    "Nobody is hosting this show yet.": {
-      "extractionState": "manual",
-      "localizations": {
-        "ja": {
-          "stringUnit": {
-            "state": "needs_review",
-            "value": "まだこの番組のホストはいません。"
-          }
-        }
-      }
-    },
     "Not now": {
       "extractionState": "manual",
       "localizations": {
@@ -1185,28 +1108,6 @@
           "stringUnit": {
             "state": "needs_review",
             "value": "サインインしていません。"
-          }
-        }
-      }
-    },
-    "Note: this show's recording is also saved to the host's account, where it's public.": {
-      "extractionState": "manual",
-      "localizations": {
-        "ja": {
-          "stringUnit": {
-            "state": "needs_review",
-            "value": "注意：このショーの録音は、ホストのアカウントにも公開されて保存されます。"
-          }
-        }
-      }
-    },
-    "This show's recording is also saved to the host's account, where it's public.": {
-      "extractionState": "manual",
-      "localizations": {
-        "ja": {
-          "stringUnit": {
-            "state": "needs_review",
-            "value": "このショーの録音は、ホストのアカウントにも公開されて保存されます。"
           }
         }
       }
@@ -1273,17 +1174,6 @@
           "stringUnit": {
             "state": "needs_review",
             "value": "オフエア中です。ステージの出演者同士だけが聞こえます。Webから共同ホストを招待し、「編集」で番組名を付けてから、配信を始めると放送と録音が始まります。"
-          }
-        }
-      }
-    },
-    "Off air: you'll hear audio as soon as the host goes on air.": {
-      "extractionState": "manual",
-      "localizations": {
-        "ja": {
-          "stringUnit": {
-            "state": "needs_review",
-            "value": "オフエア中です。ホストが配信を始めるとすぐに音声が聞こえます。"
           }
         }
       }
@@ -2113,17 +2003,6 @@
         }
       }
     },
-    "The host is off air. You can join and wait in the studio; audio starts when they go on air.": {
-      "extractionState": "manual",
-      "localizations": {
-        "ja": {
-          "stringUnit": {
-            "state": "needs_review",
-            "value": "ホストは現在オフエア中です。参加してスタジオで待つことができます。配信が始まると音声が流れます。"
-          }
-        }
-      }
-    },
     "The host moved you back to the audience.": {
       "extractionState": "manual",
       "localizations": {
@@ -2142,17 +2021,6 @@
           "stringUnit": {
             "state": "needs_review",
             "value": "ルーム"
-          }
-        }
-      }
-    },
-    "The show is on air. Joining puts you in the audience.": {
-      "extractionState": "manual",
-      "localizations": {
-        "ja": {
-          "stringUnit": {
-            "state": "needs_review",
-            "value": "番組は配信中です。参加すると視聴者になります。"
           }
         }
       }
@@ -2289,39 +2157,6 @@
         }
       }
     },
-    "We'll notify you when the host goes on air. Tap again to cancel. Checks run when the app wakes up, about every 15 minutes.": {
-      "extractionState": "manual",
-      "localizations": {
-        "ja": {
-          "stringUnit": {
-            "state": "needs_review",
-            "value": "ホストが配信を始めたら通知します。もう一度タップすると解除されます。確認はアプリが起動したとき、約15分ごとに行われます。"
-          }
-        }
-      }
-    },
-    "We'll tell you whenever %@ goes on air, on any show. Tap again to stop.": {
-      "extractionState": "manual",
-      "localizations": {
-        "ja": {
-          "stringUnit": {
-            "state": "needs_review",
-            "value": "%@がどの番組でも配信を始めるとお知らせします。もう一度タップすると解除されます。"
-          }
-        }
-      }
-    },
-    "We'll tell you whenever %@ goes on air. Tap again to stop.": {
-      "extractionState": "manual",
-      "localizations": {
-        "ja": {
-          "stringUnit": {
-            "state": "needs_review",
-            "value": "%@が配信を始めるとお知らせします。もう一度タップすると解除されます。"
-          }
-        }
-      }
-    },
     "What did you expect, and what happened instead?": {
       "extractionState": "manual",
       "localizations": {
@@ -2417,17 +2252,6 @@
           "stringUnit": {
             "state": "needs_review",
             "value": "この番組へのアクセスができなくなりました。"
-          }
-        }
-      }
-    },
-    "You'll be in the audience, ready the moment the host goes on air.": {
-      "extractionState": "manual",
-      "localizations": {
-        "ja": {
-          "stringUnit": {
-            "state": "needs_review",
-            "value": "視聴者席に入ります。ホストが配信を始めたらすぐに対応できます。"
           }
         }
       }
@@ -3649,6 +3473,28 @@
           "stringUnit": {
             "state": "needs_review",
             "value": "Rabble Radioの%@をチェックしてください。"
+          }
+        }
+      }
+    },
+    "Host this show": {
+      "extractionState": "manual",
+      "localizations": {
+        "ja": {
+          "stringUnit": {
+            "state": "needs_review",
+            "value": "この番組をホストする"
+          }
+        }
+      }
+    },
+    "Hosting this show…": {
+      "extractionState": "manual",
+      "localizations": {
+        "ja": {
+          "stringUnit": {
+            "state": "needs_review",
+            "value": "ホストしています…"
           }
         }
       }

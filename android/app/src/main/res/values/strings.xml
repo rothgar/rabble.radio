@@ -188,9 +188,8 @@
 
     <string name="show_error_load">Could not load this show.</string>
     <string name="show_notice_moved_to_audience">The host moved you back to the audience.</string>
-    <string name="show_hostless_notice">Nobody is hosting this show yet.</string>
-    <string name="show_become_host">Become the host</string>
-    <string name="show_becoming_host">Becoming the host…</string>
+    <string name="show_become_host">Host this show</string>
+    <string name="show_becoming_host">Hosting this show…</string>
     <string name="show_notice_host_changed">%1$s is now hosting this show.</string>
     <string name="show_error_connect">Could not connect to the room.</string>
     <string name="show_error_invite">Could not send the invite.</string>
@@ -221,8 +220,6 @@
     <string name="show_invite_title">%1$s invited you to the stage</string>
     <string name="show_invite_body">Join as a speaker, muted until you choose to unmute.</string>
     <string name="show_join_stage">Join stage</string>
-    <string name="show_pds_notice_stage">This show\'s recording is also saved to the host\'s account, where it\'s public.</string>
-    <string name="show_pds_notice_invite">Note: this show\'s recording is also saved to the host\'s account, where it\'s public.</string>
     <string name="show_title_fallback">Show</string>
     <string name="show_replay_subtitle">This show is off air.</string>
     <string name="show_open_studio">Open the studio</string>
@@ -236,25 +233,14 @@
     <string name="show_not_started_scheduled">This show hasn\'t started yet — planned for %1$s.</string>
     <string name="show_off_air_notify_prompt">The host is off air right now. Get notified the moment they go live.</string>
     <string name="show_off_air_join_prompt">The host is off air right now. Join to be in the audience the moment they go live.</string>
-    <string name="show_off_air_join_caption">You\'ll be in the audience, ready the moment the host goes on air.</string>
     <string name="show_notified_on">You\'ll be notified</string>
     <string name="show_notify_me">Notify me</string>
-    <string name="show_notify_on_body">We\'ll notify you when the host goes on air. Tap again to cancel. Checks run about every 15 minutes.</string>
-    <string name="show_notify_off_body">Get a notification when the host goes on air, even with the app closed.</string>
     <string name="show_sign_in_notify">Sign in to get notified</string>
     <string name="show_following_host">Following %1$s</string>
     <string name="show_follow_host">Follow %1$s</string>
-    <string name="show_host_follow_on_body">We\'ll tell you whenever %1$s goes on air, on any show. Tap again to stop.</string>
-    <string name="show_host_follow_off_body">Get notified whenever %1$s goes on air, on any show, not just this one.</string>
-    <string name="show_follow_on_body">We\'ll tell you whenever %1$s goes on air. Tap again to stop.</string>
-    <string name="show_follow_off_body">Get notified whenever %1$s goes on air.</string>
-    <string name="show_anon_listen_body">Listen without an account. You count toward the listener total but stay invisible; sign in to take the stage.</string>
-    <string name="show_join_live_body">The show is on air. Joining puts you in the audience.</string>
-    <string name="show_join_offair_body">The host is off air. You can join and wait in the studio; audio starts when they go on air.</string>
     <string name="show_status_anonymous">Listening anonymously</string>
     <string name="show_offair_host_body">Off air: only the stage can hear each other. Invite co-hosts from the web, name the show with Edit, then go on air to broadcast and record.</string>
     <string name="show_offair_stage_body">Off air: only the stage can hear each other right now.</string>
-    <string name="show_offair_audience_body">Off air: you\'ll hear audio as soon as the host goes on air.</string>
     <string name="show_go_off_air">Go off air</string>
     <string name="show_go_on_air">Go on air</string>
     <string name="show_duration_ends_in">This show ends in %1$s</string>

@@ -788,6 +788,29 @@ describe('fetchActivitySubscriptionsForResync (issue #984)', () => {
     expect(out).toBeNull();
     expect(fetchHandlerMock).not.toHaveBeenCalled();
   });
+
+  it('fails closed without an authenticated call when the session cannot report its token', async () => {
+    // A session that has the no-refresh internals but cannot report its token's
+    // validity (no getTokenInfo) must not send a possibly-stale token to the
+    // PDS: the read fails closed, touching neither the no-refresh handler nor
+    // the session's own (refreshing) fetchHandler.
+    const dpopFetch = vi.fn(async () => jsonResponse({ subscriptions: [] }));
+    const session = {
+      fetchHandler: fetchHandlerMock,
+      getTokenSet: vi.fn(async () => ({
+        access_token: 'access-token',
+        token_type: 'DPoP',
+        aud: 'https://pds.example',
+      })),
+      dpopFetch,
+      // deliberately no getTokenInfo
+    };
+    restoreImpl.mockResolvedValueOnce(session);
+    const out = await fetchActivitySubscriptionsForResync('did:plc:host123');
+    expect(out).toBeNull();
+    expect(dpopFetch).not.toHaveBeenCalled();
+    expect(fetchHandlerMock).not.toHaveBeenCalled();
+  });
 });
 
 // Issue #997: the resync read must never refresh the user's token. These tests
@@ -1003,6 +1026,21 @@ describe('fetchActivitySubscriptionsForResync (issue #997)', () => {
     };
     expect(typeof s.dpopFetch).toBe('function');
     expect(typeof s.getTokenSet).toBe('function');
+  });
+
+  it('still exposes getTokenInfo on the installed OAuthSession', async () => {
+    // Canary: the no-refresh resync read relies on the session exposing
+    // getTokenInfo to check the token's validity before any authenticated
+    // call. If a library upgrade renames or removes it, this fails CI so the
+    // read is re-pointed before the resync silently fails closed for every
+    // user instead of resyncing.
+    const { session } = await makeRealResyncSession({
+      did: DID,
+      tokenSet: { ...baseTokenSet, sub: DID },
+      respond: () => jsonResponse({ subscriptions: [] }),
+    });
+    const s = session as unknown as { getTokenInfo?: unknown };
+    expect(typeof s.getTokenInfo).toBe('function');
   });
 });
 

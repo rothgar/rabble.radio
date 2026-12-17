@@ -228,11 +228,14 @@ private fun MeContent(
     // Every hosted-show card shares one minimum height: the tallest card's top
     // section plus the action-button row. Giving every card the same height
     // keeps each grid row's cards equal height with their action buttons
-    // bottom-aligned, without having to work out which cards share a row.
+    // bottom-aligned, without having to work out which cards share a row. Only
+    // shows still on screen count, so deleting the tallest one does not leave
+    // the rest padded to its now-empty slot's height.
     val density = LocalDensity.current
     val topHeights = remember { mutableStateMapOf<String, Int>() }
     val globalMinHeight = Dp(
-        ((topHeights.values.maxOrNull() ?: 0) + with(density) { 56.dp.toPx() }.roundToInt())
+        ((s.shows.hosted.mapNotNull { topHeights[it.id] }.maxOrNull() ?: 0) +
+            with(density) { 56.dp.toPx() }.roundToInt())
             .toFloat() / density.density
     )
     PullToRefreshBox(

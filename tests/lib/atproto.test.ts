@@ -721,7 +721,9 @@ describe('fetchActivitySubscriptionsForResync (issue #984)', () => {
   }
   // A session whose token is still valid (an active user). The token must
   // carry a future `expires_at` well past the resync margin, or the read is
-  // refused before any authenticated call is made (issue #997).
+  // refused before any authenticated call is made (issue #997). It exposes the
+  // `getTokenSet` / `dpopFetch` internals the no-refresh handler needs; the
+  // default `dpopFetch` returns an empty bell list, which a test overrides.
   function freshSession() {
     return {
       fetchHandler: fetchHandlerMock,
@@ -729,6 +731,12 @@ describe('fetchActivitySubscriptionsForResync (issue #984)', () => {
         expired: false,
         expiresAt: new Date(Date.now() + 3_600_000),
       })),
+      getTokenSet: vi.fn(async () => ({
+        access_token: 'access-token',
+        token_type: 'DPoP',
+        aud: 'https://pds.example',
+      })),
+      dpopFetch: vi.fn(async () => jsonResponse({ subscriptions: [] })),
     };
   }
 
@@ -743,23 +751,42 @@ describe('fetchActivitySubscriptionsForResync (issue #984)', () => {
   });
 
   it('reads the bell list when the token is still valid', async () => {
-    restoreImpl.mockResolvedValueOnce(freshSession());
-    fetchHandlerMock.mockResolvedValueOnce(
+    const session = freshSession();
+    session.dpopFetch.mockResolvedValueOnce(
       jsonResponse({
         subscriptions: [{ did: 'did:plc:suba', handle: 'suba.test' }],
       })
     );
+    restoreImpl.mockResolvedValueOnce(session);
     const out = await fetchActivitySubscriptionsForResync('did:plc:host123');
     expect(out).toEqual(new Set(['did:plc:suba']));
-    expect(fetchHandlerMock).toHaveBeenCalledTimes(1);
+    // The read goes through the no-refresh handler, not the session's own
+    // (refreshing) fetchHandler.
+    expect(session.dpopFetch).toHaveBeenCalledTimes(1);
+    expect(fetchHandlerMock).not.toHaveBeenCalled();
   });
 
   it('never refreshes the token, even when it is still valid', async () => {
     restoreImpl.mockResolvedValueOnce(freshSession());
-    fetchHandlerMock.mockResolvedValueOnce(jsonResponse({ subscriptions: [] }));
     await fetchActivitySubscriptionsForResync('did:plc:host123');
     // The resync must restore without refreshing (restore(did, false)).
     expect(restoreImpl).toHaveBeenCalledWith('did:plc:host123', false);
+  });
+
+  it('returns null without touching the fetch handler when the session lacks the no-refresh internals', async () => {
+    // A session that has a fetchHandler but not the dpopFetch/getTokenSet
+    // internals must not fall back to the refreshing fetchHandler; the read
+    // fails closed so a dormant user's grant is not renewed (issue #1000).
+    restoreImpl.mockResolvedValueOnce({
+      fetchHandler: fetchHandlerMock,
+      getTokenInfo: vi.fn(async () => ({
+        expired: false,
+        expiresAt: new Date(Date.now() + 3_600_000),
+      })),
+    });
+    const out = await fetchActivitySubscriptionsForResync('did:plc:host123');
+    expect(out).toBeNull();
+    expect(fetchHandlerMock).not.toHaveBeenCalled();
   });
 });
 
@@ -958,6 +985,24 @@ describe('fetchActivitySubscriptionsForResync (issue #997)', () => {
     const out = await fetchActivitySubscriptionsForResync(DID);
     expect(out).toBeNull();
     expect(restoreImpl).toHaveBeenCalledWith(DID, false);
+  });
+
+  it('still exposes dpopFetch and getTokenSet on the installed OAuthSession', async () => {
+    // Canary for the no-refresh resync read (issue #1000): it relies on these
+    // two (currently protected) members of the library's OAuthSession. If a
+    // library upgrade renames or removes either, this fails CI so the resync
+    // read is re-pointed before it silently falls back to a refreshing handler.
+    const { session } = await makeRealResyncSession({
+      did: DID,
+      tokenSet: { ...baseTokenSet, sub: DID },
+      respond: () => jsonResponse({ subscriptions: [] }),
+    });
+    const s = session as unknown as {
+      dpopFetch?: unknown;
+      getTokenSet?: unknown;
+    };
+    expect(typeof s.dpopFetch).toBe('function');
+    expect(typeof s.getTokenSet).toBe('function');
   });
 });
 

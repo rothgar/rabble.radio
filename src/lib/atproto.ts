@@ -159,16 +159,19 @@ interface TokenSetLike {
  * the session's DPoP wrapper, which performs no refresh of its own. A 401 is
  * therefore returned as-is rather than triggering a refresh.
  *
- * Falls back to the session's own `fetchHandler` when the internals it needs
- * are not exposed (e.g. a minimal test mock), preserving prior behaviour.
+ * Returns `null` when the session does not expose the internals the handler
+ * needs (`dpopFetch` / `getTokenSet`); the caller then fails the read closed
+ * rather than falling back to the session's own (refreshing) `fetchHandler`.
  */
-function noRefreshFetchHandler(session: OAuthSessionLike): OAuthSessionLike['fetchHandler'] {
+function noRefreshFetchHandler(
+  session: OAuthSessionLike
+): OAuthSessionLike['fetchHandler'] | null {
   const s = session as OAuthSessionLike & {
     dpopFetch?: (input: URL | string, init?: RequestInit) => Promise<Response>;
     getTokenSet?: (refresh?: boolean) => Promise<TokenSetLike>;
   };
   if (typeof s.dpopFetch !== 'function' || typeof s.getTokenSet !== 'function') {
-    return session.fetchHandler.bind(session);
+    return null;
   }
   // Bind to the session so the calls keep their `this` (the methods read the
   // session's own state); destructuring them would drop that binding.
@@ -187,10 +190,14 @@ function noRefreshFetchHandler(session: OAuthSessionLike): OAuthSessionLike['fet
 /**
  * Build the Agent the resync read uses: a no-refresh fetch handler when the
  * read must not refresh the token, otherwise the session's own handler.
+ * Returns `null` when a no-refresh handler cannot be built (the session lacks
+ * the internals it needs), so the caller fails the read closed instead of
+ * falling back to a handler that might refresh the token.
  */
-function agentForResync(session: OAuthSessionLike, refresh: boolean): Agent {
+function agentForResync(session: OAuthSessionLike, refresh: boolean): Agent | null {
   if (refresh) return agentFor(session);
-  return new Agent(noRefreshFetchHandler(session));
+  const handler = noRefreshFetchHandler(session);
+  return handler ? new Agent(handler) : null;
 }
 
 /**
@@ -953,6 +960,10 @@ async function readActivitySubscriptions(
     }
   }
   const agent = agentForResync(session, refresh);
+  // A null agent means a no-refresh handler could not be built (the session
+  // lacks the internals it needs); fail the read closed rather than fall back
+  // to a handler that might refresh the token (issue #1000).
+  if (!agent) return null;
   const out: string[] = [];
   let cursor: string | undefined;
   // A page cap as well as the DID cap: a PDS answering one subscription

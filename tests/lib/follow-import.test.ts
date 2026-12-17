@@ -244,6 +244,7 @@ describe('resyncDueFollowImports', () => {
         where: {
           bannedAt: null,
           signedOutAt: null,
+          did: { not: 'did:rabble:system' },
           OR: [
             { followsImportedAt: null },
             { followsImportedAt: { lt: new Date(NOW.getTime() - FOLLOW_IMPORT_RESYNC_INTERVAL_MS) } },
@@ -272,6 +273,21 @@ describe('resyncDueFollowImports', () => {
       expect.objectContaining({
         where: expect.objectContaining({ signedOutAt: null }),
       })
+    );
+  });
+
+  it('does not resync the system host (no Bluesky account, no OAuth session)', async () => {
+    m.userCount.mockResolvedValue(7200);
+    m.userFindMany.mockResolvedValueOnce([{ did: 'did:rabble:system' }]);
+    m.fetchFollowsFromBluesky.mockResolvedValue([]);
+    m.fetchActivitySubscriptionsForResync.mockResolvedValue(new Set());
+    m.hostFollowFindMany.mockResolvedValue([]);
+    await resyncDueFollowImports(NOW);
+    expect(m.fetchActivitySubscriptionsForResync).not.toHaveBeenCalledWith('did:rabble:system');
+    expect(m.fetchFollowsFromBluesky).not.toHaveBeenCalledWith(
+      'did:rabble:system',
+      expect.anything(),
+      2000
     );
   });
 

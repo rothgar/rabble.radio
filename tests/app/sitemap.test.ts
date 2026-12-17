@@ -7,13 +7,19 @@
 
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 
-const { mockGetSpacesForUser, mockGetPodcastHosts, mockGetSpacesWithOwnPodcastFeeds } = vi.hoisted(
-  () => ({
-    mockGetSpacesForUser: vi.fn(),
-    mockGetPodcastHosts: vi.fn(),
-    mockGetSpacesWithOwnPodcastFeeds: vi.fn(),
-  })
-);
+const {
+  mockGetSpacesForUser,
+  mockGetPodcastHosts,
+  mockGetSpacesWithOwnPodcastFeeds,
+  mockCookies,
+  mockHeaders,
+} = vi.hoisted(() => ({
+  mockGetSpacesForUser: vi.fn(),
+  mockGetPodcastHosts: vi.fn(),
+  mockGetSpacesWithOwnPodcastFeeds: vi.fn(),
+  mockCookies: vi.fn(),
+  mockHeaders: vi.fn(),
+}));
 
 vi.mock('@/lib/spaces', () => ({
   getSpacesForUser: mockGetSpacesForUser,
@@ -24,6 +30,13 @@ vi.mock('@/lib/spaces', () => ({
 vi.mock('@/lib/recording', () => ({
   getPodcastHosts: mockGetPodcastHosts,
   getSpacesWithOwnPodcastFeeds: mockGetSpacesWithOwnPodcastFeeds,
+}));
+
+// The sitemap reads the viewer's locale from the request (NEXT_LOCALE cookie,
+// then Accept-Language); stub next/headers so a request scope isn't required.
+vi.mock('next/headers', () => ({
+  cookies: mockCookies,
+  headers: mockHeaders,
 }));
 
 import sitemap from '@/app/sitemap';
@@ -40,8 +53,16 @@ function space(
   };
 }
 
+// A request with no NEXT_LOCALE cookie and no Accept-Language header resolves
+// to the default locale ('en').
+function stubEmptyRequest() {
+  mockCookies.mockResolvedValue({ get: () => null });
+  mockHeaders.mockResolvedValue({ get: () => null });
+}
+
 beforeEach(() => {
   vi.clearAllMocks();
+  stubEmptyRequest();
 });
 
 describe('sitemap', () => {
@@ -77,7 +98,7 @@ describe('sitemap', () => {
     expect(urls).toContain('https://rabble.rodeo/show/sp1');
     expect(urls).toContain('https://rabble.rodeo/show/sp2');
     expect(urls.filter((u) => u === 'https://rabble.rodeo/station/Music')).toHaveLength(1);
-    expect(mockGetSpacesForUser).toHaveBeenCalledWith(null);
+    expect(mockGetSpacesForUser).toHaveBeenCalledWith(null, expect.any(Date));
   });
 
   it('lists each host with a public show once (issue #680)', async () => {
@@ -104,5 +125,23 @@ describe('sitemap', () => {
     const urls = entries.map((e) => e.url);
     expect(urls).toContain('https://rabble.rodeo/podcast/alice.bsky.social/feed.xml');
     expect(urls).toContain('https://rabble.rodeo/podcast/alice.bsky.social/show/sp1/feed.xml');
+  });
+
+  it('does not scope by locale: a crawler has no locale, so every show is listed', async () => {
+    // The sitemap is a crawler-facing document, not a per-viewer list. A
+    // crawler carries no NEXT_LOCALE cookie (and usually an English/absent
+    // Accept-Language), so scoping it to a locale would quietly drop every
+    // non-default-language show from the index. It therefore never passes a
+    // locale to the queries, whatever the request carries.
+    mockCookies.mockResolvedValue({
+      get: (name: string) => (name === 'NEXT_LOCALE' ? { name, value: 'ja' } : null),
+    });
+    mockGetSpacesForUser.mockResolvedValue([]);
+    mockGetPodcastHosts.mockResolvedValue([]);
+    mockGetSpacesWithOwnPodcastFeeds.mockResolvedValue([]);
+    await sitemap();
+    expect(mockGetSpacesForUser).toHaveBeenCalledWith(null, expect.any(Date));
+    expect(mockGetPodcastHosts).toHaveBeenCalledWith();
+    expect(mockGetSpacesWithOwnPodcastFeeds).toHaveBeenCalledWith();
   });
 });

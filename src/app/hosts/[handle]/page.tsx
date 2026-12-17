@@ -17,7 +17,8 @@
 import type { Metadata } from 'next';
 import type { ReactElement } from 'react';
 import { notFound, permanentRedirect } from 'next/navigation';
-import { getTranslations } from 'next-intl/server';
+import { getLocale, getTranslations } from 'next-intl/server';
+import { isLocale, type Locale } from '@/lib/locale';
 import { isResolutionTimeout, resolveHostByIdentifier } from '@/lib/hosts';
 import {
   canonicalizeOrigin,
@@ -98,6 +99,11 @@ export default async function HostPage({
   params: Promise<{ handle: string }>;
 }): Promise<ReactElement> {
   const t = await getTranslations('HostPage');
+  // Scopes the host's show lists to the viewer's language (issue #1004):
+  // the locale this page resolves to (NEXT_LOCALE cookie, then
+  // Accept-Language).
+  const pageLocale = await getLocale();
+  const locale: Locale | undefined = isLocale(pageLocale) ? pageLocale : undefined;
   const { handle } = await params;
   const decoded = decodeHandleParam(handle);
   if (decoded === null) notFound();
@@ -147,7 +153,7 @@ export default async function HostPage({
   // /hosts (issue #680's "Blocked hosts behave as on /hosts").
   const blocked = !isSelf && blockedDids.has(host.did);
 
-  const rawSpaces = blocked ? [] : await getSpacesForHost(host.did, viewerDid);
+  const rawSpaces = blocked ? [] : await getSpacesForHost(host.did, viewerDid, new Date(), locale);
   const shows = await decoratePublicSpaces(
     rawSpaces.map((s) => toPublicSpace(s)),
     viewerDid
@@ -166,7 +172,7 @@ export default async function HostPage({
   const origin = canonicalizeOrigin(defaultPublicOrigin());
   const showCards: HostShowPodcast[] = blocked
     ? []
-    : await getHostShowPodcasts(host.did, origin);
+    : await getHostShowPodcasts(host.did, origin, undefined, locale);
   const feedUrl =
     showCards.length > 0 ? `${origin}/podcast/${encodeURIComponent(host.handle)}/feed.xml` : null;
   const blueskyUrl = `https://bsky.app/profile/${encodeURIComponent(host.handle)}`;

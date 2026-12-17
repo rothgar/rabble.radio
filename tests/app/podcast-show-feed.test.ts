@@ -124,6 +124,22 @@ describe('GET /podcast/[handle]/show/[id]/feed.xml', () => {
     expect(res.status).toBe(200);
     expect(res.headers.get('content-type')).toContain('application/rss+xml');
     expect(await res.text()).toContain('<item>');
+    // The feed shows the show's own episodes; it is not filtered by the
+    // (usually absent) requester locale, which would empty a non-English
+    // show's feed for every subscriber.
+    expect(m.getPublishedEpisodesForSpace).toHaveBeenCalledWith('sp1');
+  });
+
+  it('ignores a ?locale= param: a podcatcher has no session to filter by', async () => {
+    m.getSpaceById.mockResolvedValueOnce(spaceRow());
+    m.getPublishedEpisodesForSpace.mockResolvedValueOnce([episode()]);
+    const res = await GET(
+      new NextRequest(
+        'http://localhost/podcast/alice.bsky.social/show/sp1/feed.xml?locale=ja'
+      ),
+      { params: Promise.resolve({ handle: 'alice.bsky.social', id: 'sp1' }) }
+    );
+    expect(res.status).toBe(200);
     expect(m.getPublishedEpisodesForSpace).toHaveBeenCalledWith('sp1');
   });
 

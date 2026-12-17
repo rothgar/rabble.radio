@@ -69,6 +69,7 @@ import { canUsePaidFeatures, PAID_FEATURE_MESSAGES, PLAN_REQUIRED } from '@/lib/
 import { inviteCoHost, MAX_SHOW_COHOSTS } from '@/lib/cohosts';
 import { logger } from '@/lib/logger';
 import { check, ValidationError, validationErrorResponse } from '@/lib/validation';
+import { creatorLocale, LOCALE_COOKIE, viewerLocale } from '@/lib/locale';
 
 export const dynamic = 'force-dynamic';
 export const runtime = 'nodejs';
@@ -89,7 +90,14 @@ export async function GET(request: NextRequest): Promise<NextResponse> {
   // the cron trigger every five minutes, not here: doing it per request made
   // the listing take seconds. Visibility rules already hide expired rows.
   const user = await getCurrentUser();
-  const spaces = await getSpacesForUser(user?.did ?? null);
+  // Lists are filtered to the viewer's language (issue #1004): an explicit
+  // `?locale=` (the apps), else the cookie, then Accept-Language.
+  const locale = viewerLocale(
+    request.nextUrl.searchParams.get('locale'),
+    request.cookies.get(LOCALE_COOKIE)?.value,
+    request.headers.get('accept-language')
+  );
+  const spaces = await getSpacesForUser(user?.did ?? null, new Date(), locale);
   const origin = originFromRequest(request);
   const decorated = await decoratePublicSpaces(
     spaces.map((s) => toPublicSpace(s, origin)),
@@ -119,6 +127,9 @@ interface CreateSpaceBody {
   /** Co-hosts to invite when creating a new show (issue #682): an array of
    *  `{ did, handle? }`, capped at MAX_SHOW_COHOSTS and paid-gated. */
   coHostDids?: unknown;
+  /** The creator's UI locale, sent by the apps (issue #1004). The web sends
+   *  none and the locale is resolved from the cookie/Accept-Language. */
+  locale?: unknown;
 }
 
 interface InviteDidInput {
@@ -278,6 +289,17 @@ export async function POST(request: NextRequest): Promise<NextResponse> {
     throw err;
   }
 
+  // The show's language is the creator's UI language (issue #1004): the
+  // apps' explicit `locale`, else the locale this request resolves to
+  // (cookie, then Accept-Language, as the pages do), else the creator's
+  // stored locale. A client-sent `language` field is ignored on purpose.
+  const language = creatorLocale(
+    typeof body.locale === 'string' ? body.locale : undefined,
+    request.cookies.get(LOCALE_COOKIE)?.value,
+    request.headers.get('accept-language'),
+    user.locale
+  );
+
   // ---- Hostless placeholder (issue #265): admin only, its own path -------
   // No reopen/startNow, and no Bluesky publish: both assume a real host's
   // own session, which the reserved system host never has.
@@ -293,6 +315,7 @@ export async function POST(request: NextRequest): Promise<NextResponse> {
         tags,
         hostId: SYSTEM_HOST_DID,
         scheduledAt,
+        language,
       });
       return NextResponse.json(
         { space: await withPlanBadges(toPublicSpace(space, originFromRequest(request))) },
@@ -459,6 +482,7 @@ export async function POST(request: NextRequest): Promise<NextResponse> {
         // above; mark the row so it's findable even after that changes.
         isDefaultTitled: startNow && !rawTitle,
         audience,
+        language,
       });
       if (audienceHasMode(audience, SPACE_AUDIENCE.INVITED) && inviteDids.length > 0) {
         await setShowInvites(space.id, inviteDids);

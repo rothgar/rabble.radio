@@ -1,10 +1,11 @@
 import type { Metadata } from 'next';
 import type { ReactElement } from 'react';
-import { getTranslations } from 'next-intl/server';
+import { getLocale, getTranslations } from 'next-intl/server';
 import {
   getSpacesForUser,
   toPublicSpace,
 } from '@/lib/spaces';
+import { isLocale, type Locale } from '@/lib/locale';
 import { getCurrentUser } from '@/lib/session';
 import { decoratePublicSpaces } from '@/lib/space-extras';
 import {
@@ -39,7 +40,11 @@ export const metadata: Metadata = {
 export default async function StationsPage(): Promise<ReactElement> {
   const t = await getTranslations('StationsPage');
   const user = await getCurrentUser();
-  const spaces = await getSpacesForUser(user?.did ?? null);
+  // Lists are scoped to the viewer's language (issue #1004): the locale this
+  // page resolves to (NEXT_LOCALE cookie, then Accept-Language).
+  const pageLocale = await getLocale();
+  const locale: Locale | undefined = isLocale(pageLocale) ? pageLocale : undefined;
+  const spaces = await getSpacesForUser(user?.did ?? null, new Date(), locale);
   const shows = await decoratePublicSpaces(
     spaces.map((s) => toPublicSpace(s)),
     user?.did ?? null

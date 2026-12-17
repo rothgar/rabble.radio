@@ -33,7 +33,7 @@ import { defaultPublicOrigin } from '@/lib/spaces';
 import { checkHostEligibility, MIN_FOLLOWERS, MIN_FOLLOWS } from '@/lib/host-eligibility';
 import { canUsePaidFeatures } from '@/lib/paid-features';
 import { weeklyShowUsage } from '@/lib/weekly-show-limit';
-import { negotiateLocale } from '@/lib/locale';
+import { isLocale, negotiateLocale } from '@/lib/locale';
 import { observeUserLocale } from '@/lib/users';
 import { PLAN_DISPLAY_NAMES, badgeForPlan, planFor } from '@/lib/plans';
 import { podcatcherLinks } from '@/lib/podcatchers';
@@ -92,7 +92,10 @@ export async function GET(request: NextRequest): Promise<NextResponse<MeResponse
     // baseline plan for one call, never blocks the response.
     planFor(did).catch(() => null),
   ]);
-  const publishedEpisodes = await getPublishedEpisodesForFollowedHosts(hostDids);
+  // The following-feed episodes are scoped to the listener's own language
+  // (issue #1004), matching the /podcast/following feed they mirror.
+  const locale = isLocale(user.locale) ? user.locale : undefined;
+  const publishedEpisodes = await getPublishedEpisodesForFollowedHosts(hostDids, locale);
   const episodes: FollowingFeedEpisode[] = publishedEpisodes.map((e) => ({
     replay: toPublicReplay(e.recording),
     showId: e.space.id,

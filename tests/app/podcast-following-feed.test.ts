@@ -102,7 +102,23 @@ describe('GET /podcast/following/[token]/feed.xml', () => {
     expect(await res.text()).toContain('<item>');
     expect(m.userFindUnique).toHaveBeenCalledWith({ where: { followingFeedToken: 'tok123' } });
     expect(m.getAllFollowedHostDids).toHaveBeenCalledWith('did:plc:listener');
-    expect(m.getPublishedEpisodesForFollowedHosts).toHaveBeenCalledWith(['did:plc:h1', 'did:plc:h2']);
+    // The feed is not scoped by language: it aggregates every host the
+    // listener follows, in whatever language each publishes.
+    expect(m.getPublishedEpisodesForFollowedHosts).toHaveBeenCalledWith([
+      'did:plc:h1',
+      'did:plc:h2',
+    ]);
+  });
+
+  it('does not scope by the owner locale: a podcatcher has no session', async () => {
+    m.userFindUnique.mockResolvedValueOnce({ ...listener, locale: 'ja' });
+    m.getAllFollowedHostDids.mockResolvedValueOnce(['did:plc:h1']);
+    m.getPublishedEpisodesForFollowedHosts.mockResolvedValueOnce([episode()]);
+    const res = await GET(new NextRequest('http://localhost/podcast/following/tok123/feed.xml'), {
+      params: Promise.resolve({ token: 'tok123' }),
+    });
+    expect(res.status).toBe(200);
+    expect(m.getPublishedEpisodesForFollowedHosts).toHaveBeenCalledWith(['did:plc:h1']);
   });
 
   it('404s for an unknown token', async () => {

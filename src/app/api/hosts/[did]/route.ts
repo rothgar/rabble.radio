@@ -22,6 +22,7 @@ import { isSystemHost } from '@/lib/system-host';
 import { planBadgeFor } from '@/lib/plans';
 import { getHostShowPodcasts, getPublishedEpisodesForHost } from '@/lib/recording';
 import { getSpacesForHost, originFromRequest, toPublicSpace } from '@/lib/spaces';
+import { LOCALE_COOKIE, viewerLocale } from '@/lib/locale';
 import { decoratePublicSpaces } from '@/lib/space-extras';
 import { YOUTUBE_CATEGORIES } from '@/lib/tags';
 import { prisma } from '@/lib/db';
@@ -57,14 +58,23 @@ export async function GET(
   ]);
   const blocked = !isSelf && blockedDids.has(host.did);
 
-  const rawSpaces = blocked ? [] : await getSpacesForHost(host.did, viewerDid);
+  // The host's shows and episodes are scoped to the viewer's language
+  // (issue #1004): an explicit `?locale=`, else the cookie, then
+  // Accept-Language.
+  const locale = viewerLocale(
+    request.nextUrl.searchParams.get('locale'),
+    request.cookies.get(LOCALE_COOKIE)?.value,
+    request.headers.get('accept-language')
+  );
+
+  const rawSpaces = blocked ? [] : await getSpacesForHost(host.did, viewerDid, new Date(), locale);
   const origin = originFromRequest(request);
   const shows = await decoratePublicSpaces(
     rawSpaces.map((s) => toPublicSpace(s, origin)),
     viewerDid
   );
 
-  const episodeRows = blocked ? [] : await getPublishedEpisodesForHost(host.did);
+  const episodeRows = blocked ? [] : await getPublishedEpisodesForHost(host.did, locale);
   const episodes: HostPageEpisode[] = episodeRows.map((e) => ({
     id: e.recording.id,
     startedAt: e.recording.startedAt.toISOString(),
@@ -74,7 +84,9 @@ export async function GET(
   // Per-show podcast cards (issue #886): the same grouping the web host page
   // renders, so the apps can draw one card per show. Reuses the episode rows
   // fetched above rather than re-querying.
-  const podcastShows = blocked ? [] : await getHostShowPodcasts(host.did, origin, episodeRows);
+  const podcastShows = blocked
+    ? []
+    : await getHostShowPodcasts(host.did, origin, episodeRows, locale);
 
   const stationTags = YOUTUBE_CATEGORIES.filter((tag) => shows.some((s) => s.tags.includes(tag)));
   const feedUrl =

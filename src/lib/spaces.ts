@@ -10,6 +10,7 @@ import { endShowSession } from '@/lib/metrics';
 import { isSystemHost, SYSTEM_HOST_DID } from '@/lib/system-host';
 import { SPACE_AUDIENCE, isRestrictedAudience } from '@/lib/audience';
 import { tipsEnabled } from '@/lib/payments';
+import type { Locale } from '@/lib/locale';
 import type { PlanBadge } from '@/lib/plans';
 import type { PublicHost, PublicReplay, PublicSpace, ShowInviteEntry } from '@/types';
 
@@ -67,6 +68,8 @@ export interface SpaceModel {
   announceAttempts?: number;
   /** "public" (default), "followers", "following" or "invited" (issue #331). */
   audience: string;
+  /** The show's language (a SUPPORTED_LOCALES value); lists filter on it (issue #1004). */
+  language: string;
   tags: string[];
   createdAt: Date;
   updatedAt: Date;
@@ -124,6 +127,12 @@ export interface CreateSpaceInput {
    * (checked by the route, not here).
    */
   audience?: string;
+  /**
+   * The show's language (a SUPPORTED_LOCALES value). Set from the creator's
+   * locale at creation; defaults to the default locale when omitted (issue
+   * #1004). The route validates it is a supported locale.
+   */
+  language?: Locale;
 }
 
 export interface CreateSpaceOptions {
@@ -306,6 +315,9 @@ export async function createSpace(
       status,
       isDefaultTitled: input.isDefaultTitled ?? false,
       audience: input.audience ?? SPACE_AUDIENCE.PUBLIC,
+      // The show's language: the creator's locale, resolved by the route
+      // (issue #1004). Falls back to the schema default when omitted.
+      language: input.language,
     },
     include: spaceInclude,
   });
@@ -878,21 +890,51 @@ export function isSpaceVisible(
 }
 
 /**
+ * Wrap a visibility where-clause in the viewer's language filter (issue
+ * #1004): lists only surface shows in the viewer's own language. Returns the
+ * clause unchanged when no locale is given (e.g. internal/admin callers).
+ */
+function withLanguageFilter(
+  where: Record<string, unknown>,
+  locale?: Locale
+): Record<string, unknown> {
+  return locale ? { AND: [{ language: locale }, where] } : where;
+}
+
+/**
+ * The public-visibility clause ({@link visibleSpacesWhere}) with the viewer's
+ * language filter folded in. Used for the "other people's shows" half of a
+ * list: a viewer's *own* shows are never language-filtered (see
+ * {@link getSpacesForUser}), so this only ever applies to shows they don't
+ * host.
+ */
+function visibleSpacesWhereForLocale(now: Date, locale?: Locale): Record<string, unknown> {
+  const base = visibleSpacesWhere(now);
+  if (!locale) return base;
+  return { AND: [{ language: locale }, ...(base.AND as unknown[])] };
+}
+
+/**
  * List spaces visible to a given user. Combines:
  *   - All spaces the user hosts (regardless of status/expiration).
  *   - Non-hosted spaces that are visible per `isSpaceVisible`.
  *
  * We do this with a single Prisma query using OR clauses so a host can still
- * see their own expired/ended rooms without a second round-trip.
+ * see their own expired/ended rooms without a second round-trip. When
+ * `locale` is given, other people's shows are filtered to that language, but
+ * the user's *own* shows are always shown (issue #1004): a host must be able
+ * to see and manage their own shows even when their UI language differs from
+ * a show's language.
  */
 export async function getSpacesForUser(
   userDid: string | null,
-  now: Date = new Date()
+  now: Date = new Date(),
+  locale?: Locale
 ): Promise<SpaceWithHost[]> {
   // Anonymous path: skip the OR and just filter on visibility-friendly rows.
   if (!userDid) {
     const rows = await prisma.space.findMany({
-      where: visibleSpacesWhere(now),
+      where: visibleSpacesWhereForLocale(now, locale),
       orderBy: { createdAt: 'desc' },
       include: spaceInclude,
     });
@@ -901,8 +943,9 @@ export async function getSpacesForUser(
   const rows = await prisma.space.findMany({
     where: {
       OR: [
+        // The user's own shows are never language-filtered (see above).
         { hostId: userDid, status: { not: SPACE_STATUS.EXPIRED } },
-        visibleSpacesWhere(now),
+        visibleSpacesWhereForLocale(now, locale),
       ],
     },
     orderBy: { createdAt: 'desc' },
@@ -915,15 +958,22 @@ export async function getSpacesForUser(
  * Every space a given host has, for their public host page (issue #680).
  * The host sees all of their own spaces, including a restricted (#331) or
  * expired one with no replay; anyone else sees only what `visibleSpacesWhere`
- * would surface on the home page or in search.
+ * would surface on the home page or in search. When `locale` is given,
+ * non-host viewers see only shows in that language (issue #1004); the host
+ * viewing their own page is never language-filtered.
  */
 export async function getSpacesForHost(
   hostId: string,
   viewerDid: string | null,
-  now: Date = new Date()
+  now: Date = new Date(),
+  locale?: Locale
 ): Promise<SpaceWithHost[]> {
+  // The host viewing their own page sees all of their shows regardless of
+  // language; any other viewer sees only the shows in their own language.
   const where =
-    viewerDid === hostId ? { hostId } : { hostId, ...visibleSpacesWhere(now) };
+    viewerDid === hostId
+      ? { hostId }
+      : withLanguageFilter({ hostId, ...visibleSpacesWhere(now) }, locale);
   const rows = await prisma.space.findMany({
     where,
     orderBy: { createdAt: 'desc' },
@@ -946,12 +996,12 @@ export async function getSpacesForHost(
 export async function searchSpaces(
   query: string,
   userDid: string | null,
-  options: { now?: Date; blockedDids?: Set<string> } = {}
+  options: { now?: Date; blockedDids?: Set<string>; locale?: Locale } = {}
 ): Promise<SpaceWithHost[]> {
-  const { now = new Date(), blockedDids } = options;
+  const { now = new Date(), blockedDids, locale } = options;
   const needle = query.trim().toLocaleLowerCase();
   if (!needle) return [];
-  const rows = await getSpacesForUser(userDid, now);
+  const rows = await getSpacesForUser(userDid, now, locale);
   return rows.filter(
     (space) =>
       spaceMatchesSearch(space, needle) &&

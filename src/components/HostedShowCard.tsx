@@ -13,7 +13,7 @@ import { ShareLine } from '@/components/ShareLine';
 import { PaidTag } from '@/components/PaidTag';
 import { HandleInput } from '@/components/HandleInput';
 import { StartShowButton } from '@/components/StartShowButton';
-import { formatLocalDateTime, formatSize } from '@/lib/format';
+import { formatLocalDate, formatLocalDateTime, formatSize } from '@/lib/format';
 import { PLAN_DISPLAY_NAMES } from '@/lib/plans';
 import { isRestrictedAudience, SPACE_AUDIENCE } from '@/lib/audience';
 import type { ActorSuggestion } from '@/lib/bluesky-typeahead';
@@ -869,9 +869,17 @@ export function HostedShowCard({
   generatedArtUrl = '',
 }: HostedShowCardProps): ReactElement {
   const t = useTranslations('HostedShowCard');
+  const locale = useLocale();
   const restricted = isRestrictedAudience(space.audience ?? SPACE_AUDIENCE.PUBLIC);
   const [recordings, setRecordings] = useState(initialRecordings);
   const badge = statusLabel(space, (key) => t(key));
+  // Newest episode's start, for the card's "last recorded" line (issue #993).
+  const lastRecordedAt = recordings.reduce<string | null>((latest, r) => {
+    const tMs = Date.parse(r.startedAt);
+    if (Number.isNaN(tMs)) return latest;
+    if (!latest) return r.startedAt;
+    return tMs > Date.parse(latest) ? r.startedAt : latest;
+  }, null);
   const statsParts = [
     `${space.sessionCount} ${space.sessionCount === 1 ? t('show') : t('shows')}`,
     `${space.totalListeners} ${space.totalListeners === 1 ? t('listener') : t('listeners')}`,
@@ -894,6 +902,14 @@ export function HostedShowCard({
           <p className="text-caption text-[var(--color-text-secondary)]" data-testid="hosted-show-stats">
             {stats}
           </p>
+          {lastRecordedAt ? (
+            <p
+              className="text-caption text-[var(--color-text-tertiary)]"
+              data-testid="hosted-show-last-recorded"
+            >
+              {t('lastRecorded', { date: formatLocalDate(lastRecordedAt, locale) })}
+            </p>
+          ) : null}
           {space.tags.length > 0 ? (
             <p className="text-caption text-[var(--color-text-tertiary)]">{space.tags.join(' · ')}</p>
           ) : null}

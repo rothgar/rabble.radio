@@ -28,6 +28,21 @@ export function formatLocalDateTime(iso: string | null, locale?: string): string
   }).format(d);
 }
 
+/**
+ * Medium date, no time of day, in `locale` (e.g. `Nov 1, 2026` in `en`,
+ * `2026年11月1日` in `ja`); empty for null or an invalid date.
+ */
+export function formatLocalDate(iso: string | null, locale?: string): string {
+  if (!iso) return '';
+  const d = new Date(iso);
+  if (Number.isNaN(d.getTime())) return '';
+  return new Intl.DateTimeFormat(locale, {
+    year: 'numeric',
+    month: 'short',
+    day: 'numeric',
+  }).format(d);
+}
+
 /** `512 KB` under a megabyte, `1.5 MB` above; empty for null, zero or non-finite. */
 export function formatSize(bytes: number | null): string {
   if (bytes === null || !Number.isFinite(bytes) || bytes <= 0) return '';

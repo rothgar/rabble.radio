@@ -1228,11 +1228,36 @@ private struct ReactionValues {
     var progress: Double = 0
 }
 
+/// The chip's centre for a reaction at `progress` (0…1) through its flight,
+/// for a sender whose avatar's top centre is at `origin` (nil when their
+/// tile is not on screen) in a `bounds`-sized room. It rises from the
+/// sender's avatar when there is room above it; an avatar at the top of the
+/// screen has none, so those rise from the bottom centre instead and stay
+/// visible. A tile that has just scrolled past the bottom edge keeps its
+/// column: the chip starts just above the bottom edge, no higher than 38pt
+/// above the tile, so it still reads as rising from the sender (mirrors the
+/// web's bounded lift). With `allowLift` false (reduced motion, where the
+/// chip never moves) that start position would sit behind the bottom bar
+/// and stay invisible, so those tiles use the bottom-centre fallback.
+func reactionChipPosition(origin: CGPoint?, bounds: CGSize, progress: Double, drift: CGFloat, allowLift: Bool = true) -> CGPoint {
+    guard let origin else {
+        return CGPoint(x: bounds.width / 2 + drift, y: bounds.height - 40 - 260 * progress)
+    }
+    if origin.y >= 140, origin.y <= bounds.height {
+        let room = min(origin.y - 60, 220)
+        return CGPoint(x: origin.x + drift, y: origin.y - 32 - room * progress)
+    }
+    if allowLift, origin.y > bounds.height, origin.y - bounds.height <= 40 {
+        let room = min(origin.y - 60, 220)
+        let start = max(bounds.height - 20, origin.y - 38)
+        return CGPoint(x: origin.x + drift, y: start - room * progress)
+    }
+    return CGPoint(x: bounds.width / 2 + drift, y: bounds.height - 40 - 260 * progress)
+}
+
 /// A reaction chip rising from someone's avatar. It pops in at full
 /// strength, holds solid for most of its life so the room can read who sent
-/// what, then fades as it drifts off. Rises from the sender's avatar when
-/// there is room above it; an avatar at the top of the screen has none, so
-/// those rise from the bottom bar instead and stay visible.
+/// what, then fades as it drifts off.
 private struct FloatingReactionView: View {
     let item: FloatingEmoji
     let bounds: CGSize
@@ -1243,18 +1268,19 @@ private struct FloatingReactionView: View {
         if reduceMotion {
             // Held at full strength and in its start position for the same
             // window `ShowModel` keeps the item alive, instead of rising and
-            // fading.
+            // fading. No lift: the chip never moves, so a start position
+            // behind the bottom bar would stay invisible.
             chip
                 .opacity(1)
                 .scaleEffect(1)
-                .position(position(progress: 0, drift: 0))
+                .position(position(progress: 0, drift: 0, allowLift: false))
         } else {
             KeyframeAnimator(initialValue: ReactionValues(), trigger: fired) { values in
                 let drift = item.jitter * values.progress
                 chip
                     .opacity(values.alpha)
                     .scaleEffect(values.scale)
-                    .position(position(progress: values.progress, drift: drift))
+                    .position(position(progress: values.progress, drift: drift, allowLift: true))
             } keyframes: { _ in
                 KeyframeTrack(\.alpha) {
                     LinearKeyframe(1, duration: reactionFloatSeconds * 0.08)
@@ -1273,12 +1299,8 @@ private struct FloatingReactionView: View {
         }
     }
 
-    private func position(progress: Double, drift: CGFloat) -> CGPoint {
-        if let origin = item.origin, origin.y >= 140, origin.y <= bounds.height {
-            let room = min(origin.y - 60, 220)
-            return CGPoint(x: origin.x + drift, y: origin.y - 32 - room * progress)
-        }
-        return CGPoint(x: bounds.width / 2 + drift, y: bounds.height - 40 - 260 * progress)
+    private func position(progress: Double, drift: CGFloat, allowLift: Bool) -> CGPoint {
+        reactionChipPosition(origin: item.origin, bounds: bounds, progress: progress, drift: drift, allowLift: allowLift)
     }
 
     private var chip: some View {

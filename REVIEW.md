@@ -3395,3 +3395,12 @@ to edge.
   it does not exist in this version and will not compile. If the BOM is ever
   bumped to a Compose that adds a `Link` role, switch the Ko-fi link to it and
   update this note.
+
+## android/.../ui/ShowScreen.kt + ios/Rabble/Views/ShowView.swift (reaction chip start position)
+
+- Any branch that moves where a reaction chip *starts* must keep it on
+  screen under reduced motion, where the chip never moves (Android
+  `motion = 0`, iOS `progress` pinned at 0): a start position behind the
+  bottom bar stays invisible for the chip's whole ~3.2s life. When a new
+  start position can sit behind the bottom bar, fall back to the
+  bottom-centre position, which is always visible.

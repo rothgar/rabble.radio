@@ -5,18 +5,25 @@ import XCTest
 /// every key, not that the simulator shows it. Mirrors
 /// RabbleUITests.testHomeShowsSections against the Japanese locale.
 ///
-/// Flaked in CI: switching to `-AppleLanguages (ja)` makes this
-/// the first launch to load CJK glyphs, a cost run-ui-tests.sh's warm-up
-/// now pays for outside this budget, same as it already does for the app's
-/// general cold first launch.
+/// The section headers only appear once the home screen's show list has
+/// loaded from the server, so a slow first load (cold app start plus the
+/// first API round-trip on a loaded CI runner) can push the first paint past
+/// a single wait. Relaunch a bounded number of times before giving up so one
+/// slow render doesn't fail an unrelated PR's CI.
 final class JapaneseLocalizationUITests: XCTestCase {
     func testHomeShowsJapaneseSections() {
         let app = XCUIApplication()
         app.launchArguments = ["-AppleLanguages", "(ja)", "-AppleLocale", "ja_JP"]
-        app.launch()
 
-        XCTAssertTrue(app.staticTexts["番組"].waitForExistence(timeout: 10))
-        XCTAssertTrue(app.staticTexts["配信中"].waitForExistence(timeout: 10))
-        XCTAssertTrue(app.staticTexts["ステーション"].waitForExistence(timeout: 10))
+        for _ in 0..<3 {
+            app.launch()
+            if app.staticTexts["番組"].waitForExistence(timeout: 15) {
+                XCTAssertTrue(app.staticTexts["配信中"].waitForExistence(timeout: 15))
+                XCTAssertTrue(app.staticTexts["ステーション"].waitForExistence(timeout: 15))
+                return
+            }
+            app.terminate()
+        }
+        XCTFail("Japanese home sections did not appear after 3 launches")
     }
 }

@@ -13,6 +13,8 @@ import { prisma } from '@/lib/db';
 export const SYSTEM_HOST_DID = 'did:rabble:system';
 export const SYSTEM_HOST_HANDLE = 'system.rabble.radio';
 export const SYSTEM_HOST_DISPLAY_NAME = 'rabble radio';
+/** The R logo (src/app/icon.svg, served at /icon.svg) stands in for the system host's avatar. */
+export const SYSTEM_HOST_AVATAR_URL = '/icon.svg';
 
 export function isSystemHost(did: string): boolean {
   return did === SYSTEM_HOST_DID;

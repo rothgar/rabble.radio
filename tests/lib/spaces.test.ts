@@ -1138,6 +1138,21 @@ describe('toPublicHost', () => {
     expect(toPublicHost(makeHost({ did: SYSTEM_HOST_DID }), null).isSystem).toBe(true);
     expect(toPublicHost(makeHost(), null).isSystem).toBe(false);
   });
+
+  it("gives the system host the R logo as an absolute avatar URL", () => {
+    const host = toPublicHost(makeHost({ did: SYSTEM_HOST_DID }), null, 'https://rabble.example');
+    expect(host.avatarUrl).toBe('https://rabble.example/icon.svg');
+  });
+
+  it('falls back to the canonical origin when none is passed, so the URL stays absolute', () => {
+    const host = toPublicHost(makeHost({ did: SYSTEM_HOST_DID }), null);
+    expect(host.avatarUrl).toMatch(/^https?:\/\/.+\/icon\.svg$/);
+  });
+
+  it("leaves a real host's own avatar untouched", () => {
+    const host = toPublicHost(makeHost({ avatarUrl: 'https://cdn.bsky.app/img/avatar/plain/did/abc@jpeg' }), null);
+    expect(host.avatarUrl).toBe('https://cdn.bsky.app/img/avatar/plain/did/abc@jpeg');
+  });
 });
 
 describe('getHostedSpaces', () => {

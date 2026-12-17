@@ -10,11 +10,12 @@ import Link from 'next/link';
 import { Button } from '@/components/ui';
 import type { Metadata } from 'next';
 import type { ReactElement } from 'react';
-import { getTranslations } from 'next-intl/server';
+import { getLocale, getTranslations } from 'next-intl/server';
 import {
   getSpacesForUser,
   toPublicSpace,
 } from '@/lib/spaces';
+import { isLocale, type Locale } from '@/lib/locale';
 import { getCurrentUser } from '@/lib/session';
 import { decoratePublicSpaces } from '@/lib/space-extras';
 import { CATEGORY_PROMPTS, isValidTag, YOUTUBE_CATEGORIES } from '@/lib/tags';
@@ -67,6 +68,10 @@ export default async function StationPage({
   params: Promise<{ tag: string }>;
 }): Promise<ReactElement> {
   const t = await getTranslations('StationPage');
+  // Lists are scoped to the viewer's language (issue #1004): the locale this
+  // page resolves to (NEXT_LOCALE cookie, then Accept-Language).
+  const pageLocale = await getLocale();
+  const locale: Locale | undefined = isLocale(pageLocale) ? pageLocale : undefined;
   const { tag } = await params;
   const decoded = decodeTagParam(tag) ?? '';
 
@@ -92,7 +97,7 @@ export default async function StationPage({
   }
 
   const user = await getCurrentUser();
-  const spaces = await getSpacesForUser(user?.did ?? null);
+  const spaces = await getSpacesForUser(user?.did ?? null, new Date(), locale);
   const shows = (
     await decoratePublicSpaces(
       spaces.map((s) => toPublicSpace(s)),

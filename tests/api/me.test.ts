@@ -150,7 +150,8 @@ describe('GET /api/me', () => {
     await expect(res.json()).resolves.toMatchObject({
       episodes: [{ replay, showId: 'space1', showTitle: 'The Daily Show' }],
     });
-    expect(m.getPublishedEpisodesForFollowedHosts).toHaveBeenCalledWith(['did:plc:host1']);
+    // The user's stored locale is 'en', so the feed is scoped to it (issue #1004).
+    expect(m.getPublishedEpisodesForFollowedHosts).toHaveBeenCalledWith(['did:plc:host1'], 'en');
     expect(m.toPublicReplay).toHaveBeenCalledWith(recording);
   });
 

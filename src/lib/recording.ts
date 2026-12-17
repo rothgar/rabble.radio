@@ -27,6 +27,7 @@ import {
 import { runInBackground } from '@/lib/background';
 import { syncSharedRecordAudioUrl } from '@/lib/recording-pds';
 import { resolvePodcastCustomization, spaceInclude, withTags } from '@/lib/spaces';
+import type { Locale } from '@/lib/locale';
 
 export type RecordingStatus = 'starting' | 'available' | 'failed' | 'expired';
 
@@ -223,16 +224,18 @@ const publishedEpisodeInclude = {
 
 /** Published, playable recordings for a host's podcast feed, newest first.
  *  Restricted to `audience: "public"` shows: a restricted show's guests
- *  agreed to speak to that audience, not to a public feed. */
+ *  agreed to speak to that audience, not to a public feed. When `locale` is
+ *  given, only shows in that language are included (issue #1004). */
 export async function getPublishedEpisodesForHost(
-  hostDid: string
+  hostDid: string,
+  locale?: Locale
 ): Promise<PublishedEpisode[]> {
   const rows = await prisma.recording.findMany({
     where: {
       hostDid,
       published: true,
       status: 'available',
-      space: { audience: SPACE_AUDIENCE.PUBLIC },
+      space: { audience: SPACE_AUDIENCE.PUBLIC, ...(locale ? { language: locale } : {}) },
     },
     orderBy: { startedAt: 'desc' },
     include: publishedEpisodeInclude,
@@ -271,9 +274,13 @@ export interface HostShowPodcast {
 export async function getHostShowPodcasts(
   hostDid: string,
   origin?: string | null,
-  preFetchedEpisodes?: PublishedEpisode[]
+  preFetchedEpisodes?: PublishedEpisode[],
+  locale?: Locale
 ): Promise<HostShowPodcast[]> {
-  const episodes = preFetchedEpisodes ?? (await getPublishedEpisodesForHost(hostDid));
+  // When the caller didn't prefetch, the episodes are fetched here and so
+  // take the locale filter; prefetched episodes are already filtered.
+  const episodes =
+    preFetchedEpisodes ?? (await getPublishedEpisodesForHost(hostDid, locale));
   if (episodes.length === 0) return [];
 
   const aggregate = new Map<string, { count: number; latest: Date }>();
@@ -313,16 +320,18 @@ export async function getHostShowPodcasts(
 
 /** Published, playable recordings for one show's own podcast feed, newest
  *  first. Restricted to `audience: "public"`: a restricted show's own feed
- *  URL is still guessable from its handle and id. */
+ *  URL is still guessable from its handle and id. When `locale` is given,
+ *  the feed is empty unless the show is in that language (issue #1004). */
 export async function getPublishedEpisodesForSpace(
-  spaceId: string
+  spaceId: string,
+  locale?: Locale
 ): Promise<PublishedEpisode[]> {
   const rows = await prisma.recording.findMany({
     where: {
       spaceId,
       published: true,
       status: 'available',
-      space: { audience: SPACE_AUDIENCE.PUBLIC },
+      space: { audience: SPACE_AUDIENCE.PUBLIC, ...(locale ? { language: locale } : {}) },
     },
     orderBy: { startedAt: 'desc' },
     include: publishedEpisodeInclude,
@@ -343,7 +352,8 @@ const FOLLOWING_FEED_EPISODE_LIMIT = 300;
  * survives the merge, then the merged rows are re-sorted and re-capped.
  */
 export async function getPublishedEpisodesForFollowedHosts(
-  hostDids: string[]
+  hostDids: string[],
+  locale?: Locale
 ): Promise<PublishedEpisode[]> {
   if (hostDids.length === 0) return [];
   const episodes: PublishedEpisode[] = [];
@@ -353,7 +363,7 @@ export async function getPublishedEpisodesForFollowedHosts(
         hostDid: { in: batch },
         published: true,
         status: 'available',
-        space: { audience: SPACE_AUDIENCE.PUBLIC },
+        space: { audience: SPACE_AUDIENCE.PUBLIC, ...(locale ? { language: locale } : {}) },
       },
       orderBy: { startedAt: 'desc' },
       include: publishedEpisodeInclude,
@@ -385,12 +395,12 @@ export interface PodcastHost {
  * so a host who has since changed their handle (space.host is the live row,
  * not a snapshot) still lists once under their current one.
  */
-export async function getPodcastHosts(): Promise<PodcastHost[]> {
+export async function getPodcastHosts(locale?: Locale): Promise<PodcastHost[]> {
   const rows = await prisma.recording.findMany({
     where: {
       published: true,
       status: 'available',
-      space: { audience: SPACE_AUDIENCE.PUBLIC },
+      space: { audience: SPACE_AUDIENCE.PUBLIC, ...(locale ? { language: locale } : {}) },
     },
     distinct: ['hostDid'],
     select: { space: { select: { host: { select: { handle: true } } } } },
@@ -410,11 +420,12 @@ export interface PodcastShow {
  * feed with no episodes isn't worth a sitemap entry either). Excludes a
  * restricted show for the same reason `getPodcastHosts` does.
  */
-export async function getSpacesWithOwnPodcastFeeds(): Promise<PodcastShow[]> {
+export async function getSpacesWithOwnPodcastFeeds(locale?: Locale): Promise<PodcastShow[]> {
   const rows = await prisma.space.findMany({
     where: {
       podcastFeedEnabled: true,
       audience: SPACE_AUDIENCE.PUBLIC,
+      ...(locale ? { language: locale } : {}),
       recordings: { some: { published: true, status: 'available' } },
     },
     select: { id: true, host: { select: { handle: true } } },

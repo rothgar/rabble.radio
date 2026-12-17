@@ -57,6 +57,10 @@ export async function GET(
     return NextResponse.json({ error: 'not_found' }, { status: 404 });
   }
   const hostDids = await getAllFollowedHostDids(user.did);
+  // The feed aggregates every host the token owner follows, in whatever
+  // language each host publishes. It is not filtered by locale: the owner
+  // chose to follow these hosts, and a podcatcher fetching it carries no
+  // session from which a locale could be inferred anyway.
   const episodes = await getPublishedEpisodesForFollowedHosts(hostDids);
   const xml = renderFollowingFeed(
     {

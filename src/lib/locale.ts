@@ -54,3 +54,38 @@ export function resolveLocale(
   if (isLocale(cookieValue)) return cookieValue;
   return negotiateLocale(acceptLanguage) ?? DEFAULT_LOCALE;
 }
+
+/**
+ * The locale a viewer's lists are filtered by (issue #1004). An explicit
+ * `locale` (e.g. a `?locale=` query param the apps send) wins; otherwise the
+ * {@link LOCALE_COOKIE} cookie, then `Accept-Language`, then the default.
+ *
+ * `explicit` is taken verbatim by the caller only when it is a supported
+ * locale; anything else is ignored and the cookie/header chain is used.
+ */
+export function viewerLocale(
+  explicit: string | null | undefined,
+  cookieValue: string | null | undefined,
+  acceptLanguage: string | null | undefined
+): Locale {
+  if (explicit && isLocale(explicit)) return explicit;
+  return resolveLocale(cookieValue, acceptLanguage);
+}
+
+/**
+ * The language a new show is created in (issue #1004): the creator's UI
+ * language. An explicit `locale` (the apps send theirs in the create
+ * request) wins, then the {@link LOCALE_COOKIE} cookie, then
+ * `Accept-Language` (the apps send their device locale in it), then the
+ * creator's stored locale (User.locale), then the default.
+ */
+export function creatorLocale(
+  explicit: string | null | undefined,
+  cookieValue: string | null | undefined,
+  acceptLanguage: string | null | undefined,
+  storedLocale: string | null | undefined
+): Locale {
+  if (explicit && isLocale(explicit)) return explicit;
+  if (isLocale(cookieValue)) return cookieValue;
+  return negotiateLocale(acceptLanguage) ?? (isLocale(storedLocale) ? storedLocale : DEFAULT_LOCALE);
+}

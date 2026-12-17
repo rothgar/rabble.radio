@@ -74,7 +74,12 @@ describe('GET /api/search', () => {
     const res = await GET(req('  jazz  '));
     expect(res.status).toBe(200);
     expect(m.getBlockedDids).toHaveBeenCalledWith('did:plc:me');
-    expect(m.searchSpaces).toHaveBeenCalledWith('jazz', 'did:plc:me', { blockedDids: blocked });
+    // No cookie/header in the request, so the viewer's locale resolves to the
+    // default ('en') and is passed through to the search (issue #1004).
+    expect(m.searchSpaces).toHaveBeenCalledWith('jazz', 'did:plc:me', {
+      blockedDids: blocked,
+      locale: 'en',
+    });
 
     const body = await res.json();
     expect(body.query).toBe('jazz');
@@ -87,5 +92,28 @@ describe('GET /api/search', () => {
         reminded: false,
       },
     ]);
+  });
+
+  it('scopes results to the locale the request resolves to (issue #1004)', async () => {
+    m.getCurrentUser.mockResolvedValue(null);
+    m.getBlockedDids.mockResolvedValue(new Set());
+    m.searchSpaces.mockResolvedValue([]);
+
+    // An explicit ?locale= wins.
+    const explicitLocaleReq = new NextRequest('https://rabble.rodeo/api/search?q=jazz&locale=ja');
+    await GET(explicitLocaleReq);
+    expect(m.searchSpaces).toHaveBeenLastCalledWith('jazz', null, {
+      blockedDids: expect.any(Set),
+      locale: 'ja',
+    });
+
+    // Without a query param, the NEXT_LOCALE cookie decides.
+    const cookieReq = new NextRequest('https://rabble.rodeo/api/search?q=jazz');
+    cookieReq.cookies.set('NEXT_LOCALE', 'ja');
+    await GET(cookieReq);
+    expect(m.searchSpaces).toHaveBeenLastCalledWith('jazz', null, {
+      blockedDids: expect.any(Set),
+      locale: 'ja',
+    });
   });
 });

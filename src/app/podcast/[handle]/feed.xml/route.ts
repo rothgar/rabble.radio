@@ -65,6 +65,10 @@ export async function GET(
     );
   }
   const { user } = resolved;
+  // A podcatcher has already chosen this host by subscribing, so the feed
+  // shows the host's episodes in their own language rather than filtering by
+  // the (usually absent) requester locale, which would empty a non-English
+  // host's feed for every subscriber.
   const episodes = await getPublishedEpisodesForHost(user.did);
   const xml = renderPodcastFeed(
     {

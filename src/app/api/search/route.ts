@@ -13,6 +13,7 @@ import { getCurrentUser } from '@/lib/session';
 import { decoratePublicSpaces } from '@/lib/space-extras';
 import { getBlockedDids } from '@/lib/blocks';
 import { jsonError } from '@/lib/api';
+import { LOCALE_COOKIE, viewerLocale } from '@/lib/locale';
 
 export const dynamic = 'force-dynamic';
 export const runtime = 'nodejs';
@@ -35,7 +36,14 @@ export async function GET(request: NextRequest): Promise<NextResponse> {
 
   const user = await getCurrentUser();
   const blockedDids = await getBlockedDids(user?.did ?? null);
-  const rows = await searchSpaces(query, user?.did ?? null, { blockedDids });
+  // Results are scoped to the viewer's language (issue #1004): an explicit
+  // `?locale=`, else the cookie, then Accept-Language.
+  const locale = viewerLocale(
+    request.nextUrl.searchParams.get('locale'),
+    request.cookies.get(LOCALE_COOKIE)?.value,
+    request.headers.get('accept-language')
+  );
+  const rows = await searchSpaces(query, user?.did ?? null, { blockedDids, locale });
   const origin = originFromRequest(request);
   const decorated = await decoratePublicSpaces(
     rows.map((s) => toPublicSpace(s, origin)),

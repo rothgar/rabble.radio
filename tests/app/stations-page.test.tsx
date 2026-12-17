@@ -133,7 +133,11 @@ describe('/stations page', () => {
     mockGetSpacesForUser.mockResolvedValue([makeShow()]);
     const { default: StationsPage } = await import('@/app/stations/page');
     render(await StationsPage());
-    expect(mockGetSpacesForUser).toHaveBeenCalledWith('did:plc:viewer');
+    expect(mockGetSpacesForUser).toHaveBeenCalledWith(
+      'did:plc:viewer',
+      expect.any(Date),
+      'en'
+    );
     expect(screen.getAllByTestId('station-card')).toHaveLength(1);
   });
 });

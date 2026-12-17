@@ -207,6 +207,11 @@ model Space {
   /// leaderboards (visibleSpacesWhere in src/lib/spaces.ts) and cannot be
   /// scheduled.
   audience       String    @default("public")
+  /// The show's language, one of `SUPPORTED_LOCALES` (src/lib/locale.ts).
+  /// Set once from the creator's locale at creation
+  /// (src/app/api/spaces/route.ts); the host cannot change it (issue #1004).
+  /// Public lists are filtered by the viewer's locale on this column.
+  language       String    @default("en")
   createdAt      DateTime  @default(now())
   updatedAt      DateTime  @updatedAt
 

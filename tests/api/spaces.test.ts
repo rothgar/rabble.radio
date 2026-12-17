@@ -387,6 +387,9 @@ describe('POST /api/spaces', () => {
       scheduledAt: null,
       isDefaultTitled: false,
       audience: 'public',
+      // No cookie/header in the request, so the creator's locale resolves to
+      // the default (issue #1004).
+      language: 'en',
     });
     // The show's `radio.rabble.show` record is published to the host's repo
     // (issue #978).
@@ -399,6 +402,46 @@ describe('POST /api/spaces', () => {
       createdAt: '2025-01-02T00:00:00.000Z',
       artKey: null,
     });
+  });
+
+  it('stamps the show with the creator language regardless of the title (issue #1004)', async () => {
+    const { POST } = await import('@/app/api/spaces/route');
+
+    // From the Japanese site: the NEXT_LOCALE cookie is 'ja', and the title is
+    // in English — the show is still Japanese, because the language follows the
+    // creator, not the title.
+    mockGetCurrentUser.mockResolvedValueOnce({
+      did: 'did:plc:host123',
+      handle: 'alice.bsky.social',
+    });
+    mockCreateSpace.mockResolvedValueOnce(makeSpaceRow({ title: 'English titled show' }));
+    const webReq = new NextRequest('http://localhost/api/spaces', {
+      method: 'POST',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({ title: 'English titled show' }),
+    });
+    webReq.cookies.set('NEXT_LOCALE', 'ja');
+    expect((await POST(webReq)).status).toBe(201);
+    expect(mockCreateSpace).toHaveBeenLastCalledWith(
+      expect.objectContaining({ title: 'English titled show', language: 'ja' })
+    );
+
+    // From an app: the device locale rides in the body, again independent of
+    // the (English) title.
+    mockGetCurrentUser.mockResolvedValueOnce({
+      did: 'did:plc:host123',
+      handle: 'alice.bsky.social',
+    });
+    mockCreateSpace.mockResolvedValueOnce(makeSpaceRow({ title: 'Another English title' }));
+    const appReq = new NextRequest('http://localhost/api/spaces', {
+      method: 'POST',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({ title: 'Another English title', locale: 'ja' }),
+    });
+    expect((await POST(appReq)).status).toBe(201);
+    expect(mockCreateSpace).toHaveBeenLastCalledWith(
+      expect.objectContaining({ title: 'Another English title', language: 'ja' })
+    );
   });
 
   describe('audience (issue #331)', () => {
@@ -693,6 +736,7 @@ describe('POST /api/spaces', () => {
       scheduledAt: scheduled,
       isDefaultTitled: false,
       audience: 'public',
+      language: 'en',
     });
     expect(mockPublishCalendarEvent).toHaveBeenCalledWith({
       session: { did: 'did:plc:host123', handle: 'alice.bsky.social' },
@@ -796,6 +840,7 @@ describe('POST /api/spaces', () => {
       scheduledAt: null,
       isDefaultTitled: false,
       audience: 'public',
+      language: 'en',
     });
     expect(mockCreateHostToken).toHaveBeenCalledWith('sp1', {
       did: 'did:plc:host123',
@@ -1326,6 +1371,7 @@ describe('POST /api/spaces', () => {
         tags: [],
         hostId: 'did:rabble:system',
         scheduledAt: null,
+        language: 'en',
       });
       // No reopen/startNow/calendar-publish machinery runs for it.
       expect(mockPublishCalendarEvent).not.toHaveBeenCalled();

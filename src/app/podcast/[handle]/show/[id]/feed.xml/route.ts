@@ -75,6 +75,10 @@ export async function GET(
   if (!space || !space.podcastFeedEnabled || isRestrictedAudience(space.audience)) {
     return NextResponse.json({ error: 'not_found' }, { status: 404 });
   }
+  // The feed shows the show's episodes in their own language; a podcatcher
+  // has already chosen this show by subscribing, so it is not filtered by the
+  // (usually absent) requester locale, which would empty a non-English show's
+  // feed for every subscriber.
   const episodes = await getPublishedEpisodesForSpace(space.id);
   const origin = defaultPublicOrigin();
   const customization = resolvePodcastCustomization(space, origin);

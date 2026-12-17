@@ -12,8 +12,9 @@ import { Suspense, type ReactElement } from 'react';
 import type { Metadata } from 'next';
 import Link from 'next/link';
 import { useTranslations } from 'next-intl';
-import { getTranslations } from 'next-intl/server';
+import { getLocale, getTranslations } from 'next-intl/server';
 import { getSpacesForUser, toPublicSpace } from '@/lib/spaces';
+import { isLocale, type Locale } from '@/lib/locale';
 import { getCurrentUser } from '@/lib/session';
 import { decoratePublicSpaces } from '@/lib/space-extras';
 import { buildHomeSections } from '@/lib/home';
@@ -149,8 +150,12 @@ const BLOCK_FILTER_BUFFER = 10;
 export async function HomeBody(): Promise<ReactElement> {
   const t = await getTranslations('HomePage');
   const user = await getCurrentUser();
+  // Lists are scoped to the viewer's language (issue #1004): the locale the
+  // page itself resolves to (NEXT_LOCALE cookie, then Accept-Language).
+  const pageLocale = await getLocale();
+  const locale: Locale | undefined = isLocale(pageLocale) ? pageLocale : undefined;
   const [rows, candidateHosts, blockedDids] = await Promise.all([
-    getSpacesForUser(user?.did ?? null),
+    getSpacesForUser(user?.did ?? null, new Date(), locale),
     getTopHosts(HOME_HOSTS_LIMIT + BLOCK_FILTER_BUFFER, undefined, { excludeDid: user?.did ?? null }).catch(() => [] as TopHost[]),
     getBlockedDids(user?.did ?? null),
   ]);

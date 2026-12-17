@@ -6,6 +6,13 @@
 // one entry per station that has a show, one entry per host with at least
 // one public show (issue #680), and every podcast feed that currently has a
 // published episode (issue #502).
+//
+// Unlike the in-app lists, the sitemap is NOT scoped to a language: it is a
+// crawler-facing document, and a crawler carries no NEXT_LOCALE cookie and
+// usually an English (or absent) Accept-Language, so scoping it would resolve
+// to the default locale and quietly drop every non-default-language show from
+// the index. It lists every public show so search engines can index them all;
+// per-language discovery is the in-app lists' job.
 
 import type { MetadataRoute } from 'next';
 import { canonicalizeOrigin, defaultPublicOrigin, getSpacesForUser } from '@/lib/spaces';
@@ -20,7 +27,7 @@ const STATIC_PAGES = ['/', '/stations', '/hosts', '/downloads', '/about', '/priv
 export default async function sitemap(): Promise<MetadataRoute.Sitemap> {
   const origin = canonicalizeOrigin(defaultPublicOrigin());
   const [shows, podcastHosts, ownPodcastShows] = await Promise.all([
-    getSpacesForUser(null),
+    getSpacesForUser(null, new Date()),
     getPodcastHosts(),
     getSpacesWithOwnPodcastFeeds(),
   ]);

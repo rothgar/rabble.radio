@@ -41,6 +41,8 @@ export function NotifyMeButton({
       signInHref={`/login?next=${encodeURIComponent(`/show/${spaceId}`)}`}
       size={size}
       pill={pill}
+      // The show page keeps its buttons subtext-free.
+      showHint={false}
       onChange={onChange}
       icons={{ off: Bell, on: BellRinging }}
       testIdPrefix="notify-me"

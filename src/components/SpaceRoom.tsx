@@ -191,12 +191,6 @@ export interface SpaceRoomProps {
   onMusicMoodChange?: (mood: string | null) => Promise<void> | void;
   /** On stage vs. removed to the audience while live; ignored off air. */
   musicOnStage?: boolean;
-  /**
-   * True when the host opted this show into also saving its recordings to
-   * their own PDS (issue #923). Drives the on-stage marker and the stage
-   * invite notice so people on stage know their audio will be copied.
-   */
-  saveToPds?: boolean;
   /** Host only: move music on/off the stage without changing the mood. */
   onMusicOnStageChange?: (onStage: boolean) => Promise<void> | void;
   /**
@@ -518,7 +512,6 @@ function RoomSync({
           musicMood:
             parsed.musicMood === undefined ? undefined : typeof parsed.musicMood === 'string' ? parsed.musicMood : null,
           musicOnStage: typeof parsed.musicOnStage === 'boolean' ? parsed.musicOnStage : undefined,
-          saveToPds: typeof parsed.saveToPds === 'boolean' ? parsed.saveToPds : undefined,
         });
       } else if (
         parsed.type === 'reaction' &&
@@ -680,8 +673,6 @@ interface InnerProps {
   onMusicMoodChange?: (mood: string | null) => Promise<void> | void;
   musicOnStage: boolean;
   onMusicOnStageChange?: (onStage: boolean) => Promise<void> | void;
-  /** True when the host opted this show into also saving recordings to their PDS. */
-  saveToPds: boolean;
   /** Seconds left before the weekly listen limit, or null. */
   listenSecondsLeft: number | null;
   /** Called once the room disconnects the listener for hitting that limit. */
@@ -737,7 +728,6 @@ function Inner({
   onMusicMoodChange,
   musicOnStage,
   onMusicOnStageChange,
-  saveToPds,
   listenSecondsLeft,
   onListenLimitReached,
   anonSecondsLeft,
@@ -1167,14 +1157,6 @@ function Inner({
       <h2 className="text-sm font-semibold uppercase tracking-wide text-[var(--color-text-tertiary)]">
         {t('onStage.heading')}
       </h2>
-      {saveToPds ? (
-        <p
-          className="rounded-[var(--radius-md)] border border-[var(--color-border)] bg-[var(--color-surface-translucent)] px-3 py-2 text-caption text-[var(--color-text-secondary)]"
-          data-testid="pds-notice"
-        >
-          {t('pdsNotice')}
-        </p>
-      ) : null}
       {speakers.length === 0 && !showMusicCard ? (
         <p
           className="rounded-[var(--radius-md)] border border-dashed border-[var(--color-divider)] bg-[var(--color-surface-translucent)] p-4 text-sm text-[var(--color-text-secondary)]"
@@ -1320,7 +1302,9 @@ function Inner({
     </section>
   );
 
-  const preShowBanner = isLive ? null : (
+  // The "not on air yet" box is only for the host and anyone already on
+  // stage, who can act on it; a plain listener gets no pre-show banner.
+  const preShowBanner = isLive || bottomRole === 'audience' ? null : (
     <section
       className="flex flex-col gap-2 rounded-md border border-[var(--color-accent)] bg-[var(--color-accent-muted)] p-4"
       data-testid="pre-show-banner"
@@ -1343,18 +1327,11 @@ function Inner({
             {t('preShow.host.bodyTail')}
           </p>
         </>
-      ) : bottomRole === 'speaker' ? (
+      ) : (
         <>
           <p className="text-title font-semibold text-[var(--color-text)]">{t('preShow.speaker.title')}</p>
           <p className="text-body text-[var(--color-text-secondary)]">
             {t('preShow.speaker.body')}
-          </p>
-        </>
-      ) : (
-        <>
-          <p className="text-title font-semibold text-[var(--color-text)]">{t('preShow.audience.title')}</p>
-          <p className="text-body text-[var(--color-text-secondary)]">
-            {t('preShow.audience.body')}
           </p>
         </>
       )}
@@ -1426,7 +1403,8 @@ function Inner({
               </p>
             ) : null}
             {preShowBanner}
-            {onStageSection}
+            {/* Off air, only the host and people on stage see the stage; listeners don't. */}
+            {(isLive || bottomRole !== 'audience') ? onStageSection : null}
             {audienceSection}
           </div>
         }
@@ -1476,7 +1454,6 @@ function Inner({
       {stageInvitePending ? (
         <StageInvitePrompt
           hostName={host.displayName?.trim() || `@${host.handle}`}
-          saveToPds={saveToPds}
           onAccept={onAcceptStageInvite}
           onDecline={onDeclineStageInvite}
         />
@@ -1524,7 +1501,6 @@ export function SpaceRoom({
   onMusicMoodChange,
   musicOnStage = true,
   onMusicOnStageChange,
-  saveToPds = false,
   listenSecondsLeft = null,
   onListenLimitReached,
   anonSecondsLeft = null,
@@ -1855,7 +1831,6 @@ export function SpaceRoom({
         onMusicMoodChange={onMusicMoodChange}
         musicOnStage={musicOnStage}
         onMusicOnStageChange={onMusicOnStageChange}
-        saveToPds={saveToPds}
         identity={identity}
         displayName={displayName}
         isHost={isHost}

@@ -39,6 +39,12 @@ export interface FollowToggleButtonProps {
   pill?: boolean;
   /** Replaces the off/on icon, e.g. the host's round avatar. */
   leading?: ReactNode;
+  /**
+   * Whether to render the helper line under the button. The show page keeps
+   * its buttons subtext-free, so its buttons (Notify me, Follow host/show)
+   * opt out.
+   */
+  showHint?: boolean;
   onChange?: (active: boolean) => void;
 }
 
@@ -54,6 +60,7 @@ export function FollowToggleButton({
   size = 'md',
   pill = false,
   leading,
+  showHint = true,
   onChange,
 }: FollowToggleButtonProps): ReactElement {
   const { active, busy, error, push, toggle } = useFollowToggle({
@@ -94,9 +101,11 @@ export function FollowToggleButton({
         {leading ?? (active ? <OnIcon size={18} aria-hidden /> : <OffIcon size={18} aria-hidden />)}
         {busy ? 'Saving…' : active ? labels.on : labels.off}
       </Button>
-      <p className="text-caption text-[var(--color-text-secondary)]" data-testid={`${testIdPrefix}-hint`}>
-        {active ? labels.hintOn : labels.hintOff}
-      </p>
+      {showHint ? (
+        <p className="text-caption text-[var(--color-text-secondary)]" data-testid={`${testIdPrefix}-hint`}>
+          {active ? labels.hintOn : labels.hintOff}
+        </p>
+      ) : null}
       {active && push && push !== 'subscribed' ? (
         <p className="text-caption text-[var(--color-text-tertiary)]" data-testid={`${testIdPrefix}-push-status`}>
           {push === 'denied'

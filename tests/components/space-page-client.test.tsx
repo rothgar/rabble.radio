@@ -1034,7 +1034,7 @@ describe('SpacePageClient one-click listen', () => {
 });
 
 describe('SpacePageClient claiming a hostless show (issue #265)', () => {
-  it('offers Become the host on a hostless, off-air show', () => {
+  it('offers "Host this show" on a hostless, off-air show', () => {
     renderPage(
       <SpacePageClient
         {...baseProps()}
@@ -1045,7 +1045,26 @@ describe('SpacePageClient claiming a hostless show (issue #265)', () => {
         reminded={false}
       />
     );
-    expect(screen.getByTestId('claim-host-button')).toHaveTextContent(/become the host/i);
+    expect(screen.getByTestId('claim-host-button')).toHaveTextContent(/host this show/i);
+  });
+
+  it('offers a signed-out visitor a sign-in link that leads to hosting, not a join or listen button', () => {
+    renderPage(
+      <SpacePageClient
+        {...baseProps()}
+        isAuthenticated={false}
+        isHost={false}
+        isHostless
+        isLive={false}
+        status="active"
+        reminded={false}
+      />
+    );
+    expect(screen.queryByTestId('claim-host-button')).toBeNull();
+    expect(screen.queryByTestId('join-button')).toBeNull();
+    expect(screen.queryByTestId('listen-button')).toBeNull();
+    const signIn = screen.getByTestId('space-signin-link');
+    expect(signIn).toHaveAttribute('href', expect.stringContaining('/login?next='));
   });
 
   it('never offers to follow or tip the reserved system host', () => {

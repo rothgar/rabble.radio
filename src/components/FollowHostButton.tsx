@@ -27,6 +27,8 @@ export interface FollowHostButtonProps {
    *  back to the bell icon. */
   pill?: boolean;
   avatarUrl?: string | null;
+  /** Whether to render the helper line under the button. */
+  showHint?: boolean;
   onChange?: (following: boolean) => void;
 }
 
@@ -39,6 +41,7 @@ export function FollowHostButton({
   loginNext,
   pill = false,
   avatarUrl = null,
+  showHint = true,
   onChange,
 }: FollowHostButtonProps): ReactElement {
   const t = useTranslations('FollowHostButton');
@@ -68,6 +71,7 @@ export function FollowHostButton({
       size={size}
       pill={pill}
       leading={avatar}
+      showHint={showHint}
       onChange={onChange}
       icons={{ off: BellSimple, on: BellSimpleRinging }}
       testIdPrefix="follow-host"

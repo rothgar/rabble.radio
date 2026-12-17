@@ -159,27 +159,6 @@ function baseProps(overrides: Partial<SpaceRoomProps> = {}): SpaceRoomProps {
   };
 }
 
-/**
- * Make GET /stage report a pending invite, so the polling fallback agrees with
- * a `stage_invite` data message the way a real server would (otherwise the
- * poll's empty response clobbers the state the data message just set).
- */
-function stubPendingInviteStageEndpoint(): void {
-  vi.stubGlobal(
-    'fetch',
-    vi.fn(async (input: unknown) => {
-      if (String(input).includes('/api/spaces/sp1/stage')) {
-        return {
-          ok: true,
-          status: 200,
-          json: async () => ({ pendingInvite: { hostDid: 'did:plc:host1', createdAt: 1 } }),
-        };
-      }
-      return { ok: true, status: 200, json: async () => ({}) };
-    }) as unknown as typeof fetch
-  );
-}
-
 beforeEach(() => {
   boundary.reset();
   activeFakeRoom = new boundary.FakeRoom();
@@ -435,7 +414,8 @@ describe('<SpaceRoom /> studio box outline carries on-air state (issue #639)', (
   });
 
   it('gives the stage section the ordinary card outline off air', () => {
-    render(<SpaceRoom {...baseProps({ isLive: false })} />);
+    // A host sees the stage section off air, so its outline can be asserted.
+    render(<SpaceRoom {...baseProps({ role: 'host', isHost: true, isLive: false })} />);
     const studio = document.querySelector('[data-testid="on-stage-section"]');
     expect(studio?.getAttribute('data-on-air')).toBe('false');
     expect(studio?.className).toContain('border-[var(--color-border)]');
@@ -1937,71 +1917,46 @@ describe('<SpaceRoom /> co-host removal signal (issue #814)', () => {
   });
 });
 
-describe('<SpaceRoom /> PDS recording notice (issue #930)', () => {
-  function emitData(payload: Record<string, unknown>): void {
-    if (!activeFakeRoom) throw new Error('No room provided in this test.');
-    activeFakeRoom.emit(
-      'dataReceived',
-      new TextEncoder().encode(JSON.stringify(payload)),
-      undefined,
-      'KIND_NORMAL',
-      undefined,
-      undefined,
-      undefined
-    );
-  }
-
-  it('shows the notice on stage when the host opted the show into a PDS copy', () => {
-    const { getByTestId } = render(<SpaceRoom {...baseProps({ saveToPds: true, isLive: false })} />);
-    expect(getByTestId('pds-notice')).toBeInTheDocument();
-  });
-
-  it('hides the notice when the host has not opted into a PDS copy', () => {
-    const { queryByTestId } = render(<SpaceRoom {...baseProps({ saveToPds: false, isLive: false })} />);
-    expect(queryByTestId('pds-notice')).not.toBeInTheDocument();
-  });
-
-  it('shows the notice to a guest on stage before the show went live', () => {
-    // A guest took the stage during the pre-show hold; the host then opted
-    // the show into a PDS copy while still off air. The guest should see the
-    // notice before their audio is copied, even though the show is not live.
+describe('<SpaceRoom /> stage visibility for listeners (issue #1012)', () => {
+  it('shows the on-stage section to the host while off air', () => {
     const { getByTestId } = render(
-      <SpaceRoom {...baseProps({ role: 'audience', saveToPds: true, isLive: false })} />
+      <SpaceRoom {...baseProps({ role: 'host', isHost: true, isLive: false })} />
     );
-    expect(getByTestId('pds-notice')).toBeInTheDocument();
+    expect(getByTestId('on-stage-section')).toBeInTheDocument();
   });
 
-  it('shows the PDS notice in the stage invite prompt when the host opted in', async () => {
-    // The polling fallback (GET /stage) must agree with the data message, as a
-    // real server would: a pending invite is still pending.
-    stubPendingInviteStageEndpoint();
+  it('hides the on-stage section from a listener while off air', () => {
+    const { queryByTestId } = render(
+      <SpaceRoom {...baseProps({ role: 'audience', isLive: false })} />
+    );
+    expect(queryByTestId('on-stage-section')).not.toBeInTheDocument();
+  });
+
+  it('shows the on-stage section to a listener while on air', () => {
     const { getByTestId } = render(
-      <SpaceRoom {...baseProps({ role: 'audience', saveToPds: true, isLive: false })} />
+      <SpaceRoom {...baseProps({ role: 'audience', isLive: true })} />
     );
-
-    act(() => {
-      emitData({ type: 'stage_invite', spaceId: 'sp1', identity: 'did:plc:listener1' });
-    });
-
-    await waitFor(() => {
-      expect(getByTestId('stage-invite-prompt')).toBeInTheDocument();
-    });
-    expect(getByTestId('stage-invite-pds-notice')).toBeInTheDocument();
+    expect(getByTestId('on-stage-section')).toBeInTheDocument();
   });
 
-  it('omits the PDS notice from the stage invite prompt when the host did not opt in', async () => {
-    stubPendingInviteStageEndpoint();
-    const { getByTestId, queryByTestId } = render(
-      <SpaceRoom {...baseProps({ role: 'audience', saveToPds: false, isLive: false })} />
+  it('shows the pre-show banner to the host while off air', () => {
+    const { getByTestId } = render(
+      <SpaceRoom {...baseProps({ role: 'host', isHost: true, isLive: false })} />
     );
+    expect(getByTestId('pre-show-banner')).toBeInTheDocument();
+  });
 
-    act(() => {
-      emitData({ type: 'stage_invite', spaceId: 'sp1', identity: 'did:plc:listener1' });
-    });
+  it('hides the pre-show banner from a listener while off air', () => {
+    const { queryByTestId } = render(
+      <SpaceRoom {...baseProps({ role: 'audience', isLive: false })} />
+    );
+    expect(queryByTestId('pre-show-banner')).not.toBeInTheDocument();
+  });
 
-    await waitFor(() => {
-      expect(getByTestId('stage-invite-prompt')).toBeInTheDocument();
-    });
-    expect(queryByTestId('stage-invite-pds-notice')).not.toBeInTheDocument();
+  it('shows no pre-show banner while on air', () => {
+    const { queryByTestId } = render(
+      <SpaceRoom {...baseProps({ role: 'audience', isLive: true })} />
+    );
+    expect(queryByTestId('pre-show-banner')).not.toBeInTheDocument();
   });
 });

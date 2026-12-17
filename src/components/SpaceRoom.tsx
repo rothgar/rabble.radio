@@ -1754,9 +1754,10 @@ export function SpaceRoom({
       let y = window.innerHeight - 120;
       if (el) {
         const rect = el.getBoundingClientRect();
-        // A tile at the top of the viewport has no room above it for the
-        // chip to rise through; those reactions float up from the bottom.
-        if (rect.top >= 240 && rect.top <= window.innerHeight) {
+        // The chip rises 200px (see the float-up keyframes), so it needs that
+        // much headroom above the tile or it would drift off the top of the
+        // viewport. Tiles higher up than that float up from the bottom instead.
+        if (rect.top >= 200 && rect.top <= window.innerHeight) {
           x = rect.left + rect.width / 2;
           y = rect.top;
         }

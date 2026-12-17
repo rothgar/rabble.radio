@@ -12,6 +12,7 @@ const m = vi.hoisted(() => ({
   userCount: vi.fn(),
   fetchFollowsFromBluesky: vi.fn(),
   fetchActivitySubscriptions: vi.fn(),
+  fetchActivitySubscriptionsForResync: vi.fn(),
   runInBackground: vi.fn(),
   loggerWarn: vi.fn(),
 }));
@@ -33,6 +34,7 @@ vi.mock('@/lib/follows', () => ({
 }));
 vi.mock('@/lib/atproto', () => ({
   fetchActivitySubscriptions: m.fetchActivitySubscriptions,
+  fetchActivitySubscriptionsForResync: m.fetchActivitySubscriptionsForResync,
 }));
 vi.mock('@/lib/background', () => ({ runInBackground: m.runInBackground }));
 vi.mock('@/lib/logger', () => ({ logger: { warn: m.loggerWarn, info: vi.fn(), error: vi.fn() } }));
@@ -232,7 +234,7 @@ describe('resyncDueFollowImports', () => {
     m.userCount.mockResolvedValue(7200);
     m.userFindMany.mockResolvedValueOnce([{ did: 'did:a' }, { did: 'did:b' }]);
     m.fetchFollowsFromBluesky.mockResolvedValue([]);
-    m.fetchActivitySubscriptions.mockResolvedValue(new Set(['did:a']));
+    m.fetchActivitySubscriptionsForResync.mockResolvedValue(new Set(['did:a']));
     m.hostFollowFindMany.mockResolvedValue([]);
     const { attempted, succeeded } = await resyncDueFollowImports(NOW, vi.fn() as unknown as typeof fetch);
     expect(attempted).toBe(2);
@@ -250,8 +252,10 @@ describe('resyncDueFollowImports', () => {
       })
     );
     expect(m.fetchFollowsFromBluesky).toHaveBeenCalledTimes(2);
-    // The bell list is read for every user in the batch.
-    expect(m.fetchActivitySubscriptions).toHaveBeenCalledTimes(2);
+    // The bell list is read for every user in the batch, through the
+    // resync-specific reader that never refreshes a token (issue #984).
+    expect(m.fetchActivitySubscriptionsForResync).toHaveBeenCalledTimes(2);
+    expect(m.fetchActivitySubscriptions).not.toHaveBeenCalled();
   });
 
   it('grows the batch as the user base grows so the whole base is covered in a day', async () => {
@@ -285,7 +289,7 @@ describe('resyncDueFollowImports', () => {
     m.fetchFollowsFromBluesky
       .mockResolvedValueOnce([])
       .mockRejectedValueOnce(new Error('bluesky down'));
-    m.fetchActivitySubscriptions.mockResolvedValue(new Set());
+    m.fetchActivitySubscriptionsForResync.mockResolvedValue(new Set());
     m.hostFollowFindMany.mockResolvedValue([]);
     const { succeeded } = await resyncDueFollowImports(NOW);
     expect(succeeded).toBe(1);
@@ -303,7 +307,7 @@ describe('resyncDueFollowImports', () => {
     m.userCount.mockResolvedValue(7200);
     m.userFindMany.mockResolvedValueOnce([{ did: 'did:a' }]);
     m.fetchFollowsFromBluesky.mockResolvedValue([]);
-    m.fetchActivitySubscriptions.mockResolvedValue(new Set());
+    m.fetchActivitySubscriptionsForResync.mockResolvedValue(new Set());
     m.hostFollowFindMany.mockResolvedValue([]);
     await resyncDueFollowImports(NOW);
     expect(m.userFindMany).toHaveBeenCalledWith(
@@ -319,7 +323,7 @@ describe('resyncDueFollowImports', () => {
     m.fetchFollowsFromBluesky
       .mockRejectedValueOnce(new Error('bluesky down'))
       .mockResolvedValueOnce([]);
-    m.fetchActivitySubscriptions.mockResolvedValue(new Set());
+    m.fetchActivitySubscriptionsForResync.mockResolvedValue(new Set());
     m.hostFollowFindMany.mockResolvedValue([]);
     const { attempted, succeeded } = await resyncDueFollowImports(NOW);
     expect(attempted).toBe(2);
@@ -332,7 +336,7 @@ describe('resyncDueFollowImports', () => {
       .mockResolvedValueOnce([{ did: 'did:a' }]) // the due users
       .mockResolvedValueOnce([{ did: 'did:h' }]); // did:h has a rabble account
     m.fetchFollowsFromBluesky.mockResolvedValueOnce(['did:h']);
-    m.fetchActivitySubscriptions.mockResolvedValueOnce(null);
+    m.fetchActivitySubscriptionsForResync.mockResolvedValueOnce(null);
     m.hostFollowFindMany.mockResolvedValueOnce([]);
     const { succeeded } = await resyncDueFollowImports(NOW);
     expect(succeeded).toBe(1);

@@ -2971,6 +2971,26 @@ to edge.
   the characters the current test fixtures happen to contain — the fixtures
   here are all `did:plc:`, which is exactly why the dot case slipped
   through review.
+
+## src/lib/atproto.ts (the resync bell-list read: "no refresh" is about the restore, not the read)
+
+- `fetchActivitySubscriptionsForResync` (issue #984) restores the OAuth
+  session with `refresh=false` and skips a user whose token is already stale
+  (`getTokenInfo(false).expired`), so the daily resync cron never makes an
+  authenticated call for a dormant user. But "does not refresh the token" is
+  not absolute: the bell-list read still flows through the session's
+  `fetchHandler`, which calls the library's `getTokenSet('auto')` and WILL
+  auto-refresh a token in its near-expiry window (~10-40s before expiry, per
+  the library's `isStale`) — even though we passed `refresh=false` to
+  `restore`. That is harmless here because a dormant user's long-expired
+  token is caught by the `getTokenInfo` check and skipped *before* any
+  authenticated call, so the auto-refresh only ever fires for a user whose
+  token is still valid (an active user, not a dormant one). Don't read the
+  "does not refresh the token" wording on this function as a guarantee that
+  no refresh can ever happen on this path — the guarantee that matters for
+  #984 is the *skip-stale-tokens-first* ordering, not the absence of any
+  refresh.
+
 ## src/lib/subscriptions.ts (activePlanWhere must grant the plan across a provider's own non-Stripe active statuses)
 
 - `ACTIVE_SUBSCRIPTION_STATUSES` and `SUBSCRIPTION_GRACE_MS` were written

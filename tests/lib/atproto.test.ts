@@ -10,14 +10,22 @@ import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 const { fetchHandlerMock, restoreImpl } = vi.hoisted(() => {
   const fetchHandlerMock = vi.fn();
   const restoreImpl = vi.fn(
-    async (_did: string) => ({ fetchHandler: fetchHandlerMock })
+    async (
+      _did: string,
+      _refresh?: boolean
+    ): Promise<{
+      fetchHandler: unknown;
+      getTokenInfo?: (
+        refresh?: boolean | 'auto'
+      ) => Promise<{ expired?: boolean }>;
+    }> => ({ fetchHandler: fetchHandlerMock })
   );
   return { fetchHandlerMock, restoreImpl };
 });
 
 vi.mock('@/lib/auth', () => ({
   getOAuthClient: () => ({
-    restore: (did: string) => restoreImpl(did),
+    restore: (did: string, refresh?: boolean) => restoreImpl(did, refresh),
   }),
 }));
 
@@ -32,6 +40,7 @@ import {
   createAppPasswordSession,
   deleteLiveStatus,
   fetchActivitySubscriptions,
+  fetchActivitySubscriptionsForResync,
   fetchBlockedDids,
   listLinkPosts,
   listMentionNotifications,
@@ -696,6 +705,69 @@ describe('fetchActivitySubscriptions', () => {
     expect(out).toBeNull();
     // 2000 DID cap / 100 per page = 20 pages, no more.
     expect(fetchHandlerMock).toHaveBeenCalledTimes(20);
+  });
+});
+
+describe('fetchActivitySubscriptionsForResync (issue #984)', () => {
+  // A session whose stored token is already stale (dormant user).
+  function staleSession() {
+    return {
+      fetchHandler: fetchHandlerMock,
+      getTokenInfo: vi.fn(async () => ({ expired: true })),
+    };
+  }
+  // A session whose token is still valid (an active user).
+  function freshSession() {
+    return {
+      fetchHandler: fetchHandlerMock,
+      getTokenInfo: vi.fn(async () => ({ expired: false })),
+    };
+  }
+
+  it('makes no authenticated call for a user whose token is stale', async () => {
+    restoreImpl.mockResolvedValueOnce(staleSession());
+    const out = await fetchActivitySubscriptionsForResync('did:plc:host123');
+    // The bell list is left untouched and no authenticated read is made.
+    expect(out).toBeNull();
+    expect(fetchHandlerMock).not.toHaveBeenCalled();
+    // The token is restored without a refresh, never renewed on their behalf.
+    expect(restoreImpl).toHaveBeenCalledWith('did:plc:host123', false);
+  });
+
+  it('reads the bell list when the token is still valid', async () => {
+    restoreImpl.mockResolvedValueOnce(freshSession());
+    fetchHandlerMock.mockResolvedValueOnce(
+      jsonResponse({
+        subscriptions: [{ did: 'did:plc:suba', handle: 'suba.test' }],
+      })
+    );
+    const out = await fetchActivitySubscriptionsForResync('did:plc:host123');
+    expect(out).toEqual(new Set(['did:plc:suba']));
+    expect(fetchHandlerMock).toHaveBeenCalledTimes(1);
+  });
+
+  it('never refreshes the token, even when it is still valid', async () => {
+    restoreImpl.mockResolvedValueOnce(freshSession());
+    fetchHandlerMock.mockResolvedValueOnce(jsonResponse({ subscriptions: [] }));
+    await fetchActivitySubscriptionsForResync('did:plc:host123');
+    // The resync must restore without refreshing (restore(did, false)).
+    expect(restoreImpl).toHaveBeenCalledWith('did:plc:host123', false);
+  });
+});
+
+describe('fetchActivitySubscriptions refresh behaviour', () => {
+  it('does not force a refresh on the default (signup) path', async () => {
+    // The generic reader keeps its auto-refresh behaviour: it passes an
+    // undefined refresh flag rather than an explicit `false`.
+    restoreImpl.mockResolvedValueOnce({
+      fetchHandler: fetchHandlerMock,
+      getTokenInfo: vi.fn(async () => ({ expired: false })),
+    });
+    fetchHandlerMock.mockResolvedValueOnce(
+      jsonResponse({ subscriptions: [] })
+    );
+    await fetchActivitySubscriptions('did:plc:host123');
+    expect(restoreImpl).toHaveBeenCalledWith('did:plc:host123', undefined);
   });
 });
 

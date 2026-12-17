@@ -17,6 +17,7 @@ export function makeUser(overrides: Partial<User> = {}): User {
     banReason: null,
     firstTipAt: null,
     followsImportedAt: null,
+    followsResyncAttemptedAt: null,
     followingFeedToken: null,
     maxListeners: null,
     maxShowMinutes: null,

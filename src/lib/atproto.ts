@@ -796,19 +796,43 @@ export async function listLinkPosts(
 
 const BLOCKS_PAGE_SIZE = 100;
 const ACTIVITY_SUBSCRIPTIONS_PAGE = 100;
+/**
+ * Per-user time budget for the bell read (issue #980). The list is read
+ * through the user's own PDS, which they may run themselves, so a hostile
+ * or hung PDS must not be able to hold the resync tick: the whole read
+ * races this deadline and gives up (null) when it expires.
+ */
+export const ACTIVITY_SUBSCRIPTIONS_BUDGET_MS = 10_000;
 
 /**
  * The DIDs the user has turned the Bluesky notification bell on for
  * (activity subscriptions, issue #977), read through the user's OAuth
  * session. Unlike fetchBlockedDids this never throws: it returns null when
  * the list can't be read (expired or missing session, AppView error, a
- * failed page mid-way, or a list longer than `max`) so callers can leave
+ * failed page mid-way, a list longer than `max`, more pages than the cap
+ * below, or the read outliving its time budget) so callers can leave
  * whatever notify flags they have in place instead of guessing.
  */
 export async function fetchActivitySubscriptions(
   did: string,
-  max = 2000
+  max = 2000,
+  budgetMs: number = ACTIVITY_SUBSCRIPTIONS_BUDGET_MS
 ): Promise<Set<string> | null> {
+  // The read goes through the user's own PDS, which they may run
+  // themselves, so it races a deadline that resolves to "unreadable"
+  // instead of waiting on a PDS that never answers (issue #980).
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  const deadline = new Promise<null>((resolve) => {
+    timer = setTimeout(() => resolve(null), budgetMs);
+  });
+  try {
+    return await Promise.race([readActivitySubscriptions(did, max), deadline]);
+  } finally {
+    clearTimeout(timer);
+  }
+}
+
+async function readActivitySubscriptions(did: string, max: number): Promise<Set<string> | null> {
   let session: { fetchHandler: OAuthSessionLike['fetchHandler'] };
   try {
     session = await resolveOAuthSession(did);
@@ -818,12 +842,19 @@ export async function fetchActivitySubscriptions(
   const agent = agentFor(session);
   const out: string[] = [];
   let cursor: string | undefined;
+  // A page cap as well as the DID cap: a PDS answering one subscription
+  // per page with a cursor would otherwise drive one request per DID up
+  // to `max` (issue #980).
+  const maxPages = Math.ceil(max / ACTIVITY_SUBSCRIPTIONS_PAGE);
+  let pages = 0;
   try {
     for (;;) {
+      if (pages >= maxPages) return null;
       const { data } = await agent.app.bsky.notification.listActivitySubscriptions({
         limit: ACTIVITY_SUBSCRIPTIONS_PAGE,
         cursor,
       });
+      pages += 1;
       const page = data.subscriptions;
       for (const sub of page) {
         if (typeof sub.did === 'string') out.push(sub.did);

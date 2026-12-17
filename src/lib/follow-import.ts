@@ -150,9 +150,15 @@ export function importFollowsOnSignup(did: string, fetchImpl: typeof fetch = fet
  * who have never been imported) get their Bluesky follows re-fetched and
  * reconciled. The per-tick batch is sized from the user count —
  * `ceil(users / RESYNC_TICKS_PER_DAY)` — so the whole base is covered within
- * a day even as it grows, instead of a fixed batch that tops out. A failed
- * fetch for one user is logged and skipped — their `followsImportedAt` is
- * left alone, so they're picked up again on a later tick.
+ * a day even as it grows, instead of a fixed batch that tops out.
+ *
+ * The queue is ordered by last *attempt*, not last import: a user whose
+ * resync keeps failing is stamped on every attempt and so rotates to the
+ * back of the queue instead of holding the head slot — and the tick's time
+ * — of every tick (issue #980). Never-attempted users sort first (NULLs
+ * sort first in the ASC order). A failed attempt leaves
+ * `followsImportedAt` alone, so the user is picked up again on a later
+ * tick.
  */
 export async function resyncDueFollowImports(
   now: Date = new Date(),
@@ -163,7 +169,7 @@ export async function resyncDueFollowImports(
   const cutoff = new Date(now.getTime() - FOLLOW_IMPORT_RESYNC_INTERVAL_MS);
   const due = await prisma.user.findMany({
     where: { bannedAt: null, OR: [{ followsImportedAt: null }, { followsImportedAt: { lt: cutoff } }] },
-    orderBy: [{ followsImportedAt: 'asc' }, { createdAt: 'asc' }],
+    orderBy: [{ followsResyncAttemptedAt: 'asc' }, { createdAt: 'asc' }],
     take: batchSize,
     select: { did: true },
   });
@@ -187,6 +193,12 @@ export async function resyncDueFollowImports(
         errorName: err instanceof Error ? err.name : typeof err,
         errorCode: (err as { code?: unknown })?.code,
       });
+    } finally {
+      // Stamp every attempt, success or failure: it is what moves a
+      // chronically failing user to the back of the queue (issue #980).
+      await prisma.user
+        .update({ where: { did: user.did }, data: { followsResyncAttemptedAt: now } })
+        .catch(() => undefined);
     }
   }
   return { attempted: due.length, succeeded };

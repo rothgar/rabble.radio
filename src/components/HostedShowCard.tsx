@@ -902,14 +902,14 @@ export function HostedShowCard({
           <p className="text-caption text-[var(--color-text-secondary)]" data-testid="hosted-show-stats">
             {stats}
           </p>
-          {lastRecordedAt ? (
-            <p
-              className="text-caption text-[var(--color-text-tertiary)]"
-              data-testid="hosted-show-last-recorded"
-            >
-              {t('lastRecorded', { date: formatLocalDate(lastRecordedAt, locale) })}
-            </p>
-          ) : null}
+          <p
+            className="text-caption text-[var(--color-text-tertiary)]"
+            data-testid="hosted-show-last-recorded"
+          >
+            {lastRecordedAt
+              ? t('lastRecorded', { date: formatLocalDate(lastRecordedAt, locale) })
+              : t('notRecordedYet')}
+          </p>
           {space.tags.length > 0 ? (
             <p className="text-caption text-[var(--color-text-tertiary)]">{space.tags.join(' · ')}</p>
           ) : null}

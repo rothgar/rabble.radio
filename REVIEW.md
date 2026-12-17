@@ -152,6 +152,17 @@ code, and mistakes already made there.
   either of those helpers' expectations changes, re-check the lift window and
   the two helpers together.
 
+## src/components/StageInvitePrompt.tsx and src/components/SpaceRoom.tsx (PDS-copy disclosure intentionally absent)
+
+- The on-stage and stage-invite notices that told a stage guest their audio
+  would be copied to the host's public PDS were deliberately removed (issue
+  #1012), not lost. The product owner opted to document PDS storage on the
+  about page (`src/app/about/page.tsx`, the `PDS_RECORDS` list) instead of a
+  per-guest in-UI notice. Don't re-flag the absence of an in-UI "your audio
+  will be copied to the host's public PDS" disclosure as a missing consent
+  notice — that's a deliberate product decision, not a regression. If the
+  owner later wants it back, that's a product call, not a bug to fix here.
+
 ## src/lib/livekit.ts (participant permission defaults)
 
 - A LiveKit `ParticipantInfo.permission` can be missing or omit

@@ -109,12 +109,6 @@ export interface SpacePageClientProps {
   musicMood?: string | null;
   /** On stage vs. removed to the audience while live. */
   musicOnStage?: boolean;
-  /**
-   * True when the host opted this show into also saving its recordings to
-   * their own PDS (issue #923). Drives the in-room notice for people on
-   * stage (issue #930).
-   */
-  saveToPds?: boolean;
   /** True once Stripe is configured; gates the Tip button next to Follow. */
   tipsEnabled?: boolean;
   /**
@@ -190,7 +184,6 @@ export function SpacePageClient({
   showFollowed = false,
   musicMood = null,
   musicOnStage = true,
-  saveToPds = false,
   tipsEnabled = false,
   onJoinedChange,
 }: SpacePageClientProps): ReactElement {
@@ -258,7 +251,6 @@ export function SpacePageClient({
     tags,
     musicMood: musicMood ?? null,
     musicOnStage,
-    saveToPds,
   });
   // Messages that predate a field leave its current value alone.
   const mergeDetails = useCallback(
@@ -268,7 +260,6 @@ export function SpacePageClient({
         ...next,
         musicMood: next.musicMood === undefined ? prev.musicMood : next.musicMood,
         musicOnStage: next.musicOnStage === undefined ? prev.musicOnStage : next.musicOnStage,
-        saveToPds: next.saveToPds === undefined ? prev.saveToPds : next.saveToPds,
       }));
       // Keep PersistentShowBar's title current even after the host
       // navigates away from this page.
@@ -620,7 +611,6 @@ export function SpacePageClient({
         onMusicMoodChange={isHost ? changeMusicMood : undefined}
         musicOnStage={details.musicOnStage ?? true}
         onMusicOnStageChange={isHost ? changeMusicOnStage : undefined}
-        saveToPds={details.saveToPds ?? false}
         host={hostState}
         onHostChanged={mergeHost}
         hostSubscribed={hostSubscribed}
@@ -720,6 +710,51 @@ export function SpacePageClient({
   // "Enter the studio" link (c4109072): the backend already treated both
   // the same way, an audience token with canSubscribe:false pre-air.
   if (!isHost && !live) {
+    // A hostless placeholder has nobody to join, follow, or get notified
+    // about: the only action is taking the host seat, or signing in to take
+    // it. Nothing else belongs on the page.
+    if (isHostless) {
+      return (
+        <section
+          className="flex flex-col gap-3 rounded-[var(--radius-md)] border border-[var(--color-divider)] bg-[var(--color-surface)] p-4 text-sm text-[var(--color-text)] sm:p-6"
+          data-testid="space-hostless"
+        >
+          {error ? (
+            <p
+              role="alert"
+              className="rounded-md border border-[var(--color-live-border)] bg-[var(--color-live-muted)] px-3 py-2 text-sm text-[var(--color-live-text)]"
+              data-testid="join-error"
+            >
+              {error}
+            </p>
+          ) : null}
+          {isAuthenticated ? (
+            <div className="flex flex-col items-start gap-2 rounded-md border border-[var(--color-accent)] bg-[var(--color-accent-muted)] px-3 py-2">
+              <Button
+                type="button"
+                onClick={() => {
+                  void handleClaim();
+                }}
+                disabled={claiming}
+                size="sm"
+                data-testid="claim-host-button"
+              >
+                {claiming ? t('becomingHost') : t('becomeHost')}
+              </Button>
+            </div>
+          ) : (
+            <Button
+              href={`/login?next=${encodeURIComponent(`/show/${spaceId}`)}`}
+              variant="secondary"
+              size="sm"
+              data-testid="space-signin-link"
+            >
+              {t('signIn')}
+            </Button>
+          )}
+        </section>
+      );
+    }
     const scheduled = status === 'scheduled';
     const offAir = status === 'active';
     return (
@@ -768,22 +803,6 @@ export function SpacePageClient({
             {t('tipThanks')}
           </p>
         ) : null}
-        {isHostless && isAuthenticated ? (
-          <div className="flex flex-col items-start gap-2 rounded-md border border-[var(--color-accent)] bg-[var(--color-accent-muted)] px-3 py-2">
-            <p className="text-sm text-[var(--color-text)]">{t('nobodyHosting')}</p>
-            <Button
-              type="button"
-              onClick={() => {
-                void handleClaim();
-              }}
-              disabled={claiming}
-              size="sm"
-              data-testid="claim-host-button"
-            >
-              {claiming ? t('becomingHost') : t('becomeHost')}
-            </Button>
-          </div>
-        ) : null}
         {offAir ? null : (
           <div className="flex flex-col items-start gap-2">
             <NotifyMeButton
@@ -820,10 +839,9 @@ export function SpacePageClient({
               <SignalMark size={16} motion={joining ? 'in-repeat' : undefined} />
               {joining ? t('joining') : t('join')}
             </Button>
-            <p className="text-xs text-[var(--color-text-tertiary)]">{t('audienceReady')}</p>
           </div>
         ) : null}
-        {hostState.did && !isHostless ? (
+        {hostState.did ? (
           <div className="flex flex-wrap items-center gap-2">
             <FollowHostButton
               hostDid={hostState.did}
@@ -832,6 +850,7 @@ export function SpacePageClient({
               following={hostSubscribed}
               loginNext={`/show/${spaceId}`}
               pill
+              showHint={false}
               avatarUrl={hostState.avatarUrl}
             />
             {tipsEnabled ? (
@@ -855,6 +874,7 @@ export function SpacePageClient({
               following={showFollowed}
               loginNext={`/show/${spaceId}`}
               pill
+              showHint={false}
             />
           </div>
         ) : null}
@@ -868,7 +888,6 @@ export function SpacePageClient({
         className="flex flex-col gap-3 rounded-[var(--radius-md)] border border-[var(--color-divider)] bg-[var(--color-surface)] p-4 text-sm text-[var(--color-text)] sm:p-6"
         data-testid="space-unauthenticated"
       >
-        <p>{t('listenNoAccount')}</p>
         {error ? (
           <p
             role="alert"
@@ -916,7 +935,6 @@ export function SpacePageClient({
       data-testid="space-join-card"
     >
       <div className="flex flex-col gap-3">
-        <p>{isHost ? t('youAreHost') : t('audienceJoin')}</p>
         {error ? (
           <p
             role="alert"

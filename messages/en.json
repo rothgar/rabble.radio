@@ -429,7 +429,6 @@
       "heading": "On stage",
       "empty": "No speakers yet."
     },
-    "pdsNotice": "This show's recording is also saved to the host's account, where it's public.",
     "listening": "Listening · {count}",
     "preShow": {
       "host": {
@@ -442,10 +441,6 @@
       "speaker": {
         "title": "You're on stage, off air",
         "body": "You and the host can hear each other. Listeners will hear you once the show goes on air."
-      },
-      "audience": {
-        "title": "The show hasn't started yet",
-        "body": "The host is getting ready. You'll hear audio as soon as they go on air, so stick around."
       }
     },
     "hostChanged": "{name} is now hosting this show.",
@@ -480,17 +475,12 @@
     "listenLimitResetsAt": "Resets {date}.",
     "upgradeLink": "Upgrade for unlimited listening",
     "tipThanks": "Thanks for the tip! It can take a moment to show up as verified.",
-    "nobodyHosting": "Nobody is hosting this show yet.",
-    "becomingHost": "Becoming the host…",
-    "becomeHost": "Become the host",
+    "becomingHost": "Hosting this show…",
+    "becomeHost": "Host this show",
     "joining": "Joining…",
     "join": "Join",
-    "audienceReady": "You'll be in the audience, ready the moment the host goes on air.",
-    "listenNoAccount": "Listen without an account. You will count toward the listener total but will not appear in the show; sign in to raise your hand, react, or take the stage.",
     "connecting": "Connecting…",
     "listen": "Listen",
-    "youAreHost": "You are the host. Joining puts you on stage, off air until you press On air.",
-    "audienceJoin": "Joining puts you in the audience (listen-only).",
     "joinTheShow": "Join the show",
     "statusLabel": "Status:",
     "statusLive": "live",
@@ -967,7 +957,6 @@
   "StageInvitePrompt": {
     "title": "{hostName} invited you to the stage",
     "body": "Join as a speaker, muted until you choose to unmute.",
-    "pdsNotice": "Note: this show's recording is also saved to the host's account, where it's public.",
     "accept": "Join stage",
     "decline": "Not now"
   },

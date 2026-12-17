@@ -24,6 +24,8 @@ export interface ShowFollowButtonProps {
   loginNext?: string;
   /** Full radius, matching the show page's round join/follow row. */
   pill?: boolean;
+  /** Whether to render the helper line under the button. */
+  showHint?: boolean;
   onChange?: (following: boolean) => void;
 }
 
@@ -35,6 +37,7 @@ export function ShowFollowButton({
   size = 'md',
   loginNext,
   pill = false,
+  showHint = true,
   onChange,
 }: ShowFollowButtonProps): ReactElement {
   const t = useTranslations('ShowFollowButton');
@@ -47,6 +50,7 @@ export function ShowFollowButton({
       signInHref={loginNext ? `/login?next=${encodeURIComponent(loginNext)}` : '/login'}
       size={size}
       pill={pill}
+      showHint={showHint}
       onChange={onChange}
       icons={{ off: BellSimple, on: BellSimpleRinging }}
       testIdPrefix="follow-show"

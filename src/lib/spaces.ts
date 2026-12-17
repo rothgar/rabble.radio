@@ -7,7 +7,7 @@ import { prisma } from '@/lib/db';
 import { getRoomParticipantSummary, roomNameForSpace } from '@/lib/livekit';
 import { normalizeTags } from '@/lib/tags';
 import { endShowSession } from '@/lib/metrics';
-import { isSystemHost, SYSTEM_HOST_DID } from '@/lib/system-host';
+import { isSystemHost, SYSTEM_HOST_AVATAR_URL, SYSTEM_HOST_DID } from '@/lib/system-host';
 import { SPACE_AUDIENCE, isRestrictedAudience } from '@/lib/audience';
 import { tipsEnabled } from '@/lib/payments';
 import type { Locale } from '@/lib/locale';
@@ -1190,16 +1190,29 @@ export async function claimHost(
  * avatar with no ring. Callers pass what `attachPlanBadges`
  * (src/lib/space-extras.ts) resolved, or null where there is genuinely
  * nobody to resolve.
+ *
+ * `origin` is used only for the system host's avatar: the podcast feed and
+ * the Android/iOS clients render `avatarUrl` standalone, not against the
+ * web app's own origin, so a site-relative path would break there. Pass
+ * what `toPublicSpace`'s caller already resolved; omitted calls (the
+ * `claimHost` broadcast) always see a real, non-system host by then.
  */
-export function toPublicHost(host: SpaceWithHost['host'], planBadge: PlanBadge | null): PublicHost {
+export function toPublicHost(
+  host: SpaceWithHost['host'],
+  planBadge: PlanBadge | null,
+  origin?: string | null
+): PublicHost {
+  const isSystem = isSystemHost(host.did);
   return {
     did: host.did,
     handle: host.handle,
     displayName: host.displayName ?? null,
-    avatarUrl: host.avatarUrl ?? null,
+    // The system host has no avatar of its own; the R logo stands in for it
+    // on every surface (show page, cards, lists).
+    avatarUrl: isSystem ? `${canonicalizeOrigin(origin)}${SYSTEM_HOST_AVATAR_URL}` : host.avatarUrl ?? null,
     planBadge,
     isSupporter: Boolean(host.firstTipAt),
-    isSystem: isSystemHost(host.did),
+    isSystem,
   };
 }
 
@@ -1383,8 +1396,8 @@ export function toPublicSpace(
     // (src/lib/space-extras.ts): resolving a badge needs a subscription
     // lookup this pure mapper can't do. Every user-facing payload goes
     // through that, directly or through `decoratePublicSpaces`.
-    host: toPublicHost(space.host, null),
-    onStageHosts: extras.onStageHosts ?? [toPublicHost(space.host, null)],
+    host: toPublicHost(space.host, null, origin),
+    onStageHosts: extras.onStageHosts ?? [toPublicHost(space.host, null, origin)],
     shareableUrl,
     replay: extras.replay ?? null,
     reminded: extras.reminded ?? false,

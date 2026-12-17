@@ -262,9 +262,41 @@ jobs:
             cat /tmp/next-dev.log
             exit 1
           fi
+      - name: Shut down stray simulators
+        # #1017: power off any simulator left booted from an earlier run so it
+        # can't be eating RAM when the suite's own simulator boots. A no-op on
+        # a fresh runner; on a reused or self-hosted runner it reclaims the
+        # memory a leftover simulator was holding.
+        run: xcrun simctl shutdown all || true
+      - name: Runner memory preflight (diagnostic)
+        # #1017: the app-under-test has been OOM-killed mid-suite on the hosted
+        # runner. Log how much RAM this runner has and how much is free right
+        # before the heavy suite so those kills are triageable from the log.
+        run: |
+          echo "==> Runner memory preflight"
+          echo "Total RAM: $(( $(sysctl -n hw.memsize) / 1024 / 1024 / 1024 )) GiB"
+          top -l 1 2>/dev/null | grep -i "physmem" || true
+          vm_stat
       - name: Run the XCUITest suite
         working-directory: ios
-        run: scripts/run-ui-tests.sh
+        run: |
+          scripts/run-ui-tests.sh && status=0 || status=$?
+          if [ "$status" -eq 0 ]; then
+            exit 0
+          fi
+          # The app-under-test can be reaped by the OS (jetsam/OOM) mid-suite;
+          # XCUITest reports that as a lost connection, not a test assertion.
+          # That is an environment failure, not a test bug, so retry once after
+          # letting memory pressure settle. Genuine test failures and app
+          # crashes (no OOM signature below) are not retried.
+          if grep -qE "Lost connection to the application|peer may have been unloaded|mach_error=10000003" build/ui-tests.log 2>/dev/null; then
+            echo "==> OOM/jetsam kill detected; waiting 90s for pressure to settle, then retrying once"
+            sleep 90
+            scripts/run-ui-tests.sh
+            exit $?
+          fi
+          echo "==> Suite failed without an OOM signature; not retrying"
+          exit "$status"
       - name: Stop the dev server
         if: always()
         run: kill "$(cat /tmp/next-dev.pid 2>/dev/null)" 2>/dev/null || true

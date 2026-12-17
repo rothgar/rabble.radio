@@ -2762,6 +2762,50 @@
         }
       }
     },
+    "%@ host": {
+      "extractionState": "manual",
+      "localizations": {
+        "ja": {
+          "stringUnit": {
+            "state": "needs_review",
+            "value": "ホスト %@名"
+          }
+        }
+      }
+    },
+    "%@ hosts": {
+      "extractionState": "manual",
+      "localizations": {
+        "ja": {
+          "stringUnit": {
+            "state": "needs_review",
+            "value": "ホスト %@名"
+          }
+        }
+      }
+    },
+    "%@ share": {
+      "extractionState": "manual",
+      "localizations": {
+        "ja": {
+          "stringUnit": {
+            "state": "needs_review",
+            "value": "共有 %@件"
+          }
+        }
+      }
+    },
+    "%@ shares": {
+      "extractionState": "manual",
+      "localizations": {
+        "ja": {
+          "stringUnit": {
+            "state": "needs_review",
+            "value": "共有 %@件"
+          }
+        }
+      }
+    },
     "host": {
       "extractionState": "manual",
       "localizations": {

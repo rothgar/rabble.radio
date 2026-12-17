@@ -604,6 +604,23 @@ struct FlowLayout: Layout {
     }
 }
 
+/// One show-card stat: icon plus bare count. The full wording ("9 audience",
+/// "2 hosts", …) is the accessible label; only the number is painted.
+private struct ShowStat: View {
+    let icon: String
+    let count: Int
+    let label: String
+
+    var body: some View {
+        HStack(spacing: 3) {
+            Image(systemName: icon)
+            Text("\(count)")
+        }
+        .accessibilityElement(children: .ignore)
+        .accessibilityLabel(label)
+    }
+}
+
 /// One show in a list: host avatar, title, on-air badge, counts and tags.
 struct ShowCard: View {
     let show: Show
@@ -644,9 +661,21 @@ struct ShowCard: View {
                 }
             }
             HStack(spacing: 12) {
-                Text("\(show.audienceCount) audience")
-                Text("\(show.hostsCount) \(String(localized: show.hostsCount == 1 ? "host" : "hosts"))")
-                Text("\(show.shareCount) \(String(localized: show.shareCount == 1 ? "share" : "shares"))")
+                ShowStat(
+                    icon: "person.2",
+                    count: show.audienceCount,
+                    label: String(format: String(localized: "%@ audience"), show.audienceCount),
+                )
+                ShowStat(
+                    icon: "mic",
+                    count: show.hostsCount,
+                    label: String(format: String(localized: show.hostsCount == 1 ? "%@ host" : "%@ hosts"), show.hostsCount),
+                )
+                ShowStat(
+                    icon: "arrow.triangle.2.circlepath",
+                    count: show.shareCount,
+                    label: String(format: String(localized: show.shareCount == 1 ? "%@ share" : "%@ shares"), show.shareCount),
+                )
             }
             .font(RabbleFont.style(.caption))
             .foregroundStyle(RabbleColors.textSecondary)

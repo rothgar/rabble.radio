@@ -1158,7 +1158,7 @@ function Inner({
   const onStageSection = (
     <section
       className={[
-        'flex flex-col gap-3 rounded-[var(--radius-md)] bg-[var(--color-surface)] p-4 transition-colors',
+        'flex flex-col gap-2 rounded-[var(--radius-md)] bg-[var(--color-surface)] p-3 transition-colors sm:gap-3 sm:p-4',
         isLive ? 'border-2 border-[var(--color-live-border)]' : 'border border-[var(--color-border)]',
       ].join(' ')}
       data-testid="on-stage-section"
@@ -1784,6 +1784,17 @@ export function SpaceRoom({
           x = rect.left + rect.width / 2;
           y = rect.top;
         }
+      }
+      // The sticky footer can sit over the sender's tile. When the tile is
+      // just behind the bar, nudge the chip up so it still reads as rising
+      // from this column: just above the bar, but no higher than ~40px above
+      // the tile, so it stays visually attached to the sender. Tiles far
+      // behind the bar keep the chip at the tile itself (it is z-50, so it
+      // stays visible above the z-30 bar).
+      const footer = document.querySelector<HTMLElement>('[data-room-footer]');
+      if (footer) {
+        const barTop = footer.getBoundingClientRect().top;
+        if (y >= barTop && y - barTop <= 40) y = Math.max(barTop - 20, y - 38);
       }
       const id = `${reactionId}-${Date.now()}-${Math.random()
         .toString(36)

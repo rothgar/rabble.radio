@@ -12,7 +12,19 @@ const systemChromium = (() => {
 // The system Chromium binary (when present) is pinned for the Chromium
 // projects only. WebKit and Firefox must launch Playwright's own builds, so
 // the executablePath is applied per-project rather than globally.
-const chromiumLaunch = systemChromium ? { executablePath: systemChromium } : undefined;
+//
+// The sandbox has no real audio device, so the host's mic access in the room
+// tests intermittently fails with "Requested device not found"; that error
+// banner pushes the room layout down and flaked the reaction-placement tests.
+// A fake media device makes getUserMedia succeed (silence) so the room renders
+// the way it does for a real user with a working mic. These are Chromium
+// launch flags, so they only apply to the Chromium projects (light/dark); the
+// WebKit project (iphone-webkit) has no equivalent flag and does not exhibit
+// the flake.
+const chromiumLaunch = {
+  ...(systemChromium ? { executablePath: systemChromium } : {}),
+  args: ['--use-fake-ui-for-media-stream', '--use-fake-device-for-media-stream'],
+};
 
 export default defineConfig({
   testDir: './tests/e2e',

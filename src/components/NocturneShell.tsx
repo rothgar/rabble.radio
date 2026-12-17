@@ -64,6 +64,7 @@ export function NocturneShell({
       <footer
         className="sticky bottom-0 z-30 mt-auto border-t border-[var(--color-divider)] bg-[var(--color-bg-translucent)] px-4 pb-[max(12px,env(safe-area-inset-bottom))] pt-3 backdrop-blur sm:px-6"
         data-testid="nocturne-footer"
+        data-room-footer="true"
       >
         <div className="mx-auto flex w-full max-w-[1180px] flex-col gap-3">
           {bottomBar}

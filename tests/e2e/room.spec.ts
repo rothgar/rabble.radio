@@ -155,10 +155,11 @@ async function measureReactionSpawn({
 }
 
 /** The chip comes out of the sender's avatar: centred on it horizontally and
- * popping in at its top. It must clear the fixed footer only when the avatar
- * is itself above the footer; in a shorter viewport (WebKit's iPhone) the
- * sticky footer sits higher and can overlap the avatar, in which case the chip
- * correctly rises from behind it rather than being teleported clear of it. */
+ * popping in at its top. When the avatar sits behind the sticky footer the
+ * chip is lifted to just above the bar, still in the avatar's column, so it
+ * reads as rising from that column rather than from behind the control bar;
+ * when the avatar is already clear of the footer the chip simply rises from
+ * it. Either way, when the avatar is above the footer the chip must clear it. */
 function expectSpawnedFromAvatar(spawn: ReactionSpawn): void {
   expect(spawn.avatar, 'the sender avatar tile is rendered').not.toBeNull();
   const avatar = spawn.avatar!;

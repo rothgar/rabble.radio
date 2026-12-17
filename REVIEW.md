@@ -135,6 +135,22 @@ code, and mistakes already made there.
   rejoin. If you add another banner that counts down a server-metered
   allowance, start its clock on the same signal that starts the metering,
   not on mount.
+- `spawnReaction` lifts a reaction chip to just above the sticky footer when
+  the sender's tile sits just behind it, so the chip still rises in the
+  sender's column instead of appearing to come out from behind the control
+  bar. It is keyed off the `data-room-footer` hook on the `NocturneShell`
+  footer — a production hook, deliberately **not** a `data-testid`, because
+  production code must not depend on the test suite's ids (a test-only rename
+  would otherwise silently drop the lift). The lift is clamped: it only fires
+  when the tile is within 40px of the bar's top, and never lifts the chip more
+  than ~40px above the tile, so a tile that is *deep* behind the bar keeps its
+  chip at the tile itself (still visible, being z-50 over the z-30 bar) rather
+  than having it teleported far away. This is coupled to the e2e expectations
+  in `tests/e2e/room.spec.ts`: `expectSpawnedInTheSenderColumn` requires the
+  chip to clear the footer, while `expectSpawnedFromAvatar` only tolerates a
+  chip within ~40px of the avatar. If the footer's height/padding changes, or
+  either of those helpers' expectations changes, re-check the lift window and
+  the two helpers together.
 
 ## src/lib/livekit.ts (participant permission defaults)
 

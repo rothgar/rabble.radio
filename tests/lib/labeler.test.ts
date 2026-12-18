@@ -1,0 +1,101 @@
+// tests/lib/labeler.test.ts
+//
+// Verifies the client for the Rabble labeler's admin endpoint (issue #1028):
+// the request shape, the auth header, and the best-effort contract (a missing
+// config or a failing labeler never throws).
+
+import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
+
+const m = vi.hoisted(() => ({
+  fetch: vi.fn(),
+}));
+
+vi.stubGlobal('fetch', m.fetch);
+
+import { emitLabel } from '@/lib/labeler';
+
+const SRC = 'at://did:plc:owner/radio.rabble.show/space1';
+
+beforeEach(() => {
+  vi.clearAllMocks();
+  process.env.LABELER_URL = 'https://labeler.rabble.radio';
+  process.env.LABELER_ADMIN_TOKEN = 'test-admin-token';
+});
+
+afterEach(() => {
+  delete process.env.LABELER_URL;
+  delete process.env.LABELER_ADMIN_TOKEN;
+});
+
+describe('emitLabel', () => {
+  it('posts the label to the admin endpoint with the bearer token', async () => {
+    m.fetch.mockResolvedValue(new Response('ok', { status: 201 }));
+
+    const ok = await emitLabel(SRC, 'music');
+
+    expect(ok).toBe(true);
+    expect(m.fetch).toHaveBeenCalledTimes(1);
+    const [url, init] = m.fetch.mock.calls[0] as [string, RequestInit];
+    expect(url).toBe(
+      'https://labeler.rabble.radio/admin/labels'
+    );
+    expect(init.method).toBe('POST');
+    expect((init.headers as Record<string, string>).authorization).toBe(
+      'Bearer test-admin-token'
+    );
+    expect(JSON.parse(init.body as string)).toEqual({
+      src: SRC,
+      val: 'music',
+    });
+  });
+
+  it('sends neg: true in the body for a retraction (issue #1057)', async () => {
+    m.fetch.mockResolvedValue(new Response('ok', { status: 201 }));
+
+    const ok = await emitLabel(SRC, 'music', true);
+
+    expect(ok).toBe(true);
+    const [, init] = m.fetch.mock.calls[0] as [string, RequestInit];
+    expect(JSON.parse(init.body as string)).toEqual({
+      src: SRC,
+      val: 'music',
+      neg: true,
+    });
+  });
+
+  it('strips a trailing slash from the configured base URL', async () => {
+    process.env.LABELER_URL = 'https://labeler.rabble.radio/';
+    m.fetch.mockResolvedValue(new Response('ok', { status: 201 }));
+
+    await emitLabel(SRC, 'music');
+
+    const [url] = m.fetch.mock.calls[0] as [string, RequestInit];
+    expect(url).toBe('https://labeler.rabble.radio/admin/labels');
+  });
+
+  it('returns true on any 2xx response', async () => {
+    m.fetch.mockResolvedValue(new Response('created', { status: 201 }));
+    await expect(emitLabel(SRC, 'music')).resolves.toBe(true);
+  });
+
+  it('returns false without throwing when the labeler rejects the label', async () => {
+    m.fetch.mockResolvedValue(new Response('no', { status: 403 }));
+    await expect(emitLabel(SRC, 'music')).resolves.toBe(false);
+  });
+
+  it('returns false without throwing when the labeler is unreachable', async () => {
+    m.fetch.mockRejectedValue(new Error('connection refused'));
+    await expect(emitLabel(SRC, 'music')).resolves.toBe(false);
+  });
+
+  it('is a no-op that returns false when the labeler is not configured', async () => {
+    delete process.env.LABELER_URL;
+    await expect(emitLabel(SRC, 'music')).resolves.toBe(false);
+    expect(m.fetch).not.toHaveBeenCalled();
+
+    process.env.LABELER_URL = 'https://labeler.rabble.radio';
+    delete process.env.LABELER_ADMIN_TOKEN;
+    await expect(emitLabel(SRC, 'music')).resolves.toBe(false);
+    expect(m.fetch).not.toHaveBeenCalled();
+  });
+});

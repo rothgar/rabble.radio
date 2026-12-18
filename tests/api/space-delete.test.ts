@@ -25,6 +25,9 @@ const {
   mockListRecordingObjectsForSpace,
   mockDeleteRecordingObjects,
   mockFindActiveRecordingForSpace,
+  mockRetractShowTopicLabels,
+  mockCollectShowRetractions,
+  mockApplyShowRetractions,
   mockLogger,
 } = vi.hoisted(() => ({
   mockResolveSpaceForUser: vi.fn(),
@@ -33,6 +36,11 @@ const {
   mockListRecordingObjectsForSpace: vi.fn(),
   mockDeleteRecordingObjects: vi.fn(),
   mockFindActiveRecordingForSpace: vi.fn(),
+  mockRetractShowTopicLabels: vi.fn(async () => undefined),
+  mockCollectShowRetractions: vi.fn(
+    async (): Promise<{ values: string[]; subjects: string[] } | null> => null
+  ),
+  mockApplyShowRetractions: vi.fn(async (): Promise<void> => undefined),
   mockLogger: {
     info: vi.fn(),
     warn: vi.fn(),
@@ -75,6 +83,12 @@ vi.mock('@/lib/db', () => ({ prisma }));
 
 vi.mock('@/lib/show-records', () => ({
   deleteShowRecord: vi.fn(async () => ({ ok: true })),
+}));
+
+vi.mock('@/lib/show-labels', () => ({
+  retractShowTopicLabels: mockRetractShowTopicLabels,
+  collectShowRetractions: mockCollectShowRetractions,
+  applyShowRetractions: mockApplyShowRetractions,
 }));
 
 vi.mock('@/lib/logger', () => ({
@@ -203,6 +217,57 @@ describe('DELETE /api/spaces/[id]', () => {
     // The show's `radio.rabble.show` PDS record is removed too (issue #978).
     const { deleteShowRecord } = await import('@/lib/show-records');
     expect(deleteShowRecord).toHaveBeenCalledWith('did:plc:host123', 'sp1');
+  });
+
+  it('collects the topic labels before deleting and applies the retraction after (issue #1057)', async () => {
+    mockGetCurrentUser.mockResolvedValueOnce(HOST);
+    mockResolveSpaceForUser.mockResolvedValueOnce({
+      space: makeSpace({ isLive: false }),
+      isHost: true,
+    });
+    const retraction = {
+      values: ['music'],
+      subjects: ['at://did:plc:host123/radio.rabble.show/sp1'],
+    };
+    mockCollectShowRetractions.mockResolvedValueOnce(retraction);
+
+    const { DELETE } = await import('@/app/api/spaces/[id]/route');
+    const res = await DELETE(makeRequest('sp1'), {
+      params: Promise.resolve({ id: 'sp1' }),
+    });
+    expect(res.status).toBe(200);
+
+    // The topics/subjects must be read BEFORE the row delete (recordings
+    // cascade with the space, so their topics are unreadable afterwards)...
+    expect(mockCollectShowRetractions).toHaveBeenCalledWith('did:plc:host123', 'sp1');
+    expect(callIndex(mockCollectShowRetractions)).toBeLessThan(callIndex(prisma.space.delete));
+    // ...and the retraction itself is applied AFTER the delete, so the host-DID
+    // rollup check sees the post-delete state and a concurrently-deleted sibling
+    // show is already gone (issue #1057).
+    expect(mockApplyShowRetractions).toHaveBeenCalledWith(
+      'did:plc:host123',
+      'sp1',
+      retraction
+    );
+    expect(callIndex(prisma.space.delete)).toBeLessThan(callIndex(mockApplyShowRetractions));
+  });
+
+  it('skips the retraction apply when there is nothing to retract', async () => {
+    mockGetCurrentUser.mockResolvedValueOnce(HOST);
+    mockResolveSpaceForUser.mockResolvedValueOnce({
+      space: makeSpace({ isLive: false }),
+      isHost: true,
+    });
+    // No topics to retract: collectShowRetractions returns null.
+    mockCollectShowRetractions.mockResolvedValueOnce(null);
+
+    const { DELETE } = await import('@/app/api/spaces/[id]/route');
+    const res = await DELETE(makeRequest('sp1'), {
+      params: Promise.resolve({ id: 'sp1' }),
+    });
+    expect(res.status).toBe(200);
+    expect(mockCollectShowRetractions).toHaveBeenCalledWith('did:plc:host123', 'sp1');
+    expect(mockApplyShowRetractions).not.toHaveBeenCalled();
   });
 
   it('ends the live show (stopping its egress) before deleting the space row', async () => {

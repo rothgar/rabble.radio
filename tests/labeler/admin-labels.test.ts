@@ -38,6 +38,7 @@ const SCHEMA = `
     src TEXT NOT NULL,
     val TEXT NOT NULL,
     cts TEXT NOT NULL,
+    neg INTEGER NOT NULL DEFAULT 0,
     sig TEXT NOT NULL
   );
 `;
@@ -174,10 +175,20 @@ describe('POST /admin/labels', () => {
     expect(rowCount()).toBe(before + 1);
   });
 
-  // --- unsupported optional fields (neg, exp) are rejected --------------------
+  it('accepts a boolean retraction (neg: true) and stores it as a negation', async () => {
+    const before = rowCount();
+    const res = await post({ src: AT_URI, val: VALID_VAL, neg: true });
+    expect(res.status).toBe(201);
+    expect(rowCount()).toBe(before + 1);
+    const body = (await res.json()) as { neg: boolean };
+    expect(body.neg).toBe(true);
+  });
+
+  // --- non-boolean retractions and expiries are rejected ----------------------
+  // A real boolean retraction (neg: true) is a first-class label (accepted
+  // above); only non-boolean neg values and an expiry are rejected.
 
   it.each([
-    ['a boolean retraction (neg: true)', { src: AT_URI, val: VALID_VAL, neg: true }],
     ['a truthy-string retraction (neg: "true")', { src: AT_URI, val: VALID_VAL, neg: 'true' }],
     ['a numeric retraction (neg: 1)', { src: AT_URI, val: VALID_VAL, neg: 1 }],
     ['an expiry (exp) timestamp', { src: AT_URI, val: VALID_VAL, exp: '2030-01-01T00:00:00Z' }],

@@ -8,15 +8,24 @@
 export interface StoredLabel {
   /** Monotonic sequence number (also the subscribe cursor). */
   seq: number;
-  /** AT URI the label applies to. */
+  /** AT URI (or DID) the label applies to. */
   src: string;
   /** Label value. */
   val: string;
   /** Creation time, ISO-8601. */
   cts: string;
+  /** True when this is a negation (retraction) label. */
+  neg: boolean;
   /** base64url secp256k1 signature over the label's DRISL encoding. */
   sig: string;
 }
+
+/**
+ * A freshly-read row before its `neg` column is coerced to a boolean. D1
+ * returns the INTEGER column as a 0/1 number, which the read paths normalize
+ * to a real boolean.
+ */
+type RowWithIntNeg = Omit<StoredLabel, 'neg'> & { neg: number | boolean };
 
 /**
  * The slice of the Cloudflare D1 API the store uses. Declared structurally so
@@ -37,6 +46,8 @@ export interface NewLabel {
   src: string;
   val: string;
   cts: string;
+  /** True when this is a negation (retraction) label; defaults to false. */
+  neg?: boolean;
   sig: string;
 }
 
@@ -47,11 +58,11 @@ export class LabelStore {
   async add(label: NewLabel): Promise<number> {
     const res = await this.db
       .prepare(
-        `INSERT INTO labels (src, val, cts, sig)
-         VALUES (?1, ?2, ?3, ?4)
+        `INSERT INTO labels (src, val, cts, neg, sig)
+         VALUES (?1, ?2, ?3, ?4, ?5)
          RETURNING seq`,
       )
-      .bind(label.src, label.val, label.cts, label.sig)
+      .bind(label.src, label.val, label.cts, label.neg ? 1 : 0, label.sig)
       .first<{ seq: number }>();
     return res?.seq ?? -1;
   }
@@ -91,7 +102,7 @@ export class LabelStore {
     }
 
     const sql = `
-      SELECT seq, src, val, cts, sig FROM labels
+      SELECT seq, src, val, cts, neg, sig FROM labels
       WHERE (${where})${cursor !== undefined ? ' AND seq < ?' : ''}
       ORDER BY seq DESC
       LIMIT ?
@@ -101,11 +112,13 @@ export class LabelStore {
     const { results } = await this.db
       .prepare(sql)
       .bind(...params)
-      .all<StoredLabel>();
+      .all<RowWithIntNeg>();
 
-    const labels = results as StoredLabel[];
+    // D1 returns the INTEGER `neg` column as 0/1; coerce to a real boolean so
+    // the wire form (toAtprotoLabel) sees a genuine boolean.
+    const labels = results.map((r) => ({ ...r, neg: r.neg === 1 || r.neg === true }));
     const nextCursor =
-      labels.length > 0 ? (labels[labels.length - 1].seq as number) : undefined;
+      labels.length > 0 ? labels[labels.length - 1].seq : undefined;
     return { labels, cursor: nextCursor };
   }
 
@@ -116,12 +129,12 @@ export class LabelStore {
   async since(afterSeq: number, limit: number): Promise<StoredLabel[]> {
     const { results } = await this.db
       .prepare(
-        `SELECT seq, src, val, cts, sig FROM labels
+        `SELECT seq, src, val, cts, neg, sig FROM labels
          WHERE seq > ? ORDER BY seq ASC LIMIT ?`,
       )
       .bind(afterSeq, limit)
-      .all<StoredLabel>();
-    return results as StoredLabel[];
+      .all<RowWithIntNeg>();
+    return results.map((r) => ({ ...r, neg: r.neg === 1 || r.neg === true }));
   }
 
   /** The highest sequence number currently stored, or 0 if empty. */

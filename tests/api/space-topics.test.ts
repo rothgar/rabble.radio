@@ -7,6 +7,7 @@ const m = vi.hoisted(() => ({
   getCurrentUser: vi.fn(),
   resolveSpaceForUser: vi.fn(),
   spaceUpdate: vi.fn(),
+  retractShowTopicLabels: vi.fn(async () => undefined),
 }));
 
 vi.mock('@/lib/session', () => ({ getCurrentUser: m.getCurrentUser }));
@@ -17,6 +18,9 @@ vi.mock('@/lib/db', () => ({
   prisma: {
     space: { update: m.spaceUpdate },
   },
+}));
+vi.mock('@/lib/show-labels', () => ({
+  retractShowTopicLabels: m.retractShowTopicLabels,
 }));
 
 import { DELETE } from '@/app/api/spaces/[id]/topics/[slug]/route';
@@ -81,6 +85,25 @@ describe('DELETE /api/spaces/[id]/topics/[slug]', () => {
       where: { id: 'sp1' },
       data: { excludedTopics: JSON.stringify(['gaming']) },
     });
+  });
+
+  it('retracts the excluded topic label for the host (issue #1057)', async () => {
+    const res = await DELETE(req(), ctx());
+    expect(res.status).toBe(200);
+    expect(m.retractShowTopicLabels).toHaveBeenCalledWith(HOST.did, 'sp1', ['gaming']);
+  });
+
+  it('does not retract when the slug is already excluded', async () => {
+    m.resolveSpaceForUser.mockResolvedValue({
+      space: {
+        id: 'sp1',
+        hostId: HOST.did,
+        excludedTopics: JSON.stringify(['gaming']),
+      },
+      isHost: true,
+    });
+    await DELETE(req(), ctx());
+    expect(m.retractShowTopicLabels).not.toHaveBeenCalled();
   });
 
   it('keeps previously excluded slugs when adding another', async () => {

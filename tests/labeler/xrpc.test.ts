@@ -21,6 +21,7 @@ const LABEL: StoredLabel = {
   src: 'at://did:plc:abc/app.bsky.feed.post/3abc',
   val: 'music',
   cts: '2026-01-01T00:00:00.000Z',
+  neg: false,
   sig: 'c2ln', // base64url of "sig"
 };
 const LABELER_DID = 'did:plc:labeler';
@@ -77,6 +78,13 @@ describe('label JSON shaping', () => {
     expect(out.neg).toBe(false);
     // The stored base64url signature is decoded back to its raw bytes.
     expect(Buffer.from(out.sig).toString('utf8')).toBe('sig');
+  });
+
+  it('toAtprotoLabel carries a negation label through to the wire (neg true)', () => {
+    const retraction: StoredLabel = { ...LABEL, neg: true };
+    const out = toAtprotoLabel(retraction, LABELER_DID);
+    expect(out.neg).toBe(true);
+    expect(toLabelJson(out).neg).toBe(true);
   });
 
   it('toLabelJson encodes sig as an XRPC bytes field ({"$bytes": ...})', () => {

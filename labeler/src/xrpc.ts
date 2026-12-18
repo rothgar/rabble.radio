@@ -36,9 +36,9 @@ export interface AtprotoLabel {
 
 /**
  * Map an internally-stored label to the on-the-wire atproto shape. The
- * internal `src` (the AT URI) becomes the wire `uri`; the labeler's DID
- * becomes the wire `src`. `ver` is fixed at 1 and `neg` is `false` — this
- * labeler only ever issues positive, version-1 labels.
+ * internal `src` (an AT URI or the host's DID) becomes the wire `uri`; the
+ * labeler's DID becomes the wire `src`. `ver` is fixed at 1; `neg` carries the
+ * stored label's negation flag through so retractions reach the wire.
  */
 export function toAtprotoLabel(stored: StoredLabel, labelerDid: string): AtprotoLabel {
   return {
@@ -47,7 +47,7 @@ export function toAtprotoLabel(stored: StoredLabel, labelerDid: string): Atproto
     val: stored.val,
     cts: stored.cts,
     ver: 1,
-    neg: false,
+    neg: stored.neg,
     sig: base64UrlToBytes(stored.sig),
   };
 }

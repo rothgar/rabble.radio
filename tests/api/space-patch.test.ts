@@ -31,6 +31,7 @@ const m = vi.hoisted(() => ({
   showSavesToPds: vi.fn(() => false),
   publishShowRecord: vi.fn(async () => ({ ok: true })),
   deleteShowRecord: vi.fn(async () => ({ ok: true })),
+  retractShowTopicLabels: vi.fn(async () => undefined),
 }));
 
 vi.mock('@/lib/paid-features', () => ({
@@ -105,6 +106,9 @@ vi.mock('@/lib/db', () => ({
 vi.mock('@/lib/show-records', () => ({
   publishShowRecord: m.publishShowRecord,
   deleteShowRecord: m.deleteShowRecord,
+}));
+vi.mock('@/lib/show-labels', () => ({
+  retractShowTopicLabels: m.retractShowTopicLabels,
 }));
 vi.mock('@/lib/logger', () => ({
   logger: { info: vi.fn(), warn: vi.fn(), error: vi.fn(), debug: vi.fn() },
@@ -521,6 +525,29 @@ describe('PATCH /api/spaces/[id]', () => {
       expect(res.status).toBe(200);
       expect(m.deleteShowRecord).toHaveBeenCalledWith('did:plc:host', 'sp1');
       expect(m.publishShowRecord).not.toHaveBeenCalled();
+    });
+
+    it('retracts the show topic labels when a public show is made restricted (issue #1057)', async () => {
+      m.updateSpace.mockResolvedValueOnce(space({ audience: 'invited' }));
+      const { PATCH } = await import('@/app/api/spaces/[id]/route');
+      const res = await PATCH(patch({ audience: 'invited' }), ctx);
+      expect(res.status).toBe(200);
+      // The show was public and is now restricted, so its public labels are
+      // retracted (no slug list => every topic the show carried).
+      expect(m.retractShowTopicLabels).toHaveBeenCalledWith('did:plc:host', 'sp1');
+    });
+
+    it('does not retract labels when a restricted show stays restricted', async () => {
+      // Already restricted; the audience change does not cross into "restricted".
+      m.resolveSpaceForUser.mockResolvedValueOnce({
+        space: space({ audience: 'followers' }),
+        isHost: true,
+      });
+      m.updateSpace.mockResolvedValueOnce(space({ audience: 'invited' }));
+      const { PATCH } = await import('@/app/api/spaces/[id]/route');
+      const res = await PATCH(patch({ audience: 'invited' }), ctx);
+      expect(res.status).toBe(200);
+      expect(m.retractShowTopicLabels).not.toHaveBeenCalled();
     });
   });
 });

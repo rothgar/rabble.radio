@@ -41,6 +41,7 @@ const SCHEMA = `
     src TEXT NOT NULL,
     val TEXT NOT NULL,
     cts TEXT NOT NULL,
+    neg INTEGER NOT NULL DEFAULT 0,
     sig TEXT NOT NULL
   );
 `;

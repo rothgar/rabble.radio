@@ -216,7 +216,13 @@ vi.mock('@/lib/recording', () => ({
   createRecording: vi.fn(async () => undefined),
 }));
 
-vi.mock('@/lib/tags', () => ({ normalizeTags: (t: string[]) => t }));
+vi.mock('@/lib/tags', async (importOriginal) => {
+  // Spread the real module so YOUTUBE_CATEGORIES (read at module load by
+  // show-topics, pulled in via the space route's retractShowTopicLabels import)
+  // is present; only override what this test needs to stub.
+  const actual = await importOriginal<typeof import('@/lib/tags')>();
+  return { ...actual, normalizeTags: (t: string[]) => t };
+});
 vi.mock('@/lib/music', () => ({ isValidMood: () => true }));
 vi.mock('@/lib/anonymous', () => ({
   isAnonymousIdentity: (id: string) => id.startsWith('anon:'),

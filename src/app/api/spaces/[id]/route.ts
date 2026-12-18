@@ -52,6 +52,12 @@ import {
   listRecordingObjectsForSpace,
 } from '@/lib/recording';
 import { deleteShowRecord, publishShowRecord } from '@/lib/show-records';
+import {
+  retractShowTopicLabels,
+  collectShowRetractions,
+  applyShowRetractions,
+  type ShowRetractions,
+} from '@/lib/show-labels';
 import { prisma } from '@/lib/db';
 import { logger } from '@/lib/logger';
 import { check, ValidationError, validationErrorResponse } from '@/lib/validation';
@@ -383,6 +389,18 @@ export async function PATCH(
       await evictNowUnauthorized(updated, user.did);
     }
 
+    // A show that was public and is now restricted must not keep its public
+    // topic labels (issue #1057): retract them, recomputing the host's DID
+    // rollup from the host's remaining public shows. Best-effort.
+    if (
+      !isRestrictedAudience(resolved.space.audience) &&
+      isRestrictedAudience(updated.audience)
+    ) {
+      await retractShowTopicLabels(updated.hostId, updated.id).catch((err) => {
+        logger.warn('space.patch.retract_failed', { err, spaceId: updated.id });
+      });
+    }
+
     if (
       patch.audience !== undefined &&
       isRestrictedAudience(patch.audience) &&
@@ -597,6 +615,22 @@ export async function DELETE(
     // (issue #978). Best-effort: a PDS hiccup never blocks the space delete.
     await deleteShowRecord(space.hostId, space.id);
 
+    // Read the show's topic labels *before* the row delete (recordings cascade
+    // with the space, so their topics must be read first); the retraction
+    // itself is applied *after* the delete below, so the host-DID rollup check
+    // sees the post-delete state and a concurrently-deleted sibling show is
+    // already gone (issue #1057). Best-effort: a labeler hiccup never blocks
+    // the space delete.
+    let retraction: ShowRetractions | null = null;
+    try {
+      retraction = await collectShowRetractions(space.hostId, space.id);
+    } catch (err) {
+      logger.warn('space.delete.retract_collect_failed', {
+        err,
+        spaceId: space.id,
+      });
+    }
+
     // Read the recordings' S3 locations before the space row (and so its
     // Recording rows, which cascade) is gone: deleting the objects first
     // would leave them gone even if the row delete below then fails,
@@ -609,6 +643,14 @@ export async function DELETE(
     }
 
     await prisma.space.delete({ where: { id: space.id } });
+
+    if (retraction) {
+      await applyShowRetractions(space.hostId, space.id, retraction).catch(
+        (err) => {
+          logger.warn('space.delete.retract_failed', { err, spaceId: space.id });
+        }
+      );
+    }
 
     if (objectRefs.length > 0) {
       await deleteRecordingObjects(objectRefs).catch((err) => {

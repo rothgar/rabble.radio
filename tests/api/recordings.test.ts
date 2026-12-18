@@ -12,6 +12,7 @@ const m = vi.hoisted(() => ({
   getRecordingById: vi.fn(),
   setRecordingPublished: vi.fn(),
   signedUrlFor: vi.fn(async () => 'https://signed.example/file.mp4'),
+  getSignedDownloadUrl: vi.fn(async () => 'https://signed.example/transcript.json'),
   limitsFor: vi.fn(),
   getSpaceById: vi.fn(),
   canJoinRestrictedSpace: vi.fn(),
@@ -25,10 +26,14 @@ vi.mock('@/lib/recording', () => ({
   getRecordingById: m.getRecordingById,
   setRecordingPublished: m.setRecordingPublished,
   signedUrlFor: m.signedUrlFor,
+  transcriptKeyFor: (k: string) => `${k}.transcript.json`,
   toPublicRecording: (r: Record<string, unknown>) => ({ id: r.id, published: r.published }),
   RecordingStateError: class RecordingStateError extends Error {
     code = 'not_ready';
   },
+}));
+vi.mock('@/lib/storage', () => ({
+  getSignedDownloadUrl: m.getSignedDownloadUrl,
 }));
 vi.mock('@/lib/spaces', () => ({ getSpaceById: m.getSpaceById }));
 vi.mock('@/lib/audience', async () => {
@@ -316,5 +321,59 @@ describe('GET /api/recordings/[id]/audio', () => {
       expect(res.status).toBe(302);
       expect(res.headers.get('location')).toBe('https://signed.example/file.mp4');
     });
+  });
+});
+
+describe('GET /api/recordings/[id]/transcript', () => {
+  const get = () => new NextRequest('http://localhost/api/recordings/rec1/transcript');
+
+  it('redirects to a signed URL of the transcript object', async () => {
+    m.getRecordingById.mockResolvedValueOnce(rec({ transcriptUrl: 'https://x/t' }));
+    const { GET } = await import('@/app/api/recordings/[id]/transcript/route');
+    const res = await GET(get(), ctx);
+    expect(res.status).toBe(302);
+    expect(res.headers.get('location')).toBe('https://signed.example/transcript.json');
+    expect(m.getSignedDownloadUrl).toHaveBeenCalledWith(
+      'k.transcript.json',
+      300,
+      'b'
+    );
+  });
+
+  it('404s when the recording has no transcript', async () => {
+    m.getRecordingById.mockResolvedValueOnce(rec({ transcriptUrl: null }));
+    const { GET } = await import('@/app/api/recordings/[id]/transcript/route');
+    expect((await GET(get(), ctx)).status).toBe(404);
+  });
+
+  it('404s for a recording that does not exist', async () => {
+    m.getRecordingById.mockResolvedValueOnce(null);
+    const { GET } = await import('@/app/api/recordings/[id]/transcript/route');
+    expect((await GET(get(), ctx)).status).toBe(404);
+  });
+
+  it('describes a not-ready recording only to its host', async () => {
+    const { GET } = await import('@/app/api/recordings/[id]/transcript/route');
+    m.getRecordingById.mockResolvedValue(rec({ status: 'starting', transcriptUrl: 'u' }));
+    m.getCurrentUser.mockResolvedValueOnce(null);
+    expect((await GET(get(), ctx)).status).toBe(404);
+    m.getCurrentUser.mockResolvedValueOnce({ did: 'did:plc:other', handle: 'bob' });
+    expect((await GET(get(), ctx)).status).toBe(404);
+    m.getCurrentUser.mockResolvedValueOnce({ did: 'did:plc:host', handle: 'host' });
+    expect((await GET(get(), ctx)).status).toBe(409);
+  });
+
+  it('404s an outsider for a restricted show', async () => {
+    m.getRecordingById.mockResolvedValue(rec({ transcriptUrl: 'u' }));
+    m.getSpaceById.mockResolvedValue(
+      makeSpace({ id: 'sp1', hostId: 'did:plc:host', audience: 'followers' })
+    );
+    m.getCurrentUser.mockResolvedValueOnce({ did: 'did:plc:outsider', handle: 'bob' });
+    // Reset first: an earlier test's unconsumed mockResolvedValueOnce can leak
+    // into the once-queue and be consumed by this route's first call.
+    m.canJoinRestrictedSpace.mockReset();
+    m.canJoinRestrictedSpace.mockResolvedValueOnce(false);
+    const { GET } = await import('@/app/api/recordings/[id]/transcript/route');
+    expect((await GET(get(), ctx)).status).toBe(404);
   });
 });

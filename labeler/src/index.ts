@@ -441,26 +441,27 @@ const MAX_LABEL_VALUE_BYTES = 128;
 // will ever accept, which the store cannot later delete.
 const MAX_SRC_LENGTH = 256;
 
-// The only label values this labeler may issue. This must stay in sync with
-// YOUTUBE_CATEGORIES in src/lib/tags.ts — the single source of truth that
-// scripts/labeler-publish-service.mjs publishes as the labeler's labelValues.
-// tests/labeler/admin-labels.test.ts fails CI if the two ever drift apart.
+// The only label values this labeler may issue: the slugs of
+// YOUTUBE_CATEGORIES in src/lib/tags.ts (categoryToSlug in
+// src/lib/show-topics.ts), which scripts/labeler-publish-service.mjs publishes
+// as the labeler's labelValues. atproto label values are lowercase ASCII with
+// hyphens. tests/labeler/admin-labels.test.ts fails CI if the lists drift.
 export const ALLOWED_LABEL_VALUES: readonly string[] = [
-  'Autos & Vehicles',
-  'Comedy',
-  'Education',
-  'Entertainment',
-  'Film & Animation',
-  'Gaming',
-  'Howto & Style',
-  'Music',
-  'News & Politics',
-  'Nonprofits & Activism',
-  'People & Blogs',
-  'Pets & Animals',
-  'Science & Technology',
-  'Sports',
-  'Travel & Events',
+  'autos-vehicles',
+  'comedy',
+  'education',
+  'entertainment',
+  'film-animation',
+  'gaming',
+  'howto-style',
+  'music',
+  'news-politics',
+  'nonprofits-activism',
+  'people-blogs',
+  'pets-animals',
+  'science-technology',
+  'sports',
+  'travel-events',
 ];
 
 // AT URIs look like `at://did:plc:…/app.bsky.feed.post/3abc`. The DID part

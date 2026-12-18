@@ -7,6 +7,7 @@ import { DatabaseSync } from 'node:sqlite';
 import { Secp256k1Keypair } from '@atproto/crypto';
 import worker, { ALLOWED_LABEL_VALUES } from '../../labeler/src/index.js';
 import { YOUTUBE_CATEGORIES } from '../../src/lib/tags.js';
+import { categoryToSlug } from '../../src/lib/show-topics.js';
 import type { D1Like } from '../../labeler/src/store.js';
 
 // Adapt node:sqlite's DatabaseSync to the D1Like interface the Worker uses.
@@ -45,7 +46,7 @@ const b64 = (bytes: Uint8Array) => Buffer.from(bytes).toString('base64');
 
 const AT_URI = 'at://did:plc:rabble/app.bsky.feed.post/3abc';
 // A real published category, used as a valid `val` in the tests below.
-const VALID_VAL = 'Music';
+const VALID_VAL = 'music';
 
 describe('POST /admin/labels', () => {
   let db: DatabaseSync;
@@ -99,7 +100,7 @@ describe('POST /admin/labels', () => {
   });
 
   it('accepts every published category as a val', async () => {
-    for (const cat of YOUTUBE_CATEGORIES) {
+    for (const cat of YOUTUBE_CATEGORIES.map(categoryToSlug)) {
       const before = rowCount();
       const res = await post({ src: AT_URI, val: cat });
       expect(res.status, `expected "${cat}" to be accepted`).toBe(201);
@@ -115,11 +116,12 @@ describe('POST /admin/labels', () => {
 
   // --- the allowlist is exactly the published categories ---------------------
 
-  it('labeler allowlist matches the published YOUTUBE_CATEGORIES', () => {
-    expect([...ALLOWED_LABEL_VALUES].sort()).toEqual([...YOUTUBE_CATEGORIES].sort());
+  it('labeler allowlist is the slugs of the published YOUTUBE_CATEGORIES', () => {
+    expect([...ALLOWED_LABEL_VALUES].sort()).toEqual(YOUTUBE_CATEGORIES.map(categoryToSlug).sort());
   });
 
   it.each([
+    ['a category display name instead of its slug', { src: AT_URI, val: 'Science & Technology' }],
     ['an unknown value', { src: AT_URI, val: 'x' }],
     ['a global Bluesky value', { src: AT_URI, val: '!hide' }],
     ['a namespaced non-category value', { src: AT_URI, val: 'rabble:moderated' }],

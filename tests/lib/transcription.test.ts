@@ -24,6 +24,8 @@ const m = vi.hoisted(() => ({
   classifyShowTopics: vi.fn(async () => [] as string[]),
   emitShowTopicLabels: vi.fn(async () => undefined),
   retractStaleTopicLabels: vi.fn(async () => undefined),
+  retractRecordingLabels: vi.fn(async () => undefined),
+  getRecordingById: vi.fn<() => Promise<RecordingRow | null>>(),
   setRecordingTopics: vi.fn<() => Promise<RecordingRow | null>>(
     async () => null
   ),
@@ -56,10 +58,12 @@ vi.mock('@/lib/show-topics', () => ({
 vi.mock('@/lib/show-labels', () => ({
   emitShowTopicLabels: m.emitShowTopicLabels,
   retractStaleTopicLabels: m.retractStaleTopicLabels,
+  retractRecordingLabels: m.retractRecordingLabels,
 }));
 vi.mock('@/lib/recording', async (importOriginal) => ({
   ...(await importOriginal<typeof import('@/lib/recording')>()),
   setRecordingTopics: m.setRecordingTopics,
+  getRecordingById: m.getRecordingById,
 }));
 
 import {
@@ -168,6 +172,9 @@ beforeEach(() => {
   // The row exists by default; a test that simulates a mid-run deletion
   // overrides this with a null return.
   m.setRecordingTopics.mockResolvedValue(makeRecording());
+  // Likewise the post-emit re-read finds the row by default; a test that
+  // simulates a delete-mid-emit overrides it with a null return.
+  m.getRecordingById.mockResolvedValue(makeRecording());
   aiRun.mockReset();
 });
 
@@ -468,6 +475,39 @@ describe('transcribeRecording', () => {
       ['music', 'gaming'],
       ['at://did:plc:owner/radio.rabble.show/space1']
     );
+  });
+
+  it('retracts through the recording-aware path when the recording is deleted mid-emit', async () => {
+    aiRun.mockResolvedValue(WHISPER_OK);
+    m.classifyShowTopics.mockResolvedValueOnce(['music', 'gaming']);
+    // The host deleted the recording while we were still emitting: the
+    // post-emit re-read finds no row, so the just-emitted labels must be
+    // retracted through the recording-aware path (which knows whether a sibling
+    // recording still carries each topic).
+    m.getRecordingById.mockResolvedValueOnce(null);
+
+    await transcribeRecording(makeRecording());
+
+    expect(m.retractRecordingLabels).toHaveBeenCalledTimes(1);
+    expect(m.retractRecordingLabels).toHaveBeenCalledWith({
+      id: 'rec1',
+      spaceId: 'space1',
+      hostDid: 'did:plc:owner',
+      pdsRecordUri: null,
+      topics: ['music', 'gaming'],
+      calendarEventUri: null,
+    });
+  });
+
+  it('does not retract through the recording-aware path while the recording still exists', async () => {
+    aiRun.mockResolvedValue(WHISPER_OK);
+    m.classifyShowTopics.mockResolvedValueOnce(['music', 'gaming']);
+    // getRecordingById resolves to the row by default (see beforeEach), so the
+    // recording-aware retraction must not fire.
+
+    await transcribeRecording(makeRecording());
+
+    expect(m.retractRecordingLabels).not.toHaveBeenCalled();
   });
 
   it('stores an empty classification without emitting any labels', async () => {

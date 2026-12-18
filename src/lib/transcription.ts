@@ -25,6 +25,7 @@ import { getStorageClient } from '@/lib/storage';
 import { getSpaceById, defaultPublicOrigin, showSavesToPds } from '@/lib/spaces';
 import { prisma } from '@/lib/db';
 import {
+  getRecordingById,
   getSpeakerTimeline,
   setRecordingTopics,
   transcriptKeyFor,
@@ -37,6 +38,7 @@ import { classifyShowTopics } from '@/lib/show-topics';
 import { parseSlugList } from '@/lib/space-topics';
 import {
   emitShowTopicLabels,
+  retractRecordingLabels,
   retractStaleTopicLabels,
 } from '@/lib/show-labels';
 import { showRecordAtUri } from '@/lib/show-records';
@@ -535,6 +537,23 @@ async function classifyAndEmitTopicLabels(
     ...(fresh.calendarEventUri ? [fresh.calendarEventUri] : []),
     ...(recording.pdsRecordUri ? [recording.pdsRecordUri] : []),
   ]);
+  // retractStaleTopicLabels re-reads only the show, so a recording deleted
+  // mid-emit (deleteRecording retracts only what had been emitted before it ran)
+  // would otherwise leave the labels minted above live. Re-read the recording
+  // row and, if it is gone, retract what we just emitted through the
+  // recording-aware path, which knows whether a sibling recording still carries
+  // each topic.
+  const stillThere = await getRecordingById(recording.id);
+  if (!stillThere) {
+    await retractRecordingLabels({
+      id: recording.id,
+      spaceId: recording.spaceId,
+      hostDid: fresh.hostId,
+      pdsRecordUri: recording.pdsRecordUri,
+      topics: active,
+      calendarEventUri: fresh.calendarEventUri ?? null,
+    });
+  }
 }
 
 /** Read the whole recording object into memory (it must be whole for the model). */

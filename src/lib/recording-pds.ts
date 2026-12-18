@@ -34,6 +34,7 @@ import type { RecordingRow, TranscriptEntry } from '@/lib/recording';
 import { parseSlugList } from '@/lib/space-topics';
 import {
   emitTopicLabelsFor,
+  retractRecordingLabels,
   retractStaleTopicLabels,
 } from '@/lib/show-labels';
 
@@ -423,6 +424,21 @@ export async function copyRecordingToPds(recording: RecordingRow): Promise<void>
             await retractStaleTopicLabels(ownerDid, recording.spaceId, topicSlugs, [
               sidecarUri,
             ]);
+            // retractStaleTopicLabels re-reads only the show, so a recording
+            // deleted mid-emit would otherwise leave its just-emitted sidecar
+            // label live. Re-read the row and, if it is gone, retract through
+            // the recording-aware path.
+            const stillThere = await getRecordingById(recording.id);
+            if (!stillThere) {
+              await retractRecordingLabels({
+                id: recording.id,
+                spaceId: recording.spaceId,
+                hostDid: ownerDid,
+                pdsRecordUri: sidecarUri,
+                topics: topicSlugs,
+                calendarEventUri: freshSpace.calendarEventUri ?? null,
+              });
+            }
           }
         }
       }

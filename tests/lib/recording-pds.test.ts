@@ -35,6 +35,7 @@ const m = vi.hoisted(() => {
     recordingUpdate: vi.fn(async () => ({ count: 1 })),
     emitTopicLabelsFor: vi.fn(async () => undefined),
     retractStaleTopicLabels: vi.fn(async () => undefined),
+    retractRecordingLabels: vi.fn(async () => undefined),
     getRecordingById: vi.fn(),
   };
 });
@@ -50,6 +51,7 @@ vi.mock('@/lib/cohosts', () => ({ listAcceptedCoHosts: m.listAcceptedCoHosts }))
 vi.mock('@/lib/show-labels', () => ({
   emitTopicLabelsFor: m.emitTopicLabelsFor,
   retractStaleTopicLabels: m.retractStaleTopicLabels,
+  retractRecordingLabels: m.retractRecordingLabels,
 }));
 vi.mock('@/lib/recording', () => ({
   getRecordingById: m.getRecordingById,
@@ -244,6 +246,37 @@ describe('copyRecordingToPds', () => {
       ['music', 'gaming'],
       [`at://did:plc:owner/radio.rabble.show.recording/${tid}`]
     );
+  });
+
+  it('retracts through the recording-aware path when the recording is deleted mid-emit', async () => {
+    m.showSavesToPds.mockReturnValue(true);
+    m.getSpaceById.mockResolvedValue(makeSpace());
+    m.describeServer.mockResolvedValue({ data: { blobUploadLimit: 1_000_000_000 } });
+    m.uploadBlob.mockResolvedValue({
+      data: { blob: { ref: { toString: () => 'bafyCID' } } },
+    });
+    m.createRecord.mockResolvedValue({
+      data: { uri: 'at://did:plc:owner/radio.rabble.show.recording/TID1' },
+    });
+    // The row exists when the copy reads it before emitting, but is deleted
+    // before the post-emit re-read: the just-emitted sidecar label must be
+    // retracted through the recording-aware path.
+    m.getRecordingById
+      .mockResolvedValueOnce(makeRecording({ topics: ['music', 'gaming'] }))
+      .mockResolvedValueOnce(null);
+
+    await copyRecordingToPds(makeRecording({ topics: ['music', 'gaming'] }));
+
+    const tid = m.createRecord.mock.calls[1][0].rkey;
+    expect(m.retractRecordingLabels).toHaveBeenCalledTimes(1);
+    expect(m.retractRecordingLabels).toHaveBeenCalledWith({
+      id: 'rec1',
+      spaceId: 'space1',
+      hostDid: 'did:plc:owner',
+      pdsRecordUri: `at://did:plc:owner/radio.rabble.show.recording/${tid}`,
+      topics: ['music', 'gaming'],
+      calendarEventUri: null,
+    });
   });
 
   it('ignores a forged sidecar URI returned by the PDS', async () => {

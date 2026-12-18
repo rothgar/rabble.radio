@@ -1,6 +1,7 @@
 package radio.rabble.android.ui
 
 import androidx.compose.foundation.background
+import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
@@ -239,16 +240,18 @@ fun CreateShowScreen(
             }
 
             // Who can join
-            Button(
+            OutlinedButton(
                 onClick = {
                     draftAudience = audience
                     draftInvitees = invitees
                     openSheet = Sheet.Audience
                 },
-                colors = ButtonDefaults.buttonColors(
-                    containerColor = RabbleColors.AccentMuted,
+                colors = ButtonDefaults.outlinedButtonColors(
+                    containerColor = RabbleColors.Surface,
                     contentColor = RabbleColors.Text,
                 ),
+                border = BorderStroke(1.5.dp, RabbleColors.Border),
+                shape = RoundedCornerShape(8.dp),
                 modifier = Modifier
                     .fillMaxWidth()
                     .height(48.dp),

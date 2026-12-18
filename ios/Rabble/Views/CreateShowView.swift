@@ -74,6 +74,13 @@ struct CreateShowView: View {
                     TextField(defaultTitle, text: $title)
                         .font(RabbleFont.style(.body))
                         .autocorrectionDisabled()
+                        .onChange(of: title) { _, newValue in
+                            // Same 200-character cap as the web form and the
+                            // Android client.
+                            if newValue.count > 200 {
+                                title = String(newValue.prefix(200))
+                            }
+                        }
                         .frame(minHeight: 44)
                         .padding(.horizontal, 12)
                         .background(RabbleColors.surface)
@@ -321,6 +328,7 @@ struct CreateShowView: View {
                 nav.pop()
             } catch {
                 self.error = error.localizedDescription
+                self.openSheet = nil
             }
             self.submitting = false
         }
@@ -345,8 +353,12 @@ struct CreateShowView: View {
             .foregroundStyle(RabbleColors.text)
             .padding(.horizontal, 16)
             .frame(minHeight: 48)
-            .background(RabbleColors.accentMuted)
+            .background(RabbleColors.surface)
             .clipShape(RoundedRectangle(cornerRadius: 8, style: .continuous))
+            .overlay(
+                RoundedRectangle(cornerRadius: 8, style: .continuous)
+                    .strokeBorder(RabbleColors.border, lineWidth: 1.5)
+            )
         }
         .buttonStyle(.plain)
     }

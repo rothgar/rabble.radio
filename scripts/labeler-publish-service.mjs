@@ -3,8 +3,8 @@
 //
 // Publishes the labeler's `app.bsky.labeler.service` record to its Bluesky
 // account. The record lists the label values the labeler issues — Rabble's
-// moderation categories, read from src/lib/tags.ts so the two never drift —
-// each with an English and a Japanese name, severity "none", no blurs, and a
+// topic categories as slugs, read from src/lib/tags.ts so the two never drift —
+// each with an English and a Japanese name, severity "inform", no blurs, and a
 // "warn" default setting.
 //
 // Auth is an *app password* (not the account password), read from an env var:
@@ -64,18 +64,28 @@ const JA_NAMES = {
   'Travel & Events': '旅行・イベント',
 };
 
+// Label values must be lowercase ASCII with hyphens; this matches
+// categoryToSlug in src/lib/show-topics.ts, which the classifier emits.
+const slug = (cat) =>
+  cat.toLowerCase().replace(/&/g, ' ').replace(/[^a-z0-9]+/g, '-').replace(/^-+|-+$/g, '');
+
 const record = {
   $type: 'app.bsky.labeler.service',
-  // `did` is filled in from the session below.
   policies: {
-    labelValues: CATEGORIES,
+    labelValues: CATEGORIES.map(slug),
     labelValueDefinitions: CATEGORIES.map((cat) => ({
-      name: { en: cat, ja: JA_NAMES[cat] ?? cat },
-      severity: 'none',
-      blurs: [],
+      identifier: slug(cat),
+      severity: 'inform',
+      blurs: 'none',
       defaultSetting: 'warn',
+      adultOnly: false,
+      locales: [
+        { lang: 'en', name: cat, description: `Shows about ${cat}.` },
+        { lang: 'ja', name: JA_NAMES[cat] ?? cat, description: `${JA_NAMES[cat] ?? cat}についての番組。` },
+      ],
     })),
   },
+  createdAt: new Date().toISOString(),
 };
 
 async function xrpc(method, body, token) {
@@ -104,8 +114,6 @@ async function main() {
   });
   const { did, accessJwt } = session;
   if (!accessJwt) throw new Error(`createSession did not return an accessJwt: ${JSON.stringify(session)}`);
-
-  record.did = did;
 
   // 2. Upsert the service record at rkey "self".
   const put = await xrpc(

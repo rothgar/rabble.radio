@@ -70,7 +70,7 @@ it. The live labeler is `did:key:zQ3shbpGUpq64fLCVK9sr8abCY96o5FYfyCQHL8k2NmSxtX
 ### 3. Publish the `app.bsky.labeler.service` record
 
 Publish the account's `app.bsky.labeler.service` record — the list of label
-values the labeler issues (Rabble's 15 moderation categories, each with an
+values the labeler issues (Rabble's 15 topic categories as slugs, each with an
 `en` and a `ja` name) — with the publish script. It reads the categories from
 `src/lib/tags.ts` so the record never drifts from the app's tag vocabulary:
 

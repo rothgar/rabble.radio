@@ -73,6 +73,12 @@ function slugsToLabelValues(slugs: readonly string[]): string[] {
 const MAX_EMIT_ATTEMPTS = 2;
 const RETRY_DELAY_MS = 300;
 
+// How many pending retractions one sweep of retryPendingRetractions will drive.
+// Each attempt can cost up to the labeler's own timeout, so the cap keeps a
+// large backlog from holding a single cron tick open for longer than its
+// interval; anything left over is picked up on a later tick.
+const MAX_RETRACTIONS_PER_SWEEP = 25;
+
 function sleep(ms: number): Promise<void> {
   return new Promise((resolve) => setTimeout(resolve, ms));
 }
@@ -170,6 +176,44 @@ export async function retractLabel(subject: string, value: string): Promise<bool
     pendingRetraction: true,
   });
   return false;
+}
+
+/**
+ * Cron backstop for pending retractions (issue #1077). A retraction the
+ * labeler did not accept is left marked `pendingRetraction` by
+ * {@link retractLabel}, but nothing re-drives it unless a later request
+ * happens to retract the same subject again. For a deleted show or recording
+ * no such later request ever comes, so the retraction would otherwise wait
+ * forever.
+ *
+ * This sweep re-drives every pending retraction through {@link retractLabel},
+ * which clears the row when the labeler accepts the negation and leaves it
+ * pending (for the next tick) when the labeler is still unreachable. Bounded
+ * per run (see MAX_RETRACTIONS_PER_SWEEP); the remainder is picked up on later
+ * ticks. Returns the number of retractions driven this run.
+ */
+export async function retryPendingRetractions(): Promise<number> {
+  const rows = await prisma.labelEmission.findMany({
+    where: { pendingRetraction: true },
+    orderBy: { updatedAt: 'asc' },
+    take: MAX_RETRACTIONS_PER_SWEEP,
+    select: { subject: true, value: true },
+  });
+  let retried = 0;
+  for (const { subject, value } of rows) {
+    // Re-read the row rather than trusting the SELECT snapshot: a fresh
+    // positive emitted after the SELECT supersedes the pending retraction (it
+    // flips pendingRetraction back to false), and retractLabel would happily
+    // retract it — it retracts any outstanding label, pending or not. Only
+    // re-drive rows that are still pending retractions.
+    const current = await prisma.labelEmission.findUnique({
+      where: { subject_value: { subject, value } },
+    });
+    if (!current?.pendingRetraction) continue;
+    await retractLabel(subject, value);
+    retried += 1;
+  }
+  return retried;
 }
 
 /**

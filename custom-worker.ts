@@ -69,6 +69,7 @@ export default {
       '/api/spaces/remove-listen-limited',
       '/api/spaces/suggest',
       '/api/recordings/transcription-retry',
+      '/api/labels/retry-retractions',
       '/api/users/resync-follows',
       '/api/mentions/collect',
       '/api/plan-limit-events/prune',

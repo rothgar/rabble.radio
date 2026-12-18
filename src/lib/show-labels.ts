@@ -101,8 +101,18 @@ async function setLabelState(
   });
 }
 
-async function clearLabelState(subject: string, value: string): Promise<void> {
-  await prisma.labelEmission.deleteMany({ where: { subject, value } });
+async function clearLabelState(
+  subject: string,
+  value: string,
+  updatedAt: Date
+): Promise<void> {
+  // Only delete the row if it is still the one we read. A concurrent positive
+  // re-marks the same row outstanding in between, which bumps its updatedAt;
+  // deleting unconditionally would drop that live label and leave it
+  // unretractable.
+  await prisma.labelEmission.deleteMany({
+    where: { subject, value, updatedAt },
+  });
 }
 
 /**
@@ -168,7 +178,9 @@ export async function retractLabel(subject: string, value: string): Promise<bool
     return true;
   }
   if (await issueRetraction(subject, value)) {
-    await clearLabelState(subject, value);
+    // Pass the updatedAt we read so a positive re-marked in between (which
+    // bumps it) survives the delete.
+    await clearLabelState(subject, value, state.updatedAt);
     return true;
   }
   await setLabelState(subject, value, {

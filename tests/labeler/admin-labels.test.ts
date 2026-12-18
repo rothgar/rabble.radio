@@ -1,10 +1,12 @@
 // @vitest-environment node
-// Exercises the POST /admin/labels body validation: malformed bodies must be
-// rejected with 400 and must not write a row (the store has no delete path).
+// Exercises the POST /admin/labels endpoint: malformed or out-of-policy bodies
+// must be rejected with 400 and must not write a row (the store has no delete
+// path), while well-formed labels for a published category are accepted.
 import { describe, it, expect, beforeAll, afterAll } from 'vitest';
 import { DatabaseSync } from 'node:sqlite';
 import { Secp256k1Keypair } from '@atproto/crypto';
-import worker from '../../labeler/src/index.js';
+import worker, { ALLOWED_LABEL_VALUES } from '../../labeler/src/index.js';
+import { YOUTUBE_CATEGORIES } from '../../src/lib/tags.js';
 import type { D1Like } from '../../labeler/src/store.js';
 
 // Adapt node:sqlite's DatabaseSync to the D1Like interface the Worker uses.
@@ -42,8 +44,10 @@ const SCHEMA = `
 const b64 = (bytes: Uint8Array) => Buffer.from(bytes).toString('base64');
 
 const AT_URI = 'at://did:plc:rabble/app.bsky.feed.post/3abc';
+// A real published category, used as a valid `val` in the tests below.
+const VALID_VAL = 'Music';
 
-describe('POST /admin/labels body validation', () => {
+describe('POST /admin/labels', () => {
   let db: DatabaseSync;
   let env: Record<string, unknown>;
   let ctx: { waitUntil: () => void; passThroughOnException: () => void };
@@ -82,38 +86,99 @@ describe('POST /admin/labels body validation', () => {
   const rowCount = () =>
     (db.prepare('SELECT COUNT(*) AS n FROM labels').get() as { n: number }).n;
 
+  // --- acceptance -----------------------------------------------------------
+
   it('accepts a well-formed label (with and without cts)', async () => {
-    const res = await post({ src: AT_URI, val: 'ok', cts: '2024-01-15T10:30:00Z' });
+    const res = await post({ src: AT_URI, val: VALID_VAL, cts: '2024-01-15T10:30:00Z' });
     expect(res.status).toBe(201);
     const body = (await res.json()) as { cts: string };
     expect(body.cts).toBe('2024-01-15T10:30:00Z');
 
-    const res2 = await post({ src: AT_URI, val: 'ok' });
+    const res2 = await post({ src: AT_URI, val: VALID_VAL });
     expect(res2.status).toBe(201);
   });
 
+  it('accepts every published category as a val', async () => {
+    for (const cat of YOUTUBE_CATEGORIES) {
+      const before = rowCount();
+      const res = await post({ src: AT_URI, val: cat });
+      expect(res.status, `expected "${cat}" to be accepted`).toBe(201);
+      expect(rowCount()).toBe(before + 1);
+    }
+  });
+
+  it('accepts a src at the 256-character limit', async () => {
+    const src = `at://${'a'.repeat(251)}`; // 5 + 251 = 256 characters
+    expect(src.length).toBe(256);
+    expect((await post({ src, val: VALID_VAL })).status).toBe(201);
+  });
+
+  // --- the allowlist is exactly the published categories ---------------------
+
+  it('labeler allowlist matches the published YOUTUBE_CATEGORIES', () => {
+    expect([...ALLOWED_LABEL_VALUES].sort()).toEqual([...YOUTUBE_CATEGORIES].sort());
+  });
+
   it.each([
-    ['numeric src', { src: 5, val: 'x' }],
-    ['non-AT-URI src', { src: 'javascript:alert(1)', val: 'x' }],
-    ['object src', { src: { a: 1 }, val: 'x' }],
-    ['empty AT URI authority', { src: 'at://', val: 'x' }],
-    ['over-long src', { src: `at://${'a'.repeat(300)}`, val: 'x' }],
-    ['https src', { src: 'https://example.com/x', val: 'x' }],
-    ['empty val', { src: AT_URI, val: '' }],
-    ['non-string val', { src: AT_URI, val: 7 }],
-    ['129-byte val', { src: AT_URI, val: 'a'.repeat(129) }],
-    ['multibyte val over 128 bytes', { src: AT_URI, val: 'é'.repeat(129) }],
-    ['garbage cts', { src: AT_URI, val: 'x', cts: 'not-a-date' }],
-    ['impossible cts date', { src: AT_URI, val: 'x', cts: '2024-02-30T00:00:00Z' }],
-    ['numeric cts', { src: AT_URI, val: 'x', cts: 12345 }],
-    ['null cts', { src: AT_URI, val: 'x', cts: null }],
-    ['malformed cts offset', { src: AT_URI, val: 'x', cts: '2024-01-15T10:30:00+99:99' }],
+    ['an unknown value', { src: AT_URI, val: 'x' }],
+    ['a global Bluesky value', { src: AT_URI, val: '!hide' }],
+    ['a namespaced non-category value', { src: AT_URI, val: 'rabble:moderated' }],
+    ['an empty val', { src: AT_URI, val: '' }],
+    ['a non-string val', { src: AT_URI, val: 7 }],
+    ['a 129-byte val', { src: AT_URI, val: 'a'.repeat(129) }],
+    ['a multibyte val over 128 bytes', { src: AT_URI, val: 'é'.repeat(129) }],
   ])('rejects %s with 400 and writes no row', async (_name, body) => {
     const before = rowCount();
     const res = await post(body);
     expect(res.status).toBe(400);
     expect(rowCount()).toBe(before);
   });
+
+  // --- src validation ---------------------------------------------------------
+
+  it.each([
+    ['a numeric src', { src: 5, val: VALID_VAL }],
+    ['a non-AT-URI src', { src: 'javascript:alert(1)', val: VALID_VAL }],
+    ['an object src', { src: { a: 1 }, val: VALID_VAL }],
+    ['an empty AT URI authority', { src: 'at://', val: VALID_VAL }],
+    ['an over-long src', { src: `at://${'a'.repeat(300)}`, val: VALID_VAL }],
+    ['an https src', { src: 'https://example.com/x', val: VALID_VAL }],
+  ])('rejects %s with 400 and writes no row', async (_name, body) => {
+    const before = rowCount();
+    const res = await post(body);
+    expect(res.status).toBe(400);
+    expect(rowCount()).toBe(before);
+  });
+
+  // --- cts validation ---------------------------------------------------------
+
+  it.each([
+    ['a garbage cts', { src: AT_URI, val: VALID_VAL, cts: 'not-a-date' }],
+    ['an impossible cts date', { src: AT_URI, val: VALID_VAL, cts: '2024-02-30T00:00:00Z' }],
+    ['a numeric cts', { src: AT_URI, val: VALID_VAL, cts: 12345 }],
+    ['a null cts', { src: AT_URI, val: VALID_VAL, cts: null }],
+    ['a malformed cts offset', { src: AT_URI, val: VALID_VAL, cts: '2024-01-15T10:30:00+99:99' }],
+  ])('rejects %s with 400 and writes no row', async (_name, body) => {
+    const before = rowCount();
+    const res = await post(body);
+    expect(res.status).toBe(400);
+    expect(rowCount()).toBe(before);
+  });
+
+  // --- retraction (neg) is not supported --------------------------------------
+
+  it.each([
+    ['a boolean retraction', { src: AT_URI, val: VALID_VAL, neg: true }],
+    ['a truthy-string retraction', { src: AT_URI, val: VALID_VAL, neg: 'true' }],
+    ['a numeric retraction', { src: AT_URI, val: VALID_VAL, neg: 1 }],
+  ])('rejects %s with 400 and writes no row', async (_name, body) => {
+    const before = rowCount();
+    const res = await post(body);
+    expect(res.status).toBe(400);
+    expect(rowCount()).toBe(before);
+  });
+
+  // --- malformed bodies -------------------------------------------------------
 
   it('rejects non-object JSON bodies with 400 and writes no row', async () => {
     const before = rowCount();
@@ -129,19 +194,5 @@ describe('POST /admin/labels body validation', () => {
     const res = await post('{not json');
     expect(res.status).toBe(400);
     expect(rowCount()).toBe(before);
-  });
-
-  it('accepts a 128-byte val and a 128-byte multibyte val at the boundary', async () => {
-    const before = rowCount();
-    expect((await post({ src: AT_URI, val: 'a'.repeat(128) })).status).toBe(201);
-    // 64 × 2 bytes = 128 bytes of UTF-8
-    expect((await post({ src: AT_URI, val: 'é'.repeat(64) })).status).toBe(201);
-    expect(rowCount()).toBe(before + 2);
-  });
-
-  it('accepts a src at the 256-character limit', async () => {
-    const src = `at://${'a'.repeat(251)}`; // 5 + 251 = 256 characters
-    expect(src.length).toBe(256);
-    expect((await post({ src, val: 'x' })).status).toBe(201);
   });
 });

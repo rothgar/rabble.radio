@@ -346,6 +346,28 @@ const MAX_LABEL_VALUE_BYTES = 128;
 // will ever accept, which the store cannot later delete.
 const MAX_SRC_LENGTH = 256;
 
+// The only label values this labeler may issue. This must stay in sync with
+// YOUTUBE_CATEGORIES in src/lib/tags.ts — the single source of truth that
+// scripts/labeler-publish-service.mjs publishes as the labeler's labelValues.
+// tests/labeler/admin-labels.test.ts fails CI if the two ever drift apart.
+export const ALLOWED_LABEL_VALUES: readonly string[] = [
+  'Autos & Vehicles',
+  'Comedy',
+  'Education',
+  'Entertainment',
+  'Film & Animation',
+  'Gaming',
+  'Howto & Style',
+  'Music',
+  'News & Politics',
+  'Nonprofits & Activism',
+  'People & Blogs',
+  'Pets & Animals',
+  'Science & Technology',
+  'Sports',
+  'Travel & Events',
+];
+
 // AT URIs look like `at://did:plc:…/app.bsky.feed.post/3abc`. The DID part
 // contains colons, so the WHATWG URL parser cannot parse them; this check
 // keeps the Worker free of the full @atproto/api client.
@@ -363,13 +385,30 @@ function validateCreateLabelBody(body: unknown): string | null {
   if (typeof body !== 'object' || body === null || Array.isArray(body)) {
     return 'Body must be a JSON object with "src" and "val"';
   }
-  const { src, val, cts } = body as { src?: unknown; val?: unknown; cts?: unknown };
+  const { src, val, cts, neg } = body as {
+    src?: unknown;
+    val?: unknown;
+    cts?: unknown;
+    neg?: unknown;
+  };
+  // We only ever issue positive labels. A retraction (neg: true) is rejected
+  // outright rather than silently stored as a positive label, which is what
+  // silently ignoring the field would do.
+  if (neg) {
+    return '"neg" (retraction) is not supported: this labeler only issues positive labels';
+  }
   if (!isAtUri(src)) return '"src" must be an AT URI (at://…)';
   if (src.length > MAX_SRC_LENGTH) {
     return `"src" must be at most ${MAX_SRC_LENGTH} characters`;
   }
   if (typeof val !== 'string' || val.length === 0) {
     return '"val" must be a non-empty string';
+  }
+  // Only the labeler's published categories may be issued. Anything else (e.g.
+  // a global Bluesky value like "!hide") is rejected so a leaked admin token
+  // cannot mint arbitrary labels against arbitrary accounts or records.
+  if (!ALLOWED_LABEL_VALUES.includes(val)) {
+    return '"val" must be one of the labeler\'s published label values';
   }
   if (new TextEncoder().encode(val).length > MAX_LABEL_VALUE_BYTES) {
     return `"val" must be at most ${MAX_LABEL_VALUE_BYTES} UTF-8 bytes`;

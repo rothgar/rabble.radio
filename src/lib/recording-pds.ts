@@ -32,7 +32,10 @@ import { showRecordAtUri } from '@/lib/show-records';
 import { getRecordingById } from '@/lib/recording';
 import type { RecordingRow, TranscriptEntry } from '@/lib/recording';
 import { parseSlugList } from '@/lib/space-topics';
-import { emitTopicLabelsFor } from '@/lib/show-labels';
+import {
+  emitTopicLabelsFor,
+  retractStaleTopicLabels,
+} from '@/lib/show-labels';
 
 // The single source of truth for the two record namespaces written here. If the
 // shared record is renamed after forum review, change it here (and in the
@@ -413,6 +416,13 @@ export async function copyRecordingToPds(recording: RecordingRow): Promise<void>
           const topicSlugs = fresh.topics.filter((slug) => !excluded.has(slug));
           if (topicSlugs.length > 0) {
             await emitTopicLabelsFor(sidecarUri, topicSlugs, ownerDid);
+            // The emit can outlast a restriction, exclusion, or delete that
+            // lands mid-emit, so re-read the show and retract anything that
+            // went stale while we were still emitting. Only this recording's
+            // sidecar was labelled here, so it is the only subject to retract.
+            await retractStaleTopicLabels(ownerDid, recording.spaceId, topicSlugs, [
+              sidecarUri,
+            ]);
           }
         }
       }

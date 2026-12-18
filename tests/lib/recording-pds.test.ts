@@ -34,6 +34,7 @@ const m = vi.hoisted(() => {
     listAcceptedCoHosts: vi.fn(async () => []),
     recordingUpdate: vi.fn(async () => ({ count: 1 })),
     emitTopicLabelsFor: vi.fn(async () => undefined),
+    retractStaleTopicLabels: vi.fn(async () => undefined),
     getRecordingById: vi.fn(),
   };
 });
@@ -48,6 +49,7 @@ vi.mock('@/lib/spaces', () => ({
 vi.mock('@/lib/cohosts', () => ({ listAcceptedCoHosts: m.listAcceptedCoHosts }));
 vi.mock('@/lib/show-labels', () => ({
   emitTopicLabelsFor: m.emitTopicLabelsFor,
+  retractStaleTopicLabels: m.retractStaleTopicLabels,
 }));
 vi.mock('@/lib/recording', () => ({
   getRecordingById: m.getRecordingById,
@@ -212,6 +214,35 @@ describe('copyRecordingToPds', () => {
       `at://did:plc:owner/radio.rabble.show.recording/${tid}`,
       ['music', 'gaming'],
       'did:plc:owner'
+    );
+  });
+
+  it('re-checks the show after emitting and retracts anything that went stale', async () => {
+    m.showSavesToPds.mockReturnValue(true);
+    m.getSpaceById.mockResolvedValue(makeSpace());
+    m.describeServer.mockResolvedValue({ data: { blobUploadLimit: 1_000_000_000 } });
+    m.uploadBlob.mockResolvedValue({
+      data: { blob: { ref: { toString: () => 'bafyCID' } } },
+    });
+    m.createRecord.mockResolvedValue({
+      data: { uri: 'at://did:plc:owner/radio.rabble.show.recording/TID1' },
+    });
+    m.getRecordingById.mockResolvedValue(
+      makeRecording({ topics: ['music', 'gaming'] })
+    );
+
+    await copyRecordingToPds(makeRecording({ topics: ['music', 'gaming'] }));
+
+    // After emitting, the just-emitted slugs are re-checked against the show's
+    // current state so a restriction/exclusion that landed mid-emit is caught.
+    // Only this recording's sidecar was labelled, so it is the only subject.
+    const tid = m.createRecord.mock.calls[1][0].rkey;
+    expect(m.retractStaleTopicLabels).toHaveBeenCalledTimes(1);
+    expect(m.retractStaleTopicLabels).toHaveBeenCalledWith(
+      'did:plc:owner',
+      'space1',
+      ['music', 'gaming'],
+      [`at://did:plc:owner/radio.rabble.show.recording/${tid}`]
     );
   });
 

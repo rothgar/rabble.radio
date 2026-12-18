@@ -23,6 +23,7 @@ const m = vi.hoisted(() => ({
   listAcceptedCoHosts: vi.fn(async () => []),
   classifyShowTopics: vi.fn(async () => [] as string[]),
   emitShowTopicLabels: vi.fn(async () => undefined),
+  retractStaleTopicLabels: vi.fn(async () => undefined),
   setRecordingTopics: vi.fn<() => Promise<RecordingRow | null>>(
     async () => null
   ),
@@ -54,6 +55,7 @@ vi.mock('@/lib/show-topics', () => ({
 }));
 vi.mock('@/lib/show-labels', () => ({
   emitShowTopicLabels: m.emitShowTopicLabels,
+  retractStaleTopicLabels: m.retractStaleTopicLabels,
 }));
 vi.mock('@/lib/recording', async (importOriginal) => ({
   ...(await importOriginal<typeof import('@/lib/recording')>()),
@@ -447,6 +449,25 @@ describe('transcribeRecording', () => {
       sidecarUri: null,
       slugs: ['music', 'gaming'],
     });
+  });
+
+  it('re-checks the show after emitting and retracts anything that went stale', async () => {
+    aiRun.mockResolvedValue(WHISPER_OK);
+    m.classifyShowTopics.mockResolvedValueOnce(['music', 'gaming']);
+
+    await transcribeRecording(makeRecording());
+
+    // After emitting, the just-emitted slugs are re-checked against the show's
+    // current state so a restriction/exclusion that landed mid-emit is caught.
+    // The show record is the only subject passed: this recording has no
+    // calendar event and no PDS sidecar yet.
+    expect(m.retractStaleTopicLabels).toHaveBeenCalledTimes(1);
+    expect(m.retractStaleTopicLabels).toHaveBeenCalledWith(
+      'did:plc:owner',
+      'space1',
+      ['music', 'gaming'],
+      ['at://did:plc:owner/radio.rabble.show/space1']
+    );
   });
 
   it('stores an empty classification without emitting any labels', async () => {

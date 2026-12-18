@@ -35,7 +35,11 @@ import {
 import { syncSharedRecordTranscripts } from '@/lib/recording-pds';
 import { classifyShowTopics } from '@/lib/show-topics';
 import { parseSlugList } from '@/lib/space-topics';
-import { emitShowTopicLabels } from '@/lib/show-labels';
+import {
+  emitShowTopicLabels,
+  retractStaleTopicLabels,
+} from '@/lib/show-labels';
+import { showRecordAtUri } from '@/lib/show-records';
 
 /** The Workers AI Whisper model used for transcription. */
 export const WHISPER_MODEL = '@cf/openai/whisper-large-v3-turbo';
@@ -522,6 +526,15 @@ async function classifyAndEmitTopicLabels(
     sidecarUri: recording.pdsRecordUri,
     slugs: active,
   });
+  // The emit loop can outlast a restriction, exclusion, or delete that lands
+  // mid-emit, so re-read the show and retract anything that went stale while we
+  // were still emitting. The subjects are passed in rather than re-read because
+  // a concurrent delete may have removed the rows by now.
+  await retractStaleTopicLabels(fresh.hostId, fresh.id, active, [
+    showRecordAtUri(fresh.hostId, fresh.id),
+    ...(fresh.calendarEventUri ? [fresh.calendarEventUri] : []),
+    ...(recording.pdsRecordUri ? [recording.pdsRecordUri] : []),
+  ]);
 }
 
 /** Read the whole recording object into memory (it must be whole for the model). */

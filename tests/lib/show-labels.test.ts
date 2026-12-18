@@ -83,6 +83,19 @@ vi.mock('@/lib/db', () => ({
           return created;
         }
       ),
+      create: vi.fn(
+        async (args: { data: { subject: string; value: string } & LabelEmissionState }) => {
+          const k = m.keyOf(args.data.subject, args.data.value);
+          if (m.store.has(k)) throw new Error('Unique constraint failed');
+          const row = {
+            outstanding: args.data.outstanding,
+            pendingRetraction: args.data.pendingRetraction,
+            updatedAt: new Date(),
+          };
+          m.store.set(k, row);
+          return row;
+        }
+      ),
       updateMany: vi.fn(
         async (args: {
           where: { subject: string; value: string; updatedAt: Date };
@@ -825,6 +838,36 @@ describe('retractLabel when the negation fails', () => {
     expect(m.store.get(m.keyOf(SHOW_URI, 'music'))).toEqual(
       expect.objectContaining({ outstanding: true, pendingRetraction: false })
     );
+  });
+
+  it('keeps a retraction pending when an emit that started earlier finishes during it', async () => {
+    let resolvePositive!: (r: 'accepted') => void;
+    m.emitLabel.mockImplementation(async (_src, _val, neg) => {
+      if (neg) return 'unknown';
+      return new Promise((resolve) => {
+        resolvePositive = resolve;
+      });
+    });
+
+    const emit = emitTopicLabelsFor(SIDECAR_URI, ['music'], HOST);
+    await vi.waitFor(() => expect(resolvePositive).toBeDefined());
+
+    const retraction = retractLabel(SIDECAR_URI, 'music');
+    await vi.waitFor(() =>
+      expect(m.emitLabel).toHaveBeenCalledWith(SIDECAR_URI, 'music', true)
+    );
+    resolvePositive('accepted');
+    await emit;
+    await expect(retraction).resolves.toBe(false);
+
+    expect(m.store.get(m.keyOf(SIDECAR_URI, 'music'))).toEqual(
+      expect.objectContaining({ outstanding: true, pendingRetraction: true })
+    );
+
+    m.emitLabel.mockImplementation(async () => 'accepted');
+    m.labelEmissionFindMany.mockResolvedValue([{ subject: SIDECAR_URI, value: 'music' }]);
+    await expect(retryPendingRetractions()).resolves.toBe(1);
+    expect(m.store.get(m.keyOf(SIDECAR_URI, 'music'))).toBeUndefined();
   });
 
   it('does not recreate a row another retraction deleted meanwhile', async () => {

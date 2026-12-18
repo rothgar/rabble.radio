@@ -166,6 +166,23 @@ async function recordOutstanding(
 }
 
 /**
+ * After an emit, recreate the tracking row if a concurrent retraction deleted
+ * it during the emit window, so an accepted positive is never left untracked.
+ * An existing row is left as it is: rewriting it would bump its updatedAt and
+ * clear a retraction's pending mark that started after this emit's first mark.
+ */
+async function restoreIfCleared(subject: string, value: string): Promise<void> {
+  try {
+    await prisma.labelEmission.create({
+      data: { subject, value, outstanding: true, pendingRetraction: false },
+    });
+  } catch (err) {
+    if (await getLabelState(subject, value).catch(() => null)) return;
+    logger.warn('show_labels.track_failed', { err, subject, value });
+  }
+}
+
+/**
  * Issue a negation label for (subject, value), retrying briefly if the labeler
  * rejects or times out on it. Returns true when the labeler accepted it.
  */
@@ -262,9 +279,7 @@ export async function emitTopicLabelsFor(
     // could never retract.
     if (await recordOutstanding(src, val)) {
       await emitLabel(src, val);
-      // Re-establish in case a concurrent retraction cleared the row during the
-      // (up-to-5s) emit window, so an accepted positive is never left untracked.
-      await recordOutstanding(src, val);
+      await restoreIfCleared(src, val);
     }
   }
 }
@@ -332,9 +347,7 @@ export async function emitShowTopicLabels(
       // positive is always tracked; skip the emit if the tracking write fails.
       if (await recordOutstanding(src, val)) {
         if ((await emitLabel(src, val)) === 'accepted') emitted += 1;
-        // Re-establish in case a concurrent retraction cleared the row during
-        // the emit, so an accepted positive is never left untracked.
-        await recordOutstanding(src, val);
+        await restoreIfCleared(src, val);
       }
     }
   }
@@ -346,9 +359,7 @@ export async function emitShowTopicLabels(
     expected += 1;
     if (await recordOutstanding(hostDid, val)) {
       if ((await emitLabel(hostDid, val)) === 'accepted') emitted += 1;
-      // Re-establish in case a concurrent retraction cleared the row during the
-      // emit, so an accepted positive is never left untracked.
-      await recordOutstanding(hostDid, val);
+      await restoreIfCleared(hostDid, val);
     }
   }
   log.info('show_labels.emitted', { emitted, expected });

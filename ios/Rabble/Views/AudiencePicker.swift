@@ -102,7 +102,7 @@ struct ActorSearchPicker: View {
     var emptyText: LocalizedStringKey
     /// A format string with one `%@` for the removed actor's label, e.g.
     /// "Remove %@".
-    var removeLabelFormat: LocalizedStringKey = "Remove %@"
+    var removeLabelFormat: String.LocalizationValue = "Remove %@"
     var maxItems: Int? = nil
 
     @State private var query = ""

@@ -30,6 +30,8 @@
 //   - types `continue` into a box stopped on a revoked or expired Claude
 //     token (the credential was replaced), and reports it if that didn't help;
 //   - starts the manager (BOXWATCH_MANAGER) if it is stopped;
+//   - reports a blocking security audit on an open PR that has no worker box
+//     behind it (the watcher's own branches);
 //   - reports a question picker left open on a box for 10 minutes, a pending
 //     discobox secret request, disk under BOXWATCH_DISK_MIN_GB free (and asks
 //     the manager to pause launches), and two quiet hours with ready work and
@@ -56,7 +58,7 @@ import { homedir } from 'node:os';
 import path from 'node:path';
 import { findBlockers, planBlocked } from './box-watch-blocked.mjs';
 import { updateLedger } from './box-watch-ledger.mjs';
-import { authError, dueFindings, openQuestion, stalled } from './box-watch-checks.mjs';
+import { authError, dueFindings, openQuestion, stalled, unownedBlockingAudits } from './box-watch-checks.mjs';
 import { dialogAnswer } from './box-watch-dialogs.mjs';
 import { hasLimitBanner } from './box-watch-limit.mjs';
 import { parseReset } from './box-watch-reset.mjs';
@@ -414,6 +416,13 @@ async function factoryChecks(boxes, findings) {
       findings.push({ key: 'stall', msg: `No PR activity since ${last} with ${ready} ready issue${ready === 1 ? '' : 's'} and ${workingWorkers} worker${workingWorkers === 1 ? '' : 's'} working; ask the manager why.` });
     }
   } catch (e) { dbg(`stall check failed: ${e.message.split('\n')[0]}`); }
+
+  try {
+    const prs = JSON.parse(await gh(['pr', 'list', '--repo', REPO, '--state', 'open', '--limit', '50', '--json', 'number,title,headRefName,headRefOid,comments']));
+    for (const a of unownedBlockingAudits(prs)) {
+      findings.push({ key: `audit:${a.number}:${a.sha}`, msg: `PR #${a.number} (${a.title}) has ${a.blocking} blocking security-audit finding${a.blocking === 1 ? '' : 's'} on ${a.sha} and no worker box to fix ${a.blocking === 1 ? 'it' : 'them'}; read the audit comment and fix the PR.` });
+    }
+  } catch (e) { dbg(`audit check failed: ${e.message.split('\n')[0]}`); }
 }
 
 // Report each finding once, to the watcher session in Sesh.

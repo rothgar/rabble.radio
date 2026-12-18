@@ -1,6 +1,6 @@
 // @vitest-environment node
 import { describe, expect, it } from 'vitest';
-import { authError, dueFindings, openQuestion, stalled } from '../../scripts/box-watch-checks.mjs';
+import { authError, dueFindings, openQuestion, stalled, unownedBlockingAudits } from '../../scripts/box-watch-checks.mjs';
 
 // scripts/box-watch-checks.mjs: what box-watch reads off a box's screen
 // besides usage limits, and when a finding is worth telling the watcher.
@@ -108,5 +108,40 @@ describe('stalled', () => {
     expect(stalled({ lastActivityAt: now - 3 * hour, readyIssues: 0, workingWorkers: 0, now })).toBe(false);
     expect(stalled({ lastActivityAt: now - 3 * hour, readyIssues: 2, workingWorkers: 2, now })).toBe(false);
     expect(stalled({ lastActivityAt: null, readyIssues: 2, workingWorkers: 0, now })).toBe(false);
+  });
+});
+
+describe('unownedBlockingAudits', () => {
+  const blocking = (sha: string, n = 1) => ({ body: `**Security audit:** findings · ${sha} · ${n} blocking\n\n**Blocking**` });
+  const pass = (sha: string) => ({ body: `**Security audit:** pass · ${sha}\n\nAll clean.` });
+  const pr = (over: object) => ({
+    number: 1086,
+    title: 'fix(labels): guard',
+    headRefName: 'watcher/issue-1083',
+    headRefOid: '0bba2295aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa',
+    comments: [{ body: 'Watcher: hold this PR' }, blocking('0bba229')],
+    ...over,
+  });
+
+  it('reports a blocking audit of the current head on a watcher PR', () => {
+    expect(unownedBlockingAudits([pr({})])).toEqual([
+      { number: 1086, title: 'fix(labels): guard', sha: '0bba229', blocking: 1 },
+    ]);
+  });
+
+  it('leaves worker PRs to their boxes', () => {
+    expect(unownedBlockingAudits([pr({ headRefName: 'discobox/issue-1083' })])).toEqual([]);
+  });
+
+  it('ignores an audit of an older head', () => {
+    expect(unownedBlockingAudits([pr({ headRefOid: 'c42e32fabbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb' })])).toEqual([]);
+  });
+
+  it('goes by the latest audit only', () => {
+    expect(unownedBlockingAudits([pr({ comments: [blocking('0bba229'), pass('0bba229')] })])).toEqual([]);
+  });
+
+  it('ignores findings with nothing blocking', () => {
+    expect(unownedBlockingAudits([pr({ comments: [blocking('0bba229', 0)] })])).toEqual([]);
   });
 });

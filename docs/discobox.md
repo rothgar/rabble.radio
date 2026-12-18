@@ -454,7 +454,10 @@ The tick also replaces the hourly check a Claude session used to run
     manager to pause launches;
   - two hours without PR activity while `status/ready` work waits and fewer
     than two workers run;
-  - the manager's Claude Code session not running for 10 minutes.
+  - the manager's Claude Code session not running for 10 minutes;
+  - a blocking security audit of the current head of an open PR that no
+    worker box owns (any branch but `discobox/…`, such as the watcher's own).
+- Dependabot PRs are merged by the manager on green CI, with no audit.
 
 Reports go to the owner's watcher session in Sesh: `sesh send` to
 `BOXWATCH_SESH_SESSION`, set in `~/.config/rabble-boxwatch.env`, which the

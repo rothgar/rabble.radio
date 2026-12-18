@@ -95,3 +95,28 @@ export function stalled({ lastActivityAt, readyIssues, workingWorkers, now }, qu
   if (lastActivityAt === null || readyIssues === 0 || workingWorkers >= minWorkers) return false;
   return now - lastActivityAt > quietMs;
 }
+
+const AUDIT_RE = /^\*\*Security audit:\*\*\s*findings\s*·\s*([0-9a-f]{7,40})\s*·\s*(\d+)\s+blocking/m;
+
+/**
+ * Open PRs with no worker box behind them (any branch but `discobox/…`, e.g.
+ * the watcher's own) whose latest security audit of the current head found
+ * blocking issues. A worker PR's findings go to its box; these have nobody
+ * to hand them to unless box-watch says so.
+ * @param {{ number: number, title: string, headRefName: string, headRefOid: string, comments: { body: string }[] }[]} prs
+ * @returns {{ number: number, title: string, sha: string, blocking: number }[]}
+ */
+export function unownedBlockingAudits(prs) {
+  const out = [];
+  for (const pr of prs) {
+    if (pr.headRefName.startsWith('discobox/')) continue;
+    const audits = pr.comments.filter((c) => /^\*\*Security audit:\*\*/m.test(c.body ?? ''));
+    const latest = audits.at(-1);
+    const m = latest?.body.match(AUDIT_RE);
+    if (!m || Number(m[2]) === 0) continue;
+    const sha = m[1];
+    if (!pr.headRefOid.startsWith(sha)) continue;
+    out.push({ number: pr.number, title: pr.title, sha, blocking: Number(m[2]) });
+  }
+  return out;
+}

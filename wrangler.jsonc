@@ -115,7 +115,12 @@
     "APPLE_SANDBOX_REVIEW_DIDS": "",
     // DIDs exempt from the host follower/follow minimums (issue #944): the
     // App Review account, so it can host a show for review.
-    "HOST_ELIGIBILITY_BYPASS_DIDS": "did:plc:pyv6nj42ei4z6xm4o3utq7mh"
+    "HOST_ELIGIBILITY_BYPASS_DIDS": "did:plc:pyv6nj42ei4z6xm4o3utq7mh",
+    // Base URL of the Rabble atproto labeler Worker (issue #1037). The
+    // matching LABELER_ADMIN_TOKEN secret (the labeler's own
+    // LABELER_ADMIN_TOKEN) authorises the app's POST /admin/labels calls;
+    // until it is set, show topic labels are skipped (docs/LABELER.md).
+    "LABELER_URL": "https://labeler.rabble.radio"
     // Cloudflare Web Analytics is off until the owner creates the site
     // (Account Home → Web Analytics → Add a site) and adds
     // "NEXT_PUBLIC_CF_BEACON_TOKEN" here with the beacon token it prints.
@@ -214,7 +219,11 @@
         "APPLE_SANDBOX_REVIEW_DIDS": "did:plc:pyv6nj42ei4z6xm4o3utq7mh,did:plc:p7uix7mresfq4nfzxp3klgfa,did:plc:pu72ebuazc53cwafmuhll5t3",
         // DIDs exempt from the host follower/follow minimums (issue #944):
         // the App Review account, so it can host a show for review.
-        "HOST_ELIGIBILITY_BYPASS_DIDS": "did:plc:pyv6nj42ei4z6xm4o3utq7mh"
+        "HOST_ELIGIBILITY_BYPASS_DIDS": "did:plc:pyv6nj42ei4z6xm4o3utq7mh",
+        // Same labeler as the development deployment: one labeler serves
+        // both (issue #1037). LABELER_ADMIN_TOKEN is a per-environment
+        // secret; see the top-level vars.
+        "LABELER_URL": "https://labeler.rabble.radio"
         // Add "NEXT_PUBLIC_CF_BEACON_TOKEN" here once a production Web
         // Analytics site exists for rabble.radio; see the top-level vars.
       }

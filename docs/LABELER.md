@@ -181,3 +181,28 @@ bounded on two axes to keep D1 read load and Worker time bounded:
   To change the rate, edit `RATE_LIMIT_MAX` / `RATE_LIMIT_WINDOW_MS` in
   `labeler/src/index.ts` and redeploy — there is no dashboard setting to keep
   in sync.
+
+## The app worker's side of the connection
+
+The main app worker hands a show's classified topics to this labeler after
+each show's transcript is classified (issue #1037): for every topic it
+`POST`s one label per show record to `POST /admin/labels`. It needs two
+things on the app worker (`rabble-dev` / `rabble-prod`):
+
+- `LABELER_URL` — this labeler's public base URL. Already committed in
+  `wrangler.jsonc` (both environments) as `https://labeler.rabble.radio`.
+- `LABELER_ADMIN_TOKEN` — **the same value as this Worker's
+  `LABELER_ADMIN_TOKEN` secret**, set on the app worker with
+  `wrangler secret put LABELER_ADMIN_TOKEN` (and
+  `--env production` for `rabble-prod`).
+
+Until the app worker's token is set, the app skips labeling silently (a
+debug log line per would-be label), so the two Workers can be deployed in
+either order.
+
+Note that labels are **permanent**: the labeler has no delete path and
+rejects retractions, so a label applied to a record stays on it. Because the
+dev and prod app workers share this labeler and its token, a show labelled
+from the dev environment (rabble.rodeo) keeps its labels forever — if that is
+unacceptable, point the dev app worker at a separate labeler instance with
+its own token instead.

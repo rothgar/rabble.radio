@@ -16,6 +16,7 @@ const m = vi.hoisted(() => ({
   recordingUpdate: vi.fn(async () => ({ count: 1 })),
   agentForDid: vi.fn(),
   listAcceptedCoHosts: vi.fn(async () => []),
+  classifyAndEmitTopics: vi.fn(async () => undefined),
 }));
 
 vi.mock('@opennextjs/cloudflare', () => ({
@@ -32,6 +33,9 @@ vi.mock('@/lib/db', () => ({
 }));
 vi.mock('@/lib/atproto', () => ({ agentForDid: m.agentForDid }));
 vi.mock('@/lib/cohosts', () => ({ listAcceptedCoHosts: m.listAcceptedCoHosts }));
+vi.mock('@/lib/labeler', () => ({
+  classifyAndEmitTopics: m.classifyAndEmitTopics,
+}));
 
 import {
   MAX_TRANSCRIBABLE_BYTES,
@@ -102,14 +106,16 @@ function makeSpace(overrides: Record<string, unknown> = {}) {
 }
 
 /** A storage client whose send() answers Get/Put by command name. */
-function makeStorageClient(overrides: { getError?: Error } = {}) {
+function makeStorageClient(
+  overrides: { getError?: Error; getObjectBody?: Uint8Array } = {}
+) {
   const calls: Array<{ name: string; cmd: Record<string, unknown> }> = [];
   const client = {
     send: vi.fn(async (cmd: { constructor: { name: string }; Key?: string }) => {
       calls.push({ name: cmd.constructor.name, cmd: cmd as Record<string, unknown> });
       if (cmd.constructor.name === 'GetObjectCommand') {
         if (overrides.getError) throw overrides.getError;
-        return { Body: new Uint8Array(AUDIO_BYTES) };
+        return { Body: overrides.getObjectBody ?? new Uint8Array(AUDIO_BYTES) };
       }
       if (cmd.constructor.name === 'PutObjectCommand') return { $metadata: {} };
       throw new Error(`unexpected command ${cmd.constructor.name}`);
@@ -217,9 +223,60 @@ describe('transcribeRecording', () => {
     );
   });
 
-  it('does nothing for a recording that already has a transcript', async () => {
-    await transcribeRecording(makeRecording({ transcriptUrl: 'https://x/t' }));
+  it('does nothing for a recording that already has a transcript and topics', async () => {
+    await transcribeRecording(
+      makeRecording({ transcriptUrl: 'https://x/t', topics: ['music'] })
+    );
     expect(aiRun).not.toHaveBeenCalled();
+    expect(m.recordingUpdate).not.toHaveBeenCalled();
+    expect(storage.calls).toHaveLength(0);
+  });
+
+  it('resumes classification from the stored transcript when a run was interrupted', async () => {
+    const doc = {
+      version: 1,
+      recordingId: 'rec1',
+      model: WHISPER_MODEL,
+      generatedAt: '2026-01-01T19:00:00.000Z',
+      text: 'stored transcript text',
+      segments: [{ start: 0, end: 3, text: 'stored transcript text' }],
+    };
+    storage = makeStorageClient({
+      getObjectBody: new TextEncoder().encode(JSON.stringify(doc)),
+    });
+    m.getStorageClient.mockReturnValue(storage.client);
+
+    await transcribeRecording(makeRecording({ transcriptUrl: 'https://x/t' }));
+
+    // It classifies from the stored transcript; it does not re-run the model.
+    expect(aiRun).not.toHaveBeenCalled();
+    expect(m.classifyAndEmitTopics).toHaveBeenCalledTimes(1);
+    expect(m.classifyAndEmitTopics).toHaveBeenCalledWith(
+      expect.anything(),
+      expect.anything(),
+      'stored transcript text'
+    );
+  });
+
+  it('does not classify a restricted show when resuming', async () => {
+    m.showSavesToPds.mockReturnValue(false);
+    const doc = { text: 'stored transcript text' };
+    storage = makeStorageClient({
+      getObjectBody: new TextEncoder().encode(JSON.stringify(doc)),
+    });
+    m.getStorageClient.mockReturnValue(storage.client);
+
+    await transcribeRecording(makeRecording({ transcriptUrl: 'https://x/t' }));
+
+    expect(m.classifyAndEmitTopics).not.toHaveBeenCalled();
+  });
+
+  it('gives up resuming when the stored transcript is unreadable', async () => {
+    // The default storage mock answers GetObject with non-JSON bytes.
+    await transcribeRecording(makeRecording({ transcriptUrl: 'https://x/t' }));
+
+    expect(aiRun).not.toHaveBeenCalled();
+    expect(m.classifyAndEmitTopics).not.toHaveBeenCalled();
     expect(m.recordingUpdate).not.toHaveBeenCalled();
   });
 
@@ -288,6 +345,45 @@ describe('transcribeRecording', () => {
     expect(m.recordingUpdate).toHaveBeenCalledWith({
       where: { id: 'rec1' },
       data: { transcriptError: 'object gone' },
+    });
+  });
+
+  it('classifies the transcript and hands the topics to the labeler', async () => {
+    aiRun.mockResolvedValue(WHISPER_OK);
+    const recording = makeRecording();
+    const space = await m.getSpaceById('space1');
+
+    await transcribeRecording(recording);
+
+    expect(m.classifyAndEmitTopics).toHaveBeenCalledTimes(1);
+    expect(m.classifyAndEmitTopics).toHaveBeenCalledWith(
+      recording,
+      space,
+      'hello world'
+    );
+  });
+
+  it('does not classify a show that is not eligible (restricted)', async () => {
+    m.showSavesToPds.mockReturnValue(false);
+    aiRun.mockResolvedValue(WHISPER_OK);
+
+    await transcribeRecording(makeRecording());
+
+    expect(m.classifyAndEmitTopics).not.toHaveBeenCalled();
+  });
+
+  it('still stores the transcript when classification fails', async () => {
+    aiRun.mockResolvedValue(WHISPER_OK);
+    m.classifyAndEmitTopics.mockRejectedValueOnce(new Error('labeler down'));
+
+    await expect(transcribeRecording(makeRecording())).resolves.toBeUndefined();
+
+    expect(m.recordingUpdate).toHaveBeenCalledWith({
+      where: { id: 'rec1' },
+      data: {
+        transcriptUrl: 'https://rabble.rodeo/api/recordings/rec1/transcript',
+        transcriptError: null,
+      },
     });
   });
 });

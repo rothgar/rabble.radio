@@ -26,6 +26,7 @@ import { getSpaceById, defaultPublicOrigin, showSavesToPds } from '@/lib/spaces'
 import { prisma } from '@/lib/db';
 import { transcriptKeyFor, type RecordingRow } from '@/lib/recording';
 import { syncSharedRecordTranscriptUrl } from '@/lib/recording-pds';
+import { classifyAndEmitTopics } from '@/lib/labeler';
 
 /** The Workers AI Whisper model used for transcription. */
 export const WHISPER_MODEL = '@cf/openai/whisper-large-v3-turbo';
@@ -191,8 +192,16 @@ function buildTranscriptDocument(
 export async function transcribeRecording(recording: RecordingRow): Promise<void> {
   const log = logger.child({ recordingId: recording.id });
 
-  // Idempotent: a recording that already has a transcript is left alone.
-  if (recording.transcriptUrl) return;
+  // Idempotent: a recording whose transcript is stored and classified is
+  // left alone. A stored transcript without topics means an interrupted run
+  // (the transcript was stored, then the run died before classifying):
+  // resume the classification from the stored transcript instead of
+  // re-running the model.
+  if (recording.transcriptUrl) {
+    if (recording.topics.length > 0) return;
+    await resumeClassification(recording);
+    return;
+  }
 
   const space = await getSpaceById(recording.spaceId);
   if (!space) {
@@ -283,6 +292,57 @@ export async function transcribeRecording(recording: RecordingRow): Promise<void
       log.warn('transcription.pds_sync_failed', { err });
     });
   }
+
+  // Classify the show's topics from the transcript and hand them to the
+  // labeler (issue #1037). Best-effort: the transcript is already stored, so
+  // a classification or labeling failure must not undo it.
+  try {
+    await classifyAndEmitTopics(recording, space, transcription.text);
+  } catch (err) {
+    log.warn('transcription.classify_failed', { err });
+  }
+}
+
+/**
+ * Resume classification for a recording whose transcript is stored but whose
+ * classification never completed (an interrupted run). Re-reads the stored
+ * transcript instead of re-running the model, and applies the same
+ * eligibility gate as the main flow: a restricted show is never classified.
+ */
+async function resumeClassification(recording: RecordingRow): Promise<void> {
+  const log = logger.child({ recordingId: recording.id });
+  const space = await getSpaceById(recording.spaceId);
+  if (!space || !showSavesToPds(space)) return;
+  let doc: TranscriptDocument | null;
+  try {
+    doc = await readStoredTranscript(recording);
+  } catch (err) {
+    log.warn('transcription.resume_read_failed', { err });
+    return;
+  }
+  if (!doc) return;
+  try {
+    await classifyAndEmitTopics(recording, space, doc.text);
+  } catch (err) {
+    log.warn('transcription.classify_failed', { err });
+  }
+}
+
+/** Read the stored transcript document back from the recordings bucket. */
+async function readStoredTranscript(
+  recording: RecordingRow
+): Promise<TranscriptDocument | null> {
+  const client = getStorageClient();
+  const res = await client.send(
+    new GetObjectCommand({
+      Bucket: recording.s3Bucket,
+      Key: transcriptKeyFor(recording.s3Key),
+    })
+  );
+  const bytes = await collectBytes(res.Body);
+  const doc = JSON.parse(new TextDecoder().decode(bytes)) as TranscriptDocument;
+  if (!doc || typeof doc.text !== 'string') return null;
+  return doc;
 }
 
 /** Read the whole recording object into memory (it must be whole for the model). */

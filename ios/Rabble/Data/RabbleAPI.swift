@@ -183,6 +183,14 @@ final class RabbleAPI {
         _ = try await raw(path: "/api/spaces/\(showId)/reactions", method: "POST", json: ["emoji": emoji])
     }
 
+    /// Report the set of signed-in participants currently speaking (issue
+    /// #1060): the server appends it to the show's speaker timeline, which
+    /// the transcript is later aligned to. Best-effort — the caller swallows
+    /// failures, as a failed report must never surface to the user.
+    func reportActiveSpeakers(showId: String, speakers: [String]) async throws {
+        _ = try await raw(path: "/api/spaces/\(showId)/active-speakers", method: "POST", json: ["speakers": speakers])
+    }
+
     /// Send a problem report. Works signed out. `context` is the Diagnostics
     /// capture; the server adds the session user and User-Agent.
     func sendFeedback(message: String, category: String, showId: String?, context: [String: Any]) async throws {

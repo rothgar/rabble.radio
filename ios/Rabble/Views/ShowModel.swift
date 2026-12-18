@@ -211,6 +211,9 @@ final class ShowModel: ObservableObject {
 
     private var lkRoom: Room!
     private var delegate: RoomEvents!
+    /// The last speaker set reported to the server (issue #1060), so an
+    /// unchanged set is not re-reported on every member refresh.
+    private var lastReportedSpeakers: [String]?
     private var autoJoined = false
     /// Set when the anonymous listening budget (issue #865) runs out and the
     /// listener is cut off: the next sign-in re-joins this show so they land
@@ -413,6 +416,7 @@ final class ShowModel: ObservableObject {
     func leave() {
         pollTask?.cancel()
         pollTask = nil
+        lastReportedSpeakers = nil
         let r = lkRoom!
         Task {
             await r.disconnect()
@@ -440,6 +444,7 @@ final class ShowModel: ObservableObject {
         if case .noAccess = room { return }
         pollTask?.cancel()
         pollTask = nil
+        lastReportedSpeakers = nil
         let r = lkRoom!
         Task { await r.disconnect() }
         room = .noAccess(String(localized: "You no longer have access to this show."))
@@ -907,6 +912,7 @@ final class ShowModel: ObservableObject {
         let everyone: [Participant] = [local] + Array(lkRoom.remoteParticipants.values)
         var anonymous = 0
         var members: [RoomMember] = []
+        var speakingDids: [String] = []
         for p in everyone {
             guard let id = p.identity?.stringValue else { continue }
             if id.hasPrefix("anon:") {
@@ -915,6 +921,7 @@ final class ShowModel: ObservableObject {
             }
             let isLocal = p === local
             if isLocal, current.join.anonymous { continue }
+            if p.isSpeaking, id.hasPrefix("did:") { speakingDids.append(id) }
             let profile = profiles[id]
             let name = profile?.label
                 ?? (isLocal ? current.join.label : (p.name?.isEmpty == false ? p.name : nil))
@@ -933,6 +940,7 @@ final class ShowModel: ObservableObject {
                 planBadge: profile?.planBadge ?? (isLocal ? current.join.planBadge : nil)
             ))
         }
+        reportActiveSpeakers(speakingDids)
         members.sort { a, b in
             if a.isHost != b.isHost { return a.isHost }
             if a.onStage != b.onStage { return a.onStage }
@@ -956,6 +964,19 @@ final class ShowModel: ObservableObject {
                 for id in missing where profiles[id] == nil { profiles[id] = UserSummary(did: id) }
                 refreshMembers()
             }
+        }
+    }
+
+    /// Report the set of signed-in participants currently speaking whenever
+    /// it changes (issue #1060), so the server's speaker timeline can align
+    /// the transcript. Best-effort: a failed report (offline, show just
+    /// ended, ...) is swallowed, mirroring the web reporter.
+    private func reportActiveSpeakers(_ speakers: [String]) {
+        let sorted = speakers.sorted()
+        guard lastReportedSpeakers != sorted else { return }
+        lastReportedSpeakers = sorted
+        Task { [showId] in
+            try? await env.api.reportActiveSpeakers(showId: showId, speakers: sorted)
         }
     }
 
@@ -1094,6 +1115,7 @@ final class ShowModel: ObservableObject {
     fileprivate func handleDisconnect() {
         if reconnecting { return }
         guard room.connected != nil else { return }
+        lastReportedSpeakers = nil
         // Tear the session down, then work out whether our access was revoked
         // (a block or an audience change evicted us) or this was a
         // plain disconnect. A 404 on an access-gated endpoint tells us which.

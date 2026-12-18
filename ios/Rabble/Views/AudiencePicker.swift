@@ -162,7 +162,7 @@ struct ActorSearchPicker: View {
             } else {
                 FlowLayout(spacing: 8) {
                     ForEach(selected) { invitee in
-                        let label = "@" + (invitee.handle ?? invitee.did)
+                        let label = "@\(invitee.handle ?? invitee.did)"
                         HStack(spacing: 4) {
                             Text(verbatim: label)
                                 .font(RabbleFont.style(.caption))

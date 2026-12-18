@@ -1,0 +1,37 @@
+{
+  // Rabble atproto labeler — a small, self-contained Cloudflare Worker.
+  //
+  // This is a SEPARATE Worker from the main rabble app (see the top-level
+  // wrangler.jsonc). It has its own D1 database and its own domain/subdomain
+  // (the DID is derived from its hostname, e.g. labeler.rabble.radio).
+  //
+  // One-time setup (see labeler/README.md for the full runbook):
+  //   1. wrangler d1 create rabble-labeler          # prints a database_id
+  //   2. paste that id into "database_id" below
+  //   3. wrangler d1 migrations apply rabble-labeler --config labeler/wrangler.jsonc
+  //   4. generate a key pair (scripts/labeler-gen-keys.mjs) and:
+  //        wrangler secret put LABELER_PRIVATE_KEY --config labeler/wrangler.jsonc
+  //        wrangler secret put LABELER_PUBLIC_KEY  --config labeler/wrangler.jsonc
+  //        wrangler secret put LABELER_ADMIN_TOKEN --config labeler/wrangler.jsonc
+  //   5. wrangler deploy --config labeler/wrangler.jsonc
+  "name": "rabble-labeler",
+  // Paths are relative to this config file's directory (labeler/).
+  "main": "src/index.ts",
+  "compatibility_date": "2026-10-01",
+  "compatibility_flags": ["nodejs_compat"],
+  "d1_databases": [
+    {
+      "binding": "DB",
+      "database_name": "rabble-labeler",
+      // REPLACE with the id printed by `wrangler d1 create rabble-labeler`.
+      "database_id": "00000000-0000-0000-0000-000000000000",
+      "migrations_dir": "migrations"
+    }
+  ],
+  "vars": {
+    // The DID and base URL are derived from the request host by default, so
+    // these are optional. Set them to pin the identity regardless of host.
+    // "LABELER_DID": "did:web:labeler.rabble.radio",
+    // "LABELER_URL": "https://labeler.rabble.radio"
+  }
+}

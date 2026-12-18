@@ -51,6 +51,7 @@ vi.mock('@/lib/db', () => ({
 import {
   copyRecordingToPds,
   syncSharedRecordAudioUrl,
+  syncSharedRecordTranscripts,
   buildSharedAudioRecord,
   buildRecordingSidecar,
   nextTid,
@@ -91,7 +92,7 @@ function makeRecording(overrides: Partial<RecordingRow> = {}): RecordingRow {
     pdsSharedRecordUri: null,
     pdsRecordUri: null,
     pdsUploadError: null,
-    transcriptUrl: null,
+    transcripts: [],
     transcriptError: null,
     topics: [],
     createdAt: new Date('2026-01-01T18:00:00.000Z'),
@@ -297,6 +298,69 @@ describe('syncSharedRecordAudioUrl', () => {
   });
 });
 
+describe('syncSharedRecordTranscripts', () => {
+  const TID = 'at://did:plc:owner/community.lexicon.media.audio.recording/TID1';
+  const jsonEntry = {
+    lang: 'en',
+    uri: 'https://rabble.rodeo/api/recordings/rec1/transcript',
+    mimeType: 'application/json',
+  };
+  const vttEntry = {
+    lang: 'en',
+    uri: 'https://rabble.rodeo/api/recordings/rec1/transcript?format=vtt',
+    mimeType: 'text/vtt',
+  };
+
+  it('adds the entries to a record that has none yet', async () => {
+    m.agentForDid.mockResolvedValue(m.agent);
+    m.getRecord.mockResolvedValue({
+      data: { value: { $type: SHARED_AUDIO_RECORD_NSID, title: 'My Show' } },
+    });
+
+    await syncSharedRecordTranscripts(
+      makeRecording({ pdsSharedRecordUri: TID }),
+      [jsonEntry, vttEntry]
+    );
+
+    expect(m.putRecord).toHaveBeenCalledWith(
+      expect.objectContaining({
+        repo: 'did:plc:owner',
+        record: expect.objectContaining({ transcripts: [jsonEntry, vttEntry] }),
+      })
+    );
+  });
+
+  it('appends a new entry without duplicating an existing one', async () => {
+    m.agentForDid.mockResolvedValue(m.agent);
+    m.getRecord.mockResolvedValue({
+      data: {
+        value: {
+          $type: SHARED_AUDIO_RECORD_NSID,
+          title: 'My Show',
+          transcripts: [jsonEntry],
+        },
+      },
+    });
+
+    await syncSharedRecordTranscripts(
+      makeRecording({ pdsSharedRecordUri: TID }),
+      [jsonEntry, vttEntry]
+    );
+
+    const putCall = m.putRecord.mock.calls[0][0];
+    expect(putCall.record.transcripts).toHaveLength(2);
+    expect(putCall.record.transcripts[1]).toEqual(vttEntry);
+  });
+
+  it('is a no-op when there is no shared record yet', async () => {
+    await syncSharedRecordTranscripts(
+      makeRecording({ pdsSharedRecordUri: null }),
+      [jsonEntry]
+    );
+    expect(m.agentForDid).not.toHaveBeenCalled();
+  });
+});
+
 describe('record builders', () => {
   it('buildSharedAudioRecord builds the shared record', () => {
     const record = buildSharedAudioRecord({
@@ -330,6 +394,31 @@ describe('record builders', () => {
     expect(record).not.toHaveProperty('durationSeconds');
     expect(record).not.toHaveProperty('publishedAt');
     expect(record).not.toHaveProperty('contributors');
+    expect(record).not.toHaveProperty('transcripts');
+  });
+
+  it('buildSharedAudioRecord includes transcripts when present', () => {
+    const record = buildSharedAudioRecord({
+      title: 'My Show',
+      audioCid: 'CID123',
+      transcripts: [
+        {
+          lang: 'en',
+          uri: 'https://rabble.rodeo/api/recordings/rec1/transcript',
+          mimeType: 'application/json',
+        },
+      ],
+      contributors: [],
+      recordedAt: '2026-01-01T18:00:00.000Z',
+      createdAt: '2026-01-01T19:00:00.000Z',
+    });
+    expect(record.transcripts).toEqual([
+      {
+        lang: 'en',
+        uri: 'https://rabble.rodeo/api/recordings/rec1/transcript',
+        mimeType: 'application/json',
+      },
+    ]);
   });
 
   it('buildRecordingSidecar builds the sidecar', () => {

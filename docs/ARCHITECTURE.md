@@ -136,7 +136,7 @@ sequenceDiagram
   W->>R2: read audio
   W->>AI: whisper-large-v3-turbo
   W->>R2: put transcript JSON next to the audio
-  W->>P: putRecord shared record with transcriptUrl
+  W->>P: putRecord shared record with transcripts
   H->>W: POST /api/recordings/ID/publish
   W->>P: putRecord shared record with audioUrl
   Note over W: Episode appears in /podcast/handle/feed.xml
@@ -338,9 +338,10 @@ R2, and two messages go to the pds-copy queue:
 2. **Transcription** (`src/lib/transcription.ts`): same gate. Recordings up to
    24 MB are sent to `@cf/openai/whisper-large-v3-turbo` through the
    `WORKERS_AI` binding. The segments (start, end, text) are written to
-   `<s3Key>.transcript.json` in R2, `transcriptUrl` is set on the row
-   (served by `GET /api/recordings/[id]/transcript`), and the URL is added to
-   the shared PDS record.
+   `<s3Key>.transcript.json` (plus a `.transcript.vtt`) in R2, a `transcripts`
+   array is set on the row (served by
+   `GET /api/recordings/[id]/transcript`), and the entries are added to the
+   shared PDS record.
 
 Afterwards:
 
@@ -394,7 +395,7 @@ which restores that user's OAuth session from D1.
 | `community.lexicon.calendar.event` (rkey = space id) | Host | Scheduled show created; status updated on edit, cancel or reopen | name, description, `startsAt`, virtual mode, status, show URL | `src/lib/atproto.ts`, `src/app/api/spaces/route.ts`, `src/app/api/spaces/[id]/route.ts` |
 | `radio.rabble.show` (rkey = space id) | Host | Public show created, edited or given artwork; deleted when the show is deleted or becomes restricted | name, description, URL, icon blob (the album art) | `src/lib/show-records.ts` |
 | `radio.rabble.show.subscription` | Follower | Follow a show; deleted on unfollow | the show record's AT URI | `src/lib/show-records.ts`, `src/app/api/spaces/[id]/follow/route.ts` |
-| `community.lexicon.media.audio.recording` (TID) | Show owner | After the show ends (pds-copy queue); updated on publish/unpublish and transcription | audio blob, title, contributors (owner and co-host DIDs), `recordedAt`, `audioUrl` while published, `transcriptUrl` | `src/lib/recording-pds.ts` |
+| `community.lexicon.media.audio.recording` (TID) | Show owner | After the show ends (pds-copy queue); updated on publish/unpublish and transcription | audio blob, title, contributors (owner and co-host DIDs), `recordedAt`, `audioUrl` while published, `transcripts` | `src/lib/recording-pds.ts` |
 | `radio.rabble.show.recording` (same TID) | Show owner | With the shared record | pointer to the shared record, space id, show URI | `src/lib/recording-pds.ts` |
 | `app.bsky.graph.block` | The host or co-host who chose a network-wide block | Stage "block everywhere" | blocked DID | `src/lib/stage.ts` → `publishBlockRecord` |
 | `app.bsky.feed.post` | rabble.radio account (app password) | Popular-show watcher | announcement text and link | `src/lib/popular-shows.ts` |

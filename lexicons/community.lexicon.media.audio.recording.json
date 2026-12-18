@@ -57,6 +57,22 @@
               "type": "string"
             }
           },
+          "transcripts": {
+            "type": "array",
+            "description": "The recording's transcripts, one entry per (language, format) pair. Fuller transcripts (e.g. word-timed, or corrections by others) may exist as separate records that point at this one.",
+            "items": {
+              "type": "ref",
+              "ref": "#transcript"
+            }
+          },
+          "chapters": {
+            "type": "array",
+            "description": "Chapter marks. Rabble does not produce these yet.",
+            "items": {
+              "type": "ref",
+              "ref": "#chapter"
+            }
+          },
           "createdAt": {
             "type": "string",
             "format": "datetime"
@@ -79,6 +95,40 @@
         "role": {
           "type": "string",
           "knownValues": ["host", "guest", "speaker", "narrator", "performer"]
+        }
+      }
+    },
+    "transcript": {
+      "type": "object",
+      "required": ["lang", "uri"],
+      "properties": {
+        "lang": {
+          "type": "string",
+          "description": "BCP-47 language tag of the transcript (e.g. \"en\", \"ja\")."
+        },
+        "uri": {
+          "type": "string",
+          "format": "uri",
+          "description": "An https URL to the transcript file, or the AT-URI of a transcript record (e.g. a future TAML record)."
+        },
+        "mimeType": {
+          "type": "string",
+          "description": "MIME type of the file at `uri`, e.g. `application/json` or `text/vtt`."
+        }
+      }
+    },
+    "chapter": {
+      "type": "object",
+      "required": ["startMs", "title"],
+      "properties": {
+        "startMs": {
+          "type": "integer",
+          "minimum": 0,
+          "description": "Chapter start, in milliseconds from the start of the recording."
+        },
+        "title": {
+          "type": "string",
+          "maxLength": 300
         }
       }
     }

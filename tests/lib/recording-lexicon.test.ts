@@ -67,6 +67,29 @@ describe('community.lexicon.media.audio.recording lexicon', () => {
     ).not.toThrow();
   });
 
+  it('accepts a record with transcripts and chapters', () => {
+    const record = sharedRecord();
+    (record as Record<string, unknown>).transcripts = [
+      {
+        lang: 'en',
+        uri: 'https://rabble.rodeo/api/recordings/rec1/transcript',
+        mimeType: 'application/json',
+      },
+      {
+        lang: 'en',
+        uri: 'https://rabble.rodeo/api/recordings/rec1/transcript?format=vtt',
+        mimeType: 'text/vtt',
+      },
+    ];
+    (record as Record<string, unknown>).chapters = [
+      { startMs: 0, title: 'Intro' },
+      { startMs: 60000, title: 'Main topic' },
+    ];
+    expect(() =>
+      lexicons.assertValidRecord(SHARED_AUDIO_RECORD_NSID, record)
+    ).not.toThrow();
+  });
+
   it('rejects a record missing a required field', () => {
     const record = sharedRecord();
     delete (record as Record<string, unknown>).title;

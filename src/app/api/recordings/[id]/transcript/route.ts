@@ -7,6 +7,9 @@
 // store only issues short-lived signed URLs, so this route mints a fresh one
 // and redirects — the same pattern as the audio route.
 //
+// `?format=vtt` serves the WebVTT rendering of the same segments (issue
+// #1047); the default (no param, or any other value) serves the JSON document.
+//
 // Transcripts only exist for shows that were public when recorded (a
 // restricted show is never transcribed), but the audience can tighten
 // afterwards, so the same audience gate as the audio route applies: a
@@ -15,7 +18,11 @@
 
 import { NextResponse, type NextRequest } from 'next/server';
 import { getSignedDownloadUrl } from '@/lib/storage';
-import { getRecordingById, transcriptKeyFor } from '@/lib/recording';
+import {
+  getRecordingById,
+  transcriptKeyFor,
+  transcriptVttKeyFor,
+} from '@/lib/recording';
 import { getSpaceById } from '@/lib/spaces';
 import { canJoinRestrictedSpace, isRestrictedAudience } from '@/lib/audience';
 import { isBlocked } from '@/lib/stage';
@@ -37,7 +44,7 @@ export async function GET(
     return NextResponse.json({ error: 'not_found' }, { status: 404 });
   }
   const recording = await getRecordingById(id);
-  if (!recording || !recording.transcriptUrl) {
+  if (!recording || recording.transcripts.length === 0) {
     return NextResponse.json({ error: 'not_found' }, { status: 404 });
   }
   if (recording.status !== 'available') {
@@ -64,9 +71,15 @@ export async function GET(
       return NextResponse.json({ error: 'not_found' }, { status: 404 });
     }
   }
+  // `?format=vtt` serves the WebVTT rendering; anything else (including no
+  // param) serves the JSON document (issue #1047).
+  const isVtt = request.nextUrl.searchParams.get('format') === 'vtt';
+  const key = isVtt
+    ? transcriptVttKeyFor(recording.s3Key)
+    : transcriptKeyFor(recording.s3Key);
   try {
     const url = await getSignedDownloadUrl(
-      transcriptKeyFor(recording.s3Key),
+      key,
       SIGNED_URL_TTL_SECONDS,
       recording.s3Bucket
     );

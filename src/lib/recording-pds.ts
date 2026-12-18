@@ -29,7 +29,7 @@ import { isRestrictedAudience } from '@/lib/audience';
 import { prisma } from '@/lib/db';
 import { agentForDid } from '@/lib/atproto';
 import { showRecordAtUri } from '@/lib/show-records';
-import type { RecordingRow } from '@/lib/recording';
+import type { RecordingRow, TranscriptEntry } from '@/lib/recording';
 
 // The single source of truth for the two record namespaces written here. If the
 // shared record is renamed after forum review, change it here (and in the
@@ -90,8 +90,8 @@ export interface SharedAudioRecordInput {
   audioCid: string;
   /** Present only while the recording is a published episode. */
   audioUrl?: string;
-  /** Present once the show has a transcript (issue #1025). */
-  transcriptUrl?: string;
+  /** The recording's transcripts, one entry per (language, format) pair. */
+  transcripts?: TranscriptEntry[];
   durationSeconds?: number | null;
   contributors: Contributor[];
   /** ISO datetime the recording started. */
@@ -116,7 +116,9 @@ export function buildSharedAudioRecord(
     createdAt: input.createdAt,
   };
   if (input.audioUrl) record.audioUrl = input.audioUrl;
-  if (input.transcriptUrl) record.transcriptUrl = input.transcriptUrl;
+  if (input.transcripts && input.transcripts.length > 0) {
+    record.transcripts = input.transcripts;
+  }
   if (input.durationSeconds != null) record.durationSeconds = input.durationSeconds;
   if (input.contributors.length > 0) record.contributors = input.contributors;
   if (input.publishedAt) record.publishedAt = input.publishedAt;
@@ -337,9 +339,9 @@ export async function copyRecordingToPds(recording: RecordingRow): Promise<void>
     title: space.title,
     audioCid: blobCid,
     audioUrl: recording.published ? recordingAudioUrl(recording.id) : undefined,
-    // The transcript (issue #1025) may have been stored before the PDS copy
-    // ran; carry its URL onto the shared record when it already exists.
-    transcriptUrl: recording.transcriptUrl ?? undefined,
+    // The transcripts (issue #1047) may have been stored before the PDS copy
+    // ran; carry them onto the shared record when they already exist.
+    transcripts: recording.transcripts,
     durationSeconds: durationSecondsOf(recording),
     contributors,
     recordedAt: recording.startedAt.toISOString(),
@@ -439,15 +441,17 @@ export async function syncSharedRecordAudioUrl(
 }
 
 /**
- * Add the transcript URL to a recording's shared record, when one exists
- * (issue #1025). Best-effort: a failure here must never break the
+ * Merge a recording's transcript entries into its shared record, when one
+ * exists (issue #1047). Entries already present (matched by uri) are not
+ * duplicated, so a later transcript — e.g. a translation — is appended without
+ * touching the rest. Best-effort: a failure here must never break the
  * transcription flow itself.
  */
-export async function syncSharedRecordTranscriptUrl(
+export async function syncSharedRecordTranscripts(
   recording: RecordingRow,
-  transcriptUrl: string
+  entries: TranscriptEntry[]
 ): Promise<void> {
-  if (!recording.pdsSharedRecordUri) return;
+  if (!recording.pdsSharedRecordUri || entries.length === 0) return;
 
   const parsed = parseAtUri(recording.pdsSharedRecordUri);
   if (!parsed) return;
@@ -464,7 +468,11 @@ export async function syncSharedRecordTranscriptUrl(
       $type: collection,
       ...(data.value as Record<string, unknown>),
     };
-    record.transcriptUrl = transcriptUrl;
+    const existing: TranscriptEntry[] = Array.isArray(record.transcripts)
+      ? (record.transcripts as TranscriptEntry[])
+      : [];
+    const known = new Set(existing.map((t) => t.uri));
+    record.transcripts = [...existing, ...entries.filter((e) => !known.has(e.uri))];
     await agent.com.atproto.repo.putRecord({
       repo,
       collection,
@@ -472,7 +480,7 @@ export async function syncSharedRecordTranscriptUrl(
       record,
     });
   } catch (err) {
-    logger.warn('recording_pds.transcript_url_sync_failed', {
+    logger.warn('recording_pds.transcripts_sync_failed', {
       recordingId: recording.id,
       err,
     });

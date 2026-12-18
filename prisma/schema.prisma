@@ -289,9 +289,11 @@ model Recording {
   pdsRecordUri    String?
   /// Last PDS upload error message, when the upload failed.
   pdsUploadError  String?
-  /// Stable URL of the stored transcript (issue #1025), served from the
-  /// transcript object next to the audio in the recordings bucket.
-  transcriptUrl   String?
+  /// The recording's transcripts (issue #1047), as a JSON array of
+  /// {lang, uri, mimeType?} entries — one per (language, format) pair, e.g.
+  /// the JSON and WebVTT renderings of the same segments. Null until the
+  /// recording has been transcribed.
+  transcripts     String?
   /// Last transcription error message, when the transcription failed.
   transcriptError String?
   /// 0-3 auto-classified topic slugs (issue #1026), derived from the show's

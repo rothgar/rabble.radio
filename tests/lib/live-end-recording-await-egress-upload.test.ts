@@ -53,7 +53,7 @@ const rawRow = {
   pdsSharedRecordUri: null,
   pdsRecordUri: null,
   pdsUploadError: null,
-  transcriptUrl: null,
+  transcripts: [],
   transcriptError: null,
   topics: null,
   createdAt: new Date(),

@@ -14,6 +14,8 @@ const m = vi.hoisted(() => ({
   updateMany: vi.fn(),
   delete: vi.fn(),
   spaceFindMany: vi.fn(),
+  speakerCreate: vi.fn(),
+  speakerFindMany: vi.fn(),
   deleteObject: vi.fn(async () => true),
   getObjectSize: vi.fn(async () => 1234),
   getSignedDownloadUrl: vi.fn(async () => 'https://signed.example/file'),
@@ -29,6 +31,10 @@ vi.mock('@/lib/db', () => ({
       update: m.update,
       updateMany: m.updateMany,
       delete: m.delete,
+    },
+    speakerTimelineEvent: {
+      create: m.speakerCreate,
+      findMany: m.speakerFindMany,
     },
     space: {
       findMany: m.spaceFindMany,
@@ -58,8 +64,10 @@ import {
   getPublishedEpisodesForSpace,
   getRecordingById,
   getSpacesWithOwnPodcastFeeds,
+  getSpeakerTimeline,
   listRecordingObjectsForSpace,
   RecordingStateError,
+  recordSpeakerTimelineEvent,
   setRecordingPublished,
   setRecordingTopics,
   toPublicRecording,
@@ -588,5 +596,52 @@ describe('topics row mapping', () => {
 
     m.findUnique.mockResolvedValueOnce(row({ topics: 'not-json' }));
     expect((await getRecordingById('rec1'))?.topics).toEqual([]);
+  });
+});
+
+describe('speaker timeline (issue #1030)', () => {
+  it('appends an event stamped with the server clock', async () => {
+    const at = new Date('2026-01-01T12:00:00.000Z');
+    const t = await recordSpeakerTimelineEvent('rec1', ['did:plc:a', 'did:plc:b'], at);
+
+    expect(t).toBe(at.getTime());
+    expect(m.speakerCreate).toHaveBeenCalledWith({
+      data: {
+        recordingId: 'rec1',
+        timeMs: BigInt(at.getTime()),
+        speakers: '["did:plc:a","did:plc:b"]',
+      },
+    });
+  });
+
+  it('reads the timeline back oldest-first and parses the speaker list', async () => {
+    m.speakerFindMany.mockResolvedValueOnce([
+      { timeMs: BigInt(2000), speakers: '["did:plc:b"]' },
+      { timeMs: BigInt(1000), speakers: '["did:plc:a"]' },
+    ]);
+
+    const timeline = await getSpeakerTimeline('rec1');
+
+    // The query asks the DB to order by timeMs; the mapping is identity.
+    expect(m.speakerFindMany).toHaveBeenCalledWith({
+      where: { recordingId: 'rec1' },
+      orderBy: { timeMs: 'asc' },
+    });
+    expect(timeline).toEqual([
+      { timeMs: 2000, speakers: ['did:plc:b'] },
+      { timeMs: 1000, speakers: ['did:plc:a'] },
+    ]);
+  });
+
+  it('tolerates a malformed speakers column', async () => {
+    m.speakerFindMany.mockResolvedValueOnce([
+      { timeMs: BigInt(1000), speakers: 'not-json' },
+      { timeMs: BigInt(2000), speakers: '["did:plc:a", "oops", 42]' },
+    ]);
+
+    const timeline = await getSpeakerTimeline('rec1');
+    expect(timeline[0].speakers).toEqual([]);
+    // Non-string entries are dropped; the rest are kept as-is.
+    expect(timeline[1].speakers).toEqual(['did:plc:a', 'oops']);
   });
 });

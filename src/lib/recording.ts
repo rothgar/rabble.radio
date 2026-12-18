@@ -281,6 +281,63 @@ export async function getRecordingById(id: string): Promise<RecordingRow | null>
   return row ? rowToRecording(row as unknown as Record<string, unknown>) : null;
 }
 
+/**
+ * Append one active-speaker observation to a recording's timeline (issue
+ * #1030): the set of speaker identities that were on air at the moment the
+ * report arrived. The server stamps it with its own clock (epoch ms) so the
+ * timeline shares a time base with `startedAt` and the transcript segment
+ * offsets. Returns the recorded time (epoch ms).
+ */
+export async function recordSpeakerTimelineEvent(
+  recordingId: string,
+  speakers: string[],
+  now: Date = new Date()
+): Promise<number> {
+  const timeMs = now.getTime();
+  await prisma.speakerTimelineEvent.create({
+    data: {
+      recordingId,
+      timeMs: BigInt(timeMs),
+      speakers: JSON.stringify(speakers),
+    },
+  });
+  return timeMs;
+}
+
+/**
+ * Read a recording's full active-speaker timeline (issue #1030), oldest
+ * first. Each entry is the set of speaker identities that were on air from
+ * `timeMs` until the next event. Empty when the show captured no timeline.
+ */
+export async function getSpeakerTimeline(
+  recordingId: string
+): Promise<Array<{ timeMs: number; speakers: string[] }>> {
+  const rows = await prisma.speakerTimelineEvent.findMany({
+    where: { recordingId },
+    orderBy: { timeMs: 'asc' },
+  });
+  return rows.map((r) => ({
+    timeMs: Number(r.timeMs),
+    speakers: parseSpeakerList(r.speakers),
+  }));
+}
+
+/**
+ * Parse the `speakers` column (a JSON array of identities, or null) into a
+ * string array. Tolerant of a missing or malformed value: anything that is
+ * not a clean JSON array of strings yields [].
+ */
+function parseSpeakerList(value: unknown): string[] {
+  if (typeof value !== 'string' || value.trim() === '') return [];
+  try {
+    const parsed: unknown = JSON.parse(value);
+    if (!Array.isArray(parsed)) return [];
+    return parsed.filter((s): s is string => typeof s === 'string' && s.length > 0);
+  } catch {
+    return [];
+  }
+}
+
 /** Every recording a host owns, newest first (the account page). */
 export async function getRecordingsForHost(hostDid: string): Promise<RecordingRow[]> {
   const rows = await prisma.recording.findMany({

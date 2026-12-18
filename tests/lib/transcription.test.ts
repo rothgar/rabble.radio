@@ -16,6 +16,9 @@ const m = vi.hoisted(() => ({
   recordingUpdate: vi.fn(async () => ({ count: 1 })),
   recordingFindMany: vi.fn(),
   recordingUpdateMany: vi.fn(),
+  speakerTimelineFindMany: vi.fn<
+    () => Promise<Array<{ timeMs: bigint; speakers: string }>>
+  >(async () => []),
   agentForDid: vi.fn(),
   listAcceptedCoHosts: vi.fn(async () => []),
 }));
@@ -36,6 +39,7 @@ vi.mock('@/lib/db', () => ({
       findMany: m.recordingFindMany,
       updateMany: m.recordingUpdateMany,
     },
+    speakerTimelineEvent: { findMany: m.speakerTimelineFindMany },
   },
 }));
 vi.mock('@/lib/atproto', () => ({ agentForDid: m.agentForDid }));
@@ -45,6 +49,7 @@ import {
   MAX_TRANSCRIBABLE_BYTES,
   MAX_TRANSCRIPT_ATTEMPTS,
   WHISPER_MODEL,
+  attributeSpeakersToSegments,
   enqueueTranscription,
   enqueueTranscriptionIfEligible,
   normalizeTranscription,
@@ -195,8 +200,8 @@ describe('transcribeRecording', () => {
     expect(doc.model).toBe(WHISPER_MODEL);
     expect(doc.text).toBe('hello world');
     expect(doc.segments).toEqual([
-      { start: 0, end: 1.5, text: 'hello' },
-      { start: 1.5, end: 3, text: 'world' },
+      { start: 0, end: 1.5, text: 'hello', speaker: null },
+      { start: 1.5, end: 3, text: 'world', speaker: null },
     ]);
     expect(doc.language).toBe('en');
     expect(doc.durationSeconds).toBeCloseTo(3.2);
@@ -221,6 +226,39 @@ describe('transcribeRecording', () => {
         transcriptError: null,
       },
     });
+  });
+
+  it('attributes each segment to the speaker who was on air (issue #1030)', async () => {
+    const t0 = new Date('2026-01-01T18:00:00.000Z').getTime();
+    // "a" is on air from the start until +2s, then "b" takes over.
+    m.speakerTimelineFindMany.mockResolvedValue([
+      { timeMs: BigInt(t0), speakers: '["did:plc:a"]' },
+      { timeMs: BigInt(t0 + 2000), speakers: '["did:plc:b"]' },
+    ]);
+    aiRun.mockResolvedValue(WHISPER_OK);
+
+    await transcribeRecording(makeRecording());
+
+    const doc = JSON.parse((putCalls()[0].cmd as { input: { Body: string } }).input.Body);
+    // Segment [0, 1.5] is entirely within "a"'s turn; segment [1.5, 3] spans
+    // the handoff but "b" is on air longer (2.0-3.0) than "a" (1.5-2.0).
+    expect(doc.segments).toEqual([
+      { start: 0, end: 1.5, text: 'hello', speaker: 'did:plc:a' },
+      { start: 1.5, end: 3, text: 'world', speaker: 'did:plc:b' },
+    ]);
+  });
+
+  it('leaves speaker null when the show captured no timeline', async () => {
+    m.speakerTimelineFindMany.mockResolvedValue([]);
+    aiRun.mockResolvedValue(WHISPER_OK);
+
+    await transcribeRecording(makeRecording());
+
+    const doc = JSON.parse((putCalls()[0].cmd as { input: { Body: string } }).input.Body);
+    expect(doc.segments).toEqual([
+      { start: 0, end: 1.5, text: 'hello', speaker: null },
+      { start: 1.5, end: 3, text: 'world', speaker: null },
+    ]);
   });
 
   it('adds the transcripts to the shared PDS record when one exists', async () => {
@@ -478,5 +516,55 @@ describe('retryFailedTranscriptions', () => {
     expect(retried).toBe(0);
     expect(m.recordingUpdateMany).not.toHaveBeenCalled();
     expect(queueSend).not.toHaveBeenCalled();
+  });
+});
+
+describe('attributeSpeakersToSegments', () => {
+  const T0 = 1_700_000_000_000; // arbitrary epoch-ms base
+
+  it('leaves every segment null when the timeline is empty', () => {
+    const out = attributeSpeakersToSegments([{ start: 0, end: 5, text: 'hi' }], [], T0);
+    expect(out).toEqual([{ start: 0, end: 5, text: 'hi', speaker: null }]);
+  });
+
+  it('attributes a segment to the speaker on air for its whole span', () => {
+    const out = attributeSpeakersToSegments(
+      [{ start: 0, end: 5, text: 'hi' }],
+      [{ timeMs: T0, speakers: ['did:plc:a'] }],
+      T0
+    );
+    expect(out[0].speaker).toBe('did:plc:a');
+  });
+
+  it('picks the speaker on air longest when a segment spans a handoff', () => {
+    // "a" on air [T0, T0+2000), "b" from T0+2000 on.
+    const out = attributeSpeakersToSegments(
+      [{ start: 1.5, end: 3, text: 'x' }], // [T0+1500, T0+3000]
+      [
+        { timeMs: T0, speakers: ['did:plc:a'] },
+        { timeMs: T0 + 2000, speakers: ['did:plc:b'] },
+      ],
+      T0
+    );
+    // a: 1.5-2.0 (0.5s), b: 2.0-3.0 (1.0s) -> b wins
+    expect(out[0].speaker).toBe('did:plc:b');
+  });
+
+  it('returns null for a segment before any speaker was on air', () => {
+    const out = attributeSpeakersToSegments(
+      [{ start: 0, end: 1, text: 'x' }],
+      [{ timeMs: T0 + 5000, speakers: ['did:plc:a'] }],
+      T0
+    );
+    expect(out[0].speaker).toBeNull();
+  });
+
+  it('attributes to the last speaker for a segment after the final event', () => {
+    const out = attributeSpeakersToSegments(
+      [{ start: 10, end: 20, text: 'x' }],
+      [{ timeMs: T0, speakers: ['did:plc:a'] }],
+      T0
+    );
+    expect(out[0].speaker).toBe('did:plc:a');
   });
 });

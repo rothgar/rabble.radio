@@ -311,10 +311,34 @@ model Recording {
 
   space Space @relation(fields: [spaceId], references: [id], onDelete: Cascade)
 
+  speakerTimelineEvents SpeakerTimelineEvent[]
+
   @@index([spaceId])
   @@index([expiresAt])
   @@index([status])
   @@index([hostDid, published])
+}
+
+/// One active-speaker observation captured while a show is live (issue
+/// #1030): the set of speaker DIDs that were speaking at `timeMs`, as
+/// reported by a connected client. Appended to as the show runs and read
+/// once, after the show ends, to attribute each transcript segment to the
+/// speaker who was on air when it was spoken (src/lib/transcription.ts).
+/// `timeMs` is the server clock (epoch milliseconds) at which the report was
+/// received, so it shares a time base with `Recording.startedAt` and the
+/// transcript segment offsets.
+model SpeakerTimelineEvent {
+  id          String   @id @default(cuid())
+  recordingId String
+  /// Epoch milliseconds (server clock) when the report was received.
+  timeMs      BigInt
+  /// JSON array of the speaker DIDs that were active at `timeMs`, e.g.
+  /// '["did:plc:abc","did:plc:def"]'. Empty array when nobody was speaking.
+  speakers    String
+
+  recording Recording @relation(fields: [recordingId], references: [id], onDelete: Cascade)
+
+  @@index([recordingId, timeMs])
 }
 
 /// Ephemeral dedup marker for podcast episode download counts: one row per

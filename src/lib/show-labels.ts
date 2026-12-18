@@ -249,10 +249,11 @@ export async function retractShowTopicLabels(
  *
  * Call this *after* the recording row is deleted: the "still carries" checks
  * below must see the post-delete state so the last deleter to run retracts the
- * shared show and host-DID labels. Topics and sidecar URI come from the passed
- * recording (captured by the caller before the delete); the calendar event
- * comes from the still-present space row. Best-effort: emitLabel never throws,
- * so this never does either.
+ * shared show and host-DID labels. Topics, sidecar URI and calendar-event URI
+ * all come from the caller, captured *before* the delete: a concurrent show
+ * delete may have removed the space row by the time this runs, so it must not
+ * be read here (issue #1068). Best-effort: emitLabel never throws, so this
+ * never does either.
  */
 export async function retractRecordingLabels(recording: {
   id: string;
@@ -260,11 +261,18 @@ export async function retractRecordingLabels(recording: {
   hostDid: string;
   pdsRecordUri: string | null;
   topics: readonly string[];
+  /**
+   * The show's calendar-event AT URI, read from the space row before the
+   * recording row was deleted (the space row may be gone by now). Required:
+   * a retraction that did not capture it has no business running.
+   */
+  calendarEventUri: string | null;
 }): Promise<void> {
   const values = slugsToLabelValues(recording.topics);
   if (values.length === 0) return;
 
-  const { id: recordingId, spaceId, hostDid, pdsRecordUri } = recording;
+  const { id: recordingId, spaceId, hostDid, pdsRecordUri, calendarEventUri } =
+    recording;
   const log = logger.child({
     spaceId,
     hostDid,
@@ -274,10 +282,9 @@ export async function retractRecordingLabels(recording: {
 
   // The calendar event is labelled with the show's topics too, so it is
   // retracted alongside the show record when the last carrier goes away.
-  const space = await prisma.space.findUnique({ where: { id: spaceId } });
   const showSubjects = [
     showRecordAtUri(hostDid, spaceId),
-    ...(space?.calendarEventUri ? [space.calendarEventUri] : []),
+    ...(calendarEventUri ? [calendarEventUri] : []),
   ];
 
   for (const val of values) {

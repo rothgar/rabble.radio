@@ -3500,3 +3500,19 @@ to edge.
   reliably outlasts the 5-minute tick, the fix is a last-enqueued timestamp
   with a cooldown longer than the worst-case run — not a boolean in-flight
   flag.
+
+## src/lib/recording.ts + src/lib/show-labels.ts (retractions must not read rows the delete removed)
+
+- A retraction that runs *after* a delete may not read any row the delete
+  removed, or that a concurrent delete may remove in the same window: capture
+  everything it needs (topics, sidecar URI, the space row's
+  `calendarEventUri`) *before* the delete and pass it in. This mistake was
+  made twice on this path — #1057 (the "still carries" checks had to run
+  after the delete, not before) and #1068 (the retraction read the space row
+  for the calendar event after a concurrent show delete could have cascaded
+  it away, stranding the calendar-event label).
+- `deleteRecording` deletes with `deleteMany`, not `delete`: `Space` cascades
+  to `Recording`, so a concurrent show delete can remove the row between the
+  capture and the delete, and a vanished row must be a successful no-op (the
+  retraction still runs on the captured data) rather than a P2025 that the
+  route would answer with a 500 for a delete that effectively succeeded.

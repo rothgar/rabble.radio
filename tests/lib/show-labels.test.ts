@@ -281,7 +281,6 @@ describe('retractRecordingLabels', () => {
   });
 
   it('retracts the sidecar, show record, calendar event and host DID when the recording was the only carrier', async () => {
-    m.spaceFindUnique.mockResolvedValue({ id: SPACE, calendarEventUri: CALENDAR_URI });
     // No other recording in the space carries the topic.
     m.recordingFindMany.mockResolvedValue([]);
     // No other show of the host carries it either.
@@ -293,6 +292,7 @@ describe('retractRecordingLabels', () => {
       hostDid: HOST,
       pdsRecordUri: SIDECAR_URI,
       topics: ['music'],
+      calendarEventUri: CALENDAR_URI,
     });
 
     expect(m.emitLabel).toHaveBeenCalledWith(SIDECAR_URI, 'music', true);
@@ -302,7 +302,6 @@ describe('retractRecordingLabels', () => {
   });
 
   it('retracts only the sidecar when another recording in the same space still carries the topic', async () => {
-    m.spaceFindUnique.mockResolvedValue({ id: SPACE, calendarEventUri: null });
     // A sibling recording in the same space still carries "music".
     m.recordingFindMany.mockResolvedValue([{ topics: '["music"]' }]);
 
@@ -312,6 +311,7 @@ describe('retractRecordingLabels', () => {
       hostDid: HOST,
       pdsRecordUri: SIDECAR_URI,
       topics: ['music'],
+      calendarEventUri: null,
     });
 
     // The recording's own sidecar is always retracted...
@@ -322,7 +322,6 @@ describe('retractRecordingLabels', () => {
   });
 
   it('retracts the show record but keeps the host DID when another show of the host carries the topic', async () => {
-    m.spaceFindUnique.mockResolvedValue({ id: SPACE, calendarEventUri: null });
     // No other recording in this space carries the topic...
     m.recordingFindMany.mockResolvedValue([]);
     // ...but another show of the same host does.
@@ -336,6 +335,7 @@ describe('retractRecordingLabels', () => {
       hostDid: HOST,
       pdsRecordUri: SIDECAR_URI,
       topics: ['music'],
+      calendarEventUri: null,
     });
 
     expect(m.emitLabel).toHaveBeenCalledWith(SIDECAR_URI, 'music', true);
@@ -351,8 +351,33 @@ describe('retractRecordingLabels', () => {
       hostDid: HOST,
       pdsRecordUri: SIDECAR_URI,
       topics: [],
+      calendarEventUri: null,
     });
 
     expect(m.emitLabel).not.toHaveBeenCalled();
+  });
+
+  it('still retracts the calendar event when the show delete won the race and the space row is already gone (issue #1068)', async () => {
+    // The show delete removed the space row before this retraction ran, so
+    // the calendar-event URI can only come from the caller's pre-delete
+    // capture; nothing may be read back from the space row.
+    m.spaceFindUnique.mockResolvedValue(null);
+    m.recordingFindMany.mockResolvedValue([]);
+    m.spaceFindMany.mockResolvedValue([]);
+
+    await retractRecordingLabels({
+      id: 'rec1',
+      spaceId: SPACE,
+      hostDid: HOST,
+      pdsRecordUri: SIDECAR_URI,
+      topics: ['music'],
+      calendarEventUri: CALENDAR_URI,
+    });
+
+    expect(m.emitLabel).toHaveBeenCalledWith(SIDECAR_URI, 'music', true);
+    expect(m.emitLabel).toHaveBeenCalledWith(SHOW_URI, 'music', true);
+    expect(m.emitLabel).toHaveBeenCalledWith(CALENDAR_URI, 'music', true);
+    expect(m.emitLabel).toHaveBeenCalledWith(HOST, 'music', true);
+    expect(m.spaceFindUnique).not.toHaveBeenCalled();
   });
 });

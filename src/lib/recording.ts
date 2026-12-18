@@ -685,17 +685,29 @@ export async function deleteRecording(id: string): Promise<RecordingRow | null> 
   // The transcripts (issue #1025) are derivatives of this object: remove them
   // with the audio so no orphaned transcript outlives its recording.
   await deleteTranscriptObjects(current.s3Key, current.s3Bucket);
+  // Capture the show's calendar-event URI BEFORE deleting the row: the
+  // retraction below runs after the delete, and a concurrent show delete may
+  // remove the space row in between (issue #1068).
+  const space = await prisma.space.findUnique({
+    where: { id: current.spaceId },
+    select: { calendarEventUri: true },
+  });
   // Delete the row BEFORE retracting its labels so the retraction's "still
   // carries" checks see the post-delete state: a concurrently-deleted sibling
   // is already gone, so the last delete to run retracts the show record and
   // host-DID rollup instead of both assuming the other will (issue #1057).
-  await prisma.recording.delete({ where: { id } });
+  // deleteMany (not delete): a concurrent show delete cascades Space down to
+  // this row, so the row may already be gone; a vanished row is a successful
+  // no-op, and the retraction below still runs on the captured data.
+  await prisma.recording.deleteMany({ where: { id } });
   // Retract the recording's topic labels (issue #1057) after its row is gone.
-  // The topics and sidecar URI are already captured in `current`, and the show
-  // record/calendar event are read from the (still-present) space row, so the
-  // retraction needs no row that the delete above removed. Best-effort: a
-  // labeler hiccup never blocks the delete itself.
-  await retractRecordingLabels(current).catch((err) => {
+  // Topics, sidecar URI and calendar-event URI are all captured above, so the
+  // retraction needs no row the delete removed. Best-effort: a labeler hiccup
+  // never blocks the delete itself.
+  await retractRecordingLabels({
+    ...current,
+    calendarEventUri: space?.calendarEventUri ?? null,
+  }).catch((err) => {
     logger.warn('recording.delete.retract_failed', { err, id });
   });
   return current;

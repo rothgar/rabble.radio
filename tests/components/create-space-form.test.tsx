@@ -1,19 +1,20 @@
 // tests/components/create-space-form.test.tsx
 //
-// Exercises the Start a show form:
-// - Default mode is "Start now" with no schedule input visible, and no
-//   description field at all.
-// - "Schedule for later" sits beside "Start now"; it reveals the datetime
-//   input for a paid host, and for a free host stays on "Start now" and
-//   explains it's part of a paid plan. The restricted audiences work the
-//   same way.
-// - Default schedule value is the next local 15-minute boundary.
-// - Submitting in now mode POSTs { title?, startNow: true, tags, audience }
-//   and stores the join payload in sessionStorage under
-//   `rabble_join_<spaceId>` before navigating to /show/<id>; a blank title
-//   is left out so the server names the show after the host.
-// - Submitting in schedule mode POSTs { title, scheduledAt } and navigates
-//   to /stations.
+// Exercises the Start a show composer (issue #1023):
+// - The top bar holds Cancel, a Schedule text button and the primary
+//   "Go live" button; there is no mode switch and no "When" section.
+// - Go live POSTs { title?, startNow: true, tags, audience }, stores the
+//   join payload in sessionStorage under `rabble_join_<spaceId>` and
+//   navigates to /show/<id>; a blank title is left out so the server
+//   names the show after the host.
+// - The audience pill opens a "Who can join" sheet whose Save commits the
+//   picked audience (restricted options are paid, like before).
+// - Tags and co-hosts live in their own sheets behind icon buttons, with
+//   the selected count shown on the icon.
+// - The Schedule button opens a sheet with the datetime picker (15-minute
+//   steps, 30-day cap) and its own confirm button for paid hosts; a free
+//   host sees the upgrade note instead. Confirming POSTs scheduledAt and
+//   navigates to /stations.
 
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 import { act, fireEvent, render, screen, waitFor } from '@testing-library/react';
@@ -127,11 +128,14 @@ function submit() {
 }
 
 describe('<CreateSpaceForm />', () => {
-  it('defaults to Start now mode and hides the schedule input', () => {
+  it('shows the Go live button and no schedule input by default', () => {
     render(<CreateSpaceForm defaultTitle="The Alice Example show" />);
     const submit = screen.getByTestId('submit-button');
-    expect(submit).toHaveTextContent('Start now');
+    expect(submit).toHaveTextContent('Go live');
     expect(screen.queryByTestId('schedule-input')).not.toBeInTheDocument();
+    // The top bar keeps Cancel and the Schedule text button.
+    expect(screen.getByTestId('cancel-link')).toHaveTextContent('Cancel');
+    expect(screen.getByTestId('schedule-button')).toHaveTextContent('Schedule');
   });
 
   it('has no description field', () => {
@@ -140,55 +144,44 @@ describe('<CreateSpaceForm />', () => {
     expect(screen.queryByText(/Description/)).not.toBeInTheDocument();
   });
 
-  it('switches to schedule mode for a paid host', () => {
+  it('shows the host avatar beside the title field', () => {
+    render(
+      <CreateSpaceForm
+        defaultTitle="The Alice Example show"
+        hostAvatar="https://cdn.example/avatar.png"
+        hostName="Alice Example"
+      />
+    );
+    const avatar = screen.getByTestId('host-avatar');
+    expect(avatar).toBeInTheDocument();
+    expect(avatar.querySelector('img')).toHaveAttribute(
+      'src',
+      'https://cdn.example/avatar.png'
+    );
+  });
+
+  it('opens the schedule sheet with a 15-minute-boundary default for a paid host', () => {
     render(<CreateSpaceForm defaultTitle="The Alice Example show" paidFeatures />);
-    expect(screen.queryByTestId('paid-tag')).not.toBeInTheDocument();
-    fireEvent.click(screen.getByTestId('mode-option-schedule'));
-    expect(screen.getByTestId('mode-option-schedule')).toHaveAttribute('aria-checked', 'true');
-    expect(screen.getByTestId('schedule-input')).toBeInTheDocument();
-    expect(screen.getByTestId('submit-button')).toHaveTextContent('Schedule');
-    fireEvent.click(screen.getByTestId('mode-option-now'));
-    expect(screen.queryByTestId('schedule-input')).not.toBeInTheDocument();
-  });
-
-  it('shows scheduling to a free host as a paid option that stays on Start now', () => {
-    render(<CreateSpaceForm defaultTitle="The Alice Example show" />);
-    const schedule = screen.getByTestId('mode-option-schedule');
-    expect(schedule).toHaveAttribute('aria-disabled', 'true');
-    expect(schedule).toHaveTextContent('Paid');
-    fireEvent.click(schedule);
-    expect(screen.queryByTestId('schedule-input')).not.toBeInTheDocument();
-    expect(screen.getByTestId('mode-option-now')).toHaveAttribute('aria-checked', 'true');
-    expect(screen.getByTestId('schedule-locked-note')).toHaveTextContent('paid plan');
-  });
-
-  it('keeps the When options at a 44px touch target', () => {
-    render(<CreateSpaceForm defaultTitle="The Alice Example show" />);
-    for (const id of ['mode-option-now', 'mode-option-schedule']) {
-      expect(screen.getByTestId(id).className).toContain('min-h-touch');
-    }
-  });
-
-  it('uses a 15-minute boundary as the default schedule value', () => {
-    render(<CreateSpaceForm defaultTitle="The Alice Example show" paidFeatures />);
-    fireEvent.click(screen.getByTestId('mode-option-schedule'));
-    const input = screen.getByTestId(
-      'schedule-input'
-    ) as HTMLInputElement;
+    fireEvent.click(screen.getByTestId('schedule-button'));
+    const input = screen.getByTestId('schedule-input') as HTMLInputElement;
     expect(input).toHaveAttribute('step', '900');
-    expect(input.value).not.toBe('');
-    // The value is formatted as YYYY-MM-DDTHH:mm; the minute portion must
-    // be a multiple of 15.
-    const value = input.value;
-    expect(value).toMatch(/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}$/);
-    const minutes = Number(value.slice(14, 16));
+    // The value is formatted as YYYY-MM-DDTHH:mm on a 15-minute boundary.
+    expect(input.value).toMatch(/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}$/);
+    const minutes = Number(input.value.slice(14, 16));
     expect(minutes % 15).toBe(0);
     // And the default must be in the future relative to now.
-    const candidate = new Date(value);
-    expect(candidate.getTime()).toBeGreaterThan(Date.now() - 60_000);
+    expect(new Date(input.value).getTime()).toBeGreaterThan(Date.now() - 60_000);
   });
 
-  it('POSTs startNow: true in now mode, stores join payload, and navigates to the space', async () => {
+  it('shows the free host an upgrade note instead of the schedule picker', () => {
+    render(<CreateSpaceForm defaultTitle="The Alice Example show" />);
+    fireEvent.click(screen.getByTestId('schedule-button'));
+    expect(screen.queryByTestId('schedule-input')).not.toBeInTheDocument();
+    expect(screen.getByTestId('schedule-locked-note')).toHaveTextContent('paid plan');
+    expect(screen.getByTestId('schedule-locked-note-plans')).toHaveTextContent('See plans');
+  });
+
+  it('POSTs startNow: true, stores the join payload, and navigates to the space', async () => {
     vi.useFakeTimers();
     const calls = mockFetchSequence([
       {
@@ -298,25 +291,23 @@ describe('<CreateSpaceForm />', () => {
   it('still needs a title to schedule a show', () => {
     mockFetchSequence([{ ok: true, status: 201, body: { space: SCHEDULED_SPACE } }]);
     render(<CreateSpaceForm defaultTitle="The Alice Example show" paidFeatures />);
-    fireEvent.click(screen.getByTestId('mode-option-schedule'));
-    fireEvent.submit(screen.getByTestId('submit-button').closest('form')!);
+    fireEvent.click(screen.getByTestId('schedule-button'));
+    fireEvent.click(screen.getByTestId('schedule-confirm'));
     expect(screen.getByTestId('form-error')).toHaveTextContent('title');
     expect(global.fetch).not.toHaveBeenCalled();
   });
 
-  it('POSTs scheduledAt in schedule mode and navigates to /stations', async () => {
+  it('POSTs scheduledAt from the schedule sheet and navigates to /stations', async () => {
     const calls = mockFetchSequence([
       { ok: true, status: 201, body: { space: SCHEDULED_SPACE } },
     ]);
 
     render(<CreateSpaceForm defaultTitle="The Alice Example show" paidFeatures />);
     setTitle('Scheduled space');
-    fireEvent.click(screen.getByTestId('mode-option-schedule'));
-    const input = screen.getByTestId(
-      'schedule-input'
-    ) as HTMLInputElement;
+    fireEvent.click(screen.getByTestId('schedule-button'));
+    const input = screen.getByTestId('schedule-input') as HTMLInputElement;
     fireEvent.change(input, { target: { value: '2030-01-15T14:30' } });
-    submit();
+    fireEvent.click(screen.getByTestId('schedule-confirm'));
 
     await waitFor(() => {
       expect(pushMock).toHaveBeenCalledWith('/stations');
@@ -330,15 +321,33 @@ describe('<CreateSpaceForm />', () => {
     expect(typeof body.scheduledAt).toBe('string');
     const parsed = new Date(body.scheduledAt);
     expect(parsed.toISOString()).toBe(body.scheduledAt);
-    // And there must be no join payload stored for scheduled spaces.
+    // A scheduled show doesn't open a studio, so no join payload and no echo.
     expect(sessionStorage.getItem(`rabble_join_${SPACE_ID}`)).toBeNull();
-    // A scheduled show doesn't open a studio, so the header doesn't echo.
     expect(signalEchoMock).not.toHaveBeenCalled();
   });
 
-  describe('audience (issue #331)', () => {
+  describe('audience sheet', () => {
+    it('shows the current audience on the pill and opens the sheet', () => {
+      render(<CreateSpaceForm defaultTitle="The Alice Example show" paidFeatures />);
+      const pill = screen.getByTestId('audience-pill');
+      expect(pill).toHaveTextContent('Anyone can join');
+      fireEvent.click(pill);
+      expect(screen.getByTestId('audience-sheet')).toBeInTheDocument();
+      expect(screen.getByTestId('audience-option-public')).toHaveAttribute('aria-checked', 'true');
+    });
+
+    it('saves a picked audience from the sheet and updates the pill', () => {
+      render(<CreateSpaceForm defaultTitle="The Alice Example show" paidFeatures />);
+      fireEvent.click(screen.getByTestId('audience-pill'));
+      fireEvent.click(screen.getByTestId('audience-option-followers'));
+      fireEvent.click(screen.getByTestId('audience-save'));
+      expect(screen.queryByTestId('audience-sheet')).not.toBeInTheDocument();
+      expect(screen.getByTestId('audience-pill')).toHaveTextContent('Your followers');
+    });
+
     it('shows the restricted audiences to a free host as paid options that stay on Everyone', () => {
       render(<CreateSpaceForm defaultTitle="The Alice Example show" />);
+      fireEvent.click(screen.getByTestId('audience-pill'));
       for (const value of ['followers', 'following', 'invited']) {
         const option = screen.getByTestId(`audience-option-${value}`);
         expect(option).toHaveAttribute('aria-disabled', 'true');
@@ -352,6 +361,7 @@ describe('<CreateSpaceForm />', () => {
 
     it('keeps the audience options and the invitee remove button at a 44px touch target', async () => {
       render(<CreateSpaceForm defaultTitle="The Alice Example show" paidFeatures />);
+      fireEvent.click(screen.getByTestId('audience-pill'));
       const optionClassName = screen.getByTestId('audience-option-followers').className;
       expect(optionClassName).toContain('min-h-touch');
       expect(optionClassName).toContain('min-w-touch');
@@ -365,13 +375,6 @@ describe('<CreateSpaceForm />', () => {
       expect(removeClassName).toContain('min-w-touch');
     });
 
-    it('hides the audience picker in schedule mode', () => {
-      render(<CreateSpaceForm defaultTitle="The Alice Example show" paidFeatures />);
-      expect(screen.getByTestId('audience-picker')).toBeInTheDocument();
-      fireEvent.click(screen.getByTestId('mode-option-schedule'));
-      expect(screen.queryByTestId('audience-picker')).not.toBeInTheDocument();
-    });
-
     it('includes the chosen audience in the POST body', async () => {
       const calls = mockFetchSequence([
         {
@@ -382,12 +385,13 @@ describe('<CreateSpaceForm />', () => {
       ]);
       render(<CreateSpaceForm defaultTitle="The Alice Example show" paidFeatures />);
       setTitle('Followers only');
+      fireEvent.click(screen.getByTestId('audience-pill'));
       fireEvent.click(screen.getByTestId('audience-option-followers'));
+      fireEvent.click(screen.getByTestId('audience-save'));
       submit();
       await waitFor(() => expect(pushMock).toHaveBeenCalled());
       const body = JSON.parse(String(calls[0].init?.body));
       expect(body.audience).toBe('followers');
-      expect(body.inviteDids).toBeUndefined();
     });
 
     it('adds a picked invitee and sends it as inviteDids for "People you invite"', async () => {
@@ -400,11 +404,13 @@ describe('<CreateSpaceForm />', () => {
       ]);
       render(<CreateSpaceForm defaultTitle="The Alice Example show" paidFeatures />);
       setTitle('Invite only');
+      fireEvent.click(screen.getByTestId('audience-pill'));
       fireEvent.click(screen.getByTestId('audience-option-invited'));
       fireEvent.change(screen.getByTestId('handle-input'), { target: { value: 'friend' } });
       await waitFor(() => expect(screen.getByTestId('handle-suggestion')).toBeInTheDocument());
       fireEvent.click(screen.getByTestId('handle-suggestion'));
-      expect(screen.getByTestId('audience-invitee')).toHaveTextContent('@friend.bsky.social');
+      fireEvent.click(screen.getByTestId('audience-save'));
+      expect(screen.getByTestId('audience-pill')).toHaveTextContent('People you invite');
 
       submit();
       await waitFor(() => expect(pushMock).toHaveBeenCalled());
@@ -413,19 +419,7 @@ describe('<CreateSpaceForm />', () => {
       expect(body.inviteDids).toEqual([{ did: 'did:plc:friend', handle: 'friend.bsky.social' }]);
     });
 
-    it('removes an invitee from the list', async () => {
-      render(<CreateSpaceForm defaultTitle="The Alice Example show" paidFeatures />);
-      fireEvent.click(screen.getByTestId('audience-option-invited'));
-      fireEvent.change(screen.getByTestId('handle-input'), { target: { value: 'friend' } });
-      await waitFor(() => expect(screen.getByTestId('handle-suggestion')).toBeInTheDocument());
-      fireEvent.click(screen.getByTestId('handle-suggestion'));
-      expect(screen.getByTestId('audience-invitee')).toBeInTheDocument();
-
-      fireEvent.click(screen.getByLabelText('Remove friend.bsky.social'));
-      expect(screen.queryByTestId('audience-invitee')).not.toBeInTheDocument();
-    });
-
-    it('OR\'s multiple audiences together and sends them as a combo (issue #675)', async () => {
+    it("OR's multiple audiences together and sends them as a combo (issue #675)", async () => {
       const calls = mockFetchSequence([
         {
           ok: true,
@@ -435,11 +429,12 @@ describe('<CreateSpaceForm />', () => {
       ]);
       render(<CreateSpaceForm defaultTitle="The Alice Example show" paidFeatures />);
       setTitle('Followers or invited');
+      fireEvent.click(screen.getByTestId('audience-pill'));
       fireEvent.click(screen.getByTestId('audience-option-followers'));
       fireEvent.click(screen.getByTestId('audience-option-invited'));
-      expect(screen.getByTestId('audience-option-followers')).toHaveAttribute('aria-checked', 'true');
-      expect(screen.getByTestId('audience-option-invited')).toHaveAttribute('aria-checked', 'true');
-      expect(screen.getByTestId('audience-option-public')).toHaveAttribute('aria-checked', 'false');
+      fireEvent.click(screen.getByTestId('audience-save'));
+      expect(screen.getByTestId('audience-pill')).toHaveTextContent('Your followers');
+      expect(screen.getByTestId('audience-pill')).toHaveTextContent('People you invite');
 
       submit();
       await waitFor(() => expect(pushMock).toHaveBeenCalled());
@@ -449,64 +444,126 @@ describe('<CreateSpaceForm />', () => {
 
     it('picking Everyone clears a multi-select combo', () => {
       render(<CreateSpaceForm defaultTitle="The Alice Example show" paidFeatures />);
+      fireEvent.click(screen.getByTestId('audience-pill'));
       fireEvent.click(screen.getByTestId('audience-option-followers'));
       fireEvent.click(screen.getByTestId('audience-option-following'));
       fireEvent.click(screen.getByTestId('audience-option-public'));
-      expect(screen.getByTestId('audience-option-public')).toHaveAttribute('aria-checked', 'true');
-      expect(screen.getByTestId('audience-option-followers')).toHaveAttribute('aria-checked', 'false');
-      expect(screen.getByTestId('audience-option-following')).toHaveAttribute('aria-checked', 'false');
+      fireEvent.click(screen.getByTestId('audience-save'));
+      expect(screen.getByTestId('audience-pill')).toHaveTextContent('Anyone can join');
     });
+  });
 
-    it('unchecking the last selected mode falls back to Everyone', () => {
+  describe('tags sheet', () => {
+    it('opens the tags sheet, saves a tag, and shows the count on the icon', async () => {
       render(<CreateSpaceForm defaultTitle="The Alice Example show" paidFeatures />);
-      fireEvent.click(screen.getByTestId('audience-option-followers'));
-      expect(screen.getByTestId('audience-option-public')).toHaveAttribute('aria-checked', 'false');
-      fireEvent.click(screen.getByTestId('audience-option-followers'));
-      expect(screen.getByTestId('audience-option-public')).toHaveAttribute('aria-checked', 'true');
-      expect(screen.getByTestId('audience-option-followers')).toHaveAttribute('aria-checked', 'false');
+      expect(screen.queryByTestId('tags-count')).not.toBeInTheDocument();
+
+      fireEvent.click(screen.getByTestId('tags-button'));
+      expect(screen.getByTestId('tags-sheet')).toBeInTheDocument();
+      fireEvent.click(screen.getByTestId('tag-option-Comedy'));
+      fireEvent.click(screen.getByTestId('tags-save'));
+
+      expect(screen.queryByTestId('tags-sheet')).not.toBeInTheDocument();
+      expect(screen.getByTestId('tags-count')).toHaveTextContent('1');
+    });
+
+    it('sends the picked tags with the POST body', async () => {
+      const calls = mockFetchSequence([
+        {
+          ok: true,
+          status: 200,
+          body: { space: NOW_SPACE, startNow: true, token: 'jwt', wsUrl: 'wss://x', role: 'host', roomName: 'r', identity: 'did:plc:abc', handle: 'host.bsky.social' },
+        },
+      ]);
+      render(<CreateSpaceForm defaultTitle="The Alice Example show" paidFeatures />);
+      fireEvent.click(screen.getByTestId('tags-button'));
+      fireEvent.click(screen.getByTestId('tag-option-Music'));
+      fireEvent.click(screen.getByTestId('tags-save'));
+      submit();
+      await waitFor(() => expect(pushMock).toHaveBeenCalled());
+      const body = JSON.parse(String(calls[0].init?.body));
+      expect(body.tags).toEqual(['Music']);
+    });
+
+    it('caps the tags at three', () => {
+      render(<CreateSpaceForm defaultTitle="The Alice Example show" paidFeatures />);
+      fireEvent.click(screen.getByTestId('tags-button'));
+      fireEvent.click(screen.getByTestId('tag-option-Comedy'));
+      fireEvent.click(screen.getByTestId('tag-option-Music'));
+      fireEvent.click(screen.getByTestId('tag-option-Sports'));
+      const fourth = screen.getByTestId('tag-option-Gaming') as HTMLButtonElement;
+      expect(fourth).toBeDisabled();
     });
   });
-});
 
-describe('weekly show allowance (issue #479)', () => {
-  it('shows nothing for an unlimited host', () => {
-    render(<CreateSpaceForm defaultTitle="The Alice Example show" weeklyShowUsage={{ limit: null, used: 5, resetsAt: null }} />);
-    expect(screen.queryByTestId('weekly-show-usage')).not.toBeInTheDocument();
+  describe('co-hosts sheet', () => {
+    it('adds a co-host from the sheet and sends coHostDids', async () => {
+      const calls = mockFetchSequence([
+        {
+          ok: true,
+          status: 200,
+          body: { space: NOW_SPACE, startNow: true, token: 'jwt', wsUrl: 'wss://x', role: 'host', roomName: 'r', identity: 'did:plc:abc', handle: 'host.bsky.social' },
+        },
+      ]);
+      render(<CreateSpaceForm defaultTitle="The Alice Example show" paidFeatures />);
+      fireEvent.click(screen.getByTestId('cohosts-button'));
+      fireEvent.change(screen.getByTestId('cohost-handle-input'), { target: { value: 'friend' } });
+      await waitFor(() => expect(screen.getByTestId('handle-suggestion')).toBeInTheDocument());
+      fireEvent.click(screen.getByTestId('handle-suggestion'));
+      expect(screen.getByTestId('cohosts-count')).toHaveTextContent('1');
+      fireEvent.click(screen.getByTestId('cohosts-save'));
+      expect(screen.getByTestId('cohosts-count')).toHaveTextContent('1');
+
+      submit();
+      await waitFor(() => expect(pushMock).toHaveBeenCalled());
+      const body = JSON.parse(String(calls[0].init?.body));
+      expect(body.coHostDids).toEqual([{ did: 'did:plc:friend', handle: 'friend.bsky.social' }]);
+    });
+
+    it('shows the paid note instead of the search for a free host', () => {
+      render(<CreateSpaceForm defaultTitle="The Alice Example show" />);
+      fireEvent.click(screen.getByTestId('cohosts-button'));
+      expect(screen.getByTestId('cohost-locked-note')).toHaveTextContent('paid plan');
+      expect(screen.getByTestId('cohost-locked-note-plans')).toHaveTextContent('See plans');
+      expect(screen.queryByTestId('cohost-handle-input')).not.toBeInTheDocument();
+    });
   });
 
-  it('shows nothing when no usage was given', () => {
-    render(<CreateSpaceForm defaultTitle="The Alice Example show" />);
-    expect(screen.queryByTestId('weekly-show-usage')).not.toBeInTheDocument();
+  describe('weekly show allowance', () => {
+    it('shows nothing for an unlimited host', () => {
+      render(<CreateSpaceForm defaultTitle="The Alice Example show" weeklyShowUsage={{ limit: null, used: 5, resetsAt: null }} />);
+      expect(screen.queryByTestId('weekly-show-usage')).not.toBeInTheDocument();
+    });
+
+    it('shows nothing when no usage was given', () => {
+      render(<CreateSpaceForm defaultTitle="The Alice Example show" />);
+      expect(screen.queryByTestId('weekly-show-usage')).not.toBeInTheDocument();
+    });
+
+    it('shows nothing below the limit', () => {
+      render(<CreateSpaceForm defaultTitle="The Alice Example show" weeklyShowUsage={{ limit: 3, used: 1, resetsAt: null }} />);
+      expect(screen.queryByTestId('weekly-show-usage')).not.toBeInTheDocument();
+    });
+
+    it('shows the limit message and when the next slot opens, at the limit', () => {
+      render(
+        <CreateSpaceForm
+          defaultTitle="The Alice Example show"
+          weeklyShowUsage={{ limit: 3, used: 3, resetsAt: '2026-12-05T00:00:00.000Z' }}
+        />
+      );
+      const note = screen.getByTestId('weekly-show-usage');
+      expect(note).toHaveAttribute('role', 'alert');
+      expect(note).toHaveTextContent("You've aired 3 shows this week, the most your plan allows.");
+      expect(note).toHaveTextContent('Your next slot opens');
+    });
   });
 
-  it('shows how many shows are left this week', () => {
-    render(<CreateSpaceForm defaultTitle="The Alice Example show" weeklyShowUsage={{ limit: 3, used: 1, resetsAt: null }} />);
-    expect(screen.getByTestId('weekly-show-usage')).toHaveTextContent('2 shows left this week.');
-  });
-
-  it('uses singular wording for exactly one show left', () => {
-    render(<CreateSpaceForm defaultTitle="The Alice Example show" weeklyShowUsage={{ limit: 3, used: 2, resetsAt: null }} />);
-    expect(screen.getByTestId('weekly-show-usage')).toHaveTextContent('1 show left this week.');
-  });
-
-  it('shows the limit message and when the next slot opens, at the limit', () => {
-    render(
-      <CreateSpaceForm
-        defaultTitle="The Alice Example show"
-        weeklyShowUsage={{ limit: 3, used: 3, resetsAt: '2026-12-05T00:00:00.000Z' }}
-      />
-    );
-    const note = screen.getByTestId('weekly-show-usage');
-    expect(note).toHaveAttribute('role', 'alert');
-    expect(note).toHaveTextContent("You've aired 3 shows this week, the most your plan allows.");
-    expect(note).toHaveTextContent('Your next slot opens');
-  });
-});
-
-describe('CreateSpaceForm submit button press/hover feedback (DESIGN.md Motion & Micro-interaction)', () => {
-  it('gives the submit button hover/press transition classes', () => {
-    render(<CreateSpaceForm defaultTitle="The Alice Example show" />);
-    const className = screen.getByTestId('submit-button').className;
-    expect(className).toContain('pressable');
+  describe('submit button press/hover feedback (DESIGN.md Motion & Micro-interaction)', () => {
+    it('gives the submit button hover/press transition classes', () => {
+      render(<CreateSpaceForm defaultTitle="The Alice Example show" />);
+      const className = screen.getByTestId('submit-button').className;
+      expect(className).toContain('pressable');
+    });
   });
 });

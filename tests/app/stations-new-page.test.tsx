@@ -36,6 +36,7 @@ vi.mock('@/lib/paid-features', () => ({ canUsePaidFeatures: mockCanUsePaidFeatur
 vi.mock('@/lib/weekly-show-limit', () => ({ weeklyShowUsage: mockWeeklyShowUsage }));
 
 vi.mock('@/lib/session', () => ({ getCurrentUser: mockGetCurrentUser }));
+vi.mock('@/lib/users', () => ({ getUserByDid: vi.fn(async () => null) }));
 vi.mock('@/lib/host-eligibility', () => ({
   checkHostEligibility: mockCheckHostEligibility,
   hostIneligibleMessage: (e: { followers: number; follows: number }) =>

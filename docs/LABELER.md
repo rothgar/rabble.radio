@@ -54,21 +54,18 @@ This prints the base64 **private** key (for `LABELER_PRIVATE_KEY`) and the
 **public** key. Keep both — the private key is printed once and cannot be
 recovered.
 
-Then run the labeler setup tool and give it the **public key** you just
-generated, rather than letting it generate one of its own — the public key in
-the DID document must match the private key you will store as
-`LABELER_PRIVATE_KEY`:
+Then run the setup script with the public key as a `did:key`:
 
 ```sh
-npx @skyware/labeler setup
+node scripts/labeler-plc-setup.mjs did:key:zQ3s...
 ```
 
-When it asks for the public key, paste the one `labeler-gen-keys.mjs` printed.
-This performs an authenticated PLC operation that adds the `#atproto_label`
-verification method (the secp256k1 public key) and the `#atproto_labeler`
-service endpoint to the account's DID document. It asks for the account
-**password** and the **one-time code emailed** to the account's email address,
-so the account owner must be present for this step.
+It adds the `#atproto_label` verification method and the
+`#atproto_labeler` service endpoint (`https://labeler.rabble.radio`) to the
+account's DID document, keeping its other keys and services, and then
+publishes the service record (step 3). It asks for the account **password**
+and the **one-time code emailed** to the account, so the account owner runs
+it. The live labeler is `did:key:zQ3shbpGUpq64fLCVK9sr8abCY96o5FYfyCQHL8k2NmSxtXuW`.
 
 ### 3. Publish the `app.bsky.labeler.service` record
 
@@ -76,6 +73,9 @@ Publish the account's `app.bsky.labeler.service` record — the list of label
 values the labeler issues (Rabble's 15 moderation categories, each with an
 `en` and a `ja` name) — with the publish script. It reads the categories from
 `src/lib/tags.ts` so the record never drifts from the app's tag vocabulary:
+
+`labeler-plc-setup.mjs` runs this for you. To republish on its own (after
+the categories change):
 
 ```sh
 ATPROPO_PASSWORD=<app password> node scripts/labeler-publish-service.mjs

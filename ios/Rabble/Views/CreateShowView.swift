@@ -310,17 +310,12 @@ struct CreateShowView: View {
     private func confirmSchedule() {
         guard !submitting else { return }
         let trimmedTitle = title.trimmingCharacters(in: .whitespacesAndNewlines)
-        guard !trimmedTitle.isEmpty else {
-            error = String(localized: "Give a scheduled show a title.")
-            openSheet = nil
-            return
-        }
         submitting = true
         error = nil
         Task {
             do {
                 _ = try await env.api.createShow(
-                    title: trimmedTitle,
+                    title: trimmedTitle.isEmpty ? defaultTitle : trimmedTitle,
                     tags: tags,
                     coHostDids: coHosts,
                     scheduledAt: snapToQuarter(scheduledAt)

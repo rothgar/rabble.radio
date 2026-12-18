@@ -144,27 +144,31 @@ export async function emitShowTopicLabels(
 }
 
 /**
- * Retract a show's topic labels (issue #1057): issue a negation label for each
- * of the show's records, and for the host's DID rollup too when no other show
- * of the host still carries the topic.
- *
- * `slugs` names the topics to retract. When omitted, every topic the show's
- * recordings were ever classified with is retracted — the right default when a
- * show is deleted or its audience is restricted, since then none of its labels
- * should survive. Best-effort: emitLabel never throws, so this never does.
- *
- * Call this *before* the show's rows are deleted, so its recordings (and hence
- * its topics) can still be read.
+ * The subjects and topic slugs a show's labels were emitted on, read without
+ * emitting anything.
  */
-export async function retractShowTopicLabels(
+export interface ShowRetractions {
+  values: string[];
+  subjects: string[];
+}
+
+/**
+ * Read (without emitting) the subjects and topic slugs a show's labels were
+ * emitted on. Returns null when the show has no topics to retract.
+ *
+ * Must be called *before* the space row is deleted: the show's recordings
+ * (and hence its topics and sidecar URIs) cascade-delete with it, so this is
+ * the last chance to read them.
+ */
+export async function collectShowRetractions(
   hostDid: string,
   spaceId: string,
   slugs?: readonly string[]
-): Promise<void> {
+): Promise<ShowRetractions | null> {
   const values = slugs
     ? slugsToLabelValues(slugs)
     : await getShowTopicSlugs(spaceId);
-  if (values.length === 0) return;
+  if (values.length === 0) return null;
 
   const space = await prisma.space.findUnique({ where: { id: spaceId } });
   const subjects = new Set<string>([showRecordAtUri(hostDid, spaceId)]);
@@ -176,7 +180,23 @@ export async function retractShowTopicLabels(
   for (const rec of recordings) {
     if (rec.pdsRecordUri) subjects.add(rec.pdsRecordUri);
   }
+  return { values, subjects: [...subjects] };
+}
 
+/**
+ * Issue the negation labels for a collected retraction, retracting the host's
+ * DID rollup only when no other show of the host still carries the topic.
+ *
+ * When retracting a deleted show, call this *after* the space row is deleted so
+ * the rollup check below sees the post-delete state: a concurrently-deleted
+ * sibling show is then already gone, so the last delete to run retracts the
+ * rollup instead of both deletes assuming the other will (issue #1057).
+ */
+export async function applyShowRetractions(
+  hostDid: string,
+  spaceId: string,
+  { values, subjects }: ShowRetractions
+): Promise<void> {
   const log = logger.child({ spaceId, hostDid, slugs: values.join(',') });
   for (const val of values) {
     for (const src of subjects) {
@@ -193,6 +213,108 @@ export async function retractShowTopicLabels(
     }
   }
   log.info('show_labels.retracted', { slugs: values.length });
+}
+
+/**
+ * Retract a show's topic labels (issue #1057): issue a negation label for each
+ * of the show's records, and for the host's DID rollup too when no other show
+ * of the host still carries the topic.
+ *
+ * `slugs` names the topics to retract. When omitted, every topic the show's
+ * recordings were ever classified with is retracted — the right default when a
+ * show's audience is restricted or a topic is excluded, since then none of its
+ * labels should survive. Best-effort: emitLabel never throws, so this never
+ * does.
+ *
+ * Use this when the space row is *not* being deleted (audience restriction,
+ * topic exclusion). When the show is being deleted, collect and apply in two
+ * steps around the delete instead (see {@link collectShowRetractions} and
+ * {@link applyShowRetractions}).
+ */
+export async function retractShowTopicLabels(
+  hostDid: string,
+  spaceId: string,
+  slugs?: readonly string[]
+): Promise<void> {
+  const collected = await collectShowRetractions(hostDid, spaceId, slugs);
+  if (!collected) return;
+  await applyShowRetractions(hostDid, spaceId, collected);
+}
+
+/**
+ * Retract the topic labels a single recording contributed (issue #1057): its
+ * own sidecar always, plus the show record, calendar event and host-DID
+ * rollup when no other recording of the show — and no other show of the host —
+ * still carries the topic.
+ *
+ * Call this *before* the recording row is deleted, so its topics and sidecar
+ * URI can still be read. Best-effort: emitLabel never throws, so this never
+ * does either.
+ */
+export async function retractRecordingLabels(recording: {
+  id: string;
+  spaceId: string;
+  hostDid: string;
+  pdsRecordUri: string | null;
+  topics: readonly string[];
+}): Promise<void> {
+  const values = slugsToLabelValues(recording.topics);
+  if (values.length === 0) return;
+
+  const { id: recordingId, spaceId, hostDid, pdsRecordUri } = recording;
+  const log = logger.child({
+    spaceId,
+    hostDid,
+    recordingId,
+    slugs: values.join(','),
+  });
+
+  // The calendar event is labelled with the show's topics too, so it is
+  // retracted alongside the show record when the last carrier goes away.
+  const space = await prisma.space.findUnique({ where: { id: spaceId } });
+  const showSubjects = [
+    showRecordAtUri(hostDid, spaceId),
+    ...(space?.calendarEventUri ? [space.calendarEventUri] : []),
+  ];
+
+  for (const val of values) {
+    // The recording's own sidecar is always retracted: it is this recording's
+    // own label, independent of any other recording.
+    if (pdsRecordUri && isHostRecordUri(pdsRecordUri, hostDid)) {
+      await emitLabel(pdsRecordUri, val, true);
+    }
+    // The show-level subjects (show record, calendar event) and the host-DID
+    // rollup are retracted only when no other recording of the show still
+    // carries the topic.
+    if (await anotherRecordingInSpaceCarriesTopic(spaceId, recordingId, val)) {
+      continue;
+    }
+    for (const src of showSubjects) {
+      if (isHostRecordUri(src, hostDid)) {
+        await emitLabel(src, val, true);
+      }
+    }
+    if (!(await hostStillCarriesTopic(hostDid, val, spaceId))) {
+      await emitLabel(hostDid, val, true);
+    }
+  }
+  log.info('recording_labels.retracted', { slugs: values.length });
+}
+
+/**
+ * True when some OTHER recording in the same space (i.e. not the one being
+ * deleted) is classified with `slug`.
+ */
+async function anotherRecordingInSpaceCarriesTopic(
+  spaceId: string,
+  excludeRecordingId: string,
+  slug: string
+): Promise<boolean> {
+  const recordings = await prisma.recording.findMany({
+    where: { spaceId, id: { not: excludeRecordingId } },
+    select: { topics: true },
+  });
+  return recordings.some((rec) => parseSlugList(rec.topics).includes(slug));
 }
 
 /**

@@ -25,7 +25,9 @@ import {
   getStorageConfig,
 } from '@/lib/storage';
 import { runInBackground } from '@/lib/background';
+import { logger } from '@/lib/logger';
 import { syncSharedRecordAudioUrl } from '@/lib/recording-pds';
+import { retractRecordingLabels } from '@/lib/show-labels';
 import { resolvePodcastCustomization, spaceInclude, withTags } from '@/lib/spaces';
 import type { Locale } from '@/lib/locale';
 
@@ -683,6 +685,12 @@ export async function deleteRecording(id: string): Promise<RecordingRow | null> 
   // The transcripts (issue #1025) are derivatives of this object: remove them
   // with the audio so no orphaned transcript outlives its recording.
   await deleteTranscriptObjects(current.s3Key, current.s3Bucket);
+  // Retract the recording's topic labels (issue #1057) while its row still
+  // holds the topics and sidecar URI to read them from. Best-effort: a labeler
+  // hiccup never blocks the delete itself.
+  await retractRecordingLabels(current).catch((err) => {
+    logger.warn('recording.delete.retract_failed', { err, id });
+  });
   await prisma.recording.delete({ where: { id } });
   return current;
 }

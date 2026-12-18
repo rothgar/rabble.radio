@@ -27,6 +27,7 @@ import {
   emitTopicLabelsFor,
   isHostRecordUri,
   retractShowTopicLabels,
+  retractRecordingLabels,
 } from '@/lib/show-labels';
 
 const HOST = 'did:plc:owner';
@@ -266,6 +267,91 @@ describe('retractShowTopicLabels', () => {
     m.spaceFindMany.mockResolvedValue([]);
 
     await retractShowTopicLabels(HOST, SPACE);
+
+    expect(m.emitLabel).not.toHaveBeenCalled();
+  });
+});
+
+describe('retractRecordingLabels', () => {
+  const CALENDAR_URI = `at://${HOST}/community.lexicon.calendar.event/${SPACE}`;
+  const SIDECAR_URI = `at://${HOST}/radio.rabble.show.recording/TID1`;
+
+  beforeEach(() => {
+    vi.clearAllMocks();
+  });
+
+  it('retracts the sidecar, show record, calendar event and host DID when the recording was the only carrier', async () => {
+    m.spaceFindUnique.mockResolvedValue({ id: SPACE, calendarEventUri: CALENDAR_URI });
+    // No other recording in the space carries the topic.
+    m.recordingFindMany.mockResolvedValue([]);
+    // No other show of the host carries it either.
+    m.spaceFindMany.mockResolvedValue([]);
+
+    await retractRecordingLabels({
+      id: 'rec1',
+      spaceId: SPACE,
+      hostDid: HOST,
+      pdsRecordUri: SIDECAR_URI,
+      topics: ['music'],
+    });
+
+    expect(m.emitLabel).toHaveBeenCalledWith(SIDECAR_URI, 'music', true);
+    expect(m.emitLabel).toHaveBeenCalledWith(SHOW_URI, 'music', true);
+    expect(m.emitLabel).toHaveBeenCalledWith(CALENDAR_URI, 'music', true);
+    expect(m.emitLabel).toHaveBeenCalledWith(HOST, 'music', true);
+  });
+
+  it('retracts only the sidecar when another recording in the same space still carries the topic', async () => {
+    m.spaceFindUnique.mockResolvedValue({ id: SPACE, calendarEventUri: null });
+    // A sibling recording in the same space still carries "music".
+    m.recordingFindMany.mockResolvedValue([{ topics: '["music"]' }]);
+
+    await retractRecordingLabels({
+      id: 'rec1',
+      spaceId: SPACE,
+      hostDid: HOST,
+      pdsRecordUri: SIDECAR_URI,
+      topics: ['music'],
+    });
+
+    // The recording's own sidecar is always retracted...
+    expect(m.emitLabel).toHaveBeenCalledWith(SIDECAR_URI, 'music', true);
+    // ...but the show record and the host-DID rollup stay up.
+    expect(m.emitLabel).not.toHaveBeenCalledWith(SHOW_URI, 'music', true);
+    expect(m.emitLabel).not.toHaveBeenCalledWith(HOST, 'music', true);
+  });
+
+  it('retracts the show record but keeps the host DID when another show of the host carries the topic', async () => {
+    m.spaceFindUnique.mockResolvedValue({ id: SPACE, calendarEventUri: null });
+    // No other recording in this space carries the topic...
+    m.recordingFindMany.mockResolvedValue([]);
+    // ...but another show of the same host does.
+    m.spaceFindMany.mockResolvedValue([
+      { id: 'other', excludedTopics: null, recordings: [{ topics: '["music"]' }] },
+    ]);
+
+    await retractRecordingLabels({
+      id: 'rec1',
+      spaceId: SPACE,
+      hostDid: HOST,
+      pdsRecordUri: SIDECAR_URI,
+      topics: ['music'],
+    });
+
+    expect(m.emitLabel).toHaveBeenCalledWith(SIDECAR_URI, 'music', true);
+    expect(m.emitLabel).toHaveBeenCalledWith(SHOW_URI, 'music', true);
+    // The host DID keeps the topic: another show of the host still has it.
+    expect(m.emitLabel).not.toHaveBeenCalledWith(HOST, 'music', true);
+  });
+
+  it('is a no-op when the recording has no topics', async () => {
+    await retractRecordingLabels({
+      id: 'rec1',
+      spaceId: SPACE,
+      hostDid: HOST,
+      pdsRecordUri: SIDECAR_URI,
+      topics: [],
+    });
 
     expect(m.emitLabel).not.toHaveBeenCalled();
   });

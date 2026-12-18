@@ -1,49 +1,37 @@
 #!/usr/bin/env node
 //
-// Generate an Ed25519 key pair for the Rabble atproto labeler and print the
-// values to provision as Cloudflare Worker secrets:
+// Generate a secp256k1 key pair for the Rabble atproto labeler and print the
+// values to provision:
 //
-//   LABELER_PRIVATE_KEY  — PKCS#8 DER (base64), the signing key (SECRET)
-//   LABELER_PUBLIC_KEY   — raw 32-byte public key (base64), for the DID doc
+//   LABELER_PRIVATE_KEY  — base64 of the 32-byte private scalar (SECRET)
+//
+// The public key is printed for reference: it belongs in the labeler account's
+// DID document (the `#atproto_label` verification method), not as a Worker
+// secret. See docs/LABELER.md for the full setup.
 //
 // Usage:
 //   node scripts/labeler-gen-keys.mjs
 //
-// Then, on the machine with wrangler + Cloudflare access:
-//   wrangler secret put LABELER_PRIVATE_KEY --config labeler/wrangler.jsonc
-//   wrangler secret put LABELER_PUBLIC_KEY  --config labeler/wrangler.jsonc
-//
 // The private key is printed ONCE to stdout. Store it securely; it cannot be
 // recovered from the public key.
 
-const { subtle } = globalThis.crypto;
+import { Secp256k1Keypair } from '@atproto/crypto';
 
 async function main() {
-  const pair = await subtle.generateKey({ name: 'ED25519' }, true, [
-    'sign',
-    'verify',
-  ]);
+  const kp = await Secp256k1Keypair.create({ exportable: true });
+  const priv = await kp.export();
+  const pub = kp.publicKeyBytes();
 
-  const pkcs8 = await subtle.exportKey('pkcs8', pair.privateKey);
-  const spki = await subtle.exportKey('spki', pair.publicKey);
-
-  const privB64 = Buffer.from(pkcs8).toString('base64');
-  // SPKI for an Ed25519 key is a fixed 44-byte envelope; the raw 32-byte
-  // public point is the final 32 bytes.
-  const pubRaw = Buffer.from(spki).subarray(spki.byteLength - 32);
-  const pubB64 = Buffer.from(pubRaw).toString('base64');
-
-  console.log('# Rabble labeler key pair');
+  console.log('# Rabble labeler key pair (secp256k1)');
   console.log('#');
-  console.log('# Set these as Worker secrets (see labeler/README.md):');
-  console.log('');
-  console.log('LABELER_PRIVATE_KEY=' + privB64);
-  console.log('');
-  console.log('LABELER_PUBLIC_KEY=' + pubB64);
-  console.log('');
-  console.log('# Verify with:');
+  console.log('# Set the private key as a Worker secret:');
   console.log('#   wrangler secret put LABELER_PRIVATE_KEY --config labeler/wrangler.jsonc');
-  console.log('#   wrangler secret put LABELER_PUBLIC_KEY  --config labeler/wrangler.jsonc');
+  console.log('');
+  console.log('LABELER_PRIVATE_KEY=' + Buffer.from(priv).toString('base64'));
+  console.log('');
+  console.log('# Public key (for the DID document / PLC update, NOT a Worker secret):');
+  console.log('#   hex:    ' + Buffer.from(pub).toString('hex'));
+  console.log('#   base64: ' + Buffer.from(pub).toString('base64'));
 }
 
 main().catch((err) => {

@@ -2,18 +2,18 @@
   // Rabble atproto labeler — a small, self-contained Cloudflare Worker.
   //
   // This is a SEPARATE Worker from the main rabble app (see the top-level
-  // wrangler.jsonc). It has its own D1 database and its own domain/subdomain
-  // (the DID is derived from its hostname, e.g. labeler.rabble.radio).
+  // wrangler.jsonc). It has its own D1 database. The labeler's identity is a
+  // dedicated Bluesky account (a `did:plc` DID); its public key lives in that
+  // account's DID document, so this Worker only needs the private key and the
+  // DID (see docs/LABELER.md for the full owner runbook).
   //
-  // One-time setup (see labeler/README.md for the full runbook):
+  // One-time setup (see docs/LABELER.md for the full runbook):
   //   1. wrangler d1 create rabble-labeler          # prints a database_id
   //   2. paste that id into "database_id" below
   //   3. wrangler d1 migrations apply rabble-labeler --config labeler/wrangler.jsonc
-  //   4. generate a key pair (scripts/labeler-gen-keys.mjs) and:
-  //        wrangler secret put LABELER_PRIVATE_KEY --config labeler/wrangler.jsonc
-  //        wrangler secret put LABELER_PUBLIC_KEY  --config labeler/wrangler.jsonc
-  //        wrangler secret put LABELER_ADMIN_TOKEN --config labeler/wrangler.jsonc
-  //   5. wrangler deploy --config labeler/wrangler.jsonc
+  //   4. wrangler secret put LABELER_PRIVATE_KEY --config labeler/wrangler.jsonc
+  //   5. wrangler secret put LABELER_ADMIN_TOKEN --config labeler/wrangler.jsonc
+  //   6. wrangler deploy --config labeler/wrangler.jsonc
   "name": "rabble-labeler",
   // Paths are relative to this config file's directory (labeler/).
   "main": "src/index.ts",
@@ -29,9 +29,10 @@
     }
   ],
   "vars": {
-    // The DID and base URL are derived from the request host by default, so
-    // these are optional. Set them to pin the identity regardless of host.
-    // "LABELER_DID": "did:web:labeler.rabble.radio",
+    // The labeler's DID (a `did:plc` from its Bluesky account) and base URL.
+    // LABELER_DID is required for the labeler to be provisioned; LABELER_URL
+    // pins the public base URL instead of deriving it from the request host.
+    // "LABELER_DID": "did:plc:…",
     // "LABELER_URL": "https://labeler.rabble.radio"
   }
 }

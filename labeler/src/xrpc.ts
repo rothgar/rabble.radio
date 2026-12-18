@@ -19,7 +19,7 @@ export interface AtprotoLabel {
   val: string;
   /** Creation time, RFC 3339. */
   cts: string;
-  /** base64url Ed25519 signature over the label's DRISL encoding. */
+  /** base64url secp256k1 signature over the label's DRISL encoding. */
   sig: string;
 }
 

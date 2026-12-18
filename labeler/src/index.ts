@@ -1,16 +1,21 @@
 // Rabble atproto labeler — Cloudflare Worker entrypoint.
 //
 // A small, self-contained Worker that runs Rabble's own atproto labeler:
-//   * serves the labeler's DID document at /.well-known/did.json
 //   * serves the XRPC endpoints com.atproto.label.queryLabels and
 //     com.atproto.label.subscribeLabels (SSE)
 //   * issues (emits) new labels through an authenticated admin endpoint
 //
-// Until its Ed25519 key pair is provisioned as Worker secrets the labeler is
+// The labeler's identity is a dedicated Bluesky account (a `did:plc` DID, e.g.
+// @labels.rabble.radio). Its DID is supplied via the LABELER_DID secret, and
+// its DID document — carrying the secp256k1 public key and the
+// `#atproto_labeler` service endpoint — is served by the PLC, not by this
+// Worker. The Worker only needs the private key (to sign) and the DID (to
+// stamp labels).
+//
+// Until its key material is provisioned as Worker secrets the labeler is
 // "off": the label endpoints return 503 (only /healthz and / still respond).
 
-import { importPrivateKey } from './ed25519.js';
-import { buildDidDocument } from './did.js';
+import { Secp256k1Keypair } from '@atproto/crypto';
 import { signLabel, verifyLabel, type LabelPayload } from './label.js';
 import { LabelStore, type D1Like } from './store.js';
 import {
@@ -22,14 +27,12 @@ import {
 
 interface LabelerEnv {
   DB: D1Like;
-  /** PKCS#8 (base64) Ed25519 private key. Secret. */
+  /** base64 secp256k1 private scalar (32 bytes). Secret. */
   LABELER_PRIVATE_KEY?: string;
-  /** Raw 32-byte Ed25519 public key (base64). Not secret, kept with the keys. */
-  LABELER_PUBLIC_KEY?: string;
+  /** The labeler's Bluesky-account DID, e.g. `did:plc:…`. */
+  LABELER_DID?: string;
   /** Shared token authorising the label-creation endpoint. */
   LABELER_ADMIN_TOKEN?: string;
-  /** Override the DID; defaults to did:web:<request host>. */
-  LABELER_DID?: string;
   /** Override the public base URL; defaults to the request origin. */
   LABELER_URL?: string;
 }
@@ -44,7 +47,7 @@ const SSE_POLL_MS = 2_000;
 const PAGE_LIMIT = 250;
 
 function isProvisioned(env: LabelerEnv): boolean {
-  return Boolean(env.LABELER_PRIVATE_KEY && env.LABELER_PUBLIC_KEY);
+  return Boolean(env.LABELER_PRIVATE_KEY && env.LABELER_DID);
 }
 
 function json(body: unknown, status = 200): Response {
@@ -60,6 +63,7 @@ function notProvisioned(): Response {
 
 function didFor(request: Request, env: LabelerEnv): string {
   if (env.LABELER_DID) return env.LABELER_DID;
+  // Fallback only; a provisioned labeler always has LABELER_DID set.
   return `did:web:${new URL(request.url).host}`;
 }
 
@@ -67,19 +71,6 @@ function serviceEndpoint(request: Request, env: LabelerEnv): string {
   if (env.LABELER_URL) return env.LABELER_URL.replace(/\/$/, '');
   const u = new URL(request.url);
   return `${u.protocol}//${u.host}`;
-}
-
-async function didDocumentResponse(request: Request, env: LabelerEnv): Promise<Response> {
-  if (!isProvisioned(env)) return notProvisioned();
-  const pubRaw = Uint8Array.from(atob(env.LABELER_PUBLIC_KEY as string), (c) =>
-    c.charCodeAt(0),
-  );
-  const doc = buildDidDocument({
-    did: didFor(request, env),
-    publicKeyRaw: pubRaw,
-    serviceEndpoint: serviceEndpoint(request, env),
-  });
-  return json(doc);
 }
 
 async function handleQueryLabels(request: Request, env: LabelerEnv): Promise<Response> {
@@ -203,15 +194,15 @@ async function handleCreateLabel(request: Request, env: LabelerEnv): Promise<Res
     return json({ error: 'Both "src" (AT URI) and "val" are required' }, 400);
   }
 
-  const privKey = await importPrivateKey(
-    Uint8Array.from(atob(env.LABELER_PRIVATE_KEY as string), (c) => c.charCodeAt(0)),
+  const keypair = await Secp256k1Keypair.import(
+    base64ToBytes(env.LABELER_PRIVATE_KEY as string),
   );
   const payload: LabelPayload = {
     src: body.src,
     val: body.val,
     cts: body.cts ?? new Date().toISOString(),
   };
-  const sig = await signLabel(privKey, payload);
+  const sig = await signLabel(keypair, payload);
 
   const store = new LabelStore(env.DB);
   const seq = await store.add({
@@ -232,8 +223,8 @@ async function handleCreateLabel(request: Request, env: LabelerEnv): Promise<Res
 }
 
 /**
- * The Worker entrypoint. Routes to the DID document, the two XRPC read
- * endpoints, the admin label-creation endpoint, and a health check.
+ * The Worker entrypoint. Routes to the two XRPC read endpoints, the admin
+ * label-creation endpoint, and a health check.
  */
 const worker = {
   async fetch(request: Request, env: LabelerEnv, _ctx: CtxLike): Promise<Response> {
@@ -242,9 +233,6 @@ const worker = {
 
     if (request.method === 'GET' || request.method === 'HEAD') {
       switch (path) {
-        case '/.well-known/did.json':
-        case '/.well-known/did':
-          return didDocumentResponse(request, env);
         case '/xrpc/com.atproto.label.queryLabels':
           return handleQueryLabels(request, env);
         case '/xrpc/com.atproto.label.subscribeLabels':
@@ -259,7 +247,6 @@ const worker = {
             service: 'rabble-labeler',
             did: didFor(request, env),
             endpoints: [
-              '/.well-known/did.json',
               '/xrpc/com.atproto.label.queryLabels',
               '/xrpc/com.atproto.label.subscribeLabels',
             ],
@@ -278,6 +265,13 @@ const worker = {
 export default worker;
 
 // --- helpers ---------------------------------------------------------------
+
+function base64ToBytes(b64: string): Uint8Array {
+  const bin = atob(b64);
+  const out = new Uint8Array(bin.length);
+  for (let i = 0; i < bin.length; i++) out[i] = bin.charCodeAt(i);
+  return out;
+}
 
 function collectPatterns(url: URL): string[] {
   const out: string[] = [];

@@ -14,7 +14,7 @@ export interface StoredLabel {
   val: string;
   /** Creation time, ISO-8601. */
   cts: string;
-  /** base64url Ed25519 signature over the label's DRISL encoding. */
+  /** base64url secp256k1 signature over the label's DRISL encoding. */
   sig: string;
 }
 

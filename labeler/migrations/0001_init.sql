@@ -9,7 +9,7 @@ CREATE TABLE IF NOT EXISTS labels (
   src TEXT NOT NULL,          -- AT URI the label applies to
   val TEXT NOT NULL,          -- the label value
   cts TEXT NOT NULL,          -- creation time, RFC 3339 / ISO-8601
-  sig TEXT NOT NULL           -- base64url Ed25519 signature over the DRISL encoding
+  sig TEXT NOT NULL           -- base64url secp256k1 signature over the DRISL encoding
 );
 
 -- queryLabels matches on the AT URI (exact or prefix).

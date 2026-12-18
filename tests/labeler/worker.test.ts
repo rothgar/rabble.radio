@@ -3,13 +3,8 @@
 // Vite externalise that built-in instead of trying to bundle it.
 import { describe, it, expect, beforeAll, afterAll } from 'vitest';
 import { DatabaseSync } from 'node:sqlite';
+import { Secp256k1Keypair } from '@atproto/crypto';
 import worker from '../../labeler/src/index.js';
-import {
-  generateKeyPair,
-  exportPrivateKeyPkcs8,
-  exportPublicKeyRaw,
-  importPublicKey,
-} from '../../labeler/src/ed25519.js';
 import { verifyLabel } from '../../labeler/src/label.js';
 import type { D1Like } from '../../labeler/src/store.js';
 
@@ -48,52 +43,31 @@ const SCHEMA = `
 
 const b64 = (bytes: Uint8Array) => Buffer.from(bytes).toString('base64');
 
-// Decode a `z`-prefixed multibase (base64url) string back to raw bytes.
-function decodeMultibase(s: string): Uint8Array {
-  expect(s[0]).toBe('z');
-  const b64 = s.slice(1).replace(/-/g, '+').replace(/_/g, '/');
-  return new Uint8Array(Buffer.from(b64, 'base64'));
-}
-
 const AT_URI = 'at://did:plc:rabble/app.bsky.feed.post/3abc';
+// The labeler's identity is a dedicated Bluesky account (a did:plc DID).
+const LABELER_DID = 'did:plc:rabblelabeler0000000000000000000000000000000000000000';
 
 describe('labeler Worker (end-to-end)', () => {
   let db: DatabaseSync;
   let env: Record<string, unknown>;
   let ctx: { waitUntil: () => void; passThroughOnException: () => void };
+  let keypair: Awaited<ReturnType<typeof Secp256k1Keypair.create>>;
 
   beforeAll(async () => {
     db = new DatabaseSync(':memory:');
     db.exec(SCHEMA);
-    const { privateKey, publicKey } = await generateKeyPair();
-    const pkcs8 = await exportPrivateKeyPkcs8(privateKey);
-    const pubRaw = await exportPublicKeyRaw(publicKey);
+    keypair = await Secp256k1Keypair.create({ exportable: true });
+    const priv = await keypair.export();
     env = {
       DB: makeD1(db),
-      LABELER_PRIVATE_KEY: b64(pkcs8),
-      LABELER_PUBLIC_KEY: b64(pubRaw),
+      LABELER_PRIVATE_KEY: b64(priv),
+      LABELER_DID: LABELER_DID,
       LABELER_ADMIN_TOKEN: 'test-admin-token',
     };
     ctx = { waitUntil: () => {}, passThroughOnException: () => {} };
   });
 
   afterAll(() => db.close());
-
-  it('serves a DID document exposing the Ed25519 key and a labeler service', async () => {
-    const res = await worker.fetch(
-      new Request('http://labeler.test/.well-known/did.json'),
-      env as never,
-      ctx,
-    );
-    expect(res.status).toBe(200);
-    const doc = (await res.json()) as Record<string, unknown>;
-    expect(doc.id).toBe('did:web:labeler.test');
-    const vm = (doc.verificationMethod as Array<Record<string, string>>)[0];
-    expect(vm.type).toBe('Ed25519VerificationKey2022');
-    expect(vm.publicKeyMultibase).toMatch(/^z/);
-    const service = (doc.service as Array<Record<string, string>>)[0];
-    expect(service.type).toBe('AtprotoLabelService');
-  });
 
   it('returns 503 for every endpoint until it is provisioned', async () => {
     const unprovisioned = { DB: makeD1(db) };
@@ -122,7 +96,8 @@ describe('labeler Worker (end-to-end)', () => {
     const createdBody = (await created.json()) as Record<string, unknown>;
     expect(createdBody.uri).toBe(AT_URI);
     expect(createdBody.val).toBe('rabble:moderated');
-    expect(createdBody.src).toMatch(/^did:web:/);
+    // The label is attributed to the labeler's own DID (a did:plc).
+    expect(createdBody.src).toBe(LABELER_DID);
 
     // 2. Read it back through the XRPC queryLabels endpoint.
     const q = await worker.fetch(
@@ -134,27 +109,17 @@ describe('labeler Worker (end-to-end)', () => {
     );
     expect(q.status).toBe(200);
     const qBody = (await q.json()) as {
-      labels: Array<{ uri: string; val: string; cts: string; sig: string }>;
+      labels: Array<{ uri: string; val: string; cts: string; sig: string; src: string }>;
     };
     expect(qBody.labels).toHaveLength(1);
     const label = qBody.labels[0];
     expect(label.uri).toBe(AT_URI);
     expect(label.val).toBe('rabble:moderated');
+    expect(label.src).toBe(LABELER_DID);
 
-    // 3. The signature verifies against the public key published in the DID doc.
-    const didRes = await worker.fetch(
-      new Request('http://labeler.test/.well-known/did.json'),
-      env as never,
-      ctx,
-    );
-    const doc = (await didRes.json()) as {
-      verificationMethod: Array<{ publicKeyMultibase: string }>;
-    };
-    const mb = doc.verificationMethod[0].publicKeyMultibase;
-    const rawPub = decodeMultibase(mb).slice(-32); // drop the 2-byte varint prefix
-    const pubKey = await importPublicKey(rawPub);
+    // 3. The signature verifies against the labeler's public key.
     const ok = await verifyLabel(
-      pubKey,
+      keypair.publicKeyBytes(),
       { src: AT_URI, cts: label.cts, val: label.val },
       label.sig,
     );

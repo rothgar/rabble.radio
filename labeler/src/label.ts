@@ -5,17 +5,23 @@
 //
 //   { src: <AT URI the label applies to>, cts: <ISO-8601 timestamp>, val: <value> }
 //
-// The signature is an Ed25519 signature over the SHA-256 digest of that
-// encoding (see issue #1027). Signing the digest rather than the raw bytes
-// keeps the signed message a fixed 32 bytes regardless of label size.
+// The labeler signs the SHA-256 digest of that DRISL encoding with a secp256k1
+// ECDSA key (one of the two key types atproto accepts for labelers, alongside
+// P-256). The signature is the 64-byte compact (r||s) form with low-S
+// normalisation, base64url-encoded for storage and transport.
 //
-// The labeler's identity is carried by the key itself: a verifier resolves the
-// labeler's DID document to obtain the public key and checks the signature
+// The labeler's identity is a dedicated Bluesky account (a `did:plc` DID). Its
+// public key is published in that account's DID document, so a verifier
+// resolves the labeler's DID, reads the public key, and checks the signature
 // against it. There is therefore no separate "who signed this" field in the
 // signed payload — the key *is* the identity.
 
+import {
+  Secp256k1Keypair,
+  formatDidKey,
+  verifySignature,
+} from '@atproto/crypto';
 import { drislEncode } from './cbor.js';
-import { sign as edSign, verify as edVerify } from './ed25519.js';
 
 /** The three fields that make up a signed label. */
 export interface LabelPayload {
@@ -28,45 +34,44 @@ export interface LabelPayload {
 }
 
 export interface SignedLabel extends LabelPayload {
-  /** Base64url Ed25519 signature over the DRISL encoding of the payload. */
+  /** Base64url secp256k1 signature over the SHA-256 of the DRISL encoding. */
   sig: string;
 }
 
 /**
  * Canonical byte form of a label payload: the DRISL encoding of the three
- * signed fields. This is the exact byte string that gets hashed and signed, so
- * it must be stable across implementations.
+ * signed fields. This is the exact byte string that gets hashed (SHA-256) and
+ * signed, so it must be stable across implementations.
  */
 export function encodeLabelPayload(label: LabelPayload): Uint8Array {
   return drislEncode({ src: label.src, cts: label.cts, val: label.val });
 }
 
-/** SHA-256 digest of the label's DRISL encoding, as a byte string. */
-export async function labelDigest(label: LabelPayload): Promise<Uint8Array> {
-  const encoded = encodeLabelPayload(label);
-  const digest = await crypto.subtle.digest('SHA-256', encoded as BufferSource);
-  return new Uint8Array(digest);
-}
-
 /**
- * Sign a label. Returns the signature as a base64url string (the form we store
- * and transmit). The caller supplies the private key.
+ * Sign a label with a secp256k1 key pair. Returns the signature as a base64url
+ * string (the form we store and transmit).
+ *
+ * The DRISL encoding is hashed with SHA-256 and the digest is signed; the
+ * result is a 64-byte compact (r||s) signature with low-S normalisation.
  */
 export async function signLabel(
-  privateKey: CryptoKey,
+  keypair: Secp256k1Keypair,
   label: LabelPayload,
 ): Promise<string> {
-  const digest = await labelDigest(label);
-  const sig = await edSign(privateKey, digest);
+  const sig = await keypair.sign(encodeLabelPayload(label));
   return bytesToBase64Url(sig);
 }
 
 /**
- * Verify a label's signature against a public key. Returns false (never throws)
- * on any mismatch, so callers can treat a bad signature as a plain negative.
+ * Verify a label's signature against a secp256k1 public key. Returns false
+ * (never throws) on any mismatch, so callers can treat a bad signature as a
+ * plain negative.
+ *
+ * `publicKey` is the labeler's public key (compressed or uncompressed SEC1
+ * encoding) as published in its DID document.
  */
 export async function verifyLabel(
-  publicKey: CryptoKey,
+  publicKey: Uint8Array,
   label: LabelPayload,
   signatureBase64Url: string,
 ): Promise<boolean> {
@@ -76,8 +81,14 @@ export async function verifyLabel(
   } catch {
     return false;
   }
-  const digest = await labelDigest(label);
-  return edVerify(publicKey, digest, signature);
+  try {
+    // Drive verification through @atproto/crypto's standard path by wrapping
+    // the raw public key in a did:key.
+    const did = formatDidKey('ES256K', publicKey);
+    return await verifySignature(did, encodeLabelPayload(label), signature);
+  } catch {
+    return false;
+  }
 }
 
 // --- base64url helpers (WebCrypto/Workers have no btoa/atob guarantee) -------
@@ -117,7 +128,8 @@ export function base64UrlToBytes(b64url: string): Uint8Array {
     for (let i = 0; i < bin.length; i++) out[i] = bin.charCodeAt(i);
     return out;
   }
-  const idx = (c: string) => B64URL_ALPHABET.indexOf(c.replace('+', '-').replace('/', '_'));
+  const idx = (c: string) =>
+    B64URL_ALPHABET.indexOf(c.replace('+', '-').replace('/', '_'));
   const out = new Uint8Array(b64.length * 0.75);
   let o = 0;
   for (let i = 0; i < b64.length; i += 4) {

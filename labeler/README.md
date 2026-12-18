@@ -2,63 +2,39 @@
 
 A small, self-contained Cloudflare Worker that runs Rabble's own atproto
 labeler. It is a **separate Worker** from the main app — it has its own D1
-database, its own domain, and its own `did:web:` identity derived from its
-hostname.
+database and its own domain.
+
+The labeler's identity is a dedicated Bluesky account (a `did:plc` DID, e.g.
+`@labels.rabble.radio`). Its public key and service endpoint live in that
+account's DID document (managed via the PLC), so this Worker only needs the
+private key and the DID at runtime. See [`docs/LABELER.md`](../docs/LABELER.md)
+for the full owner setup runbook.
 
 It serves:
 
-- `GET /.well-known/did.json` — the labeler's DID Document (Ed25519 key + service)
 - `GET /xrpc/com.atproto.label.queryLabels` — pull labels by AT-URI pattern
 - `GET /xrpc/com.atproto.label.subscribeLabels` — SSE stream of new labels
 - `POST /admin/labels` — emit a new label (gated by `LABELER_ADMIN_TOKEN`)
 - `GET /healthz` — liveness / provisioning status
 
-Until the Ed25519 key pair is provisioned as Worker secrets, the label
-endpoints (DID document, `queryLabels`, `subscribeLabels`, `POST /admin/labels`)
-return `503` and the labeler is effectively **off**. `/healthz` and `/` still
-respond (with a `provisioned: false` status) so the service's state can be
-checked.
+Labels are signed with a **secp256k1** key (one of the two key types atproto
+accepts, alongside P-256). The signature is the 64-byte compact ECDSA form
+(low-S) over the SHA-256 of the label's DRISL (deterministic CBOR) encoding.
 
-## Secrets
+Until the key material is provisioned, the label endpoints return `503` and
+the labeler is effectively **off**. `/healthz` and `/` still respond (with a
+`provisioned: false` status) so the service's state can be checked.
 
-| Secret                | Value                                                        |
-| --------------------- | ------------------------------------------------------------ |
-| `LABELER_PRIVATE_KEY` | Ed25519 private key, PKCS#8 DER, base64. **Secret.**         |
-| `LABELER_PUBLIC_KEY`  | Ed25519 public key, raw 32 bytes, base64. (Not secret.)      |
-| `LABELER_ADMIN_TOKEN` | Shared token authorising `POST /admin/labels`. **Secret.**   |
+## Secrets / config
 
-## Setup
+| Variable              | Value                                  | Secret? |
+| --------------------- | -------------------------------------- | :-----: |
+| `LABELER_PRIVATE_KEY` | base64 secp256k1 private scalar (32 B) |   yes   |
+| `LABELER_DID`         | the account's `did:plc:…`             |   no    |
+| `LABELER_ADMIN_TOKEN` | token authorising `POST /admin/labels` |   yes  |
 
-1. Create the D1 database and note its id:
+Generate a key pair with:
 
-   ```sh
-   wrangler d1 create rabble-labeler
-   ```
-
-   Paste the printed `database_id` into `wrangler.jsonc`.
-
-2. Apply the schema:
-
-   ```sh
-   wrangler d1 migrations apply rabble-labeler --config labeler/wrangler.jsonc
-   ```
-
-3. Generate a key pair and set the secrets:
-
-   ```sh
-   node scripts/labeler-gen-keys.mjs
-   wrangler secret put LABELER_PRIVATE_KEY --config labeler/wrangler.jsonc
-   wrangler secret put LABELER_PUBLIC_KEY  --config labeler/wrangler.jsonc
-   wrangler secret put LABELER_ADMIN_TOKEN --config labeler/wrangler.jsonc
-   ```
-
-4. Deploy:
-
-   ```sh
-   wrangler deploy --config labeler/wrangler.jsonc
-   ```
-
-The DID is `did:web:<hostname>` (e.g. `did:web:labeler.rabble.radio`), so the
-Worker must be reachable at a stable hostname for the DID to resolve. Pin
-`LABELER_DID` / `LABELER_URL` in `wrangler.jsonc` if you want to fix the
-identity independent of the request host.
+```sh
+node scripts/labeler-gen-keys.mjs
+```

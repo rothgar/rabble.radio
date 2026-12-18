@@ -82,7 +82,7 @@ function makeRecording(overrides: Partial<RecordingRow> = {}): RecordingRow {
     pdsSharedRecordUri: null,
     pdsRecordUri: null,
     pdsUploadError: null,
-    transcriptUrl: null,
+    transcripts: [],
     transcriptError: null,
     topics: [],
     createdAt: new Date('2026-01-01T18:00:00.000Z'),
@@ -97,6 +97,7 @@ function makeSpace(overrides: Record<string, unknown> = {}) {
     hostId: 'did:plc:owner',
     audience: 'public',
     title: 'My Show',
+    language: 'en',
     ...overrides,
   };
 }
@@ -159,16 +160,25 @@ describe('transcribeRecording', () => {
       AUDIO_BYTES.toString('utf8')
     );
 
-    // The transcript file was stored next to the audio.
+    // Both the JSON and the VTT were stored next to the audio.
     const puts = putCalls();
-    expect(puts).toHaveLength(1);
-    const put = puts[0].cmd as {
-      input: { Key: string; Bucket: string; Body: string; ContentType: string };
-    };
-    expect(put.input.Key).toBe('recordings/show-123.mp4.transcript.json');
-    expect(put.input.Bucket).toBe('bucket');
-    expect(put.input.ContentType).toBe('application/json');
-    const doc = JSON.parse(put.input.Body);
+    expect(puts).toHaveLength(2);
+    const [jsonPut, vttPut] = puts.map(
+      (c) =>
+        c.cmd as {
+          input: { Key: string; Bucket: string; Body: string; ContentType: string };
+        }
+    );
+    expect(jsonPut.input.Key).toBe('recordings/show-123.mp4.transcript.json');
+    expect(jsonPut.input.Bucket).toBe('bucket');
+    expect(jsonPut.input.ContentType).toBe('application/json');
+    expect(vttPut.input.Key).toBe('recordings/show-123.mp4.transcript.vtt');
+    expect(vttPut.input.ContentType).toBe('text/vtt');
+    expect(vttPut.input.Body).toBe(
+      'WEBVTT\n\n00:00:00.000 --> 00:00:01.500\nhello\n\n00:00:01.500 --> 00:00:03.000\nworld\n'
+    );
+
+    const doc = JSON.parse(jsonPut.input.Body);
     expect(doc.version).toBe(1);
     expect(doc.recordingId).toBe('rec1');
     expect(doc.model).toBe(WHISPER_MODEL);
@@ -181,17 +191,28 @@ describe('transcribeRecording', () => {
     expect(doc.durationSeconds).toBeCloseTo(3.2);
     expect(doc.wordCount).toBe(2);
 
-    // The URL is recorded on the row.
+    // Both entries are recorded on the row, in the detected language.
     expect(m.recordingUpdate).toHaveBeenCalledWith({
       where: { id: 'rec1' },
       data: {
-        transcriptUrl: 'https://rabble.rodeo/api/recordings/rec1/transcript',
+        transcripts: JSON.stringify([
+          {
+            lang: 'en',
+            uri: 'https://rabble.rodeo/api/recordings/rec1/transcript',
+            mimeType: 'application/json',
+          },
+          {
+            lang: 'en',
+            uri: 'https://rabble.rodeo/api/recordings/rec1/transcript?format=vtt',
+            mimeType: 'text/vtt',
+          },
+        ]),
         transcriptError: null,
       },
     });
   });
 
-  it('adds the transcript URL to the shared PDS record when one exists', async () => {
+  it('adds the transcripts to the shared PDS record when one exists', async () => {
     aiRun.mockResolvedValue(WHISPER_OK);
     m.agentForDid.mockResolvedValue(agent);
     agent.com.atproto.repo.getRecord.mockResolvedValue({
@@ -211,16 +232,62 @@ describe('transcribeRecording', () => {
       expect.objectContaining({
         repo: 'did:plc:owner',
         record: expect.objectContaining({
-          transcriptUrl: 'https://rabble.rodeo/api/recordings/rec1/transcript',
+          transcripts: [
+            {
+              lang: 'en',
+              uri: 'https://rabble.rodeo/api/recordings/rec1/transcript',
+              mimeType: 'application/json',
+            },
+            {
+              lang: 'en',
+              uri: 'https://rabble.rodeo/api/recordings/rec1/transcript?format=vtt',
+              mimeType: 'text/vtt',
+            },
+          ],
         }),
       })
     );
   });
 
   it('does nothing for a recording that already has a transcript', async () => {
-    await transcribeRecording(makeRecording({ transcriptUrl: 'https://x/t' }));
+    await transcribeRecording(
+      makeRecording({
+        transcripts: [
+          { lang: 'en', uri: 'https://x/t', mimeType: 'application/json' },
+        ],
+      })
+    );
     expect(aiRun).not.toHaveBeenCalled();
     expect(m.recordingUpdate).not.toHaveBeenCalled();
+  });
+
+  it('falls back to the show language when the model reports none', async () => {
+    aiRun.mockResolvedValue({
+      text: 'hello',
+      transcription_info: { duration: 1 },
+    });
+    m.getSpaceById.mockResolvedValue(makeSpace({ language: 'ja' }));
+
+    await transcribeRecording(makeRecording());
+
+    expect(m.recordingUpdate).toHaveBeenCalledWith(
+      expect.objectContaining({
+        data: expect.objectContaining({
+          transcripts: JSON.stringify([
+            {
+              lang: 'ja',
+              uri: 'https://rabble.rodeo/api/recordings/rec1/transcript',
+              mimeType: 'application/json',
+            },
+            {
+              lang: 'ja',
+              uri: 'https://rabble.rodeo/api/recordings/rec1/transcript?format=vtt',
+              mimeType: 'text/vtt',
+            },
+          ]),
+        }),
+      })
+    );
   });
 
   it('skips without transcribing when the show is not eligible (restricted)', async () => {

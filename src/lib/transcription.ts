@@ -24,8 +24,13 @@ import { logger } from '@/lib/logger';
 import { getStorageClient } from '@/lib/storage';
 import { getSpaceById, defaultPublicOrigin, showSavesToPds } from '@/lib/spaces';
 import { prisma } from '@/lib/db';
-import { transcriptKeyFor, type RecordingRow } from '@/lib/recording';
-import { syncSharedRecordTranscriptUrl } from '@/lib/recording-pds';
+import {
+  transcriptKeyFor,
+  transcriptVttKeyFor,
+  type RecordingRow,
+  type TranscriptEntry,
+} from '@/lib/recording';
+import { syncSharedRecordTranscripts } from '@/lib/recording-pds';
 
 /** The Workers AI Whisper model used for transcription. */
 export const WHISPER_MODEL = '@cf/openai/whisper-large-v3-turbo';
@@ -90,6 +95,15 @@ interface AiBinding {
  */
 export function recordingTranscriptUrl(recordingId: string): string {
   return `${defaultPublicOrigin()}/api/recordings/${recordingId}/transcript`;
+}
+
+/**
+ * The stable, public URL of a recording's WebVTT transcript (issue #1047):
+ * the same route as {@link recordingTranscriptUrl}, selecting the VTT
+ * rendering via the `format` query param.
+ */
+export function recordingTranscriptVttUrl(recordingId: string): string {
+  return `${recordingTranscriptUrl(recordingId)}?format=vtt`;
 }
 
 /**
@@ -181,6 +195,38 @@ function buildTranscriptDocument(
 }
 
 /**
+ * Render a transcript's segments as a WebVTT document (issue #1047): one cue
+ * per segment, so any VTT-capable player can show the words alongside the
+ * audio without knowing rabble's JSON shape.
+ */
+export function segmentsToVtt(segments: TranscriptSegment[]): string {
+  const cues = segments.map(
+    (seg) =>
+      `${vttTimestamp(seg.start)} --> ${vttTimestamp(seg.end)}\n${escapeVttText(seg.text)}`
+  );
+  return `WEBVTT\n\n${cues.join('\n\n')}\n`;
+}
+
+/** Format a seconds value as a WebVTT cue timestamp (`HH:MM:SS.mmm`). */
+function vttTimestamp(seconds: number): string {
+  const totalMs = Math.max(0, Math.round(seconds * 1000));
+  const h = Math.floor(totalMs / 3_600_000);
+  const m = Math.floor((totalMs % 3_600_000) / 60_000);
+  const s = Math.floor((totalMs % 60_000) / 1000);
+  const ms = totalMs % 1000;
+  const pad = (n: number, w = 2) => String(n).padStart(w, '0');
+  return `${pad(h)}:${pad(m)}:${pad(s)}.${String(ms).padStart(3, '0')}`;
+}
+
+/** Escape the handful of characters WebVTT treats as markup or entities. */
+function escapeVttText(text: string): string {
+  return text
+    .replaceAll('&', '&amp;')
+    .replaceAll('<', '&lt;')
+    .replaceAll('>', '&gt;');
+}
+
+/**
  * Transcribe one recording end to end: read the audio from the object
  * store, run Whisper, store the transcript file next to the audio, record
  * its URL on the row, and (best-effort) on the show's shared PDS record.
@@ -192,7 +238,7 @@ export async function transcribeRecording(recording: RecordingRow): Promise<void
   const log = logger.child({ recordingId: recording.id });
 
   // Idempotent: a recording that already has a transcript is left alone.
-  if (recording.transcriptUrl) return;
+  if (recording.transcripts.length > 0) return;
 
   const space = await getSpaceById(recording.spaceId);
   if (!space) {
@@ -257,29 +303,48 @@ export async function transcribeRecording(recording: RecordingRow): Promise<void
   }
 
   const doc = buildTranscriptDocument(recording, transcription);
+  const vtt = segmentsToVtt(transcription.segments);
   try {
-    await putTranscriptObject(transcriptKeyFor(recording.s3Key), doc, recording.s3Bucket);
+    await putTranscriptObject(
+      transcriptKeyFor(recording.s3Key),
+      JSON.stringify(doc, null, 2),
+      'application/json',
+      recording.s3Bucket
+    );
+    await putTranscriptObject(
+      transcriptVttKeyFor(recording.s3Key),
+      vtt,
+      'text/vtt',
+      recording.s3Bucket
+    );
   } catch (err) {
     log.error('transcription.store_failed', { err });
     await recordTranscriptError(recording.id, err);
     return;
   }
 
-  const url = recordingTranscriptUrl(recording.id);
+  // One entry per (language, format): the JSON and VTT renderings share the
+  // language Whisper detected, falling back to the show's language (issue
+  // #1047).
+  const lang = transcription.language ?? space.language;
+  const entries: TranscriptEntry[] = [
+    { lang, uri: recordingTranscriptUrl(recording.id), mimeType: 'application/json' },
+    { lang, uri: recordingTranscriptVttUrl(recording.id), mimeType: 'text/vtt' },
+  ];
   await prisma.recording.update({
     where: { id: recording.id },
-    data: { transcriptUrl: url, transcriptError: null },
+    data: { transcripts: JSON.stringify(entries), transcriptError: null },
   });
   log.info('transcription.stored', {
-    url,
+    lang,
     segments: transcription.segments.length,
   });
 
-  // Best-effort: reflect the transcript on the show's shared PDS record when
-  // the PDS copy has already run. If it has not, the copy will pick the URL
-  // up from the row when it builds the record.
+  // Best-effort: reflect the transcripts on the show's shared PDS record when
+  // the PDS copy has already run. If it has not, the copy will pick them up
+  // from the row when it builds the record.
   if (recording.pdsSharedRecordUri) {
-    await syncSharedRecordTranscriptUrl(recording, url).catch((err) => {
+    await syncSharedRecordTranscripts(recording, entries).catch((err) => {
       log.warn('transcription.pds_sync_failed', { err });
     });
   }
@@ -339,7 +404,8 @@ async function collectFromStream(
 
 async function putTranscriptObject(
   key: string,
-  doc: TranscriptDocument,
+  body: string,
+  contentType: string,
   bucket: string
 ): Promise<void> {
   const client = getStorageClient();
@@ -347,8 +413,8 @@ async function putTranscriptObject(
     new PutObjectCommand({
       Bucket: bucket,
       Key: key,
-      Body: JSON.stringify(doc, null, 2),
-      ContentType: 'application/json',
+      Body: body,
+      ContentType: contentType,
     })
   );
 }

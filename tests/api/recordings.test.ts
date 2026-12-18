@@ -27,6 +27,7 @@ vi.mock('@/lib/recording', () => ({
   setRecordingPublished: m.setRecordingPublished,
   signedUrlFor: m.signedUrlFor,
   transcriptKeyFor: (k: string) => `${k}.transcript.json`,
+  transcriptVttKeyFor: (k: string) => `${k}.transcript.vtt`,
   toPublicRecording: (r: Record<string, unknown>) => ({ id: r.id, published: r.published }),
   RecordingStateError: class RecordingStateError extends Error {
     code = 'not_ready';
@@ -73,6 +74,7 @@ function rec(overrides: Record<string, unknown> = {}) {
     published: false,
     s3Key: 'k',
     s3Bucket: 'b',
+    transcripts: [] as Array<{ lang: string; uri: string; mimeType?: string }>,
     ...overrides,
   };
 }
@@ -328,7 +330,9 @@ describe('GET /api/recordings/[id]/transcript', () => {
   const get = () => new NextRequest('http://localhost/api/recordings/rec1/transcript');
 
   it('redirects to a signed URL of the transcript object', async () => {
-    m.getRecordingById.mockResolvedValueOnce(rec({ transcriptUrl: 'https://x/t' }));
+    m.getRecordingById.mockResolvedValueOnce(
+      rec({ transcripts: [{ lang: 'en', uri: 'https://x/t', mimeType: 'application/json' }] })
+    );
     const { GET } = await import('@/app/api/recordings/[id]/transcript/route');
     const res = await GET(get(), ctx);
     expect(res.status).toBe(302);
@@ -340,8 +344,21 @@ describe('GET /api/recordings/[id]/transcript', () => {
     );
   });
 
+  it('serves the WebVTT object when ?format=vtt', async () => {
+    m.getRecordingById.mockResolvedValueOnce(
+      rec({ transcripts: [{ lang: 'en', uri: 'https://x/t', mimeType: 'application/json' }] })
+    );
+    const { GET } = await import('@/app/api/recordings/[id]/transcript/route');
+    const req = new NextRequest(
+      'http://localhost/api/recordings/rec1/transcript?format=vtt'
+    );
+    const res = await GET(req, ctx);
+    expect(res.status).toBe(302);
+    expect(m.getSignedDownloadUrl).toHaveBeenCalledWith('k.transcript.vtt', 300, 'b');
+  });
+
   it('404s when the recording has no transcript', async () => {
-    m.getRecordingById.mockResolvedValueOnce(rec({ transcriptUrl: null }));
+    m.getRecordingById.mockResolvedValueOnce(rec({ transcripts: [] }));
     const { GET } = await import('@/app/api/recordings/[id]/transcript/route');
     expect((await GET(get(), ctx)).status).toBe(404);
   });
@@ -354,7 +371,9 @@ describe('GET /api/recordings/[id]/transcript', () => {
 
   it('describes a not-ready recording only to its host', async () => {
     const { GET } = await import('@/app/api/recordings/[id]/transcript/route');
-    m.getRecordingById.mockResolvedValue(rec({ status: 'starting', transcriptUrl: 'u' }));
+    m.getRecordingById.mockResolvedValue(
+      rec({ status: 'starting', transcripts: [{ lang: 'en', uri: 'u' }] })
+    );
     m.getCurrentUser.mockResolvedValueOnce(null);
     expect((await GET(get(), ctx)).status).toBe(404);
     m.getCurrentUser.mockResolvedValueOnce({ did: 'did:plc:other', handle: 'bob' });
@@ -364,7 +383,7 @@ describe('GET /api/recordings/[id]/transcript', () => {
   });
 
   it('404s an outsider for a restricted show', async () => {
-    m.getRecordingById.mockResolvedValue(rec({ transcriptUrl: 'u' }));
+    m.getRecordingById.mockResolvedValue(rec({ transcripts: [{ lang: 'en', uri: 'u' }] }));
     m.getSpaceById.mockResolvedValue(
       makeSpace({ id: 'sp1', hostId: 'did:plc:host', audience: 'followers' })
     );

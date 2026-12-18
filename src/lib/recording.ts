@@ -31,6 +31,21 @@ import type { Locale } from '@/lib/locale';
 
 export type RecordingStatus = 'starting' | 'available' | 'failed' | 'expired';
 
+/**
+ * One entry of a recording's `transcripts` list (issue #1047): a single
+ * transcript in one language and format. A recording carries one entry per
+ * (language, format) pair it has been rendered in — e.g. the JSON and WebVTT
+ * renderings of the same segments.
+ */
+export interface TranscriptEntry {
+  /** BCP-47 language tag of the transcript (e.g. "en", "ja"). */
+  lang: string;
+  /** https URL (or AT-URI) of the transcript file. */
+  uri: string;
+  /** MIME type of the file at `uri`, e.g. `application/json` or `text/vtt`. */
+  mimeType?: string;
+}
+
 export interface RecordingRow {
   id: string;
   spaceId: string;
@@ -56,8 +71,11 @@ export interface RecordingRow {
   /** AT URI of the `radio.rabble.show.recording` sidecar record. */
   pdsRecordUri: string | null;
   pdsUploadError: string | null;
-  /** Stable URL of the stored transcript (issue #1025), once transcribed. */
-  transcriptUrl: string | null;
+  /**
+   * The recording's transcripts (issue #1047): one entry per (language,
+   * format) pair it has been rendered in. Empty until transcribed.
+   */
+  transcripts: TranscriptEntry[];
   /** Last transcription error message, when the transcription failed. */
   transcriptError: string | null;
   /**
@@ -87,6 +105,25 @@ export function buildRecordingKey(roomName: string, startedAt: Date): string {
  */
 export function transcriptKeyFor(s3Key: string): string {
   return `${s3Key}.transcript.json`;
+}
+
+/**
+ * The S3 key of a recording's WebVTT transcript (issue #1047): the VTT
+ * rendering of the same segments as the JSON transcript, stored next to it so
+ * the two lifecycle together.
+ */
+export function transcriptVttKeyFor(s3Key: string): string {
+  return `${s3Key}.transcript.vtt`;
+}
+
+/**
+ * Delete a recording's transcript objects (the JSON document and its WebVTT
+ * rendering, issue #1047). Best-effort: a missing object is not an error, so a
+ * recording that was never transcribed is a no-op.
+ */
+async function deleteTranscriptObjects(s3Key: string, bucket: string): Promise<void> {
+  await deleteObject(transcriptKeyFor(s3Key), bucket).catch(() => false);
+  await deleteObject(transcriptVttKeyFor(s3Key), bucket).catch(() => false);
 }
 
 /** D1 hands back ISO strings or epoch numbers for DATETIME columns. */
@@ -119,6 +156,28 @@ function parseTopics(value: unknown): string[] {
   }
 }
 
+/**
+ * Parse the `transcripts` column (a JSON array of {lang, uri, mimeType?}
+ * entries, or null) into a typed list. Tolerant of a missing or malformed
+ * value: anything that is not a clean JSON array of entries yields [].
+ */
+function parseTranscripts(value: unknown): TranscriptEntry[] {
+  if (typeof value !== 'string' || value.trim() === '') return [];
+  try {
+    const parsed: unknown = JSON.parse(value);
+    if (!Array.isArray(parsed)) return [];
+    return parsed.filter(
+      (e): e is TranscriptEntry =>
+        e != null &&
+        typeof e === 'object' &&
+        typeof (e as TranscriptEntry).lang === 'string' &&
+        typeof (e as TranscriptEntry).uri === 'string'
+    );
+  } catch {
+    return [];
+  }
+}
+
 function rowToRecording(row: Record<string, unknown>): RecordingRow {
   return {
     id: String(row.id),
@@ -141,7 +200,7 @@ function rowToRecording(row: Record<string, unknown>): RecordingRow {
     pdsSharedRecordUri: (row.pdsSharedRecordUri as string | null) ?? null,
     pdsRecordUri: (row.pdsRecordUri as string | null) ?? null,
     pdsUploadError: (row.pdsUploadError as string | null) ?? null,
-    transcriptUrl: (row.transcriptUrl as string | null) ?? null,
+    transcripts: parseTranscripts(row.transcripts),
     transcriptError: (row.transcriptError as string | null) ?? null,
     topics: parseTopics(row.topics),
     createdAt: toDate(row.createdAt),
@@ -558,9 +617,9 @@ export async function deleteRecording(id: string): Promise<RecordingRow | null> 
     );
   }
   await deleteObject(current.s3Key, current.s3Bucket).catch(() => false);
-  // The transcript (issue #1025) is a derivative of this object: remove it
+  // The transcripts (issue #1025) are derivatives of this object: remove them
   // with the audio so no orphaned transcript outlives its recording.
-  await deleteObject(transcriptKeyFor(current.s3Key), current.s3Bucket).catch(() => false);
+  await deleteTranscriptObjects(current.s3Key, current.s3Bucket);
   await prisma.recording.delete({ where: { id } });
   return current;
 }
@@ -594,9 +653,9 @@ export async function listRecordingObjectsForSpace(spaceId: string): Promise<Rec
 export async function deleteRecordingObjects(refs: RecordingObjectRef[]): Promise<void> {
   for (const { s3Key, s3Bucket } of refs) {
     await deleteObject(s3Key, s3Bucket).catch(() => false);
-    // The transcript (issue #1025) is a derivative of this object: remove it
-    // with the audio so a deleted space leaves no orphaned transcript behind.
-    await deleteObject(transcriptKeyFor(s3Key), s3Bucket).catch(() => false);
+    // The transcripts (issue #1025) are derivatives of this object: remove
+    // them with the audio so a deleted space leaves no orphaned transcript.
+    await deleteTranscriptObjects(s3Key, s3Bucket);
   }
 }
 
@@ -705,9 +764,9 @@ export async function expireOldRecordings(
   for (const raw of rows) {
     const row = rowToRecording(raw as unknown as Record<string, unknown>);
     await deleteObject(row.s3Key, row.s3Bucket).catch(() => false);
-    // The transcript (issue #1025) is a derivative of the audio object: it
-    // expires with it.
-    await deleteObject(transcriptKeyFor(row.s3Key), row.s3Bucket).catch(() => false);
+    // The transcripts (issue #1025) are derivatives of the audio object: they
+    // expire with it.
+    await deleteTranscriptObjects(row.s3Key, row.s3Bucket);
     await prisma.recording.update({
       where: { id: row.id },
       data: { status: 'expired', downloadUrl: null },

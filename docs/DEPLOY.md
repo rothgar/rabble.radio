@@ -39,6 +39,12 @@ Worker secrets (`SESSION_SECRET`, `JWKS_PRIVATE_KEY`, `LIVEKIT_*`, `S3_*`,
 `FIREBASE_SERVICE_ACCOUNT_JSON`) are not touched by a deploy; set them once with
 `wrangler secret put NAME --name rabble-dev`.
 
+`LABELER_ADMIN_TOKEN` is deliberately **not** one of these. It is set on the
+production Worker only (below): the labeler signs as Rabble's production
+identity, so the development Worker must never hold it — otherwise rabble.rodeo
+could sign labels and retractions as Rabble. See the production secrets table
+and `docs/LABELER.md`.
+
 `FIREBASE_SERVICE_ACCOUNT_JSON` is the JSON key of the `rabble-fcm` service
 account in the `rabble-play` Cloud project (role **Firebase Cloud Messaging
 API Admin**, nothing else), pasted whole; the Worker uses it to send push
@@ -277,6 +283,7 @@ dry run. Before the first real deploy:
    | `APPLE_BUNDLE_ID` | The iOS app's bundle id (e.g. `radio.rabble.ios`), committed in the Xcode project too; the Worker signs its App Store Server API JWTs with it (`bid` claim) and, separately, every verified transaction/notification must carry this same bundle id or `src/lib/app-store.ts#assertAppStoreAttribution` rejects it — set this before App Store verification can accept anything at all. |
    | `GOOGLE_PLAY_BILLING_SERVICE_ACCOUNT_JSON` | Android Google Play subscriptions (issue #484): the JSON key of a service account in the `rabble-play` Cloud project with **View financial data, orders, and cancellation survey responses** access in Play Console (**Users and permissions**) — a *different* service account from `GOOGLE_PLAY_SERVICE_ACCOUNT_JSON` above (that one only has Release permission, for uploading builds). Pasted whole. Until it's set, `POST /api/subscriptions/play/verify` and the RTDN endpoint 503/500. |
    | `GOOGLE_PLAY_RTDN_TOKEN` | `openssl rand -hex 32`, one per environment. Checked against the `?token=` query parameter on `POST /api/subscriptions/play/rtdn` — the shared secret in that environment's own push subscription endpoint URL set up in step 4 below. |
+   | `LABELER_ADMIN_TOKEN` | The same value the labeler Worker is set with (`wrangler secret put LABELER_ADMIN_TOKEN --config labeler/wrangler.jsonc`, `docs/LABELER.md`): the production Worker authorises to the labeler's `POST /admin/labels` with it to emit show topic labels (issue #1028). **Production only** — never set it on `rabble-dev`, so the development deployment can never sign labels as Rabble's production identity. Until it is set, labels are silently not emitted and everything else works. |
 
    Issue #484's two Play subscription products are created in Play Console
    (**Monetize → Products → Subscriptions**) as `radio.rabble.plus.monthly`

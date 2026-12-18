@@ -60,6 +60,7 @@ function episode(overrides: Record<string, unknown> = {}) {
       pdsUploadError: null,
       transcriptUrl: null,
       transcriptError: null,
+      topics: [],
       createdAt: new Date('2026-11-01T10:00:00Z'),
       updatedAt: new Date('2026-11-01T10:00:00Z'),
       ...overrides,

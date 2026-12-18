@@ -60,6 +60,11 @@ export interface RecordingRow {
   transcriptUrl: string | null;
   /** Last transcription error message, when the transcription failed. */
   transcriptError: string | null;
+  /**
+   * 0-3 auto-classified topic slugs (issue #1026), e.g. `["music","gaming"]`.
+   * Empty until the recording has been classified.
+   */
+  topics: string[];
   createdAt: Date;
   updatedAt: Date;
 }
@@ -98,6 +103,22 @@ function toDateOrNull(value: unknown): Date | null {
   return Number.isNaN(d.getTime()) ? null : d;
 }
 
+/**
+ * Parse the `topics` column (a JSON array of slugs, or null) into a string
+ * array. Tolerant of a missing or malformed value: anything that is not a
+ * clean JSON array of strings yields [].
+ */
+function parseTopics(value: unknown): string[] {
+  if (typeof value !== 'string' || value.trim() === '') return [];
+  try {
+    const parsed: unknown = JSON.parse(value);
+    if (!Array.isArray(parsed)) return [];
+    return parsed.filter((s): s is string => typeof s === 'string');
+  } catch {
+    return [];
+  }
+}
+
 function rowToRecording(row: Record<string, unknown>): RecordingRow {
   return {
     id: String(row.id),
@@ -122,6 +143,7 @@ function rowToRecording(row: Record<string, unknown>): RecordingRow {
     pdsUploadError: (row.pdsUploadError as string | null) ?? null,
     transcriptUrl: (row.transcriptUrl as string | null) ?? null,
     transcriptError: (row.transcriptError as string | null) ?? null,
+    topics: parseTopics(row.topics),
     createdAt: toDate(row.createdAt),
     updatedAt: toDate(row.updatedAt),
   };
@@ -482,6 +504,25 @@ export async function setRecordingPublished(
     );
   }
   return updated;
+}
+
+/**
+ * Store the auto-classified topic slugs (issue #1026) on a recording. Stores
+ * the slugs as a JSON array so a classified-but-empty result (`[]`) is kept
+ * distinct from a never-classified recording (null). Returns the updated row,
+ * or null when the recording does not exist.
+ */
+export async function setRecordingTopics(
+  id: string,
+  topics: string[]
+): Promise<RecordingRow | null> {
+  const existing = await getRecordingById(id);
+  if (!existing) return null;
+  const row = await prisma.recording.update({
+    where: { id },
+    data: { topics: JSON.stringify(topics) },
+  });
+  return rowToRecording(row as unknown as Record<string, unknown>);
 }
 
 export class RecordingStateError extends Error {

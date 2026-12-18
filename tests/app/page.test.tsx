@@ -11,6 +11,7 @@ const m = vi.hoisted(() => ({
   decoratePublicSpaces: vi.fn(),
   getTopHosts: vi.fn(),
   getBlockedDids: vi.fn(),
+  getTopicLabelsBySpace: vi.fn(),
 }));
 
 vi.mock('@/lib/session', () => ({ getCurrentUser: m.getCurrentUser }));
@@ -18,6 +19,7 @@ vi.mock('@/lib/spaces', () => ({
   getSpacesForUser: m.getSpacesForUser,
   toPublicSpace: (s: PublicSpace) => s,
 }));
+vi.mock('@/lib/space-topics', () => ({ getTopicLabelsBySpace: m.getTopicLabelsBySpace }));
 vi.mock('@/lib/space-extras', () => ({ decoratePublicSpaces: m.decoratePublicSpaces }));
 vi.mock('@/lib/hosts', () => ({ getTopHosts: m.getTopHosts }));
 vi.mock('@/lib/blocks', () => ({ getBlockedDids: m.getBlockedDids }));
@@ -55,6 +57,7 @@ beforeEach(() => {
   m.getSpacesForUser.mockResolvedValue([SMALL, LIVE, SCHEDULED]);
   m.decoratePublicSpaces.mockImplementation(async (s: PublicSpace[]) => s);
   m.getBlockedDids.mockResolvedValue(new Set());
+  m.getTopicLabelsBySpace.mockResolvedValue(new Map());
   m.getTopHosts.mockResolvedValue([
     { host: { did: 'did:h', handle: 'host.test', displayName: 'Host', avatarUrl: null }, popularity: 9, upcoming: [] },
   ]);
@@ -83,6 +86,17 @@ describe('HomePage signed out', () => {
     expect(screen.getByTestId('home-host-host.test')).toBeTruthy();
     expect(screen.getByTestId('home-stations')).toBeTruthy();
     expect(screen.queryByTestId('home-for-you')).toBeNull();
+  });
+
+  it('lists a station a show reaches only through an auto-classified topic label', async () => {
+    // A show with no manual tags but an auto-classified "Gaming" label must
+    // still surface the Gaming station on the home strip (issue #1029).
+    const autoOnly = show({ id: 'auto1', title: 'Auto Only', tags: [] });
+    m.getSpacesForUser.mockResolvedValue([autoOnly]);
+    m.getTopicLabelsBySpace.mockResolvedValue(new Map([['auto1', ['Gaming']]]));
+    render(await HomeBody());
+    const link = screen.getByRole('link', { name: 'Gaming' });
+    expect(link.getAttribute('href')).toBe('/station/Gaming');
   });
 });
 

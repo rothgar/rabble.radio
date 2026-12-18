@@ -20,6 +20,7 @@ import { decoratePublicSpaces } from '@/lib/space-extras';
 import { buildHomeSections } from '@/lib/home';
 import { getTopHosts, type TopHost } from '@/lib/hosts';
 import { getBlockedDids } from '@/lib/blocks';
+import { getTopicLabelsBySpace } from '@/lib/space-topics';
 import { primaryTagOf, YOUTUBE_CATEGORIES } from '@/lib/tags';
 import { SiteHeader } from '@/components/SiteHeaderServer';
 import { Footer } from '@/components/Footer';
@@ -165,7 +166,14 @@ export async function HomeBody(): Promise<ReactElement> {
     viewerDid: user?.did ?? null,
     blockedDids,
   });
-  const stations = YOUTUBE_CATEGORIES.filter((tag) => shows.some((s) => primaryTagOf(s.tags) === tag));
+  // Auto-classified topic labels count as tags here too (issue #1029), so a
+  // station tile isn't missing one that /stations and /station/[tag] already
+  // list a show under. getTopicLabelsBySpace needs excludedTopics, which only
+  // the raw rows (not the decorated public shows) carry.
+  const topicLabels = await getTopicLabelsBySpace(rows);
+  const stations = YOUTUBE_CATEGORIES.filter((tag) =>
+    shows.some((s) => primaryTagOf([...s.tags, ...(topicLabels.get(s.id) ?? [])]) === tag)
+  );
   const firstLive = onAir[0] ?? null;
 
   return (

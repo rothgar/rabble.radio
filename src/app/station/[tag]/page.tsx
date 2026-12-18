@@ -18,6 +18,7 @@ import {
 import { isLocale, type Locale } from '@/lib/locale';
 import { getCurrentUser } from '@/lib/session';
 import { decoratePublicSpaces } from '@/lib/space-extras';
+import { getTopicLabelsBySpace } from '@/lib/space-topics';
 import { CATEGORY_PROMPTS, isValidTag, YOUTUBE_CATEGORIES } from '@/lib/tags';
 import { StationShowCard } from '@/components/StationShowCard';
 import { SiteHeader } from '@/components/SiteHeaderServer';
@@ -98,12 +99,17 @@ export default async function StationPage({
 
   const user = await getCurrentUser();
   const spaces = await getSpacesForUser(user?.did ?? null, new Date(), locale);
+  // Auto-classified topic labels count as tags, so a show appears on a
+  // station the host never tagged it with (issue #1029).
+  const topicLabels = await getTopicLabelsBySpace(spaces);
   const shows = (
     await decoratePublicSpaces(
       spaces.map((s) => toPublicSpace(s)),
       user?.did ?? null
     )
-  ).filter((s) => s.tags.includes(decoded));
+  ).filter(
+    (s) => s.tags.includes(decoded) || (topicLabels.get(s.id) ?? []).includes(decoded)
+  );
 
   const hosts = Array.from(
     new Map(shows.map((s) => [s.host.did, s.host])).values()

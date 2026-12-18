@@ -8,6 +8,7 @@ import {
 import { isLocale, type Locale } from '@/lib/locale';
 import { getCurrentUser } from '@/lib/session';
 import { decoratePublicSpaces } from '@/lib/space-extras';
+import { getTopicLabelsBySpace } from '@/lib/space-topics';
 import {
   CATEGORY_PROMPTS,
   primaryTagOf,
@@ -45,6 +46,9 @@ export default async function StationsPage(): Promise<ReactElement> {
   const pageLocale = await getLocale();
   const locale: Locale | undefined = isLocale(pageLocale) ? pageLocale : undefined;
   const spaces = await getSpacesForUser(user?.did ?? null, new Date(), locale);
+  // Auto-classified topic labels count as tags for station grouping, so a
+  // show appears under a station the host never tagged it with (issue #1029).
+  const topicLabels = await getTopicLabelsBySpace(spaces);
   const shows = await decoratePublicSpaces(
     spaces.map((s) => toPublicSpace(s)),
     user?.did ?? null
@@ -52,7 +56,7 @@ export default async function StationsPage(): Promise<ReactElement> {
 
   const byStation = new Map<string, typeof shows>();
   for (const show of shows) {
-    const primary = primaryTagOf(show.tags);
+    const primary = primaryTagOf([...show.tags, ...(topicLabels.get(show.id) ?? [])]);
     if (!primary) continue;
     const list = byStation.get(primary) ?? [];
     list.push(show);

@@ -212,6 +212,10 @@ model Space {
   /// (src/app/api/spaces/route.ts); the host cannot change it (issue #1004).
   /// Public lists are filtered by the viewer's locale on this column.
   language       String    @default("en")
+  /// Topic slugs the host removed from this show (issue #1029): a JSON array
+  /// of slugs (e.g. '["gaming"]') that auto-classification must no longer
+  /// surface for it. Null when nothing has been removed.
+  excludedTopics String?
   /// Non-null only for the automatic suggested placeholders (issue #1006):
   /// the source key that produced them (e.g. "bsky:<topicId>",
   /// "espn:<eventId>", "evergreen:<topic>"). Null for regular shows and for

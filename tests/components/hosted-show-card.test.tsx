@@ -434,4 +434,52 @@ describe('<HostedShowCard />', () => {
     expect(screen.queryByTestId('recording-publish-toggle')).toBeNull();
     expect(screen.queryByTestId('recording-delete')).toBeNull();
   });
+
+  describe('auto-classified topic labels (issue #1029)', () => {
+  it('renders the labels and lets the owner remove one through the API', async () => {
+    global.fetch = vi.fn().mockResolvedValue({ ok: true, status: 200 }) as unknown as typeof fetch;
+    render(
+      <HostedShowCard
+        space={space()}
+        recordings={[]}
+        isOwner
+        topicLabels={['Gaming', 'Music']}
+      />
+    );
+
+    const topics = screen.getByTestId('hosted-show-topics');
+    expect(topics).toHaveTextContent('Gaming');
+    expect(topics).toHaveTextContent('Music');
+
+    fireEvent.click(screen.getByTestId('hosted-show-topic-remove-gaming'));
+    await waitFor(() =>
+      expect(global.fetch).toHaveBeenCalledWith(
+        '/api/spaces/sp1/topics/gaming',
+        expect.objectContaining({ method: 'DELETE' })
+      )
+    );
+    // The removed label drops out of the chip list.
+    await waitFor(() => {
+      expect(screen.getByTestId('hosted-show-topics')).toHaveTextContent('Music');
+      expect(screen.queryByTestId('hosted-show-topic-remove-gaming')).toBeNull();
+    });
+  });
+
+  it('shows an error and keeps the label when the removal fails', async () => {
+    global.fetch = vi.fn().mockResolvedValue({ ok: false, status: 500 }) as unknown as typeof fetch;
+    render(<HostedShowCard space={space()} recordings={[]} isOwner topicLabels={['Gaming']} />);
+    fireEvent.click(screen.getByTestId('hosted-show-topic-remove-gaming'));
+    await waitFor(() =>
+      expect(screen.getByTestId('hosted-show-topic-error')).toBeInTheDocument()
+    );
+    // The label is still there because the request failed.
+    expect(screen.getByTestId('hosted-show-topic-remove-gaming')).toBeInTheDocument();
+  });
+
+  it('does not offer removal to a non-owner', () => {
+    render(<HostedShowCard space={space()} recordings={[]} topicLabels={['Gaming']} />);
+    expect(screen.getByTestId('hosted-show-topics')).toHaveTextContent('Gaming');
+    expect(screen.queryByTestId('hosted-show-topic-remove-gaming')).toBeNull();
+  });
+});
 });

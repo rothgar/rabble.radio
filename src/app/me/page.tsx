@@ -24,6 +24,7 @@ import { JoinedShowCard, type JoinedShowView } from '@/components/JoinedShowCard
 import { CoHostInviteCards, type CoHostInvite } from '@/components/CoHostInviteCards';
 import { ProfileShareButton, UrlShareActions } from '@/components/ShareUrlActions';
 import { getPendingCoHostInvites, listCoHostsForSpaces, type CoHostRow } from '@/lib/cohosts';
+import { getTopicLabelsBySpace } from '@/lib/space-topics';
 import { Avatar, Card, PageLayout } from '@/components/ui';
 
 export const dynamic = 'force-dynamic';
@@ -55,6 +56,10 @@ export default async function MePage(): Promise<ReactElement> {
 
   const origin = defaultPublicOrigin();
   const hosted = hostedRows.map((s) => toPublicSpace(s, origin));
+
+  // Auto-classified topic labels per hosted show (issue #1029): the host can
+  // see them on their cards below and remove a wrong one.
+  const topicLabels = await getTopicLabelsBySpace(hostedRows);
 
   // Co-host rosters for every hosted show in one query (issue #682). The
   // owner sees every invite with its status; a co-host who isn't the owner
@@ -181,6 +186,11 @@ export default async function MePage(): Promise<ReactElement> {
             {limits.canRecord ? ` · ${t('recording')}` : ''}
             {limits.hasPodcastFeed ? ` · ${t('podcastFeed')}` : ''}
           </p>
+          {limits.canRecord ? (
+            <p className="text-caption text-[var(--color-text-tertiary)]" data-testid="me-transcription-notice">
+              {t('transcriptionNotice')}
+            </p>
+          ) : null}
           <a
             href="/plans"
             className="text-caption text-[var(--color-accent-2-700)] hover:underline"
@@ -234,6 +244,7 @@ export default async function MePage(): Promise<ReactElement> {
                     canRecord={limits.canRecord}
                     hasPodcastFeed={limits.hasPodcastFeed}
                     isOwner={user.did === space.host.did}
+                    topicLabels={topicLabels.get(space.id) ?? []}
                     coHosts={coHostViews.get(space.id) ?? []}
                     generatedArtUrl={`${origin}/podcast/${encodeURIComponent(space.host.handle)}/show/${encodeURIComponent(
                       space.id

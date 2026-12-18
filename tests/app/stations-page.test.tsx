@@ -8,10 +8,13 @@ import { describe, it, expect, vi, beforeEach } from 'vitest';
 import { render, screen } from '@testing-library/react';
 import type { PublicSpace } from '@/types';
 
-const { mockGetSpacesForUser, mockGetCurrentUser } = vi.hoisted(() => ({
-  mockGetSpacesForUser: vi.fn(),
-  mockGetCurrentUser: vi.fn(),
-}));
+const { mockGetSpacesForUser, mockGetCurrentUser, mockGetTopicLabelsBySpace } = vi.hoisted(
+  () => ({
+    mockGetSpacesForUser: vi.fn(),
+    mockGetCurrentUser: vi.fn(),
+    mockGetTopicLabelsBySpace: vi.fn(async () => new Map<string, string[]>()),
+  })
+);
 
 vi.mock('@/lib/spaces', () => ({
   getSpacesForUser: mockGetSpacesForUser,
@@ -23,6 +26,10 @@ vi.mock('@/lib/spaces', () => ({
 
 vi.mock('@/lib/session', () => ({
   getCurrentUser: mockGetCurrentUser,
+}));
+
+vi.mock('@/lib/space-topics', () => ({
+  getTopicLabelsBySpace: mockGetTopicLabelsBySpace,
 }));
 
 // SiteHeader reads the session itself; isolate this page's test from it.
@@ -110,6 +117,21 @@ describe('/stations page', () => {
     const gaming = cards.find((c) => c.getAttribute('data-station') === 'Gaming')!;
     expect(gaming).toHaveTextContent('1 show');
     expect(screen.queryByTestId('home-empty')).not.toBeInTheDocument();
+  });
+
+  it('groups a show under a station from an auto-classified topic label it has no manual tag for', async () => {
+    mockGetSpacesForUser.mockResolvedValue([
+      makeShow({ id: 'sp1', title: 'Late night rambling', tags: [] }),
+    ]);
+    mockGetTopicLabelsBySpace.mockResolvedValueOnce(
+      new Map([['sp1', ['Gaming']]])
+    );
+    const { default: StationsPage } = await import('@/app/stations/page');
+    render(await StationsPage());
+
+    const gaming = screen.getAllByTestId('station-card').find((c) => c.getAttribute('data-station') === 'Gaming');
+    expect(gaming).toBeDefined();
+    expect(gaming).toHaveTextContent('1 show');
   });
 
   it('renders the empty state when there are no shows and no suggestions', async () => {

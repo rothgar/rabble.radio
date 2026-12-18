@@ -16,6 +16,7 @@ import { StartShowButton } from '@/components/StartShowButton';
 import { formatLocalDate, formatLocalDateTime, formatSize } from '@/lib/format';
 import { PLAN_DISPLAY_NAMES } from '@/lib/plans';
 import { isRestrictedAudience, SPACE_AUDIENCE } from '@/lib/audience';
+import { categoryToSlug } from '@/lib/show-topics';
 import type { ActorSuggestion } from '@/lib/bluesky-typeahead';
 import type { PublicSpace } from '@/types';
 
@@ -48,6 +49,9 @@ export interface HostedShowCardProps {
   /** True when the viewer is this show's owner (vs. a co-host), which decides
    *  what the co-host manager offers. */
   isOwner?: boolean;
+  /** Auto-classified topic labels (category names) for this show (issue
+   *  #1029). The owner can remove a wrong one. */
+  topicLabels?: string[];
   /** The show's co-host roster, fetched server-side by the caller. */
   coHosts?: CoHostView[];
   /** The generated-cover URL, used to restore the cover when custom art is
@@ -865,6 +869,7 @@ export function HostedShowCard({
   hasPodcastFeed = true,
   downloadTotal = 0,
   isOwner = false,
+  topicLabels = [],
   coHosts = [],
   generatedArtUrl = '',
 }: HostedShowCardProps): ReactElement {
@@ -872,6 +877,32 @@ export function HostedShowCard({
   const locale = useLocale();
   const restricted = isRestrictedAudience(space.audience ?? SPACE_AUDIENCE.PUBLIC);
   const [recordings, setRecordings] = useState(initialRecordings);
+  // Auto-classified topic labels (issue #1029), held in state so removing one
+  // updates the card without a refetch.
+  const [topics, setTopics] = useState<string[]>(topicLabels);
+  const [topicError, setTopicError] = useState<string | null>(null);
+  const [removingTopic, setRemovingTopic] = useState<string | null>(null);
+
+  const removeTopic = useCallback(
+    async (label: string) => {
+      if (removingTopic) return;
+      setRemovingTopic(label);
+      setTopicError(null);
+      try {
+        const res = await fetch(
+          `/api/spaces/${encodeURIComponent(space.id)}/topics/${encodeURIComponent(categoryToSlug(label))}`,
+          { method: 'DELETE' }
+        );
+        if (!res.ok) throw new Error(`HTTP ${res.status}`);
+        setTopics((prev) => prev.filter((l) => l !== label));
+      } catch {
+        setTopicError(t('removeTopicFailed'));
+      } finally {
+        setRemovingTopic(null);
+      }
+    },
+    [removingTopic, space.id, t]
+  );
   const badge = statusLabel(space, (key) => t(key));
   // Newest episode's start, for the card's "last recorded" line (issue #993).
   const lastRecordedAt = recordings.reduce<string | null>((latest, r) => {
@@ -912,6 +943,38 @@ export function HostedShowCard({
           </p>
           {space.tags.length > 0 ? (
             <p className="text-caption text-[var(--color-text-tertiary)]">{space.tags.join(' · ')}</p>
+          ) : null}
+          {topics.length > 0 ? (
+            <ul className="flex flex-wrap gap-1" data-testid="hosted-show-topics">
+              {topics.map((label) => (
+                <li
+                  key={label}
+                  className="flex items-center gap-1 rounded-full border border-[var(--color-border)] bg-[var(--color-surface)] py-1 pl-3 pr-1 text-caption text-[var(--color-text-secondary)]"
+                  data-testid={`hosted-show-topic-${categoryToSlug(label)}`}
+                >
+                  <span>{label}</span>
+                  {isOwner ? (
+                    <button
+                      type="button"
+                      onClick={() => {
+                        void removeTopic(label);
+                      }}
+                      disabled={removingTopic !== null}
+                      aria-label={t('removeTopicAria', { label })}
+                      className="flex min-h-touch min-w-touch items-center justify-center rounded-full text-[var(--color-text-tertiary)] hover:text-[var(--color-text)]"
+                      data-testid={`hosted-show-topic-remove-${categoryToSlug(label)}`}
+                    >
+                      ×
+                    </button>
+                  ) : null}
+                </li>
+              ))}
+            </ul>
+          ) : null}
+          {topicError ? (
+            <span role="alert" className="text-caption text-[var(--color-live-text)]" data-testid="hosted-show-topic-error">
+              {topicError}
+            </span>
           ) : null}
         </div>
         <span

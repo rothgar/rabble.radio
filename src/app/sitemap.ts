@@ -16,6 +16,7 @@
 
 import type { MetadataRoute } from 'next';
 import { canonicalizeOrigin, defaultPublicOrigin, getSpacesForUser } from '@/lib/spaces';
+import { getTopicLabelsBySpace } from '@/lib/space-topics';
 import { primaryTagOf } from '@/lib/tags';
 import { getPodcastHosts, getSpacesWithOwnPodcastFeeds } from '@/lib/recording';
 
@@ -43,8 +44,11 @@ export default async function sitemap(): Promise<MetadataRoute.Sitemap> {
 
   const stationTags = new Set<string>();
   const hostHandles = new Set<string>();
+  // Auto-classified topic labels count as tags too (issue #1029), so a show
+  // that lands on a station only via a label still surfaces that station here.
+  const topicLabels = await getTopicLabelsBySpace(shows);
   for (const space of shows) {
-    const primary = primaryTagOf(space.tags);
+    const primary = primaryTagOf([...space.tags, ...(topicLabels.get(space.id) ?? [])]);
     if (primary) stationTags.add(primary);
     hostHandles.add(space.host.handle);
   }

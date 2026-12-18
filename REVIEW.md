@@ -3434,3 +3434,19 @@ to edge.
   retry, not a false pass. Re-verify this pattern against a newly
   OOM-killed run's uploaded `ui-tests.log` artifact (the job already
   uploads it) after any Xcode bump, rather than trusting it still matches.
+
+## src/app/api/spaces/[id]/topics/[slug]/route.ts (excludedTopics read-modify-write is not atomic)
+
+- The DELETE handler removes a topic label by reading the space's
+  `excludedTopics` JSON, appending the slug if it is new, and writing the
+  whole array back — a read-modify-write on a single JSON column. D1 has no
+  usable transaction here, so two concurrent DELETEs for *different* slugs on
+  the same show (e.g. two tabs, or a host tapping two remove buttons in
+  quick succession) can interleave and last-write-win, silently dropping the
+  slug the other request added. That is benign by design: the "lost" label
+  simply reappears on the show and the host can re-remove it with one more
+  tap — there is no data loss, no accounting, and no privilege involved. Do
+  not "fix" this by reaching for a lock or a compare-and-swap without first
+  confirming the write is still a single-host, self-healing exclusion list;
+  the moment this column starts guarding anything with real teeth, the
+  benign-race assumption stops holding and it needs a real atomic claim.

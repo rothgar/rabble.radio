@@ -13,18 +13,24 @@ const {
   mockGetSpacesWithOwnPodcastFeeds,
   mockCookies,
   mockHeaders,
+  mockGetTopicLabelsBySpace,
 } = vi.hoisted(() => ({
   mockGetSpacesForUser: vi.fn(),
   mockGetPodcastHosts: vi.fn(),
   mockGetSpacesWithOwnPodcastFeeds: vi.fn(),
   mockCookies: vi.fn(),
   mockHeaders: vi.fn(),
+  mockGetTopicLabelsBySpace: vi.fn(),
 }));
 
 vi.mock('@/lib/spaces', () => ({
   getSpacesForUser: mockGetSpacesForUser,
   canonicalizeOrigin: (origin?: string | null) => origin ?? 'https://rabble.rodeo',
   defaultPublicOrigin: () => 'https://rabble.rodeo',
+}));
+
+vi.mock('@/lib/space-topics', () => ({
+  getTopicLabelsBySpace: mockGetTopicLabelsBySpace,
 }));
 
 vi.mock('@/lib/recording', () => ({
@@ -63,6 +69,7 @@ function stubEmptyRequest() {
 beforeEach(() => {
   vi.clearAllMocks();
   stubEmptyRequest();
+  mockGetTopicLabelsBySpace.mockResolvedValue(new Map());
 });
 
 describe('sitemap', () => {
@@ -99,6 +106,17 @@ describe('sitemap', () => {
     expect(urls).toContain('https://rabble.rodeo/show/sp2');
     expect(urls.filter((u) => u === 'https://rabble.rodeo/station/Music')).toHaveLength(1);
     expect(mockGetSpacesForUser).toHaveBeenCalledWith(null, expect.any(Date));
+  });
+
+  it('lists a station a show reaches only via an auto-classified topic label', async () => {
+    // A show with no manual tags but an auto-classified label still surfaces
+    // that station in the sitemap (issue #1029).
+    mockGetSpacesForUser.mockResolvedValue([space({ id: 'sp1', tags: [] })]);
+    mockGetTopicLabelsBySpace.mockResolvedValue(new Map([['sp1', ['Gaming']]]));
+    mockGetPodcastHosts.mockResolvedValue([]);
+    mockGetSpacesWithOwnPodcastFeeds.mockResolvedValue([]);
+    const urls = (await sitemap()).map((e) => e.url);
+    expect(urls).toContain('https://rabble.rodeo/station/Gaming');
   });
 
   it('lists each host with a public show once (issue #680)', async () => {

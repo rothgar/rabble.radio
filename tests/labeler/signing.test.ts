@@ -88,17 +88,17 @@ describe('known-answer: pinned DRISL encoding and signature', () => {
   const FIXED_PRIV = new Uint8Array(Array.from({ length: 32 }, (_, i) => i + 1));
 
   it('encodes the canonical label to the pinned DRISL byte string', () => {
-    // DRISL (deterministic CBOR) of {src,uri,val,cts,ver}, keys sorted bytewise.
+    // DRISL (deterministic CBOR) of {src,uri,val,cts,ver,neg}, keys sorted bytewise.
     expect(Buffer.from(encodeLabelPayload(FIXED_LABEL)).toString('hex')).toBe(
-      'a5636374737818323032362d30312d30315430303a30303a30302e3030305a637372636b' +
-        '6469643a706c633a616263637572696661743a2f2f786376616c61766376657201',
+      'a6636374737818323032362d30312d30315430303a30303a30302e3030305a636e6567f4' +
+        '637372636b6469643a706c633a616263637572696661743a2f2f786376616c61766376657201',
     );
   });
 
   it('signs the pinned label to the pinned secp256k1 signature', async () => {
     const kp = await Secp256k1Keypair.import(FIXED_PRIV);
     expect(await signLabel(kp, FIXED_LABEL)).toBe(
-      'giRqEqqsopOFeFWZtPE4bX2wFWZfpmexbHWXfIH4a_Bvz4N8h9FXS14sCq44lMKJPIMm_YU5Aa4mvW5uugxFTg',
+      'J1IK06Tw1VJu5UgoUZTRpSYUt3I3L-D9VpAvr0BZGaoT6txg47r6k_eM26QsZz0aHV5IGsBddCscDP8iyL_ZlQ',
     );
   });
 });

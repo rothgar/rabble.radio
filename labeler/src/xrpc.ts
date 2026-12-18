@@ -2,14 +2,21 @@
 //
 // The wire format follows the atproto lexicons `com.atproto.label.queryLabels`
 // and `com.atproto.label.subscribeLabels` (see the atproto repo's
-// `lexicons/com/atproto/label/`). A label on the wire uses the
-// `com.atproto.label.defs#label` shape, where `src` is the *labeler's* DID and
-// `uri` is the AT URI the label applies to — note that is the inverse of how
-// we name the fields internally (where `src` is the AT URI being labelled).
+// `lexicons/com/atproto/label/`). A label on the wire is a
+// `com.atproto.label.defs#label` object: `src` is the *labeler's* DID, `uri`
+// is the AT URI the label applies to, and `sig` is a `bytes` field.
+//
+// Two serialisations of the same label are produced:
+//   * `queryLabels` returns JSON, where a `bytes` field is encoded as
+//     `{"$bytes": "<base64>"}` — see {@link toLabelJson}.
+//   * `subscribeLabels` is a WebSocket of DAG-CBOR frames, where a `bytes`
+//     field is a CBOR byte string — see {@link encodeSubscribeFrame}.
 
+import { drislEncode } from './cbor.js';
+import { base64UrlToBytes, bytesToBase64 } from './label.js';
 import type { StoredLabel } from './store.js';
 
-/** A label as transmitted on the wire (`com.atproto.label.defs#label`). */
+/** A label as it appears on the wire (`com.atproto.label.defs#label`). */
 export interface AtprotoLabel {
   /** DID of the labeler (the actor that created the label). */
   src: string;
@@ -19,14 +26,19 @@ export interface AtprotoLabel {
   val: string;
   /** Creation time, RFC 3339. */
   cts: string;
-  /** base64url secp256k1 signature over the label's DRISL encoding. */
-  sig: string;
+  /** Label version. */
+  ver: number;
+  /** Whether this is a negation (retraction) label. */
+  neg: boolean;
+  /** The secp256k1 signature over the label (minus `sig`), as raw bytes. */
+  sig: Uint8Array;
 }
 
 /**
  * Map an internally-stored label to the on-the-wire atproto shape. The
  * internal `src` (the AT URI) becomes the wire `uri`; the labeler's DID
- * becomes the wire `src`.
+ * becomes the wire `src`. `ver` is fixed at 1 and `neg` is `false` — this
+ * labeler only ever issues positive, version-1 labels.
  */
 export function toAtprotoLabel(stored: StoredLabel, labelerDid: string): AtprotoLabel {
   return {
@@ -34,38 +46,79 @@ export function toAtprotoLabel(stored: StoredLabel, labelerDid: string): Atproto
     uri: stored.src,
     val: stored.val,
     cts: stored.cts,
-    sig: stored.sig,
+    ver: 1,
+    neg: false,
+    sig: base64UrlToBytes(stored.sig),
   };
 }
 
-/** Body for a `queryLabels` response. */
+/**
+ * The JSON (XRPC) form of a label, for `queryLabels` responses. A `bytes`
+ * field is encoded in XRPC JSON as `{"$bytes": "<base64>"}`, so the raw
+ * signature bytes are wrapped that way (standard base64, padded).
+ */
+export function toLabelJson(label: AtprotoLabel): Record<string, unknown> {
+  return {
+    src: label.src,
+    uri: label.uri,
+    val: label.val,
+    cts: label.cts,
+    ver: label.ver,
+    neg: label.neg,
+    sig: { $bytes: bytesToBase64(label.sig) },
+  };
+}
+
+/** Body for a `queryLabels` response (labels in their JSON form). */
 export function queryResponse(
   labels: AtprotoLabel[],
   cursor?: number,
-): { labels: AtprotoLabel[]; cursor?: string } {
-  const body: { labels: AtprotoLabel[]; cursor?: string } = { labels };
+): { labels: Record<string, unknown>[]; cursor?: string } {
+  const body: { labels: Record<string, unknown>[]; cursor?: string } = {
+    labels: labels.map(toLabelJson),
+  };
   if (cursor !== undefined) body.cursor = String(cursor);
   return body;
 }
 
-/** A single `subscribeLabels` stream message (a batch of new labels). */
-export interface SubscribeEvent {
-  seq: number;
-  labels: AtprotoLabel[];
-}
+// --- subscribeLabels WebSocket framing --------------------------------------
+//
+// The subscription is a stream of CBOR frames. Each frame is the CBOR encoding
+// of a *header* immediately followed by the CBOR encoding of a *body* (two
+// concatenated CBOR data items), matching the atproto xrpc-server frame format:
+//
+//   header  { op: 1, t: "#labels" }        (op 1 = message)
+//   body    { seq, labels: [ …label… ] }
+//
+// An error frame uses header `{ op: -1 }` and body `{ error, message? }`.
 
-/** The "outdated cursor" info message, sent when the cursor is too old. */
-export interface OutdatedCursorEvent {
-  name: 'OutdatedCursor';
-  message?: string;
+const FRAME_OP_MESSAGE = 1;
+const FRAME_OP_ERROR = -1;
+const LABELS_TYPE = '#labels';
+
+function concatBytes(a: Uint8Array, b: Uint8Array): Uint8Array {
+  const out = new Uint8Array(a.length + b.length);
+  out.set(a, 0);
+  out.set(b, a.length);
+  return out;
 }
 
 /**
- * Format one Server-Sent-Events frame. `data` is JSON-encoded by the caller.
- * Trailing blank line delimits the event per the SSE spec.
+ * Encode a `subscribeLabels` message frame carrying a batch of labels. The
+ * result is the CBOR header concatenated with the CBOR body, ready to be sent
+ * as a single WebSocket binary message.
  */
-export function sseEncode(data: string): string {
-  return `data: ${data}\n\n`;
+export function encodeSubscribeFrame(seq: number, labels: AtprotoLabel[]): Uint8Array {
+  const header = drislEncode({ op: FRAME_OP_MESSAGE, t: LABELS_TYPE });
+  const body = drislEncode({ seq, labels });
+  return concatBytes(header, body);
+}
+
+/** Encode an `subscribeLabels` error frame (e.g. a future cursor). */
+export function encodeErrorFrame(error: string, message?: string): Uint8Array {
+  const header = drislEncode({ op: FRAME_OP_ERROR });
+  const body = drislEncode(message === undefined ? { error } : { error, message });
+  return concatBytes(header, body);
 }
 
 /**

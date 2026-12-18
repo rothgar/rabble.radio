@@ -1,8 +1,8 @@
 // Rabble atproto labeler — Cloudflare Worker entrypoint.
 //
 // A small, self-contained Worker that runs Rabble's own atproto labeler:
-//   * serves the XRPC endpoints com.atproto.label.queryLabels and
-//     com.atproto.label.subscribeLabels (SSE)
+//   * serves the XRPC endpoints com.atproto.label.queryLabels (JSON) and
+//     com.atproto.label.subscribeLabels (a WebSocket of DAG-CBOR frames)
 //   * issues (emits) new labels through an authenticated admin endpoint
 //
 // The labeler's identity is a dedicated Bluesky account (a `did:plc` DID, e.g.
@@ -19,10 +19,12 @@ import { Secp256k1Keypair } from '@atproto/crypto';
 import { signLabel, verifyLabel, type LabelPayload } from './label.js';
 import { LabelStore, type D1Like, type StoredLabel } from './store.js';
 import {
+  encodeErrorFrame,
+  encodeSubscribeFrame,
   jsonHeaders,
   queryResponse,
-  sseEncode,
   toAtprotoLabel,
+  toLabelJson,
 } from './xrpc.js';
 
 interface LabelerEnv {
@@ -62,8 +64,10 @@ interface CtxLike {
   passThroughOnException(): void;
 }
 
-const SSE_MAX_MS = 25_000; // stay well under the Worker request-timeout budget
-const SSE_POLL_MS = 2_000;
+// How often the subscribeLabels push loop polls D1 for new labels. A
+// WebSocket connection is long-lived, so this poll interval is the only thing
+// that bounds how fresh the stream is.
+const SUBSCRIBE_POLL_MS = 2_000;
 const PAGE_LIMIT = 250;
 // Hard cap on how many uriPatterns a single queryLabels request may carry.
 // Each pattern becomes a bound parameter, and D1 caps bound parameters per
@@ -160,16 +164,19 @@ async function handleQueryLabels(request: Request, env: LabelerEnv): Promise<Res
 }
 
 /**
- * Stream new labels to a subscriber.
+ * Stream new labels to a subscriber over a WebSocket.
  *
- * Deliberate simplification: the atproto spec's `subscribeLabels` is a
- * WebSocket carrying binary DRISL-CBOR frames, but this Worker serves the
- * stream as Server-Sent Events (JSON text) instead. That is enough for a
- * labeler that only ever appends labels, and keeps the Worker free of a
- * WebSocket upgrade and binary framing. A spec-exact WebSocket/binary
- * implementation is a documented follow-up (see the README).
+ * `subscribeLabels` is an XRPC *subscription*: a WebSocket whose messages are
+ * DAG-CBOR frames, each a `{op, t}` header followed by a body
+ * (`{seq, labels}`). The client sends nothing; we push a frame whenever new
+ * labels are issued. The client end of the socket is drained so that its
+ * disconnection is detected and the push loop can stop.
  */
-async function handleSubscribeLabels(request: Request, env: LabelerEnv): Promise<Response> {
+async function handleSubscribeLabels(
+  request: Request,
+  env: LabelerEnv,
+  ctx: CtxLike,
+): Promise<Response> {
   if (!isProvisioned(env)) return notProvisioned();
   if (!(await rateLimitOk(request, env))) return rateLimited();
 
@@ -183,72 +190,97 @@ async function handleSubscribeLabels(request: Request, env: LabelerEnv): Promise
   const store = new LabelStore(env.DB);
   const did = didFor(request, env);
 
-  const stream = new ReadableStream<Uint8Array>({
-    async start(controller) {
-      const textEncoder = new TextEncoder();
-      let lastSeq = startSeq;
+  // The Cloudflare WebSocket-server API (WebSocketPair, and the `webSocket`
+  // Response option) is not part of the DOM lib this project typechecks
+  // against, so it is reached through a narrow cast rather than pulling the
+  // full @cloudflare/workers-types into the app's type graph.
+  const WsPairCtor = (
+    globalThis as unknown as { WebSocketPair: new () => [WsClientEnd, WsServerEnd] }
+  ).WebSocketPair;
+  const [client, server] = new WsPairCtor();
+
+  let closed = false;
+  // Detect the client going away by draining its end of the socket; when the
+  // stream ends we stop pushing and close our side.
+  void (async () => {
+    try {
+      for await (const _data of client) {
+        // The client sends nothing on a subscription; drain to detect close.
+      }
+    } catch {
+      /* the client disconnected abnormally */
+    } finally {
+      closed = true;
       try {
-        // Backfill: everything already stored after the cursor.
-        const backfill = await store.since(startSeq, PAGE_LIMIT);
-        if (backfill.length > 0) {
-          controller.enqueue(
-            textEncoder.encode(
-              sseEncode(
-                JSON.stringify({
-                  seq: backfill[backfill.length - 1].seq,
-                  labels: backfill.map((l) => toAtprotoLabel(l, did)),
-                }),
-              ),
+        server.close();
+      } catch {
+        /* already closed */
+      }
+    }
+  })();
+
+  // Push the backfill, then keep polling for new labels until the client goes
+  // away. Registered with waitUntil so the isolate is not recycled mid-stream.
+  const pushLoop = (async () => {
+    try {
+      // A cursor beyond the newest label is a client error. The subscription is
+      // already established (the 101 upgrade has happened), so report it the way
+      // the XRPC subscription protocol does: an error frame over the socket,
+      // then close. A plain HTTP error body would never be read, because the
+      // client is waiting on the upgraded socket, not an HTTP body.
+      if (startSeq > (await store.latestSeq())) {
+        server.send(encodeErrorFrame('FutureCursor', 'Cursor is in the future'));
+        server.close();
+        return;
+      }
+      const backfill = await store.since(startSeq, PAGE_LIMIT);
+      if (backfill.length > 0) {
+        server.send(
+          encodeSubscribeFrame(
+            backfill[backfill.length - 1].seq,
+            backfill.map((l) => toAtprotoLabel(l, did)),
+          ),
+        );
+      }
+      let lastSeq = backfill.length > 0 ? backfill[backfill.length - 1].seq : startSeq;
+      while (!closed) {
+        await sleep(SUBSCRIBE_POLL_MS);
+        if (closed) break;
+        const fresh = await store.since(lastSeq, PAGE_LIMIT);
+        if (fresh.length > 0) {
+          server.send(
+            encodeSubscribeFrame(
+              fresh[fresh.length - 1].seq,
+              fresh.map((l) => toAtprotoLabel(l, did)),
             ),
           );
-          lastSeq = backfill[backfill.length - 1].seq;
-        }
-
-        // Follow: poll for new labels until the client goes away or we hit the
-        // Worker's request-timeout budget.
-        const deadline = Date.now() + SSE_MAX_MS;
-        while (Date.now() < deadline) {
-          await sleep(SSE_POLL_MS);
-          const fresh = await store.since(lastSeq, PAGE_LIMIT);
-          if (fresh.length > 0) {
-            controller.enqueue(
-              textEncoder.encode(
-                sseEncode(
-                  JSON.stringify({
-                    seq: fresh[fresh.length - 1].seq,
-                    labels: fresh.map((l) => toAtprotoLabel(l, did)),
-                  }),
-                ),
-              ),
-            );
-            lastSeq = fresh[fresh.length - 1].seq;
-          } else {
-            // Keep-alive comment so intermediaries don't treat the stream as idle.
-            controller.enqueue(textEncoder.encode(': keep-alive\n\n'));
-          }
-        }
-      } catch {
-        // Client disconnected or an error occurred; just stop streaming.
-      } finally {
-        try {
-          controller.close();
-        } catch {
-          /* already closed */
+          lastSeq = fresh[fresh.length - 1].seq;
         }
       }
-    },
-  });
+    } catch {
+      // The client disconnected or a store error occurred; stop pushing.
+    }
+  })();
+  ctx.waitUntil(pushLoop);
 
-  return new Response(stream, {
-    headers: {
-      'content-type': 'text/event-stream; charset=utf-8',
-      'cache-control': 'no-cache',
-      'access-control-allow-origin': '*',
-      'content-encoding': 'none',
-      connection: 'keep-alive',
-    },
-  });
+  return new Response(
+    null,
+    {
+      status: 101,
+      headers: { connection: 'Upgrade', upgrade: 'websocket' },
+      // Cloudflare Workers extension: attach the server end of the socket.
+      webSocket: server,
+    } as ResponseInit,
+  );
 }
+
+// Minimal shapes for the Cloudflare WebSocket-server API, which the DOM lib
+// this project typechecks against does not describe.
+interface WsServerEnd {
+  send(data: Uint8Array | string): void;
+  close(code?: number, reason?: string): void;
+}
+type WsClientEnd = AsyncIterable<unknown>;
 
 /**
  * Create (emit) a new label. Gated by the shared admin token so arbitrary
@@ -292,13 +324,11 @@ async function handleCreateLabel(request: Request, env: LabelerEnv): Promise<Res
   const store = new LabelStore(env.DB);
   const seq = await store.add({ src, val, cts: payload.cts, sig });
 
-  return json(
-    {
-      seq,
-      ...toAtprotoLabel({ seq, src, val, cts: payload.cts, sig }, did),
-    },
-    201,
-  );
+  // Shape the response through toLabelJson so `sig` comes back in the XRPC
+  // `bytes` form ({"$bytes": …}) rather than a raw Uint8Array, which would
+  // serialise to a numeric-keyed object.
+  const created = toAtprotoLabel({ seq, src, val, cts: payload.cts, sig }, did);
+  return json({ seq, ...toLabelJson(created) }, 201);
 }
 
 /**
@@ -315,7 +345,7 @@ const worker = {
         case '/xrpc/com.atproto.label.queryLabels':
           return handleQueryLabels(request, env);
         case '/xrpc/com.atproto.label.subscribeLabels':
-          return handleSubscribeLabels(request, env);
+          return handleSubscribeLabels(request, env, _ctx);
         case '/healthz':
           return json({
             status: isProvisioned(env) ? 'ok' : 'unprovisioned',

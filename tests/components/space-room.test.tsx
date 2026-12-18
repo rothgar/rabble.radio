@@ -119,6 +119,7 @@ vi.mock('@livekit/components-react', () => ({
     localParticipant: activeFakeRoom?.localParticipant ?? null,
   }),
   useParticipants: (): unknown[] => activeParticipants,
+  useSpeakingParticipants: (): unknown[] => [],
   useTracks: (): unknown[] => activeMicTracks,
 }));
 

@@ -25,6 +25,7 @@ import { getStorageClient } from '@/lib/storage';
 import { getSpaceById, defaultPublicOrigin, showSavesToPds } from '@/lib/spaces';
 import { prisma } from '@/lib/db';
 import {
+  getSpeakerTimeline,
   transcriptKeyFor,
   transcriptVttKeyFor,
   type RecordingRow,
@@ -62,6 +63,12 @@ export interface TranscriptSegment {
   end: number;
   /** The transcribed text of the segment. */
   text: string;
+  /**
+   * The DID of the speaker who was on air for most of this segment (issue
+   * #1030), or null when nobody was on air or the speaker was not a
+   * signed-in user. Absent on segments produced before attribution.
+   */
+  speaker?: string | null;
 }
 
 /** The normalised result of one Whisper run. */
@@ -236,6 +243,86 @@ function escapeVttText(text: string): string {
 }
 
 /**
+ * Attribute each transcript segment to the speaker who was on air for the
+ * longest part of it (issue #1030). `segments` carry times in seconds from
+ * the start of the recording; `timeline` is the show's active-speaker
+ * timeline (epoch ms, server clock); `recordingStartedAtMs` is the epoch-ms
+ * of the recording's start, which puts the two on the same clock. Returns a
+ * new array in which every segment carries a `speaker`: the DID that was on
+ * air for the longest time within the segment, or null when nobody was on
+ * air (or no timeline was captured).
+ */
+export function attributeSpeakersToSegments(
+  segments: TranscriptSegment[],
+  timeline: Array<{ timeMs: number; speakers: string[] }>,
+  recordingStartedAtMs: number
+): TranscriptSegment[] {
+  if (timeline.length === 0) {
+    return segments.map((s) => ({ ...s, speaker: null }));
+  }
+  const sorted = [...timeline].sort((a, b) => a.timeMs - b.timeMs);
+  return segments.map((seg) => {
+    const startMs = recordingStartedAtMs + seg.start * 1000;
+    const endMs = recordingStartedAtMs + seg.end * 1000;
+    return { ...seg, speaker: dominantSpeaker(startMs, endMs, sorted) };
+  });
+}
+
+/**
+ * The speaker active for the longest time within [startMs, endMs], or null
+ * when nobody was on air. Walks the step function the timeline defines: the
+ * active set is constant between consecutive events, so we accumulate each
+ * speaker's on-air duration across the window and pick the largest. A
+ * speaker counts only while they are in the active set, so overlapping
+ * speakers each accrue the time they were on air.
+ */
+function dominantSpeaker(
+  startMs: number,
+  endMs: number,
+  timeline: Array<{ timeMs: number; speakers: string[] }>
+): string | null {
+  if (endMs <= startMs) return null;
+
+  // The active set just before the window: the last event at or before
+  // startMs (the timeline is sorted, so the last such event wins).
+  let state: string[] = [];
+  for (const e of timeline) {
+    if (e.timeMs <= startMs) state = e.speakers;
+    else break;
+  }
+
+  const durations = new Map<string, number>();
+  let cursor = startMs;
+  for (const e of timeline) {
+    if (e.timeMs > endMs) break;
+    if (e.timeMs < startMs) continue;
+    credit(durations, state, e.timeMs - cursor);
+    cursor = e.timeMs;
+    state = e.speakers;
+  }
+  // Tail: from the last event inside the window (or the start) to its end.
+  credit(durations, state, endMs - cursor);
+
+  let best: string | null = null;
+  let bestMs = 0;
+  for (const [did, ms] of durations) {
+    if (ms > bestMs) {
+      bestMs = ms;
+      best = did;
+    }
+  }
+  return best;
+}
+
+/** Add `ms` to each speaker in `speakers`'s accumulated on-air time. */
+function credit(durations: Map<string, number>, speakers: string[], ms: number): void {
+  if (ms <= 0) return;
+  for (const did of speakers) {
+    durations.set(did, (durations.get(did) ?? 0) + ms);
+  }
+}
+
+/**
  * Transcribe one recording end to end: read the audio from the object
  * store, run Whisper, store the transcript file next to the audio, record
  * its URL on the row, and (best-effort) on the show's shared PDS record.
@@ -311,8 +398,17 @@ export async function transcribeRecording(recording: RecordingRow): Promise<void
     return;
   }
 
-  const doc = buildTranscriptDocument(recording, transcription);
-  const vtt = segmentsToVtt(transcription.segments);
+  // Attribute each segment to the speaker who was on air while it was spoken
+  // (issue #1030). A timeline read failure must not fail the transcription,
+  // so a failure degrades to no attribution (every speaker stays null).
+  const timeline = await getSpeakerTimeline(recording.id).catch(() => []);
+  const segments = attributeSpeakersToSegments(
+    transcription.segments,
+    timeline,
+    recording.startedAt.getTime()
+  );
+  const doc = buildTranscriptDocument(recording, { ...transcription, segments });
+  const vtt = segmentsToVtt(segments);
   try {
     await putTranscriptObject(
       transcriptKeyFor(recording.s3Key),

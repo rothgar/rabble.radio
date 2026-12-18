@@ -52,6 +52,7 @@ import { FeedbackButton } from '@/components/FeedbackButton';
 import { UserMenu } from '@/components/UserMenu';
 import { setRoomSnapshot } from '@/lib/diagnostics';
 import { readMicPreference, writeMicPreference } from '@/lib/mic-preference';
+import { useSpeakerTimelineReporter } from '@/lib/use-speaker-timeline-reporter';
 import { ShowDurationBanner } from '@/components/ShowDurationBanner';
 import { ListenLimitBanner } from '@/components/ListenLimitBanner';
 import { ShowEndedFollowPopup } from '@/components/ShowEndedFollowPopup';
@@ -1517,6 +1518,10 @@ export function SpaceRoom({
     leave: leaveActiveRoom,
   } = useActiveRoom();
   const reactionId = useId();
+
+  // Report the active-speaker set to the server so the show's transcript can
+  // later be attributed to who was on air (issue #1030).
+  useSpeakerTimelineReporter(spaceId);
 
   // Exposed to the DOM so e2e tests can wait on a real LiveKit connection
   // rather than the listener count, which reads "0 listening" for both a

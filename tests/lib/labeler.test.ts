@@ -2,9 +2,14 @@
 //
 // Verifies the client for the Rabble labeler's admin endpoint (issue #1028):
 // the request shape, the auth header, and the best-effort contract (a missing
-// config or a failing labeler never throws).
+// config or a failing labeler never throws). Also pins the wrangler.jsonc
+// placement of LABELER_URL (issue #1071): the production deployment only,
+// never the development Worker.
 
+import { readFileSync } from 'node:fs';
+import { join } from 'node:path';
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
+import { stripJsonComments } from '../helpers/jsonc';
 
 const m = vi.hoisted(() => ({
   fetch: vi.fn(),
@@ -97,5 +102,26 @@ describe('emitLabel', () => {
     delete process.env.LABELER_ADMIN_TOKEN;
     await expect(emitLabel(SRC, 'music')).resolves.toBe(false);
     expect(m.fetch).not.toHaveBeenCalled();
+  });
+});
+
+describe('wrangler.jsonc labeler placement (issue #1071)', () => {
+  const config = JSON.parse(
+    stripJsonComments(readFileSync(join(__dirname, '..', '..', 'wrangler.jsonc'), 'utf8'))
+  ) as {
+    vars: Record<string, string>;
+    env?: { production?: { vars?: Record<string, string> } };
+  };
+
+  it('never gives the development (top-level) Worker LABELER_URL', () => {
+    // The labeler signs as Rabble's production identity, so the development
+    // deployment must never be able to reach it: with no URL, emitLabel is a
+    // logged no-op on rabble.rodeo even if a token were somehow present.
+    expect(config.vars.LABELER_URL).toBeUndefined();
+  });
+
+  it('points the production deployment at the labeler', () => {
+    const prodVars = config.env?.production?.vars ?? {};
+    expect(prodVars.LABELER_URL).toBe('https://labeler.rabble.radio');
   });
 });

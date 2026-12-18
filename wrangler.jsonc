@@ -116,6 +116,10 @@
     // DIDs exempt from the host follower/follow minimums (issue #944): the
     // App Review account, so it can host a show for review.
     "HOST_ELIGIBILITY_BYPASS_DIDS": "did:plc:pyv6nj42ei4z6xm4o3utq7mh"
+    // LABELER_URL is deliberately NOT set here: the development deployment
+    // must not emit labels. The single labeler signs as Rabble's production
+    // identity, so only the production deployment (env.production.vars below)
+    // carries LABELER_URL and may emit. See docs/LABELER.md.
     // Cloudflare Web Analytics is off until the owner creates the site
     // (Account Home → Web Analytics → Add a site) and adds
     // "NEXT_PUBLIC_CF_BEACON_TOKEN" here with the beacon token it prints.
@@ -214,7 +218,13 @@
         "APPLE_SANDBOX_REVIEW_DIDS": "did:plc:pyv6nj42ei4z6xm4o3utq7mh,did:plc:p7uix7mresfq4nfzxp3klgfa,did:plc:pu72ebuazc53cwafmuhll5t3",
         // DIDs exempt from the host follower/follow minimums (issue #944):
         // the App Review account, so it can host a show for review.
-        "HOST_ELIGIBILITY_BYPASS_DIDS": "did:plc:pyv6nj42ei4z6xm4o3utq7mh"
+        "HOST_ELIGIBILITY_BYPASS_DIDS": "did:plc:pyv6nj42ei4z6xm4o3utq7mh",
+        // The one deployment allowed to emit labels: the labeler signs as
+        // Rabble's production identity, so only this (production) Worker may
+        // hold LABELER_URL and the LABELER_ADMIN_TOKEN secret. The
+        // development Worker (top-level vars) deliberately has neither, so
+        // rabble.rodeo can never sign labels (docs/LABELER.md).
+        "LABELER_URL": "https://labeler.rabble.radio"
         // Add "NEXT_PUBLIC_CF_BEACON_TOKEN" here once a production Web
         // Analytics site exists for rabble.radio; see the top-level vars.
       }

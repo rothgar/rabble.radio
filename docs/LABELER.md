@@ -140,6 +140,19 @@ The command in step 7 is for the initial manual deploy only; from then on,
 changes under `labeler/` reach the live Worker only through a production
 deploy (a `v*` tag or a manual run of `deploy-production.yml`).
 
+## Which app deployments emit
+
+The labeler signs as Rabble's **production** identity, so only the production
+app deployment may drive it. `rabble-prod` (rabble.radio) is the only
+deployment that carries both `LABELER_URL` and the `LABELER_ADMIN_TOKEN`
+secret, and is therefore the only one that can emit labels or retractions.
+
+The development deployment (`rabble-dev`, rabble.rodeo) carries **neither**:
+its `wrangler.jsonc` sets no `LABELER_URL` and it is never given
+`LABELER_ADMIN_TOKEN`, so its `emitLabel` calls are a logged no-op and it can
+never sign a label as Rabble. See `docs/DEPLOY.md` for where each is (and is
+not) set.
+
 ## Runtime config
 
 | Variable              | Value                                  | Secret? |

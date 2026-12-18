@@ -94,8 +94,9 @@ export function recordingTranscriptUrl(recordingId: string): string {
 
 /**
  * Run the Whisper model over the given audio bytes. Requires the WORKERS_AI
- * binding, so it only works inside the deployed Worker; outside it (tests,
- * `next dev`) the binding is absent and this throws.
+ * binding, so it only works inside the deployed Worker: in tests the binding
+ * is absent, and in `next dev` it is present but its run() rejects with
+ * "needs to be run remotely" — either way this throws.
  */
 export async function transcribeAudio(audio: Uint8Array): Promise<Transcription> {
   const { env } = getCloudflareContext();
@@ -184,7 +185,8 @@ function buildTranscriptDocument(
  * store, run Whisper, store the transcript file next to the audio, record
  * its URL on the row, and (best-effort) on the show's shared PDS record.
  * Never throws — a failure is recorded on the row, mirroring the PDS-copy
- * behaviour.
+ * behaviour; in `next dev` a missing/failing WORKERS_AI binding is expected
+ * (remote bindings are disabled there) and is skipped instead of recorded.
  */
 export async function transcribeRecording(recording: RecordingRow): Promise<void> {
   const log = logger.child({ recordingId: recording.id });
@@ -240,6 +242,15 @@ export async function transcribeRecording(recording: RecordingRow): Promise<void
   try {
     transcription = await transcribeAudio(audio);
   } catch (err) {
+    // In `next dev` remote bindings are disabled (next.config.js), so the
+    // WORKERS_AI binding is present but its run() rejects with "needs to be
+    // run remotely" — a failing call is expected there, so skip rather than
+    // record an error. In production a failing call is a real fault and is
+    // recorded on the row.
+    if (process.env.NODE_ENV === 'development') {
+      log.info('transcription.skip_no_ai', { err: String(err) });
+      return;
+    }
     log.error('transcription.ai_failed', { err });
     await recordTranscriptError(recording.id, err);
     return;

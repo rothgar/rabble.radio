@@ -3450,3 +3450,21 @@ to edge.
   confirming the write is still a single-host, self-healing exclusion list;
   the moment this column starts guarding anything with real teeth, the
   benign-race assumption stops holding and it needs a real atomic claim.
+
+## wrangler.jsonc
+
+- Every field in this file must be a real wrangler field: wrangler only
+  *warns* on an unrecognised one (the warning itself goes to stderr), but
+  while unexpected fields are present it also prints a "newer version of
+  Wrangler available" hint to stdout (whenever an update is available),
+  and that stdout line corrupts the deploy workflow's
+  `wrangler deployments list --json | jq` pipeline, failing every deploy
+  before it starts. After editing, run
+  `pnpm exec wrangler deployments list --json` — and again with
+  `--env production`, to cover the production environment block — and
+  confirm no "Unexpected fields" warning appears.
+- The Workers AI binding is the `ai` object —
+  `"ai": { "binding": "WORKERS_AI" }` — not an entry in a `bindings` array,
+  and it must be repeated in both the top-level and `env.production`
+  configs, because wrangler does not inherit bindings into named
+  environments.

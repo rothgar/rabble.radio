@@ -258,6 +258,26 @@ describe('transcribeRecording', () => {
     });
   });
 
+  it('skips without recording an error in `next dev` (remote bindings disabled)', async () => {
+    // In `next dev` the WORKERS_AI binding is present but its run() rejects
+    // with "needs to be run remotely"; that failure is expected there and
+    // must not be recorded on the row.
+    vi.stubEnv('NODE_ENV', 'development');
+    try {
+      aiRun.mockRejectedValue(
+        new Error('Binding WORKERS_AI needs to be run remotely')
+      );
+
+      await transcribeRecording(makeRecording());
+
+      expect(aiRun).toHaveBeenCalledTimes(1);
+      expect(putCalls()).toHaveLength(0);
+      expect(m.recordingUpdate).not.toHaveBeenCalled();
+    } finally {
+      vi.unstubAllEnvs();
+    }
+  });
+
   it('records the error when the audio cannot be read', async () => {
     storage = makeStorageClient({ getError: new Error('object gone') });
     m.getStorageClient.mockReturnValue(storage.client);

@@ -1,16 +1,16 @@
 // src/lib/storage.ts
 //
-// Signed-URL helper for the S3-compatible object store (MinIO in dev).
-// The egress service writes recordings directly to MinIO; the app issues
+// Signed-URL helper for the R2 object store (S3-compatible).
+// The egress service writes recordings directly to R2; the app issues
 // short-lived pre-signed GET URLs so hosts can download them. We pin
-// `forcePathStyle` because MinIO uses path-style addressing
-// (`http://endpoint/bucket/key`) rather than the AWS S3 virtual-host style.
+// `forcePathStyle` because R2 uses path-style addressing
+// (`https://endpoint/bucket/key`) rather than the AWS S3 virtual-host style.
 //
 // Configuration (env vars):
-//   S3_ENDPOINT    e.g. http://minio:9000 (Docker network) or http://127.0.0.1:9000
-//   S3_REGION      e.g. us-east-1
-//   S3_ACCESS_KEY  MinIO root user / IAM access key
-//   S3_SECRET_KEY  MinIO root password / IAM secret
+//   S3_ENDPOINT    e.g. https://<account>.r2.cloudflarestorage.com
+//   S3_REGION      e.g. auto
+//   S3_ACCESS_KEY  R2 API access key id
+//   S3_SECRET_KEY  R2 API secret access key
 //   RECORDING_BUCKET default bucket name when callers don't supply one
 
 import {
@@ -61,7 +61,7 @@ export function getStorageConfig(): StorageConfig {
   const bucket = readEnv('RECORDING_BUCKET') ?? 'rabble-recordings';
   if (!endpoint) {
     throw new StorageConfigError(
-      'S3_ENDPOINT is not configured. Set it to the MinIO/S3 API URL.'
+      'S3_ENDPOINT is not configured. Set it to the R2 S3 API URL.'
     );
   }
   if (!accessKey || !secretKey) {

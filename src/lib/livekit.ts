@@ -705,7 +705,7 @@ export interface RecordingStartResult {
 
 /**
  * Start a composite room recording. By default this records audio only,
- * uploads the file to MinIO/S3, and uses an MP4 container.
+ * uploads the file to R2 (S3-compatible), and uses an MP4 container.
  */
 export async function startRecording(
   roomName: string,

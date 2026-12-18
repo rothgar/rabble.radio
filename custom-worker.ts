@@ -148,6 +148,3 @@ export default {
     }
   },
 };
-
-// @ts-expect-error generated at build time
-export { DOQueueHandler, DOShardedTagCache } from './.open-next/worker.js';

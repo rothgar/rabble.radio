@@ -47,9 +47,6 @@ export interface SpaceModel {
   musicOnStage?: boolean;
   /** True once the host has turned this show into its own podcast feed. */
   podcastFeedEnabled: boolean;
-  /** Unused: mirrors a DB column nothing reads or writes anymore — the
-   *  PDS-copy decision is computed by showSavesToPds() instead (issue #939). */
-  saveToPds: boolean;
   /** Host's override for the feed's <title>; null means derive it (issue #857). */
   podcastTitle?: string | null;
   /** Host's override for the feed's <description>; null means derive it. */

@@ -339,6 +339,32 @@ class RoomHolderTest {
         assertTrue(participantCanPublish(sdkCanPublish = true, isLocal = false, role = "audience"))
     }
 
+    // activeSpeakerDids
+
+    @Test
+    fun `activeSpeakerDids keeps only the signed-in participants that are speaking, sorted`() {
+        val snapshots = listOf(
+            participant("did:plc:b", speaking = true),
+            participant("anon:abc123", speaking = true),
+            participant("did:plc:a", speaking = true),
+            participant("did:plc:silent"),
+            participant("anon:def456"),
+        )
+        assertEquals(listOf("did:plc:a", "did:plc:b"), activeSpeakerDids(snapshots))
+    }
+
+    @Test
+    fun `activeSpeakerDids is empty when only anonymous participants speak`() {
+        val snapshots = listOf(participant("anon:abc123", speaking = true), participant("anon:def456", speaking = true))
+        assertTrue(activeSpeakerDids(snapshots).isEmpty())
+    }
+
+    @Test
+    fun `activeSpeakerDids is empty when nobody is speaking`() {
+        val snapshots = listOf(participant("did:plc:a"), participant("anon:abc123"))
+        assertTrue(activeSpeakerDids(snapshots).isEmpty())
+    }
+
     // buildRoomMembers
 
     private val join = JoinResponse(
@@ -356,6 +382,7 @@ class RoomHolderTest {
         isLocal: Boolean = false,
         name: String? = null,
         canPublish: Boolean = false,
+        speaking: Boolean = false,
         handRaised: Boolean = false,
         hasAudioPublication: Boolean = false,
     ) = ParticipantSnapshot(
@@ -363,7 +390,7 @@ class RoomHolderTest {
         isLocal = isLocal,
         name = name,
         canPublish = canPublish,
-        speaking = false,
+        speaking = speaking,
         micOn = false,
         handRaised = handRaised,
         hasAudioPublication = hasAudioPublication,

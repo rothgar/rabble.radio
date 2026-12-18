@@ -239,6 +239,16 @@ class RabbleApi(
     }
 
     /**
+     * Report the set of signed-in participants currently speaking (issue
+     * #1060): the server appends it to the show's speaker timeline, which
+     * the transcript is later aligned to. Best-effort — the caller swallows
+     * failures, as a failed report must never surface to the user.
+     */
+    suspend fun reportActiveSpeakers(showId: String, speakers: List<String>) {
+        request(post("/api/spaces/$showId/active-speakers", JSONObject().put("speakers", JSONArray(speakers))))
+    }
+
+    /**
      * Send a problem report. Works signed out. `context` is the Diagnostics
      * capture; the server adds the session user and User-Agent.
      */

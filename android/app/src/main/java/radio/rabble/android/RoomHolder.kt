@@ -172,6 +172,17 @@ internal fun isStillHostOf(show: Show, identity: String): Boolean =
     show.host.did == identity || show.coHosts.any { it.did == identity }
 
 /**
+ * The signed-in (DID) participants currently speaking, sorted so the same
+ * set always compares equal regardless of participant order. Anonymous
+ * participants have no DID and are left out (mirrors the web reporter,
+ * issue #1060).
+ */
+internal fun activeSpeakerDids(snapshots: List<ParticipantSnapshot>): List<String> =
+    snapshots.filter { it.speaking && it.identity.startsWith("did:") }
+        .map { it.identity }
+        .sorted()
+
+/**
  * The role a person drops to once a confirmed `cohost_removed` clears their
  * host state. They keep the stage (and its mute/step-down controls) as a
  * `speaker` when they still hold a seat, and are demoted to `audience` only
@@ -389,6 +400,7 @@ class RoomHolder(private val app: RabbleApp) {
     // over from a different show can never grant host recognition here.
     private var coHostDids: Set<String> = emptySet()
     private var coHostDidsShowId: String? = null
+    private var lastReportedSpeakers: List<String>? = null
     private var profiles: Map<String, UserSummary> = emptyMap()
     private var sessionTitle: String = ""
     private var sessionHostName: String = ""
@@ -1027,6 +1039,7 @@ class RoomHolder(private val app: RabbleApp) {
                 hasAudioPublication = p.audioTrackPublications.isNotEmpty(),
             )
         }
+        reportActiveSpeakers(snapshots)
         val result = buildRoomMembers(snapshots, hostDid, profiles, current.join, app.getString(R.string.member_fallback_listener))
         val localCanPublish = result.members.any { it.isLocal && it.onStage }
         updateConnected {
@@ -1062,6 +1075,22 @@ class RoomHolder(private val app: RabbleApp) {
         }
     }
 
+    /**
+     * Report the set of signed-in participants currently speaking whenever
+     * it changes (issue #1060), so the server's speaker timeline can align
+     * the transcript. Best-effort: a failed report (offline, show just
+     * ended, ...) is swallowed, mirroring the web reporter.
+     */
+    private fun reportActiveSpeakers(snapshots: List<ParticipantSnapshot>) {
+        val speakers = activeSpeakerDids(snapshots)
+        if (speakers == lastReportedSpeakers) return
+        lastReportedSpeakers = speakers
+        val showId = currentShowId ?: return
+        scope.launch {
+            runCatching { app.api.reportActiveSpeakers(showId, speakers) }
+        }
+    }
+
     private fun stopSession() {
         eventJob?.cancel(); eventJob = null
         pollJob?.cancel(); pollJob = null
@@ -1074,6 +1103,7 @@ class RoomHolder(private val app: RabbleApp) {
         hostDid = null
         coHostDids = emptySet()
         coHostDidsShowId = null
+        lastReportedSpeakers = null
         Diagnostics.clearRoom()
         stopForegroundService()
     }

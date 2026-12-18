@@ -83,6 +83,20 @@ vi.mock('@/lib/db', () => ({
           return created;
         }
       ),
+      updateMany: vi.fn(
+        async (args: {
+          where: { subject: string; value: string; updatedAt: Date };
+          data: LabelEmissionState;
+        }) => {
+          const k = m.keyOf(args.where.subject, args.where.value);
+          const row = m.store.get(k);
+          if (!row || row.updatedAt.getTime() !== args.where.updatedAt.getTime()) {
+            return { count: 0 };
+          }
+          m.store.set(k, { ...row, ...args.data, updatedAt: new Date() });
+          return { count: 1 };
+        }
+      ),
       deleteMany: vi.fn(
         async (args: {
           where: { subject: string; value: string; updatedAt?: Date };
@@ -770,6 +784,58 @@ describe('retractLabel (issue #1067)', () => {
 
     // A later retraction can still retract the re-emitted label.
     await expect(retractLabel(SHOW_URI, 'music')).resolves.toBe(true);
+    expect(m.store.get(m.keyOf(SHOW_URI, 'music'))).toBeUndefined();
+  });
+});
+
+describe('retractLabel when the negation fails', () => {
+  it('leaves a row a concurrent positive re-marks outstanding and not pending', async () => {
+    m.store.set(m.keyOf(SHOW_URI, 'music'), {
+      outstanding: true,
+      pendingRetraction: false,
+      updatedAt: new Date('2024-01-01T00:00:00.000Z'),
+    });
+    const reMarkedAt = new Date('2024-01-01T00:00:01.000Z');
+    let reMarked = false;
+    m.emitLabel.mockImplementation(async (_src, _val, neg) => {
+      if (neg && !reMarked) {
+        reMarked = true;
+        m.store.set(m.keyOf(SHOW_URI, 'music'), {
+          outstanding: true,
+          pendingRetraction: false,
+          updatedAt: reMarkedAt,
+        });
+      }
+      return neg ? 'unknown' : 'accepted';
+    });
+
+    await expect(retractLabel(SHOW_URI, 'music')).resolves.toBe(false);
+
+    expect(m.store.get(m.keyOf(SHOW_URI, 'music'))).toEqual({
+      outstanding: true,
+      pendingRetraction: false,
+      updatedAt: reMarkedAt,
+    });
+
+    m.emitLabel.mockClear();
+    m.emitLabel.mockImplementation(async () => 'accepted');
+    m.labelEmissionFindMany.mockResolvedValue([{ subject: SHOW_URI, value: 'music' }]);
+    await expect(retryPendingRetractions()).resolves.toBe(0);
+    expect(m.emitLabel).not.toHaveBeenCalled();
+    expect(m.store.get(m.keyOf(SHOW_URI, 'music'))).toEqual(
+      expect.objectContaining({ outstanding: true, pendingRetraction: false })
+    );
+  });
+
+  it('does not recreate a row another retraction deleted meanwhile', async () => {
+    seedOutstanding(SHOW_URI, 'music');
+    m.emitLabel.mockImplementation(async (_src, _val, neg) => {
+      if (neg) m.store.delete(m.keyOf(SHOW_URI, 'music'));
+      return 'not_created';
+    });
+
+    await expect(retractLabel(SHOW_URI, 'music')).resolves.toBe(false);
+
     expect(m.store.get(m.keyOf(SHOW_URI, 'music'))).toBeUndefined();
   });
 });

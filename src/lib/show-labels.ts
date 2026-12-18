@@ -116,6 +116,19 @@ async function clearLabelState(
   });
 }
 
+async function markRetractionPending(
+  subject: string,
+  value: string,
+  updatedAt: Date
+): Promise<void> {
+  // Same guard as clearLabelState: a row re-marked by a newer positive keeps
+  // pendingRetraction false, and a row another retraction deleted stays gone.
+  await prisma.labelEmission.updateMany({
+    where: { subject, value, updatedAt },
+    data: { outstanding: true, pendingRetraction: true },
+  });
+}
+
 /**
  * Mark (subject, value) as an outstanding positive label so it can later be
  * retracted. Called optimistically *before* the positive is emitted, so a label
@@ -184,10 +197,7 @@ export async function retractLabel(subject: string, value: string): Promise<bool
     await clearLabelState(subject, value, state.updatedAt);
     return true;
   }
-  await setLabelState(subject, value, {
-    outstanding: true,
-    pendingRetraction: true,
-  });
+  await markRetractionPending(subject, value, state.updatedAt);
   return false;
 }
 

@@ -4,9 +4,13 @@
 //
 // Receives LiveKit server webhooks (configured under `webhook:` in the
 // LiveKit server config) and turns participant_joined / participant_left
-// events into presence records for show metrics. Events are authenticated
-// with the LiveKit API key/secret via the SDK's WebhookReceiver; anything
-// that fails verification gets a 401.
+// events into presence records for show metrics. It also finalizes
+// recordings on egress_ended: the egress worker uploads the recording to
+// R2 only once it has finished, so the recording is marked available (and
+// its PDS copy + transcription enqueued) only when LiveKit reports the
+// egress has ended, not when stopEgress was called (issue #1041). Events
+// are authenticated with the LiveKit API key/secret via the SDK's
+// WebhookReceiver; anything that fails verification gets a 401.
 //
 // participant_joined is also where a kept token's grant is reconciled
 // against the server's own state (issue #540), since a minted token can be
@@ -45,7 +49,8 @@
 // A scheduled show before its start time is excluded from all three, same as
 // #429: a host previewing one should not end or delete it.
 //
-// Other event types are acknowledged and ignored.
+// egress_ended finalizes the show's recording (see above); every other
+// event type is acknowledged and ignored.
 
 import { NextResponse, type NextRequest } from 'next/server';
 import { WebhookReceiver } from 'livekit-server-sdk';
@@ -69,6 +74,9 @@ import { isAcceptedCoHost, mayHostAiring } from '@/lib/cohosts';
 import { createLogger, correlationIdFromRequest, type Logger } from '@/lib/logger';
 import { runInBackground } from '@/lib/background';
 import { prisma } from '@/lib/db';
+import { completeRecording, failRecording } from '@/lib/recording';
+import { enqueuePdsCopyIfEligible } from '@/lib/recording-pds';
+import { enqueueTranscriptionIfEligible } from '@/lib/transcription';
 
 export const dynamic = 'force-dynamic';
 export const runtime = 'nodejs';
@@ -130,6 +138,55 @@ async function demoteGoneSeat(
   return undefined;
 }
 
+// LiveKit EgressStatus.egress_complete (livekit_egress.proto): the egress
+// finished and its file was written to storage.
+const EGRESS_STATUS_COMPLETE = 3;
+
+// Finalizes a recording once its egress has ended (issue #1041). The egress
+// worker uploads the file to R2 only after it has finished, so the recording
+// is marked `available` — and its PDS copy and transcription enqueued — only
+// once LiveKit reports the egress has ended, not when stopEgress was called.
+async function handleEgressEnded(
+  event: Awaited<ReturnType<WebhookReceiver['receive']>>,
+  log: Logger
+): Promise<NextResponse> {
+  const egressInfo = event.egressInfo;
+  if (!egressInfo) {
+    return NextResponse.json({ ok: true, ignored: 'egress_ended_no_info' }, { status: 200 });
+  }
+  const { egressId, status, error } = egressInfo;
+
+  const row = await prisma.recording.findUnique({ where: { egressId } });
+  if (!row) {
+    // Not a recording we track (or it was already deleted): nothing to do.
+    return NextResponse.json({ ok: true, ignored: 'egress_ended_unknown' }, { status: 200 });
+  }
+  // Only a `starting` recording can still be finalized. A row already
+  // `available`/`failed`/`expired` was settled by an earlier delivery of this
+  // same event, so a redelivery is a no-op.
+  if (row.status !== 'starting') {
+    return NextResponse.json({ ok: true, ignored: 'egress_ended_settled' }, { status: 200 });
+  }
+
+  if (status === EGRESS_STATUS_COMPLETE) {
+    const completed = await completeRecording(egressId);
+    if (completed) {
+      // Hand the finished recording to the PDS-copy queue (a no-op for shows
+      // that don't save to a PDS) and the transcription queue. Best-effort: a
+      // queue hiccup must not fail the webhook.
+      await enqueuePdsCopyIfEligible(completed).catch(() => undefined);
+      await enqueueTranscriptionIfEligible(completed).catch(() => undefined);
+    }
+    return NextResponse.json({ ok: true, finalized: egressId }, { status: 200 });
+  }
+
+  // The egress ended without a usable file: mark the recording failed so it
+  // is not left `starting` forever.
+  await failRecording(egressId).catch(() => undefined);
+  log.warn('livekit.webhook.egress_failed', { egressId, status, error });
+  return NextResponse.json({ ok: true, failed: egressId }, { status: 200 });
+}
+
 let receiver: WebhookReceiver | null = null;
 
 function getReceiver(): WebhookReceiver {
@@ -163,6 +220,9 @@ export async function POST(request: NextRequest): Promise<NextResponse> {
   }
 
   const name = event.event;
+  if (name === 'egress_ended') {
+    return handleEgressEnded(event, log);
+  }
   if (name !== 'participant_joined' && name !== 'participant_left') {
     return NextResponse.json({ ok: true, ignored: name }, { status: 200 });
   }

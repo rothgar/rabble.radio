@@ -45,6 +45,7 @@ vi.mock('@/lib/storage', () => ({
 
 import {
   buildRecordingKey,
+  completeRecording,
   createRecording,
   deleteRecording,
   deleteRecordingObjects,
@@ -164,6 +165,37 @@ describe('createRecording', () => {
     expect(rec.s3Bucket).toBe('rabble-dev-recordings');
     const data = m.create.mock.calls[0][0].data;
     expect(data.expiresAt.getTime() - now.getTime()).toBe(30 * 24 * 60 * 60 * 1000);
+  });
+});
+
+describe('completeRecording', () => {
+  it('completes a starting recording and claims the finalize atomically', async () => {
+    m.findUnique
+      .mockResolvedValueOnce(row({ status: 'starting' }))
+      .mockResolvedValueOnce(row({ status: 'available' }));
+    m.updateMany.mockResolvedValueOnce({ count: 1 });
+    const rec = await completeRecording('eg1');
+    expect(rec?.status).toBe('available');
+    // The finalize is claimed with an atomic conditional update, not an
+    // unconditional write, so a redelivered webhook cannot re-finalize it.
+    expect(m.updateMany).toHaveBeenCalledWith({
+      where: { egressId: 'eg1', status: 'starting' },
+      data: expect.objectContaining({ status: 'available' }),
+    });
+  });
+
+  it('is a no-op when the row is already settled (redelivered webhook)', async () => {
+    m.findUnique.mockResolvedValueOnce(row({ status: 'available' }));
+    const rec = await completeRecording('eg1');
+    expect(rec).toBeNull();
+    expect(m.updateMany).not.toHaveBeenCalled();
+  });
+
+  it('returns null when it loses the atomic claim to a concurrent delivery', async () => {
+    m.findUnique.mockResolvedValueOnce(row({ status: 'starting' }));
+    m.updateMany.mockResolvedValueOnce({ count: 0 });
+    const rec = await completeRecording('eg1');
+    expect(rec).toBeNull();
   });
 });
 

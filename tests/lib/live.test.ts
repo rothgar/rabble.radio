@@ -101,18 +101,15 @@ describe('endLiveShow', () => {
     expect(out.space).toEqual({ id: 'sp1', isLive: false, liveGeneration: 3 });
   });
 
-  it('stops an active recording', async () => {
+  it('stops an active recording without finalizing it (finalization is deferred to the egress_ended webhook, issue #1041)', async () => {
     mockFindActiveRecordingForSpace.mockResolvedValueOnce({ egressId: 'eg1' });
     await endLiveShow('sp1', { did: 'did:plc:host' });
     expect(mockStopRecording).toHaveBeenCalledWith('eg1');
-    expect(mockCompleteRecording).toHaveBeenCalledWith('eg1');
-  });
-
-  it('marks the recording failed when it cannot be completed', async () => {
-    mockFindActiveRecordingForSpace.mockResolvedValueOnce({ egressId: 'eg1' });
-    mockCompleteRecording.mockResolvedValueOnce(false);
-    await endLiveShow('sp1', { did: 'did:plc:host' });
-    expect(mockFailRecording).toHaveBeenCalledWith('eg1');
+    // The egress worker uploads the file to R2 only after it finishes, which
+    // is after stopEgress returns, so the recording is finalized by the
+    // egress_ended webhook rather than here (issue #1041).
+    expect(mockCompleteRecording).not.toHaveBeenCalled();
+    expect(mockFailRecording).not.toHaveBeenCalled();
   });
 
   it('leaves the recording starting when the egress stop fails (issue #721)', async () => {

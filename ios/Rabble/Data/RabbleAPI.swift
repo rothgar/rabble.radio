@@ -102,9 +102,11 @@ final class RabbleAPI {
                     tags: [String] = [],
                     audience: String = "public",
                     inviteDids: [Invitee] = [],
+                    coHostDids: [Invitee] = [],
                     scheduledAt: Date? = nil) async throws -> Show {
         var body: [String: Any] = ["tags": tags, "locale": appLocale]
         if let title, !title.isEmpty { body["title"] = title }
+        if !coHostDids.isEmpty { body["coHostDids"] = Self.inviteDidsPayload(coHostDids) }
         if let scheduledAt {
             body["scheduledAt"] = ISO8601DateFormatter().string(from: scheduledAt)
         } else {

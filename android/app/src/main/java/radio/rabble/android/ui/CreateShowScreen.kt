@@ -4,6 +4,7 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
@@ -12,14 +13,18 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.filled.ArrowBack
+import androidx.compose.material.icons.filled.ExpandMore
+import androidx.compose.material.icons.filled.Groups
+import androidx.compose.material.icons.filled.Tag
 import androidx.compose.material3.Button
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.DatePicker
@@ -27,14 +32,16 @@ import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
-import androidx.compose.material3.TimePicker
+import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.TopAppBar
 import androidx.compose.material3.TopAppBarDefaults
+import androidx.compose.material3.TimePicker
 import androidx.compose.material3.rememberDatePickerState
 import androidx.compose.material3.rememberTimePickerState
 import androidx.compose.runtime.Composable
@@ -48,8 +55,10 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.semantics.Role
-import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.window.Dialog
 import kotlinx.coroutines.launch
@@ -59,6 +68,7 @@ import radio.rabble.android.data.Invitee
 import radio.rabble.android.data.Me
 import radio.rabble.android.data.RabbleApi
 import radio.rabble.android.data.audienceHasMode
+import radio.rabble.android.data.audienceModes
 import java.time.Instant
 import java.time.LocalDate
 import java.time.LocalDateTime
@@ -68,11 +78,12 @@ import java.time.ZoneOffset
 import java.time.format.DateTimeFormatter
 
 /**
- * The "Start a show" form, mirroring the web's CreateSpaceForm:
- * an optional title, up to three topic tags, a "when" picker (start now /
- * schedule for later) and, for start-now, who may join. Scheduling and a
- * restricted audience need a paid plan; without one those options stay
- * visible but locked and tagged "Paid".
+ * The "Start a show" form, mirroring the web's CreateSpaceForm: a top bar
+ * with Cancel / Schedule / Go live, the host's avatar beside the title
+ * field, a "who can join" pill, and icon buttons that open sheets for tags
+ * and co-hosts. Scheduling, restricting who can join and inviting co-hosts
+ * need a paid plan (src/lib/paid-features.ts); without one those sheets
+ * explain that instead.
  */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -94,13 +105,21 @@ fun CreateShowScreen(
 
     var title by remember { mutableStateOf("") }
     var tags by remember { mutableStateOf<List<String>>(emptyList()) }
-    var scheduleMode by remember { mutableStateOf(false) }
-    var scheduleLockedNote by remember { mutableStateOf(false) }
-    var scheduledAt by remember { mutableStateOf(nextQuarterHour(LocalDateTime.now())) }
     var audience by remember { mutableStateOf("public") }
     var invitees by remember { mutableStateOf<List<Invitee>>(emptyList()) }
+    var coHosts by remember { mutableStateOf<List<Invitee>>(emptyList()) }
+    var scheduledAt by remember { mutableStateOf(nextQuarterHour(LocalDateTime.now())) }
     var submitting by remember { mutableStateOf(false) }
     var error by remember { mutableStateOf<String?>(null) }
+
+    // Which sheet is open; null means all are closed.
+    var openSheet by remember { mutableStateOf<Sheet?>(null) }
+    // Sheet drafts: edited inside the sheet, committed on Save.
+    var draftAudience by remember { mutableStateOf("public") }
+    var draftInvitees by remember { mutableStateOf<List<Invitee>>(emptyList()) }
+    var draftTags by remember { mutableStateOf<List<String>>(emptyList()) }
+    var draftCoHosts by remember { mutableStateOf<List<Invitee>>(emptyList()) }
+
     var showDatePicker by remember { mutableStateOf(false) }
     var showTimePicker by remember { mutableStateOf(false) }
     var pendingDate by remember { mutableStateOf<LocalDate?>(null) }
@@ -110,42 +129,52 @@ fun CreateShowScreen(
     val strTitleRequired = stringResource(R.string.create_title_required_schedule)
     val strErrorGeneric = stringResource(R.string.create_error_generic)
 
-    val toggleTag: (String) -> Unit = { tag ->
-        tags = if (tag in tags) tags - tag
-        else if (tags.size < MAX_TAGS) tags + tag
-        else tags
+    fun submitNow() {
+        if (submitting) return
+        error = null
+        submitting = true
+        scope.launch {
+            try {
+                val show = api.createShow(
+                    title = title.trim().ifBlank { null },
+                    tags = tags,
+                    startNow = true,
+                    audience = audience,
+                    inviteDids = if (audienceHasMode(audience, "invited")) invitees else null,
+                    coHostDids = coHosts.ifEmpty { null },
+                )
+                onStarted(show.id)
+            } catch (e: Exception) {
+                error = e.message ?: strErrorGeneric
+                submitting = false
+            }
+        }
     }
 
-    fun submit() {
+    fun confirmSchedule() {
         if (submitting) return
-        if (scheduleMode && title.isBlank()) {
+        if (title.isBlank()) {
             error = strTitleRequired
+            openSheet = null
             return
         }
         error = null
         submitting = true
         scope.launch {
             try {
-                val show = if (scheduleMode) {
-                    api.createShow(
-                        title = title.trim().ifBlank { null },
-                        tags = tags,
-                        startNow = false,
-                        scheduledAt = scheduledAt.atZone(ZoneId.systemDefault()).toInstant().toString(),
-                    )
-                } else {
-                    api.createShow(
-                        title = title.trim().ifBlank { null },
-                        tags = tags,
-                        startNow = true,
-                        audience = audience,
-                        inviteDids = if (audienceHasMode(audience, "invited")) invitees else null,
-                    )
-                }
-                if (scheduleMode) onScheduled() else onStarted(show.id)
+                api.createShow(
+                    title = title.trim(),
+                    tags = tags,
+                    startNow = false,
+                    scheduledAt = scheduledAt.atZone(ZoneId.systemDefault()).toInstant().toString(),
+                    coHostDids = coHosts.ifEmpty { null },
+                )
+                openSheet = null
+                onScheduled()
             } catch (e: Exception) {
                 error = e.message ?: strErrorGeneric
                 submitting = false
+                openSheet = null
             }
         }
     }
@@ -154,11 +183,29 @@ fun CreateShowScreen(
         containerColor = RabbleColors.Bg,
         topBar = {
             TopAppBar(
+                title = {},
                 colors = TopAppBarDefaults.topAppBarColors(containerColor = RabbleColors.Bg),
-                title = { Text(stringResource(R.string.create_title)) },
                 navigationIcon = {
-                    IconButton(onClick = onBack) {
-                        Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = stringResource(R.string.back))
+                    TextButton(onClick = onBack) {
+                        Text(stringResource(R.string.action_cancel))
+                    }
+                },
+                actions = {
+                    TextButton(
+                        onClick = { openSheet = Sheet.Schedule },
+                        enabled = !submitting,
+                    ) {
+                        Text(stringResource(R.string.create_submit_schedule))
+                    }
+                    Button(onClick = { submitNow() }, enabled = !submitting) {
+                        if (submitting) {
+                            CircularProgressIndicator(
+                                color = RabbleColors.TextOnAccent,
+                                modifier = Modifier.size(16.dp),
+                            )
+                            Spacer(Modifier.width(8.dp))
+                        }
+                        Text(stringResource(R.string.create_go_live))
                     }
                 },
             )
@@ -170,150 +217,79 @@ fun CreateShowScreen(
                 .padding(padding)
                 .verticalScroll(rememberScrollState())
                 .padding(16.dp),
-            verticalArrangement = Arrangement.spacedBy(20.dp),
+            verticalArrangement = Arrangement.spacedBy(16.dp),
         ) {
-            // Title
-            Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                Text(
-                    buildString {
-                        append(stringResource(R.string.create_title_label))
-                        if (!scheduleMode) append("  ").append(stringResource(R.string.create_title_optional))
-                    },
-                    style = MaterialTheme.typography.titleSmall,
-                    fontWeight = FontWeight.SemiBold,
+            // Avatar + title
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(12.dp),
+            ) {
+                Avatar(
+                    name = me?.displayName ?: me?.handle.orEmpty(),
+                    avatarUrl = me?.avatarUrl,
+                    size = 44,
                 )
                 OutlinedTextField(
                     value = title,
                     onValueChange = { title = it.take(200) },
                     singleLine = true,
-                    placeholder = {
-                        Text(
-                            if (scheduleMode) stringResource(R.string.create_title_placeholder_schedule)
-                            else defaultTitle
-                        )
-                    },
-                    modifier = Modifier.fillMaxWidth(),
+                    placeholder = { Text(defaultTitle) },
+                    modifier = Modifier.weight(1f),
                 )
             }
 
-            // Tags
-            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            // Who can join
+            Button(
+                onClick = {
+                    draftAudience = audience
+                    draftInvitees = invitees
+                    openSheet = Sheet.Audience
+                },
+                colors = ButtonDefaults.buttonColors(
+                    containerColor = RabbleColors.AccentMuted,
+                    contentColor = RabbleColors.Text,
+                ),
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .height(48.dp),
+            ) {
                 Text(
-                    stringResource(R.string.create_tags_label, MAX_TAGS),
-                    style = MaterialTheme.typography.titleSmall,
-                    fontWeight = FontWeight.SemiBold,
+                    audiencePillLabel(
+                        audience,
+                        stringResource(R.string.audience_public_hint),
+                        mapOf(
+                            "followers" to stringResource(R.string.audience_followers_label),
+                            "following" to stringResource(R.string.audience_following_label),
+                            "invited" to stringResource(R.string.audience_invited_label),
+                        ),
+                    ),
+                    modifier = Modifier.weight(1f),
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                    textAlign = TextAlign.Start,
                 )
-                FlowRow(
-                    horizontalArrangement = Arrangement.spacedBy(8.dp),
-                    verticalArrangement = Arrangement.spacedBy(8.dp),
-                ) {
-                    Tags.CATEGORIES.forEach { tag ->
-                        val selected = tag in tags
-                        val disabled = !selected && tags.size >= MAX_TAGS
-                        Row(
-                            modifier = Modifier
-                                .heightIn(min = 44.dp)
-                                .clip(RoundedCornerShape(999.dp))
-                                .background(if (selected) RabbleColors.Accent else RabbleColors.Surface)
-                                .border(
-                                    1.dp,
-                                    if (selected) RabbleColors.Accent else RabbleColors.Border,
-                                    RoundedCornerShape(999.dp),
-                                )
-                                .then(
-                                    if (disabled) Modifier
-                                    else Modifier.clickable(role = Role.Button) { toggleTag(tag) },
-                                )
-                                .padding(horizontal = 12.dp),
-                            verticalAlignment = Alignment.CenterVertically,
-                        ) {
-                            Text(
-                                tag,
-                                color = if (selected) RabbleColors.TextOnAccent else RabbleColors.TextSecondary,
-                                style = MaterialTheme.typography.labelMedium,
-                            )
-                        }
-                    }
-                }
-                Text(
-                    stringResource(R.string.create_tags_count, tags.size, MAX_TAGS),
-                    color = RabbleColors.TextTertiary,
-                    style = MaterialTheme.typography.bodySmall,
-                )
+                Icon(Icons.Filled.ExpandMore, contentDescription = null)
             }
 
-            // When
-            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                Text(
-                    stringResource(R.string.create_when_label),
-                    style = MaterialTheme.typography.titleSmall,
-                    fontWeight = FontWeight.SemiBold,
-                )
-                ModeOption(
-                    selected = !scheduleMode,
-                    label = stringResource(R.string.create_mode_now_label),
-                    hint = stringResource(R.string.create_mode_now_hint),
-                    locked = false,
-                    onClick = { scheduleMode = false },
-                )
-                ModeOption(
-                    selected = scheduleMode,
-                    label = stringResource(R.string.create_mode_schedule_label),
-                    hint = stringResource(R.string.create_mode_schedule_hint),
-                    locked = !paidFeatures,
+            // Tags and co-hosts
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                CountedIconButton(
+                    icon = Icons.Filled.Tag,
+                    contentDescription = stringResource(R.string.create_tags_label),
+                    count = if (openSheet == Sheet.Tags) draftTags.size else tags.size,
                     onClick = {
-                        if (paidFeatures) {
-                            scheduleLockedNote = false
-                            scheduleMode = true
-                        } else {
-                            scheduleLockedNote = true
-                        }
+                        draftTags = tags
+                        openSheet = Sheet.Tags
                     },
                 )
-                if (scheduleLockedNote) {
-                    Text(
-                        stringResource(R.string.create_schedule_locked_note),
-                        color = RabbleColors.TextSecondary,
-                        style = MaterialTheme.typography.bodySmall,
-                    )
-                    SeePlansLink(onOpenPlans)
-                }
-            }
-
-            if (scheduleMode) {
-                Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                    Text(
-                        stringResource(R.string.create_schedule_label),
-                        style = MaterialTheme.typography.titleSmall,
-                        fontWeight = FontWeight.SemiBold,
-                    )
-                    OutlinedButton(
-                        onClick = { showDatePicker = true },
-                        modifier = Modifier.fillMaxWidth().height(48.dp),
-                    ) {
-                        Text(formatDateTime(scheduledAt))
-                    }
-                    Text(
-                        stringResource(R.string.create_schedule_hint),
-                        color = RabbleColors.TextTertiary,
-                        style = MaterialTheme.typography.bodySmall,
-                    )
-                    Text(
-                        stringResource(R.string.create_schedule_note),
-                        color = RabbleColors.TextTertiary,
-                        style = MaterialTheme.typography.bodySmall,
-                    )
-                }
-            } else {
-                AudiencePicker(
-                    audience = audience,
-                    onAudienceChange = { audience = it },
-                    invitees = invitees,
-                    onInviteesChange = { invitees = it },
-                    locked = !paidFeatures,
-                    searchActors = { q -> api.searchActors(q) },
-                    disabled = submitting,
-                    onOpenPlans = onOpenPlans,
+                CountedIconButton(
+                    icon = Icons.Filled.Groups,
+                    contentDescription = stringResource(R.string.create_cohosts_label),
+                    count = if (openSheet == Sheet.Cohosts) draftCoHosts.size else coHosts.size,
+                    onClick = {
+                        draftCoHosts = coHosts
+                        openSheet = Sheet.Cohosts
+                    },
                 )
             }
 
@@ -324,37 +300,158 @@ fun CreateShowScreen(
                     style = MaterialTheme.typography.bodyMedium,
                 )
             }
+        }
+    }
 
-            Row(
-                Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.spacedBy(12.dp),
+    when (openSheet) {
+        Sheet.Audience -> ModalBottomSheet(onDismissRequest = { openSheet = null }) {
+            AudienceSheetContent(
+                draftAudience = draftAudience,
+                onAudienceChange = { draftAudience = it },
+                draftInvitees = draftInvitees,
+                onInviteesChange = { draftInvitees = it },
+                locked = !paidFeatures,
+                searchActors = { q -> api.searchActors(q) },
+                onOpenPlans = {
+                    openSheet = null
+                    onOpenPlans()
+                },
+                onSave = {
+                    audience = draftAudience
+                    invitees = draftInvitees
+                    openSheet = null
+                },
+            )
+        }
+
+        Sheet.Tags -> ModalBottomSheet(onDismissRequest = { openSheet = null }) {
+            Column(
+                Modifier
+                    .padding(horizontal = 20.dp)
+                    .padding(bottom = 32.dp),
+                verticalArrangement = Arrangement.spacedBy(12.dp),
             ) {
-                OutlinedButton(
-                    onClick = onBack,
-                    modifier = Modifier.weight(1f).height(48.dp),
-                ) {
-                    Text(stringResource(R.string.action_cancel))
+                Text(
+                    stringResource(R.string.create_tags_label),
+                    style = MaterialTheme.typography.titleMedium,
+                )
+                FlowRowTags(draftTags) { tag ->
+                    draftTags = if (tag in draftTags) draftTags - tag else draftTags + tag
                 }
                 Button(
-                    onClick = { submit() },
-                    enabled = !submitting,
-                    modifier = Modifier.weight(1f).height(48.dp),
+                    onClick = {
+                        tags = draftTags
+                        openSheet = null
+                    },
+                    modifier = Modifier.fillMaxWidth(),
                 ) {
-                    if (submitting) {
-                        CircularProgressIndicator(
-                            color = RabbleColors.TextOnAccent,
-                            modifier = Modifier.size(18.dp),
-                        )
-                        Spacer(Modifier.width(8.dp))
-                    }
-                    Text(
-                        if (submitting) stringResource(R.string.create_submitting)
-                        else if (scheduleMode) stringResource(R.string.create_submit_schedule)
-                        else stringResource(R.string.create_submit_now),
-                    )
+                    Text(stringResource(R.string.create_save))
                 }
             }
         }
+
+        Sheet.Cohosts -> ModalBottomSheet(onDismissRequest = { openSheet = null }) {
+            Column(
+                Modifier
+                    .padding(horizontal = 20.dp)
+                    .padding(bottom = 32.dp),
+                verticalArrangement = Arrangement.spacedBy(12.dp),
+            ) {
+                Text(
+                    stringResource(R.string.create_cohosts_label),
+                    style = MaterialTheme.typography.titleMedium,
+                )
+                if (paidFeatures) {
+                    ActorSearchPicker(
+                        selected = draftCoHosts,
+                        onSelectedChange = { draftCoHosts = it },
+                        searchActors = { q -> api.searchActors(q) },
+                        searchPlaceholder = stringResource(R.string.create_cohost_search_placeholder),
+                        emptyText = stringResource(R.string.create_cohost_none_yet),
+                        removeLabelFormat = stringResource(R.string.create_cohost_remove),
+                        maxItems = MAX_COHOSTS,
+                    )
+                    Button(
+                        onClick = {
+                            coHosts = draftCoHosts
+                            openSheet = null
+                        },
+                        modifier = Modifier.fillMaxWidth(),
+                    ) {
+                        Text(stringResource(R.string.create_save))
+                    }
+                } else {
+                    Text(
+                        stringResource(R.string.create_cohost_locked),
+                        color = RabbleColors.TextSecondary,
+                        style = MaterialTheme.typography.bodyMedium,
+                    )
+                    TextButton(onClick = {
+                        openSheet = null
+                        onOpenPlans()
+                    }) {
+                        Text(stringResource(R.string.create_see_plans))
+                    }
+                }
+            }
+        }
+
+        Sheet.Schedule -> ModalBottomSheet(onDismissRequest = { openSheet = null }) {
+            Column(
+                Modifier
+                    .padding(horizontal = 20.dp)
+                    .padding(bottom = 32.dp),
+                verticalArrangement = Arrangement.spacedBy(12.dp),
+            ) {
+                Text(
+                    stringResource(R.string.create_submit_schedule),
+                    style = MaterialTheme.typography.titleMedium,
+                )
+                if (paidFeatures) {
+                    Text(
+                        stringResource(R.string.create_start_time),
+                        color = RabbleColors.TextSecondary,
+                        style = MaterialTheme.typography.labelLarge,
+                    )
+                    OutlinedButton(
+                        onClick = { showDatePicker = true },
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .height(48.dp),
+                    ) {
+                        Text(formatDateTime(scheduledAt))
+                    }
+                    Button(
+                        onClick = { confirmSchedule() },
+                        enabled = !submitting,
+                        modifier = Modifier.fillMaxWidth(),
+                    ) {
+                        if (submitting) {
+                            CircularProgressIndicator(
+                                color = RabbleColors.TextOnAccent,
+                                modifier = Modifier.size(16.dp),
+                            )
+                            Spacer(Modifier.width(8.dp))
+                        }
+                        Text(stringResource(R.string.create_submit_schedule))
+                    }
+                } else {
+                    Text(
+                        stringResource(R.string.create_schedule_locked_note),
+                        color = RabbleColors.TextSecondary,
+                        style = MaterialTheme.typography.bodyMedium,
+                    )
+                    TextButton(onClick = {
+                        openSheet = null
+                        onOpenPlans()
+                    }) {
+                        Text(stringResource(R.string.create_see_plans))
+                    }
+                }
+            }
+        }
+
+        null -> {}
     }
 
     if (showDatePicker) {
@@ -400,38 +497,69 @@ fun CreateShowScreen(
     }
 }
 
-/** A labelled radio-style option used by the "When" picker. */
+private enum class Sheet { Audience, Tags, Cohosts, Schedule }
+
+/** The tag chips inside the tags sheet, capped at [MAX_TAGS]. */
 @Composable
-private fun ModeOption(
-    selected: Boolean,
-    label: String,
-    hint: String,
-    locked: Boolean,
+private fun FlowRowTags(selectedTags: List<String>, onToggle: (String) -> Unit) {
+    FlowRow(
+        horizontalArrangement = Arrangement.spacedBy(8.dp),
+        verticalArrangement = Arrangement.spacedBy(8.dp),
+    ) {
+        Tags.CATEGORIES.forEach { tag ->
+            val selected = tag in selectedTags
+            val disabled = !selected && selectedTags.size >= MAX_TAGS
+            Row(
+                modifier = Modifier
+                    .heightIn(min = 44.dp)
+                    .clip(RoundedCornerShape(999.dp))
+                    .background(if (selected) RabbleColors.Accent else RabbleColors.Surface)
+                    .border(
+                        1.dp,
+                        if (selected) RabbleColors.Accent else RabbleColors.Border,
+                        RoundedCornerShape(999.dp),
+                    )
+                    .then(
+                        if (disabled) Modifier
+                        else Modifier.clickable(role = Role.Button, onClick = { onToggle(tag) }),
+                    )
+                    .padding(horizontal = 12.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Text(
+                    tag,
+                    color = if (selected) RabbleColors.TextOnAccent else RabbleColors.TextSecondary,
+                    style = MaterialTheme.typography.labelMedium,
+                )
+            }
+        }
+    }
+}
+
+/** An icon button with a count badge (tags, co-hosts). */
+@Composable
+private fun CountedIconButton(
+    icon: ImageVector,
+    contentDescription: String,
+    count: Int,
     onClick: () -> Unit,
 ) {
-    Row(
-        modifier = Modifier
-            .fillMaxWidth()
-            .clip(RoundedCornerShape(8.dp))
-            .border(
-                1.5.dp,
-                if (selected) RabbleColors.Accent else RabbleColors.Border,
-                RoundedCornerShape(8.dp),
+    Box {
+        IconButton(onClick = onClick) {
+            Icon(imageVector = icon, contentDescription = contentDescription)
+        }
+        if (count > 0) {
+            Text(
+                count.toString(),
+                modifier = Modifier
+                    .align(Alignment.TopEnd)
+                    .offset(x = 8.dp, y = (-4).dp)
+                    .clip(CircleShape)
+                    .background(RabbleColors.Accent)
+                    .padding(horizontal = 5.dp),
+                style = MaterialTheme.typography.labelSmall,
+                color = RabbleColors.TextOnAccent,
             )
-            .background(if (selected) RabbleColors.AccentMuted else RabbleColors.Surface)
-            .clickable(role = Role.Button, onClick = onClick)
-            .padding(12.dp),
-        verticalAlignment = Alignment.CenterVertically,
-    ) {
-        Column(Modifier.weight(1f)) {
-            Row(
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(6.dp),
-            ) {
-                Text(label, style = MaterialTheme.typography.bodyMedium, fontWeight = FontWeight.SemiBold)
-                if (locked) PaidTag()
-            }
-            Text(hint, color = RabbleColors.TextTertiary, style = MaterialTheme.typography.bodySmall)
         }
     }
 }
@@ -448,7 +576,20 @@ internal fun defaultShowTitle(handle: String, displayName: String?): String {
     return "The $name show"
 }
 
+/**
+ * The "who can join" pill label: "Anyone can join" for a public show,
+ * otherwise the picked modes' labels joined by commas (mirrors the web's
+ * audiencePillLabel).
+ */
+internal fun audiencePillLabel(audience: String, everyoneLabel: String, modeLabels: Map<String, String>): String {
+    if (audience == "public") return everyoneLabel
+    return audienceModes(audience).joinToString(", ") { modeLabels[it] ?: it }
+}
+
 private const val MAX_TAGS = 3
+
+/** Mirrors MAX_SHOW_COHOSTS in src/lib/cohosts.ts. */
+private const val MAX_COHOSTS = 3
 
 /** Next 15-minute boundary strictly after [from] (mirrors the web default). */
 private fun nextQuarterHour(from: LocalDateTime): LocalDateTime {

@@ -2069,17 +2069,6 @@
         }
       }
     },
-    "Title": {
-      "extractionState": "manual",
-      "localizations": {
-        "ja": {
-          "stringUnit": {
-            "state": "needs_review",
-            "value": "タイトル"
-          }
-        }
-      }
-    },
     "Topics (stations) can be set from the web for now.": {
       "extractionState": "manual",
       "localizations": {
@@ -2399,17 +2388,6 @@
         }
       }
     },
-    "A scheduled show is open to everyone; restricting who can join is only available when you start now.": {
-      "extractionState": "manual",
-      "localizations": {
-        "ja": {
-          "stringUnit": {
-            "state": "needs_review",
-            "value": "予約した番組は誰でも参加できます。参加者を制限できるのは、今すぐ開始した場合のみです。"
-          }
-        }
-      }
-    },
     "Saved": {
       "extractionState": "manual",
       "localizations": {
@@ -2553,28 +2531,6 @@
         }
       }
     },
-    "(optional)": {
-      "extractionState": "manual",
-      "localizations": {
-        "ja": {
-          "stringUnit": {
-            "state": "needs_review",
-            "value": "(任意)"
-          }
-        }
-      }
-    },
-    "e.g. Weekly Builders Roundup": {
-      "extractionState": "manual",
-      "localizations": {
-        "ja": {
-          "stringUnit": {
-            "state": "needs_review",
-            "value": "例: 毎週ビルダーズ・ラウンドアップ"
-          }
-        }
-      }
-    },
     "Tags": {
       "extractionState": "manual",
       "localizations": {
@@ -2582,17 +2538,6 @@
           "stringUnit": {
             "state": "needs_review",
             "value": "タグ"
-          }
-        }
-      }
-    },
-    "(pick up to 3)": {
-      "extractionState": "manual",
-      "localizations": {
-        "ja": {
-          "stringUnit": {
-            "state": "needs_review",
-            "value": "(3 個まで選択可)"
           }
         }
       }
@@ -2630,17 +2575,6 @@
         }
       }
     },
-    "Start now": {
-      "extractionState": "manual",
-      "localizations": {
-        "ja": {
-          "stringUnit": {
-            "state": "needs_review",
-            "value": "今すぐ開始"
-          }
-        }
-      }
-    },
     "Schedule": {
       "extractionState": "manual",
       "localizations": {
@@ -2659,50 +2593,6 @@
           "stringUnit": {
             "state": "needs_review",
             "value": "作成中…"
-          }
-        }
-      }
-    },
-    "Schedule for later": {
-      "extractionState": "manual",
-      "localizations": {
-        "ja": {
-          "stringUnit": {
-            "state": "needs_review",
-            "value": "後で予約する"
-          }
-        }
-      }
-    },
-    "Open the studio and go on air when you're ready": {
-      "extractionState": "manual",
-      "localizations": {
-        "ja": {
-          "stringUnit": {
-            "state": "needs_review",
-            "value": "スタジオを開き、準備ができたら配信を開始します"
-          }
-        }
-      }
-    },
-    "Pick a time; followers can set a reminder": {
-      "extractionState": "manual",
-      "localizations": {
-        "ja": {
-          "stringUnit": {
-            "state": "needs_review",
-            "value": "日時を選択すると、フォロワーはリマインダーを設定できます"
-          }
-        }
-      }
-    },
-    "15-minute increments, up to 30 days in the future.": {
-      "extractionState": "manual",
-      "localizations": {
-        "ja": {
-          "stringUnit": {
-            "state": "needs_review",
-            "value": "15分単位、最大30日後まで指定できます。"
           }
         }
       }
@@ -3539,6 +3429,83 @@
           "stringUnit": {
             "state": "needs_review",
             "value": "ホストしています…"
+          }
+        }
+      }
+    },
+    "Go live": {
+      "extractionState": "manual",
+      "localizations": {
+        "ja": {
+          "stringUnit": {
+            "state": "needs_review",
+            "value": "ライブ配信"
+          }
+        }
+      }
+    },
+    "See plans": {
+      "extractionState": "manual",
+      "localizations": {
+        "ja": {
+          "stringUnit": {
+            "state": "needs_review",
+            "value": "プランを見る"
+          }
+        }
+      }
+    },
+    "Co-hosts": {
+      "extractionState": "manual",
+      "localizations": {
+        "ja": {
+          "stringUnit": {
+            "state": "needs_review",
+            "value": "共同ホスト"
+          }
+        }
+      }
+    },
+    "Start time": {
+      "extractionState": "manual",
+      "localizations": {
+        "ja": {
+          "stringUnit": {
+            "state": "needs_review",
+            "value": "開始日時"
+          }
+        }
+      }
+    },
+    "Search to invite a co-host": {
+      "extractionState": "manual",
+      "localizations": {
+        "ja": {
+          "stringUnit": {
+            "state": "needs_review",
+            "value": "招待する共同ホストを検索"
+          }
+        }
+      }
+    },
+    "No co-hosts invited yet.": {
+      "extractionState": "manual",
+      "localizations": {
+        "ja": {
+          "stringUnit": {
+            "state": "needs_review",
+            "value": "まだ共同ホストを招待していません。"
+          }
+        }
+      }
+    },
+    "Inviting co-hosts is part of a paid plan.": {
+      "extractionState": "manual",
+      "localizations": {
+        "ja": {
+          "stringUnit": {
+            "state": "needs_review",
+            "value": "共同ホストへの招待は有料プランの機能です。"
           }
         }
       }

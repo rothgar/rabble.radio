@@ -82,7 +82,8 @@ class RabbleApi(
      * Create a show from the create form. With [startNow] the
      * show opens immediately (and [audience]/[inviteDids] may restrict who
      * can join); otherwise [scheduledAt] (an ISO instant) is required and the
-     * show is scheduled. Mirrors POST /api/spaces.
+     * show is scheduled. [coHostDids] invites co-hosts (a paid feature, sent
+     * for both start-now and scheduled shows). Mirrors POST /api/spaces.
      */
     suspend fun createShow(
         title: String?,
@@ -91,6 +92,7 @@ class RabbleApi(
         scheduledAt: String? = null,
         audience: String? = null,
         inviteDids: List<Invitee>? = null,
+        coHostDids: List<Invitee>? = null,
     ): Show {
         val body = JSONObject().put("locale", appLocale)
         if (!title.isNullOrBlank()) body.put("title", title)
@@ -104,6 +106,7 @@ class RabbleApi(
         } else {
             body.put("scheduledAt", scheduledAt)
         }
+        if (!coHostDids.isNullOrEmpty()) body.put("coHostDids", inviteDidsJson(coHostDids))
         return Show.fromJson(request(post("/api/spaces", body)).getJSONObject("space"))
     }
 

@@ -20,10 +20,12 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.Lock
+import androidx.compose.material3.Button
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -48,8 +50,8 @@ import radio.rabble.android.data.audienceToggled
 
 /**
  * The little "Paid" badge shown on an option a host can see but cannot use
- * without a paid plan (scheduling, choosing who can join). Mirrors the web
- * PaidTag: mustard backing, teal text, a lock glyph.
+ * without a paid plan (scheduling, choosing who can join, co-hosts).
+ * Mirrors the web PaidTag: mustard backing, teal text, a lock glyph.
  */
 @Composable
 fun PaidTag() {
@@ -86,36 +88,155 @@ private val AUDIENCE_OPTIONS = listOf(
 )
 
 /**
- * "Who can join" picker: "Everyone"
- * (the exclusive default) or any OR'd combination of "Your followers",
- * "People you follow" and "People you invite", plus a named allowlist for
- * the "People you invite" option. Mirrors src/components/AudiencePicker.tsx.
- *
- * When [locked] is true the restricted options still render (tagged "Paid")
- * but picking one only explains that it needs a paid plan; only "Everyone"
- * can be chosen. [searchActors] backs the handle search used to build the
- * invited allowlist.
+ * The "who can join" sheet content: the audience options (with the named
+ * allowlist editor when "invited" is on) and a Save button. Mirrors the
+ * web's audience sheet in CreateSpaceForm.
  */
 @Composable
-fun AudiencePicker(
-    audience: String,
+internal fun AudienceSheetContent(
+    draftAudience: String,
     onAudienceChange: (String) -> Unit,
-    invitees: List<Invitee>,
+    draftInvitees: List<Invitee>,
     onInviteesChange: (List<Invitee>) -> Unit,
     locked: Boolean,
     searchActors: suspend (String) -> List<ActorSuggestion>,
-    disabled: Boolean = false,
-    /** Null where there's nowhere to send "See plans" yet (e.g. ShowScreen's own audience picker) — then no link renders. */
-    onOpenPlans: (() -> Unit)? = null,
+    onOpenPlans: () -> Unit,
+    onSave: () -> Unit,
 ) {
     var lockedNote by remember { mutableStateOf(false) }
+    Column(
+        Modifier
+            .padding(horizontal = 20.dp)
+            .padding(bottom = 32.dp),
+        verticalArrangement = Arrangement.spacedBy(12.dp),
+    ) {
+        Text(
+            stringResource(R.string.audience_who_can_join),
+            style = MaterialTheme.typography.titleMedium,
+        )
+        AUDIENCE_OPTIONS.forEach { opt ->
+            // "Everyone" is selected when no restricted mode is; the three
+            // restricted options are each selected when in the OR'd set.
+            val selected = if (opt.value == "public") audienceModes(draftAudience).isEmpty()
+            else opt.value in audienceModes(draftAudience)
+            val optionLocked = locked && opt.value != "public"
+            AudienceOptionRow(
+                label = stringResource(opt.labelRes),
+                hint = stringResource(opt.hintRes),
+                selected = selected,
+                locked = optionLocked,
+                onClick = {
+                    if (optionLocked) {
+                        lockedNote = true
+                    } else {
+                        lockedNote = false
+                        onAudienceChange(audienceToggled(draftAudience, opt.value))
+                    }
+                },
+            )
+        }
+        if (lockedNote) {
+            Text(
+                stringResource(R.string.audience_locked_note),
+                color = RabbleColors.TextSecondary,
+                style = MaterialTheme.typography.bodySmall,
+            )
+            TextButton(onClick = onOpenPlans) {
+                Text(stringResource(R.string.create_see_plans))
+            }
+        }
+        if (audienceHasMode(draftAudience, "invited")) {
+            Text(
+                stringResource(R.string.audience_invite_label),
+                color = RabbleColors.TextSecondary,
+                style = MaterialTheme.typography.bodySmall,
+            )
+            ActorSearchPicker(
+                selected = draftInvitees,
+                onSelectedChange = onInviteesChange,
+                searchActors = searchActors,
+                searchPlaceholder = stringResource(R.string.audience_invite_search_placeholder),
+                emptyText = stringResource(R.string.audience_invite_empty),
+                removeLabelFormat = stringResource(R.string.audience_invite_remove),
+            )
+        }
+        Button(onClick = onSave, modifier = Modifier.fillMaxWidth()) {
+            Text(stringResource(R.string.create_save))
+        }
+    }
+}
+
+/**
+ * One "who can join" option. "Everyone" is the exclusive default; the other
+ * three OR together. Locked options (no paid plan) still render, tagged
+ * "Paid"; picking one only explains the lock.
+ */
+@Composable
+internal fun AudienceOptionRow(
+    label: String,
+    hint: String,
+    selected: Boolean,
+    locked: Boolean,
+    onClick: () -> Unit,
+) {
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .clip(RoundedCornerShape(8.dp))
+            .border(
+                width = 1.5.dp,
+                color = if (selected) RabbleColors.Accent else RabbleColors.Border,
+                shape = RoundedCornerShape(8.dp),
+            )
+            .background(if (selected) RabbleColors.AccentMuted else RabbleColors.Surface)
+            .clickable(role = Role.Button, onClick = onClick)
+            .padding(12.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Column(Modifier.weight(1f)) {
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(6.dp),
+            ) {
+                Text(
+                    label,
+                    style = MaterialTheme.typography.bodyMedium,
+                    fontWeight = FontWeight.SemiBold,
+                    color = RabbleColors.Text,
+                )
+                if (locked) PaidTag()
+            }
+            Text(
+                hint,
+                color = RabbleColors.TextTertiary,
+                style = MaterialTheme.typography.bodySmall,
+            )
+        }
+    }
+}
+
+/**
+ * A handle search with debounced typeahead, the picked actors as removable
+ * chips, and an optional cap. Backs both the "invite someone" editor and
+ * the co-host picker.
+ */
+@Composable
+internal fun ActorSearchPicker(
+    selected: List<Invitee>,
+    onSelectedChange: (List<Invitee>) -> Unit,
+    searchActors: suspend (String) -> List<ActorSuggestion>,
+    searchPlaceholder: String,
+    emptyText: String,
+    removeLabelFormat: String,
+    maxItems: Int? = null,
+    modifier: Modifier = Modifier,
+) {
     var query by remember { mutableStateOf("") }
     var suggestions by remember { mutableStateOf<List<ActorSuggestion>>(emptyList()) }
 
-    // Debounced typeahead for the "invite someone" search. A new query
-    // cancels this coroutine; CancellationException must keep propagating
-    // (not be swallowed below) or a cancelled search would still overwrite
-    // fresher state with its own stale result.
+    // A new query cancels the previous search; CancellationException must
+    // keep propagating or a cancelled search would still overwrite fresher
+    // state with its own stale result.
     LaunchedEffect(query) {
         val q = query.trim().removePrefix("@")
         if (q.isEmpty()) {
@@ -132,173 +253,91 @@ fun AudiencePicker(
         }
     }
 
-    // The modes currently OR'd into the stored audience; empty
-    // means "public", which the "Everyone" option represents.
-    val selectedModes = audienceModes(audience)
-
-    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-        Text(
-            stringResource(R.string.audience_who_can_join),
-            style = MaterialTheme.typography.titleSmall,
-            fontWeight = FontWeight.SemiBold,
+    Column(modifier, verticalArrangement = Arrangement.spacedBy(8.dp)) {
+        OutlinedTextField(
+            value = query,
+            onValueChange = { query = it },
+            placeholder = { Text(searchPlaceholder) },
+            singleLine = true,
+            modifier = Modifier.fillMaxWidth(),
         )
-        Text(
-            stringResource(R.string.audience_select_any),
-            color = RabbleColors.TextTertiary,
-            style = MaterialTheme.typography.bodySmall,
-        )
-        AUDIENCE_OPTIONS.forEach { opt ->
-            // "Everyone" is selected when no restricted mode is; the three
-            // restricted options are each selected when in the OR'd set.
-            val selected = if (opt.value == "public") selectedModes.isEmpty() else opt.value in selectedModes
-            val optionLocked = locked && opt.value != "public"
-            Row(
-                modifier = Modifier
+        if (suggestions.isNotEmpty()) {
+            Column(
+                Modifier
                     .fillMaxWidth()
                     .clip(RoundedCornerShape(8.dp))
-                    .border(
-                        width = 1.5.dp,
-                        color = if (selected) RabbleColors.Accent else RabbleColors.Border,
-                        shape = RoundedCornerShape(8.dp),
-                    )
-                    .background(if (selected) RabbleColors.AccentMuted else RabbleColors.Surface)
-                    .then(
-                        if (disabled) Modifier
-                        else Modifier.clickable(role = Role.Button) {
-                            if (optionLocked) {
-                                lockedNote = true
-                            } else {
-                                lockedNote = false
-                                onAudienceChange(audienceToggled(audience, opt.value))
-                            }
-                        },
-                    )
-                    .padding(12.dp),
-                verticalAlignment = Alignment.CenterVertically,
+                    .border(1.dp, RabbleColors.Border, RoundedCornerShape(8.dp))
+                    .height(200.dp)
+                    .verticalScroll(rememberScrollState()),
             ) {
-                Column(Modifier.weight(1f)) {
+                suggestions.forEach { s ->
                     Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .heightIn(min = 44.dp)
+                            .clickable(role = Role.Button) {
+                                if (maxItems != null && selected.size >= maxItems) return@clickable
+                                if (selected.any { it.did == s.did }) return@clickable
+                                onSelectedChange(selected + Invitee(s.did, s.handle))
+                                query = ""
+                                suggestions = emptyList()
+                            }
+                            .padding(horizontal = 12.dp, vertical = 10.dp),
                         verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(6.dp),
                     ) {
                         Text(
-                            stringResource(opt.labelRes),
+                            s.displayName ?: s.handle,
                             style = MaterialTheme.typography.bodyMedium,
-                            fontWeight = FontWeight.SemiBold,
                             color = RabbleColors.Text,
+                            maxLines = 1,
                         )
-                        if (optionLocked) PaidTag()
+                        Text(
+                            "@${s.handle}",
+                            color = RabbleColors.TextSecondary,
+                            style = MaterialTheme.typography.labelSmall,
+                            modifier = Modifier.weight(1f).width(0.dp).padding(start = 8.dp),
+                        )
                     }
-                    Text(
-                        stringResource(opt.hintRes),
-                        color = RabbleColors.TextTertiary,
-                        style = MaterialTheme.typography.bodySmall,
-                    )
                 }
             }
         }
-        if (lockedNote) {
+        if (selected.isEmpty()) {
             Text(
-                stringResource(R.string.audience_locked_note),
-                color = RabbleColors.TextSecondary,
+                emptyText,
+                color = RabbleColors.TextTertiary,
                 style = MaterialTheme.typography.bodySmall,
             )
-            onOpenPlans?.let { SeePlansLink(it) }
-        }
-        if (audienceHasMode(audience, "invited")) {
-            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                Text(
-                    stringResource(R.string.audience_invite_label),
-                    color = RabbleColors.TextSecondary,
-                    style = MaterialTheme.typography.bodySmall,
-                )
-                OutlinedTextField(
-                    value = query,
-                    onValueChange = { query = it },
-                    placeholder = { Text(stringResource(R.string.audience_invite_search_placeholder)) },
-                    singleLine = true,
-                    enabled = !disabled,
-                    modifier = Modifier.fillMaxWidth(),
-                )
-                if (suggestions.isNotEmpty()) {
-                    Column(
-                        Modifier
-                            .fillMaxWidth()
-                            .clip(RoundedCornerShape(8.dp))
-                            .border(1.dp, RabbleColors.Border, RoundedCornerShape(8.dp))
-                            .height(200.dp)
-                            .verticalScroll(rememberScrollState()),
+        } else {
+            FlowRow(
+                horizontalArrangement = Arrangement.spacedBy(6.dp),
+                verticalArrangement = Arrangement.spacedBy(6.dp),
+            ) {
+                selected.forEach { inv ->
+                    val label = inv.handle?.let { "@$it" } ?: inv.did
+                    Row(
+                        modifier = Modifier
+                            .clip(RoundedCornerShape(999.dp))
+                            .border(1.dp, RabbleColors.Border, RoundedCornerShape(999.dp))
+                            .background(RabbleColors.SurfaceRaised)
+                            .padding(horizontal = 8.dp, vertical = 4.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(4.dp),
                     ) {
-                        suggestions.forEach { s ->
-                            Row(
-                                modifier = Modifier
-                                    .fillMaxWidth()
-                                    .heightIn(min = 44.dp)
-                                    .clickable(role = Role.Button) {
-                                        if (invitees.none { it.did == s.did }) {
-                                            onInviteesChange(invitees + Invitee(s.did, s.handle))
-                                        }
-                                        query = ""
-                                        suggestions = emptyList()
-                                    }
-                                    .padding(horizontal = 12.dp, vertical = 10.dp),
-                                verticalAlignment = Alignment.CenterVertically,
-                            ) {
-                                Text(
-                                    s.displayName ?: s.handle,
-                                    style = MaterialTheme.typography.bodyMedium,
-                                    color = RabbleColors.Text,
-                                    maxLines = 1,
-                                )
-                                Text(
-                                    "@${s.handle}",
-                                    color = RabbleColors.TextSecondary,
-                                    style = MaterialTheme.typography.labelSmall,
-                                    modifier = Modifier.weight(1f).width(0.dp).padding(start = 8.dp),
-                                )
-                            }
-                        }
-                    }
-                }
-                if (invitees.isEmpty()) {
-                    Text(
-                        stringResource(R.string.audience_invite_empty),
-                        color = RabbleColors.TextTertiary,
-                        style = MaterialTheme.typography.bodySmall,
-                    )
-                } else {
-                    FlowRow(
-                        horizontalArrangement = Arrangement.spacedBy(6.dp),
-                        verticalArrangement = Arrangement.spacedBy(6.dp),
-                    ) {
-                        invitees.forEach { inv ->
-                            val label = inv.handle?.let { "@$it" } ?: inv.did
-                            Row(
-                                modifier = Modifier
-                                    .clip(RoundedCornerShape(999.dp))
-                                    .border(1.dp, RabbleColors.Border, RoundedCornerShape(999.dp))
-                                    .background(RabbleColors.SurfaceRaised)
-                                    .padding(horizontal = 8.dp, vertical = 4.dp),
-                                verticalAlignment = Alignment.CenterVertically,
-                                horizontalArrangement = Arrangement.spacedBy(4.dp),
-                            ) {
-                                Text(label, style = MaterialTheme.typography.labelSmall, color = RabbleColors.Text)
-                                Box(
-                                    modifier = Modifier
-                                        .size(44.dp)
-                                        .clickable(role = Role.Button) {
-                                            onInviteesChange(invitees.filter { it.did != inv.did })
-                                        },
-                                    contentAlignment = Alignment.Center,
-                                ) {
-                                    Icon(
-                                        Icons.Filled.Close,
-                                        contentDescription = stringResource(R.string.audience_invite_remove, label),
-                                        tint = RabbleColors.TextTertiary,
-                                        modifier = Modifier.size(16.dp),
-                                    )
-                                }
-                            }
+                        Text(label, style = MaterialTheme.typography.labelSmall, color = RabbleColors.Text)
+                        Box(
+                            modifier = Modifier
+                                .size(44.dp)
+                                .clickable(role = Role.Button) {
+                                    onSelectedChange(selected.filter { it.did != inv.did })
+                                },
+                            contentAlignment = Alignment.Center,
+                        ) {
+                            Icon(
+                                Icons.Filled.Close,
+                                contentDescription = removeLabelFormat.format(label),
+                                tint = RabbleColors.TextTertiary,
+                                modifier = Modifier.size(16.dp),
+                            )
                         }
                     }
                 }

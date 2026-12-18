@@ -1,59 +1,62 @@
 import SwiftUI
 
-/// Who can join a show (multi-select): "Everyone"
-/// (the exclusive default) or any OR'd combination of "Your followers",
-/// "People you follow" and "People you invite", plus a named allowlist for
-/// the "People you invite" option.
-/// Mirrors src/components/AudiencePicker.tsx.
+/// The "who can join" sheet content: the audience options (with the named
+/// allowlist editor when "invited" is on) and a Save button. Mirrors the
+/// web's audience sheet in CreateSpaceForm.
 ///
-/// A controlled component: the parent owns `audience` and `invitees` and gets
-/// changes back through the callbacks, so a failed save can revert the values
-/// without a binding fighting the view.
-struct AudiencePicker: View {
-    let audience: String
-    let onAudienceChange: (String) -> Void
-    let invitees: [Invitee]
-    let onInviteesChange: ([Invitee]) -> Void
-    var disabled: Bool = false
+/// A controlled component: the parent owns `draftAudience` and
+/// `draftInvitees` and commits them when Save is tapped, so a dismissed
+/// sheet reverts without a binding fighting the view.
+struct AudienceSheetContent: View {
+    @Binding var draftAudience: String
+    @Binding var draftInvitees: [Invitee]
     /// The host has no paid plan: only "Everyone" can be picked.
-    var locked: Bool = false
+    var locked: Bool
+    var onOpenPlans: () -> Void
+    var onSave: () -> Void
 
-    @State private var inviteQuery = ""
-    @State private var suggestions: [ActorSuggestion] = []
     @State private var lockedNote = false
 
-    /// The modes currently OR'd into the stored audience;
-    /// empty means "public", which the "Everyone" option represents.
-    private var selectedModes: [String] { Audience.selectedModes(in: audience) }
-
     var body: some View {
-        VStack(alignment: .leading, spacing: 8) {
+        VStack(alignment: .leading, spacing: 12) {
             Text("Who can join")
-                .font(RabbleFont.style(.subheadline, .semibold))
+                .font(RabbleFont.style(.headline, .semibold))
                 .foregroundStyle(RabbleColors.text)
-            Text("Select any that apply")
-                .font(RabbleFont.style(.caption))
-                .foregroundStyle(RabbleColors.textTertiary)
-            VStack(spacing: 8) {
-                ForEach(AudienceOption.allCases) { option in
-                    optionRow(option)
-                }
+            ForEach(AudienceOption.allCases) { option in
+                optionRow(option)
             }
             if lockedNote {
                 Text(AUDIENCE_LOCKED_MESSAGE)
                     .font(RabbleFont.style(.caption))
                     .foregroundStyle(RabbleColors.textSecondary)
+                Button("See plans", action: onOpenPlans)
+                    .font(RabbleFont.style(.body, .medium))
             }
-            if Audience.hasMode("invited", in: audience) {
-                inviteEditor
+            if Audience.hasMode("invited", in: draftAudience) {
+                Text("Invite someone")
+                    .font(RabbleFont.style(.caption))
+                    .foregroundStyle(RabbleColors.textSecondary)
+                ActorSearchPicker(
+                    selected: $draftInvitees,
+                    searchPlaceholder: "Search a handle",
+                    emptyText: "Nobody invited yet — search for a handle above."
+                )
             }
+            Button(action: onSave) {
+                Text("Save").frame(maxWidth: .infinity)
+            }
+            .buttonStyle(.borderedProminent)
+            .frame(minHeight: 44)
         }
+        .padding(16)
     }
 
     private func optionRow(_ option: AudienceOption) -> some View {
         // "Everyone" is selected when no restricted mode is; the three
         // restricted options are each selected when in the OR'd set.
-        let selected = option.value == "public" ? selectedModes.isEmpty : selectedModes.contains(option.value)
+        let selected = option.value == "public"
+            ? Audience.selectedModes(in: draftAudience).isEmpty
+            : Audience.selectedModes(in: draftAudience).contains(option.value)
         let optionLocked = locked && option.value != "public"
         return Button {
             if optionLocked {
@@ -61,7 +64,7 @@ struct AudiencePicker: View {
                 return
             }
             lockedNote = false
-            onAudienceChange(Audience.toggled(audience, option.value))
+            draftAudience = Audience.toggled(draftAudience, option.value)
         } label: {
             VStack(alignment: .leading, spacing: 2) {
                 HStack(spacing: 6) {
@@ -85,18 +88,29 @@ struct AudiencePicker: View {
             )
         }
         .buttonStyle(.plain)
-        .disabled(disabled)
         .frame(minHeight: 44)
         .accessibilityAddTraits(selected ? .isSelected : [])
     }
+}
 
-    /// The named-allowlist editor, shown only for an "invited" show.
-    private var inviteEditor: some View {
+/// A handle search with debounced typeahead, the picked actors as removable
+/// chips, and an optional cap. Backs both the "invite someone" editor and
+/// the co-host picker.
+struct ActorSearchPicker: View {
+    @Binding var selected: [Invitee]
+    var searchPlaceholder: LocalizedStringKey
+    var emptyText: LocalizedStringKey
+    /// A format string with one `%@` for the removed actor's label, e.g.
+    /// "Remove %@".
+    var removeLabelFormat: LocalizedStringKey = "Remove %@"
+    var maxItems: Int? = nil
+
+    @State private var query = ""
+    @State private var suggestions: [ActorSuggestion] = []
+
+    var body: some View {
         VStack(alignment: .leading, spacing: 8) {
-            Text("Invite someone")
-                .font(RabbleFont.style(.caption))
-                .foregroundStyle(RabbleColors.textSecondary)
-            TextField("Search a handle", text: $inviteQuery)
+            TextField(searchPlaceholder, text: $query)
                 .font(RabbleFont.style(.body))
                 .autocorrectionDisabled()
                 .textInputAutocapitalization(.never)
@@ -112,7 +126,7 @@ struct AudiencePicker: View {
                 VStack(spacing: 0) {
                     ForEach(suggestions) { suggestion in
                         Button {
-                            addInvitee(suggestion)
+                            add(suggestion)
                         } label: {
                             HStack(spacing: 10) {
                                 Avatar(name: suggestion.displayName ?? suggestion.handle,
@@ -141,19 +155,20 @@ struct AudiencePicker: View {
                         .strokeBorder(RabbleColors.border, lineWidth: 1.5)
                 )
             }
-            if invitees.isEmpty {
-                Text("Nobody invited yet — search for a handle above.")
+            if selected.isEmpty {
+                Text(emptyText)
                     .font(RabbleFont.style(.caption))
                     .foregroundStyle(RabbleColors.textTertiary)
             } else {
                 FlowLayout(spacing: 8) {
-                    ForEach(invitees) { invitee in
+                    ForEach(selected) { invitee in
+                        let label = "@" + (invitee.handle ?? invitee.did)
                         HStack(spacing: 4) {
-                            Text("@\((invitee.handle ?? invitee.did))")
+                            Text(verbatim: label)
                                 .font(RabbleFont.style(.caption))
                                 .foregroundStyle(RabbleColors.text)
                             Button {
-                                onInviteesChange(invitees.filter { $0.did != invitee.did })
+                                selected.removeAll { $0.did == invitee.did }
                             } label: {
                                 Image(systemName: "xmark")
                                     .font(RabbleFont.sans(10, .semibold))
@@ -161,7 +176,7 @@ struct AudiencePicker: View {
                                     .frame(width: 44, height: 44)
                                     .contentShape(Rectangle())
                             }
-                            .accessibilityLabel("Remove \(invitee.handle ?? invitee.did)")
+                            .accessibilityLabel(Text(verbatim: String(format: String(localized: removeLabelFormat), label)))
                         }
                         .padding(.horizontal, 10)
                         .padding(.vertical, 4)
@@ -172,27 +187,29 @@ struct AudiencePicker: View {
                 }
             }
         }
-        // Debounced typeahead: each keystroke restarts the task, and the sleep
-        // at the top acts as the debounce window (200 ms, like the web).
-        .task(id: inviteQuery) {
-            let query = inviteQuery.trimmingCharacters(in: .whitespaces)
-            guard !query.isEmpty else {
+        // Debounced typeahead: each keystroke restarts the task, and the
+        // sleep at the top acts as the debounce window (200 ms, like the
+        // web).
+        .task(id: query) {
+            let trimmed = query.trimmingCharacters(in: .whitespaces)
+            guard !trimmed.isEmpty else {
                 suggestions = []
                 return
             }
             try? await Task.sleep(for: .milliseconds(200))
             guard !Task.isCancelled else { return }
-            if let results = try? await searchActorsTypeahead(query) {
+            if let results = try? await searchActorsTypeahead(trimmed) {
                 suggestions = results
             }
         }
     }
 
-    private func addInvitee(_ suggestion: ActorSuggestion) {
-        inviteQuery = ""
+    private func add(_ suggestion: ActorSuggestion) {
+        query = ""
         suggestions = []
-        guard !invitees.contains(where: { $0.did == suggestion.did }) else { return }
-        onInviteesChange(invitees + [Invitee(did: suggestion.did, handle: suggestion.handle)])
+        if let maxItems, selected.count >= maxItems { return }
+        guard !selected.contains(where: { $0.did == suggestion.did }) else { return }
+        selected.append(Invitee(did: suggestion.did, handle: suggestion.handle))
     }
 }
 

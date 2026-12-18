@@ -286,31 +286,25 @@
     <string name="show_recorded_at">録音日: %1$s</string>
 
     <!-- Create-show form -->
-    <string name="create_title">番組を始める</string>
-    <string name="create_title_label">タイトル</string>
-    <string name="create_title_optional">(任意)</string>
-    <string name="create_title_placeholder_schedule">例: 毎週ビルダーズ・ラウンドアップ</string>
-    <string name="create_tags_label">タグ (%1$d 個まで選択可)</string>
-    <string name="create_tags_count">%1$d/%2$d 選択中</string>
-    <string name="create_when_label">開始時刻</string>
-    <string name="create_mode_now_label">今すぐ開始</string>
-    <string name="create_mode_now_hint">スタジオを開き、準備ができたら配信を開始します</string>
-    <string name="create_mode_schedule_label">後で予約する</string>
-    <string name="create_mode_schedule_hint">日時を選択すると、フォロワーはリマインダーを設定できます</string>
+    <string name="create_tags_label">タグ</string>
     <string name="create_schedule_locked_note">番組の予約は有料プランの機能です。今すぐ開始することはできます。</string>
-    <string name="create_schedule_label">後で予約する</string>
-    <string name="create_schedule_hint">15分単位、最大30日後まで指定できます。</string>
-    <string name="create_schedule_note">予約した番組は誰でも参加できます。参加者を制限できるのは、今すぐ開始した場合のみです。</string>
     <string name="create_title_required_schedule">予約する番組にはタイトルが必要です。</string>
     <string name="create_error_generic">番組を作成できませんでした。もう一度お試しください。</string>
-    <string name="create_submit_now">今すぐ開始</string>
     <string name="create_submit_schedule">予約する</string>
     <string name="create_submitting">作成中…</string>
+    <string name="create_go_live">ライブ配信</string>
+    <string name="create_save">保存</string>
+    <string name="create_see_plans">プランを見る</string>
+    <string name="create_start_time">開始日時</string>
+    <string name="create_cohosts_label">共同ホスト</string>
+    <string name="create_cohost_search_placeholder">招待する共同ホストを検索</string>
+    <string name="create_cohost_none_yet">まだ共同ホストを招待していません。</string>
+    <string name="create_cohost_remove">%1$s を削除</string>
+    <string name="create_cohost_locked">共同ホストへの招待は有料プランの機能です。</string>
 
     <!-- Who can join -->
     <string name="paid_tag">有料</string>
     <string name="audience_who_can_join">参加できる人</string>
-    <string name="audience_select_any">当てはまるものをすべて選択</string>
     <string name="audience_public_label">すべての人</string>
     <string name="audience_public_hint">誰でも参加できます</string>
     <string name="audience_followers_label">フォロワー</string>

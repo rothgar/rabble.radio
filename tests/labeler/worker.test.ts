@@ -4,7 +4,7 @@
 import { describe, it, expect, beforeAll, afterAll } from 'vitest';
 import { DatabaseSync } from 'node:sqlite';
 import { Secp256k1Keypair } from '@atproto/crypto';
-import worker from '../../labeler/src/index.js';
+import worker, { RateLimiterDO } from '../../labeler/src/index.js';
 import { verifyLabel } from '../../labeler/src/label.js';
 import type { D1Like } from '../../labeler/src/store.js';
 
@@ -42,6 +42,20 @@ const SCHEMA = `
 `;
 
 const b64 = (bytes: Uint8Array) => Buffer.from(bytes).toString('base64');
+
+// A Durable-Object-namespace-shaped fake: just enough of the DO namespace for
+// the worker's rateLimitOk() to drive, with the allow/deny decision fixed.
+function rateLimiterNs(allowed: boolean) {
+  return {
+    idFromName: (name: string) => ({ toString: () => name }),
+    get: () => ({
+      fetch: async () =>
+        new Response(JSON.stringify({ allowed }), {
+          headers: { 'content-type': 'application/json' },
+        }),
+    }),
+  };
+}
 
 const AT_URI = 'at://did:plc:rabble/app.bsky.feed.post/3abc';
 // The labeler's identity is a dedicated Bluesky account (a did:plc DID).
@@ -158,5 +172,111 @@ describe('labeler Worker (end-to-end)', () => {
     } finally {
       await reader.cancel();
     }
+  });
+
+  it('rejects queryLabels over the pattern cap with 400 and runs no query', async () => {
+    let prepared = false;
+    // If the cap were bypassed, store.query would call prepare(); flag it so the
+    // test fails loudly if a query is ever attempted past the cap.
+    const guardedDb: D1Like = {
+      prepare() {
+        prepared = true;
+        throw new Error('no query should run when over the pattern cap');
+      },
+    };
+    // Well over the cap (50 in the worker) so the request is unambiguously
+    // over the limit regardless of the exact cap value.
+    const patterns = Array.from(
+      { length: 1000 },
+      (_, i) => `at://did:plc:x/app.bsky.feed.post/${i}`,
+    ).join(',');
+    const res = await worker.fetch(
+      new Request(
+        `http://labeler.test/xrpc/com.atproto.label.queryLabels?uriPatterns=${encodeURIComponent(patterns)}`,
+      ),
+      { ...env, DB: guardedDb } as never,
+      ctx,
+    );
+    expect(res.status).toBe(400);
+    const body = (await res.json()) as { error: string };
+    expect(body.error).toMatch(/too many uriPatterns/i);
+    expect(prepared).toBe(false);
+  });
+
+  it('returns a 500 JSON error (not an unhandled throw) when the store query fails', async () => {
+    // A D1Like whose every statement throws, standing in for a D1 outage.
+    const stmt = {
+      bind: (..._args: unknown[]) => stmt,
+      all: async () => {
+        throw new Error('d1 down');
+      },
+      first: async () => {
+        throw new Error('d1 down');
+      },
+      run: async () => {
+        throw new Error('d1 down');
+      },
+    };
+    const failingDb: D1Like = { prepare: () => stmt };
+    const res = await worker.fetch(
+      new Request(
+        `http://labeler.test/xrpc/com.atproto.label.queryLabels?uriPatterns=${encodeURIComponent(AT_URI)}`,
+      ),
+      { ...env, DB: failingDb } as never,
+      ctx,
+    );
+    expect(res.status).toBe(500);
+    const body = (await res.json()) as { error: string };
+    expect(body.error).toMatch(/failed to query labels/i);
+  });
+
+  it('returns 429 from queryLabels when the rate limiter denies', async () => {
+    const res = await worker.fetch(
+      new Request(
+        `http://labeler.test/xrpc/com.atproto.label.queryLabels?uriPatterns=${encodeURIComponent(AT_URI)}`,
+      ),
+      { ...env, RATE_LIMITER: rateLimiterNs(false) } as never,
+      ctx,
+    );
+    expect(res.status).toBe(429);
+  });
+
+  it('returns 429 from subscribeLabels when the rate limiter denies', async () => {
+    const res = await worker.fetch(
+      new Request('http://labeler.test/xrpc/com.atproto.label.subscribeLabels'),
+      { ...env, RATE_LIMITER: rateLimiterNs(false) } as never,
+      ctx,
+    );
+    expect(res.status).toBe(429);
+  });
+
+  it('serves queryLabels normally when the rate limiter allows', async () => {
+    const res = await worker.fetch(
+      new Request(
+        `http://labeler.test/xrpc/com.atproto.label.queryLabels?uriPatterns=${encodeURIComponent(AT_URI)}`,
+      ),
+      { ...env, RATE_LIMITER: rateLimiterNs(true) } as never,
+      ctx,
+    );
+    expect(res.status).toBe(200);
+  });
+
+  it('RateLimiterDO admits requests until the per-window limit, then denies', async () => {
+    const limiter = new RateLimiterDO();
+    const results: boolean[] = [];
+    for (let i = 0; i < 100; i++) {
+      const res = await limiter.fetch(new Request('http://ratelimit/check'));
+      results.push(((await res.json()) as { allowed: boolean }).allowed);
+    }
+    // The first request in a fresh window is admitted, some are admitted, and
+    // the window's limit is eventually hit (the limit is well under 100).
+    expect(results[0]).toBe(true);
+    expect(results).toContain(true);
+    expect(results[results.length - 1]).toBe(false);
+    // Once it starts denying, it keeps denying for the rest of the window.
+    const firstDeny = results.indexOf(false);
+    expect(results.slice(firstDeny)).toEqual(
+      Array(results.length - firstDeny).fill(false),
+    );
   });
 });

@@ -28,6 +28,15 @@
       "migrations_dir": "migrations"
     }
   ],
+  // Per-client rate limit for the public read endpoints (queryLabels /
+  // subscribeLabels). One Durable Object instance per client IP (keyed on
+  // CF-Connecting-IP) enforces the window; see RateLimiterDO in src/index.ts
+  // and docs/LABELER.md.
+  "durable_objects": {
+    "bindings": [
+      { "name": "RATE_LIMITER", "class_name": "RateLimiterDO" }
+    ]
+  },
   // Serve the labeler on its own custom domain so the #atproto_labeler
   // service endpoint is https://labeler.rabble.radio. The domain must be
   // added to the rabble.radio Cloudflare zone (A/DSSET record) first.

@@ -157,3 +157,27 @@ key (for the DID document / PLC update in step 2). The private key is printed
 - `GET /xrpc/com.atproto.label.subscribeLabels` — SSE stream of new labels
 - `POST /admin/labels` — emit a new label (gated by `LABELER_ADMIN_TOKEN`)
 - `GET /healthz` — liveness / provisioning status
+
+## Limits and rate limiting
+
+The two public read endpoints are open to anonymous callers, so they are
+bounded on two axes to keep D1 read load and Worker time bounded:
+
+- **Pattern cap.** A single `queryLabels` request may carry at most
+  **50** `uriPatterns` (`MAX_URI_PATTERNS` in `labeler/src/index.ts`). Each
+  pattern becomes a bound SQL parameter, and D1 caps bound parameters per
+  query, so an unbounded list would both exceed that limit and build an
+  arbitrarily large query. A request over the cap is rejected with **400**
+  before any query runs.
+- **Rate limit.** The read endpoints (`queryLabels` and `subscribeLabels`)
+  are rate limited by a **Durable Object** named `RateLimiterDO`, bound in
+  `labeler/wrangler.jsonc` under `durable_objects` as `RATE_LIMITER`. One DO
+  instance is created per client IP (keyed on the `CF-Connecting-IP` header)
+  and enforces a fixed window: **60 requests per 60 seconds per client IP**.
+  A client over the limit receives **429 Too Many Requests**. The check lives
+  in code (`rateLimitOk` in `labeler/src/index.ts`) rather than as a zone
+  rule, so the limit ships with the Worker and is visible in the repo.
+
+  To change the rate, edit `RATE_LIMIT_MAX` / `RATE_LIMIT_WINDOW_MS` in
+  `labeler/src/index.ts` and redeploy — there is no dashboard setting to keep
+  in sync.

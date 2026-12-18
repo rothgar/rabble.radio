@@ -33,6 +33,20 @@ Until the key material is provisioned, the label endpoints return `503` and
 the labeler is effectively **off**. `/healthz` and `/` still respond (with a
 `provisioned: false` status) so the service's state can be checked.
 
+## Limits
+
+The public read endpoints are bounded so anonymous callers can't drive D1 read
+load or Worker time:
+
+- `queryLabels` accepts at most **50** `uriPatterns` per request (more returns
+  `400` before any query runs).
+- `queryLabels` and `subscribeLabels` are rate limited to **60 requests per
+  60 s per client IP** by the `RateLimiterDO` Durable Object (bound as
+  `RATE_LIMITER` in `wrangler.jsonc`); over the limit returns `429`.
+
+See [`docs/LABELER.md`](../docs/LABELER.md) for the full rationale and how to
+tune the rate.
+
 ## Secrets / config
 
 | Variable              | Value                                  | Secret? |

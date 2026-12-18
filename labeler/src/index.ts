@@ -17,7 +17,7 @@
 
 import { Secp256k1Keypair } from '@atproto/crypto';
 import { signLabel, verifyLabel, type LabelPayload } from './label.js';
-import { LabelStore, type D1Like } from './store.js';
+import { LabelStore, type D1Like, type StoredLabel } from './store.js';
 import {
   jsonHeaders,
   queryResponse,
@@ -35,6 +35,26 @@ interface LabelerEnv {
   LABELER_ADMIN_TOKEN?: string;
   /** Override the public base URL; defaults to the request origin. */
   LABELER_URL?: string;
+  /**
+   * Durable Object namespace backing the read-endpoint rate limiter. One DO
+   * instance per client IP (keyed on CF-Connecting-IP) enforces the window.
+   * Absent in local dev and in tests, in which case reads are not rate
+   * limited. Bound in wrangler.jsonc as RATE_LIMITER (class RateLimiterDO).
+   */
+  RATE_LIMITER?: RateLimiterNamespace;
+}
+
+/**
+ * The slice of a Durable Object namespace the rate limiter needs: enough to
+ * derive a stable per-client id and reach the instance that enforces the
+ * window. Typed loosely (id is `unknown`) so it matches both the real Workers
+ * namespace and the lightweight fakes used in tests.
+ */
+interface RateLimiterNamespace {
+  idFromName(name: string): unknown;
+  get(id: unknown): {
+    fetch(input: string, init?: RequestInit): Promise<Response>;
+  };
 }
 
 interface CtxLike {
@@ -45,6 +65,16 @@ interface CtxLike {
 const SSE_MAX_MS = 25_000; // stay well under the Worker request-timeout budget
 const SSE_POLL_MS = 2_000;
 const PAGE_LIMIT = 250;
+// Hard cap on how many uriPatterns a single queryLabels request may carry.
+// Each pattern becomes a bound parameter, and D1 caps bound parameters per
+// query, so an unbounded list would both blow that limit and build an
+// arbitrarily large query. Kept well under the D1 bound-parameter ceiling.
+// (Not exported: Workers only allow function/handler named exports.)
+const MAX_URI_PATTERNS = 50;
+// Per-client read rate limit, enforced by the RateLimiterDO Durable Object:
+// at most RATE_LIMIT_MAX requests per RATE_LIMIT_WINDOW_MS per client IP.
+const RATE_LIMIT_WINDOW_MS = 60_000;
+const RATE_LIMIT_MAX = 60;
 
 function isProvisioned(env: LabelerEnv): boolean {
   return Boolean(env.LABELER_PRIVATE_KEY && env.LABELER_DID);
@@ -61,6 +91,30 @@ function notProvisioned(): Response {
   return json({ error: 'Labeler is not provisioned (missing key material).' }, 503);
 }
 
+function rateLimited(): Response {
+  return json({ error: 'Too many requests' }, 429);
+}
+
+/**
+ * Ask the read-endpoint rate limiter whether this request may proceed. The
+ * limiter is a Durable Object keyed by the client's IP (CF-Connecting-IP) so
+ * one client can't starve the others. With no limiter binding configured
+ * (local dev, tests) reads are allowed. A limiter that throws fails open: a
+ * rate-limiter glitch should not take the whole labeler down.
+ */
+async function rateLimitOk(request: Request, env: LabelerEnv): Promise<boolean> {
+  const limiter = env.RATE_LIMITER;
+  if (!limiter) return true;
+  const key = request.headers.get('CF-Connecting-IP') ?? 'unknown';
+  try {
+    const res = await limiter.get(limiter.idFromName(key)).fetch('http://ratelimit/check');
+    const body = (await res.json()) as { allowed: boolean };
+    return body.allowed;
+  } catch {
+    return true;
+  }
+}
+
 function didFor(request: Request, env: LabelerEnv): string {
   if (env.LABELER_DID) return env.LABELER_DID;
   // Fallback only; a provisioned labeler always has LABELER_DID set.
@@ -75,11 +129,15 @@ function serviceEndpoint(request: Request, env: LabelerEnv): string {
 
 async function handleQueryLabels(request: Request, env: LabelerEnv): Promise<Response> {
   if (!isProvisioned(env)) return notProvisioned();
+  if (!(await rateLimitOk(request, env))) return rateLimited();
 
   const url = new URL(request.url);
   const patterns = collectPatterns(url);
   if (patterns.length === 0) {
     return json({ error: 'uriPatterns is required' }, 400);
+  }
+  if (patterns.length > MAX_URI_PATTERNS) {
+    return json({ error: `too many uriPatterns (max ${MAX_URI_PATTERNS})` }, 400);
   }
   const limit = clampInt(url.searchParams.get('limit'), 1, PAGE_LIMIT, 50);
   const cursor = parseCursor(url.searchParams.get('cursor'));
@@ -88,9 +146,17 @@ async function handleQueryLabels(request: Request, env: LabelerEnv): Promise<Res
   }
 
   const store = new LabelStore(env.DB);
-  const { labels, cursor: nextCursor } = await store.query(patterns, limit, cursor);
+  let result: { labels: StoredLabel[]; cursor?: number };
+  try {
+    result = await store.query(patterns, limit, cursor);
+  } catch {
+    // A store failure (D1 error, an over-large query, …) is a server fault,
+    // not a client one: report it as a structured 5xx rather than letting it
+    // escape as an unhandled 500.
+    return json({ error: 'Failed to query labels' }, 500);
+  }
   const did = didFor(request, env);
-  return json(queryResponse(labels.map((l) => toAtprotoLabel(l, did)), nextCursor));
+  return json(queryResponse(result.labels.map((l) => toAtprotoLabel(l, did)), result.cursor));
 }
 
 /**
@@ -105,6 +171,7 @@ async function handleQueryLabels(request: Request, env: LabelerEnv): Promise<Res
  */
 async function handleSubscribeLabels(request: Request, env: LabelerEnv): Promise<Response> {
   if (!isProvisioned(env)) return notProvisioned();
+  if (!(await rateLimitOk(request, env))) return rateLimited();
 
   const url = new URL(request.url);
   const cursor = parseCursor(url.searchParams.get('cursor'));
@@ -273,6 +340,34 @@ const worker = {
     return new Response('Not Found', { status: 404 });
   },
 };
+
+/**
+ * Per-client rate limiter, one Durable Object instance per client IP.
+ *
+ * A fixed-window counter: each instance counts requests within a rolling window
+ * and reports whether the caller is still under the limit. The counter lives in
+ * instance memory; if the isolate is recycled the counter simply resets, which
+ * is an acceptable failure mode for a DoS backstop (it only ever lets a little
+ * extra traffic through, never blocks legitimate clients).
+ */
+export class RateLimiterDO {
+  private count = 0;
+  private windowStart = 0;
+
+  async fetch(_request: Request): Promise<Response> {
+    const now = Date.now();
+    if (this.windowStart === 0 || now - this.windowStart >= RATE_LIMIT_WINDOW_MS) {
+      this.windowStart = now;
+      this.count = 0;
+    }
+    this.count += 1;
+    const allowed = this.count <= RATE_LIMIT_MAX;
+    return new Response(JSON.stringify({ allowed }), {
+      status: 200,
+      headers: { 'content-type': 'application/json' },
+    });
+  }
+}
 
 export default worker;
 

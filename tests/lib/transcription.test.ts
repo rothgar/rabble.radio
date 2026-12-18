@@ -23,7 +23,9 @@ const m = vi.hoisted(() => ({
   listAcceptedCoHosts: vi.fn(async () => []),
   classifyShowTopics: vi.fn(async () => [] as string[]),
   emitShowTopicLabels: vi.fn(async () => undefined),
-  setRecordingTopics: vi.fn(async () => null),
+  setRecordingTopics: vi.fn<() => Promise<RecordingRow | null>>(
+    async () => null
+  ),
 }));
 
 vi.mock('@opennextjs/cloudflare', () => ({
@@ -161,6 +163,9 @@ beforeEach(() => {
   m.getSpaceById.mockResolvedValue(makeSpace());
   m.showSavesToPds.mockReturnValue(true);
   m.recordingUpdate.mockResolvedValue({ count: 1 });
+  // The row exists by default; a test that simulates a mid-run deletion
+  // overrides this with a null return.
+  m.setRecordingTopics.mockResolvedValue(makeRecording());
   aiRun.mockReset();
 });
 
@@ -504,6 +509,24 @@ describe('transcribeRecording', () => {
     await transcribeRecording(makeRecording());
 
     // The topics were still stored (store-first), but no labels were minted.
+    expect(m.setRecordingTopics).toHaveBeenCalledWith('rec1', [
+      'music',
+      'gaming',
+    ]);
+    expect(m.emitShowTopicLabels).not.toHaveBeenCalled();
+  });
+
+  it('emits no labels when the recording is deleted while the model runs', async () => {
+    aiRun.mockResolvedValue(WHISPER_OK);
+    m.classifyShowTopics.mockResolvedValueOnce(['music', 'gaming']);
+    // The host deleted the recording while the model ran, so storing the topics
+    // finds no row and returns null.
+    m.setRecordingTopics.mockResolvedValueOnce(null);
+
+    await transcribeRecording(makeRecording());
+
+    // The classification still ran and tried to store, but with no row left to
+    // carry the topics nothing may be emitted.
     expect(m.setRecordingTopics).toHaveBeenCalledWith('rec1', [
       'music',
       'gaming',

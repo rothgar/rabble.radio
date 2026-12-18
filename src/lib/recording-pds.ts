@@ -404,11 +404,16 @@ export async function copyRecordingToPds(recording: RecordingRow): Promise<void>
       const freshSpace = await getSpaceById(recording.spaceId);
       if (freshSpace && showSavesToPds(freshSpace)) {
         const fresh = await getRecordingById(recording.id);
-        const topics = (fresh ?? recording).topics;
-        const excluded = new Set(parseSlugList(freshSpace.excludedTopics ?? null));
-        const topicSlugs = topics.filter((slug) => !excluded.has(slug));
-        if (topicSlugs.length > 0) {
-          await emitTopicLabelsFor(sidecarUri, topicSlugs, ownerDid);
+        // The recording may have been deleted while the copy ran. If the fresh
+        // read finds no row, skip rather than labelling from the (now stale)
+        // snapshot we started from: a deleted recording's labels would have
+        // nothing to anchor to and nothing left to retract them.
+        if (fresh) {
+          const excluded = new Set(parseSlugList(freshSpace.excludedTopics ?? null));
+          const topicSlugs = fresh.topics.filter((slug) => !excluded.has(slug));
+          if (topicSlugs.length > 0) {
+            await emitTopicLabelsFor(sidecarUri, topicSlugs, ownerDid);
+          }
         }
       }
     } catch (err) {

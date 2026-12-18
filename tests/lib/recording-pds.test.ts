@@ -199,6 +199,10 @@ describe('copyRecordingToPds', () => {
     m.createRecord.mockResolvedValue({
       data: { uri: 'at://did:plc:owner/radio.rabble.show.recording/TID1' },
     });
+    // The emission labels the row's current topics, read fresh at emit time.
+    m.getRecordingById.mockResolvedValue(
+      makeRecording({ topics: ['music', 'gaming'] })
+    );
 
     await copyRecordingToPds(makeRecording({ topics: ['music', 'gaming'] }));
 
@@ -222,6 +226,7 @@ describe('copyRecordingToPds', () => {
     m.createRecord.mockResolvedValue({
       data: { uri: 'at://did:plc:victim/radio.rabble.show.recording/EVIL' },
     });
+    m.getRecordingById.mockResolvedValue(makeRecording({ topics: ['music'] }));
 
     await copyRecordingToPds(makeRecording({ topics: ['music'] }));
 
@@ -252,6 +257,8 @@ describe('copyRecordingToPds', () => {
     m.createRecord.mockResolvedValue({
       data: { uri: 'at://did:plc:owner/radio.rabble.show.recording/TID1' },
     });
+    // The fresh re-read finds the row but with no topics classified yet.
+    m.getRecordingById.mockResolvedValue(makeRecording());
 
     await copyRecordingToPds(makeRecording());
 
@@ -270,6 +277,9 @@ describe('copyRecordingToPds', () => {
     m.createRecord.mockResolvedValue({
       data: { uri: 'at://did:plc:owner/radio.rabble.show.recording/TID1' },
     });
+    m.getRecordingById.mockResolvedValue(
+      makeRecording({ topics: ['music', 'gaming'] })
+    );
 
     await copyRecordingToPds(makeRecording({ topics: ['music', 'gaming'] }));
 
@@ -296,6 +306,25 @@ describe('copyRecordingToPds', () => {
     m.createRecord.mockResolvedValue({
       data: { uri: 'at://did:plc:owner/radio.rabble.show.recording/TID1' },
     });
+
+    await copyRecordingToPds(makeRecording({ topics: ['music', 'gaming'] }));
+
+    expect(m.emitTopicLabelsFor).not.toHaveBeenCalled();
+  });
+
+  it('emits no labels when the recording is deleted while the copy runs', async () => {
+    m.showSavesToPds.mockReturnValue(true);
+    m.getSpaceById.mockResolvedValue(makeSpace());
+    m.describeServer.mockResolvedValue({ data: { blobUploadLimit: 1_000_000_000 } });
+    m.uploadBlob.mockResolvedValue({
+      data: { blob: { ref: { toString: () => 'bafyCID' } } },
+    });
+    m.createRecord.mockResolvedValue({
+      data: { uri: 'at://did:plc:owner/radio.rabble.show.recording/TID1' },
+    });
+    // The host deleted the recording while the copy ran, so the fresh re-read
+    // finds no row even though the snapshot we started from had topics.
+    m.getRecordingById.mockResolvedValue(null);
 
     await copyRecordingToPds(makeRecording({ topics: ['music', 'gaming'] }));
 

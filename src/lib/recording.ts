@@ -692,6 +692,10 @@ export async function deleteRecording(id: string): Promise<RecordingRow | null> 
     where: { id: current.spaceId },
     select: { calendarEventUri: true },
   });
+  // Re-read the row just before deleting it: a topic classification can finish
+  // between the read at the top of this function and now, and those topics must
+  // be retracted too, not just the ones present when the delete began.
+  const latest = (await getRecordingById(id)) ?? current;
   // Delete the row BEFORE retracting its labels so the retraction's "still
   // carries" checks see the post-delete state: a concurrently-deleted sibling
   // is already gone, so the last delete to run retracts the show record and
@@ -701,11 +705,12 @@ export async function deleteRecording(id: string): Promise<RecordingRow | null> 
   // no-op, and the retraction below still runs on the captured data.
   await prisma.recording.deleteMany({ where: { id } });
   // Retract the recording's topic labels (issue #1057) after its row is gone.
-  // Topics, sidecar URI and calendar-event URI are all captured above, so the
-  // retraction needs no row the delete removed. Best-effort: a labeler hiccup
-  // never blocks the delete itself.
+  // Topics and sidecar URI come from the freshest read above; the calendar
+  // event was captured before the delete, since a concurrent show delete may
+  // have removed the space row by now. Best-effort: a labeler hiccup never
+  // blocks the delete itself.
   await retractRecordingLabels({
-    ...current,
+    ...latest,
     calendarEventUri: space?.calendarEventUri ?? null,
   }).catch((err) => {
     logger.warn('recording.delete.retract_failed', { err, id });

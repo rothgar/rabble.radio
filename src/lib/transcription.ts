@@ -497,7 +497,12 @@ async function classifyAndEmitTopicLabels(
   });
   // The row keeps the raw classification; the host's topic exclusions apply
   // at emission, like on the web surfaces.
-  await setRecordingTopics(recording.id, slugs);
+  const stored = await setRecordingTopics(recording.id, slugs);
+  // The host may have deleted the recording while the model ran. In that case
+  // the row is gone and setRecordingTopics returns null: emitting now would
+  // mint labels for a recording that no longer exists, with nothing left to
+  // retract them, so stop.
+  if (!stored) return;
 
   // Classification takes long enough that the show may have changed since the
   // snapshot we started from, so re-read it before emitting: a show that was

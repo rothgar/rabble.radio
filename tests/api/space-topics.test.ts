@@ -93,7 +93,7 @@ describe('DELETE /api/spaces/[id]/topics/[slug]', () => {
     expect(m.retractShowTopicLabels).toHaveBeenCalledWith(HOST.did, 'sp1', ['gaming']);
   });
 
-  it('does not retract when the slug is already excluded', async () => {
+  it('still retracts when the slug is already excluded, so a failed retraction is retried (issue #1067)', async () => {
     m.resolveSpaceForUser.mockResolvedValue({
       space: {
         id: 'sp1',
@@ -103,7 +103,11 @@ describe('DELETE /api/spaces/[id]/topics/[slug]', () => {
       isHost: true,
     });
     await DELETE(req(), ctx());
-    expect(m.retractShowTopicLabels).not.toHaveBeenCalled();
+    // The slug is already excluded, so it is not re-added...
+    expect(m.spaceUpdate).not.toHaveBeenCalled();
+    // ...but the retraction is still attempted, so a retraction the labeler
+    // previously rejected or timed out on is retried.
+    expect(m.retractShowTopicLabels).toHaveBeenCalledWith(HOST.did, 'sp1', ['gaming']);
   });
 
   it('keeps previously excluded slugs when adding another', async () => {

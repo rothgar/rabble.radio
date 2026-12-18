@@ -55,6 +55,102 @@ function slugsToLabelValues(slugs: readonly string[]): string[] {
   return out;
 }
 
+// --- Label state tracking (issue #1067) ------------------------------------
+//
+// The labeler is append-only and the app previously kept no record of what it
+// asked it to issue, so a retraction the labeler rejected or timed out on was
+// lost, and a repeated retraction re-issued a negation for a label that was not
+// (or no longer was) outstanding. A LabelEmission row per (subject, value)
+// records the current state so retractions are issued only for labels that are
+// actually outstanding, are retried until the labeler accepts them, and are
+// never re-issued for a label that is not currently outstanding.
+
+// Kept low on purpose: each attempt costs up to the labeler's own timeout, and
+// the retraction runs inside a user-facing request, so a hung labeler must not
+// be able to hold it for long. The "until accepted" guarantee is carried by the
+// pendingRetraction state (retried by the next operation), not by piling on
+// attempts here.
+const MAX_EMIT_ATTEMPTS = 2;
+const RETRY_DELAY_MS = 300;
+
+function sleep(ms: number): Promise<void> {
+  return new Promise((resolve) => setTimeout(resolve, ms));
+}
+
+async function getLabelState(subject: string, value: string) {
+  return prisma.labelEmission.findUnique({
+    where: { subject_value: { subject, value } },
+  });
+}
+
+async function setLabelState(
+  subject: string,
+  value: string,
+  state: { outstanding: boolean; pendingRetraction: boolean }
+): Promise<void> {
+  await prisma.labelEmission.upsert({
+    where: { subject_value: { subject, value } },
+    update: state,
+    create: { subject, value, ...state },
+  });
+}
+
+async function clearLabelState(subject: string, value: string): Promise<void> {
+  await prisma.labelEmission.deleteMany({ where: { subject, value } });
+}
+
+/**
+ * Record that a positive label was emitted and accepted, so it is now
+ * outstanding and can later be retracted. A new positive supersedes any
+ * in-flight retraction of the same label.
+ */
+export async function markLabelOutstanding(
+  subject: string,
+  value: string
+): Promise<void> {
+  await setLabelState(subject, value, {
+    outstanding: true,
+    pendingRetraction: false,
+  });
+}
+
+/**
+ * Issue a negation label for (subject, value), retrying briefly if the labeler
+ * rejects or times out on it. Returns true when the labeler accepted it.
+ */
+async function issueRetraction(subject: string, value: string): Promise<boolean> {
+  for (let attempt = 0; attempt < MAX_EMIT_ATTEMPTS; attempt++) {
+    if (await emitLabel(subject, value, true)) return true;
+    if (attempt < MAX_EMIT_ATTEMPTS - 1) await sleep(RETRY_DELAY_MS);
+  }
+  return false;
+}
+
+/**
+ * Retract one label if it is (or was) outstanding. A label is only retracted
+ * when it is currently outstanding or a retraction is already in flight for it;
+ * a label that was never emitted, or already fully retracted, is left alone.
+ *
+ * When the labeler does not accept the retraction, the label is left marked as
+ * pending so a later operation retries it, rather than dropping the
+ * retraction. Returns true when there is nothing left to retract for this pair.
+ */
+export async function retractLabel(subject: string, value: string): Promise<boolean> {
+  const state = await getLabelState(subject, value);
+  if (!state || (!state.outstanding && !state.pendingRetraction)) {
+    return true;
+  }
+  if (await issueRetraction(subject, value)) {
+    await clearLabelState(subject, value);
+    return true;
+  }
+  await setLabelState(subject, value, {
+    outstanding: true,
+    pendingRetraction: true,
+  });
+  return false;
+}
+
 /**
  * Emit one label per topic on a single AT URI, but only if that URI is a
  * record in the host's own repo. Best-effort: emitLabel never throws, so this
@@ -70,7 +166,9 @@ export async function emitTopicLabelsFor(
     return;
   }
   for (const val of slugsToLabelValues(slugs)) {
-    await emitLabel(src, val);
+    if (await emitLabel(src, val)) {
+      await markLabelOutstanding(src, val);
+    }
   }
 }
 
@@ -129,7 +227,10 @@ export async function emitShowTopicLabels(
     }
     for (const val of values) {
       expected += 1;
-      if (await emitLabel(src, val)) emitted += 1;
+      if (await emitLabel(src, val)) {
+        emitted += 1;
+        await markLabelOutstanding(src, val);
+      }
     }
   }
   // The host's own DID carries a rollup of the show's topics (issue #1057), so
@@ -138,7 +239,10 @@ export async function emitShowTopicLabels(
   // from our own database, never a PDS reply.
   for (const val of values) {
     expected += 1;
-    if (await emitLabel(hostDid, val)) emitted += 1;
+    if (await emitLabel(hostDid, val)) {
+      emitted += 1;
+      await markLabelOutstanding(hostDid, val);
+    }
   }
   log.info('show_labels.emitted', { emitted, expected });
 }
@@ -204,12 +308,12 @@ export async function applyShowRetractions(
         log.warn('show_labels.skip_foreign_subject', { src, hostDid });
         continue;
       }
-      await emitLabel(src, val, true);
+      await retractLabel(src, val);
     }
     // Retract the host's DID rollup only when no other show of the host still
     // carries the topic; otherwise the label must stay up (issue #1057).
     if (!(await hostStillCarriesTopic(hostDid, val, spaceId))) {
-      await emitLabel(hostDid, val, true);
+      await retractLabel(hostDid, val);
     }
   }
   log.info('show_labels.retracted', { slugs: values.length });
@@ -291,7 +395,7 @@ export async function retractRecordingLabels(recording: {
     // The recording's own sidecar is always retracted: it is this recording's
     // own label, independent of any other recording.
     if (pdsRecordUri && isHostRecordUri(pdsRecordUri, hostDid)) {
-      await emitLabel(pdsRecordUri, val, true);
+      await retractLabel(pdsRecordUri, val);
     }
     // The show-level subjects (show record, calendar event) and the host-DID
     // rollup are retracted only when no other recording of the show still
@@ -301,11 +405,11 @@ export async function retractRecordingLabels(recording: {
     }
     for (const src of showSubjects) {
       if (isHostRecordUri(src, hostDid)) {
-        await emitLabel(src, val, true);
+        await retractLabel(src, val);
       }
     }
     if (!(await hostStillCarriesTopic(hostDid, val, spaceId))) {
-      await emitLabel(hostDid, val, true);
+      await retractLabel(hostDid, val);
     }
   }
   log.info('recording_labels.retracted', { slugs: values.length });

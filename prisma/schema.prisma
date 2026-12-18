@@ -1024,3 +1024,26 @@ model PlayVerifyFailure {
   @@index([did, createdAt])
   @@index([createdAt])
 }
+
+/// Tracks, per (subject, value), the state of a show topic label so retractions
+/// are issued only for labels that are actually outstanding, are retried when
+/// the labeler rejects or times out on them, and are never re-issued for a label
+/// that is not currently outstanding (issue #1067).
+///
+/// `subject` is a record AT-URI or the host's DID rollup; `value` is a topic
+/// slug. One row per (subject, value) pair, updated in place as the label's
+/// lifecycle changes.
+model LabelEmission {
+  id          String  @id @default(cuid())
+  subject     String
+  value       String
+  /// A positive label is currently outstanding: emitted and accepted by the
+  /// labeler, and not yet retracted.
+  outstanding Boolean @default(false)
+  /// A retraction (negation) has been issued but the labeler has not accepted
+  /// it yet, so it must be retried.
+  pendingRetraction Boolean @default(false)
+  updatedAt   DateTime @updatedAt
+
+  @@unique([subject, value])
+}

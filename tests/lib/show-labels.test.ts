@@ -4,21 +4,71 @@
 // how they are retracted (issue #1057): only records in the host's own repo are
 // labelled, the host's own DID carries a rollup, and retraction only drops the
 // host-DID rollup when no other show of the host still carries the topic.
+//
+// It also covers the retraction-tracking added in issue #1067: a retraction is
+// only issued for a label that is actually outstanding, a retraction the
+// labeler rejects or times out on is retried (and left pending for the next
+// operation), and a repeated retraction never re-issues a negation for a label
+// that is not currently outstanding.
 
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 
-const m = vi.hoisted(() => ({
-  emitLabel: vi.fn(async () => true),
-  spaceFindUnique: vi.fn(),
-  spaceFindMany: vi.fn(),
-  recordingFindMany: vi.fn(),
-}));
+const m = vi.hoisted(() => {
+  // In-memory stand-in for the LabelEmission table, keyed by subject\u0000value.
+  const store = new Map<string, { outstanding: boolean; pendingRetraction: boolean }>();
+  const keyOf = (subject: string, value: string) => `${subject}\u0000${value}`;
+  return {
+    emitLabel: vi.fn(async (_src: string, _val: string, _neg = false) => true),
+    spaceFindUnique: vi.fn(),
+    spaceFindMany: vi.fn(),
+    recordingFindMany: vi.fn(),
+    store,
+    keyOf,
+  };
+});
 
 vi.mock('@/lib/labeler', () => ({ emitLabel: m.emitLabel }));
+type LabelEmissionState = { outstanding: boolean; pendingRetraction: boolean };
+type SubjectValueWhere = { subject_value: { subject: string; value: string } };
+
 vi.mock('@/lib/db', () => ({
   prisma: {
     space: { findUnique: m.spaceFindUnique, findMany: m.spaceFindMany },
     recording: { findMany: m.recordingFindMany },
+    labelEmission: {
+      findUnique: vi.fn(
+        async (args: { where: SubjectValueWhere }): Promise<LabelEmissionState | null> => {
+          const k = m.keyOf(args.where.subject_value.subject, args.where.subject_value.value);
+          return m.store.get(k) ?? null;
+        }
+      ),
+      upsert: vi.fn(
+        async (args: {
+          where: SubjectValueWhere;
+          update: LabelEmissionState;
+          create: { subject: string; value: string } & LabelEmissionState;
+        }) => {
+          const k = m.keyOf(args.where.subject_value.subject, args.where.subject_value.value);
+          const existing = m.store.get(k);
+          if (existing) {
+            const updated = { ...existing, ...args.update };
+            m.store.set(k, updated);
+            return updated;
+          }
+          const created: LabelEmissionState = {
+            outstanding: args.create.outstanding,
+            pendingRetraction: args.create.pendingRetraction,
+          };
+          m.store.set(k, created);
+          return created;
+        }
+      ),
+      deleteMany: vi.fn(async (args: { where: { subject: string; value: string } }) => {
+        const k = m.keyOf(args.where.subject, args.where.value);
+        m.store.delete(k);
+        return { count: 1 };
+      }),
+    },
   },
 }));
 
@@ -26,6 +76,7 @@ import {
   emitShowTopicLabels,
   emitTopicLabelsFor,
   isHostRecordUri,
+  retractLabel,
   retractShowTopicLabels,
   retractRecordingLabels,
 } from '@/lib/show-labels';
@@ -33,9 +84,19 @@ import {
 const HOST = 'did:plc:owner';
 const SPACE = 'space1';
 const SHOW_URI = `at://${HOST}/radio.rabble.show/${SPACE}`;
+const CALENDAR_URI = `at://${HOST}/community.lexicon.calendar.event/${SPACE}`;
+const SIDECAR_URI = `at://${HOST}/radio.rabble.show.recording/TID1`;
+
+// Seed a (subject, value) pair as an outstanding positive label, i.e. the state
+// a successful positive emission leaves behind.
+function seedOutstanding(subject: string, value: string): void {
+  m.store.set(m.keyOf(subject, value), { outstanding: true, pendingRetraction: false });
+}
 
 beforeEach(() => {
   vi.clearAllMocks();
+  m.store.clear();
+  m.emitLabel.mockImplementation(async () => true);
 });
 
 describe('emitShowTopicLabels', () => {
@@ -54,23 +115,37 @@ describe('emitShowTopicLabels', () => {
     expect(m.emitLabel).toHaveBeenCalledWith(HOST, 'gaming');
   });
 
-  it('also labels the calendar event and the recording sidecar when present', async () => {
-    const calendarUri = `at://${HOST}/community.lexicon.calendar.event/${SPACE}`;
-    const sidecarUri = `at://${HOST}/radio.rabble.show.recording/TID123`;
-
+  it('records each accepted label as outstanding', async () => {
     await emitShowTopicLabels({
       hostDid: HOST,
       spaceId: SPACE,
       slugs: ['music'],
-      calendarEventUri: calendarUri,
-      sidecarUri: sidecarUri,
+    });
+
+    expect(m.store.get(m.keyOf(SHOW_URI, 'music'))).toEqual({
+      outstanding: true,
+      pendingRetraction: false,
+    });
+    expect(m.store.get(m.keyOf(HOST, 'music'))).toEqual({
+      outstanding: true,
+      pendingRetraction: false,
+    });
+  });
+
+  it('also labels the calendar event and the recording sidecar when present', async () => {
+    await emitShowTopicLabels({
+      hostDid: HOST,
+      spaceId: SPACE,
+      slugs: ['music'],
+      calendarEventUri: CALENDAR_URI,
+      sidecarUri: SIDECAR_URI,
     });
 
     // Three records in the host's repo plus the host-DID rollup, one topic each.
     expect(m.emitLabel).toHaveBeenCalledTimes(4);
     expect(m.emitLabel).toHaveBeenCalledWith(SHOW_URI, 'music');
-    expect(m.emitLabel).toHaveBeenCalledWith(calendarUri, 'music');
-    expect(m.emitLabel).toHaveBeenCalledWith(sidecarUri, 'music');
+    expect(m.emitLabel).toHaveBeenCalledWith(CALENDAR_URI, 'music');
+    expect(m.emitLabel).toHaveBeenCalledWith(SIDECAR_URI, 'music');
     expect(m.emitLabel).toHaveBeenCalledWith(HOST, 'music');
   });
 
@@ -79,7 +154,7 @@ describe('emitShowTopicLabels', () => {
       hostDid: HOST,
       spaceId: SPACE,
       slugs: [],
-      calendarEventUri: `at://${HOST}/community.lexicon.calendar.event/${SPACE}`,
+      calendarEventUri: CALENDAR_URI,
     });
 
     expect(m.emitLabel).not.toHaveBeenCalled();
@@ -177,23 +252,21 @@ describe('isHostRecordUri', () => {
 });
 
 describe('retractShowTopicLabels', () => {
-  const CALENDAR_URI = `at://${HOST}/community.lexicon.calendar.event/${SPACE}`;
-  const SIDECAR_URI = `at://${HOST}/radio.rabble.show.recording/TID1`;
-
-  beforeEach(() => {
-    vi.clearAllMocks();
-  });
-
   it('retracts the given slugs from the show record, calendar event, sidecar and host DID', async () => {
-    m.spaceFindUnique.mockResolvedValue({
-      id: SPACE,
-      calendarEventUri: CALENDAR_URI,
-    });
+    m.spaceFindUnique.mockResolvedValue({ id: SPACE, calendarEventUri: CALENDAR_URI });
     m.recordingFindMany.mockResolvedValue([
       { pdsRecordUri: SIDECAR_URI, topics: '["music","gaming"]' },
     ]);
     // No other show carries the topic, so the host DID is retracted too.
     m.spaceFindMany.mockResolvedValue([]);
+
+    // The labels must be outstanding before they can be retracted.
+    for (const slug of ['music', 'gaming']) {
+      seedOutstanding(SHOW_URI, slug);
+      seedOutstanding(CALENDAR_URI, slug);
+      seedOutstanding(SIDECAR_URI, slug);
+      seedOutstanding(HOST, slug);
+    }
 
     await retractShowTopicLabels(HOST, SPACE, ['music', 'gaming']);
 
@@ -212,12 +285,10 @@ describe('retractShowTopicLabels', () => {
     ]);
     // A different public show of the same host still carries "music".
     m.spaceFindMany.mockResolvedValue([
-      {
-        id: 'other',
-        excludedTopics: null,
-        recordings: [{ topics: '["music"]' }],
-      },
+      { id: 'other', excludedTopics: null, recordings: [{ topics: '["music"]' }] },
     ]);
+    seedOutstanding(SHOW_URI, 'music');
+    seedOutstanding(HOST, 'music');
 
     await retractShowTopicLabels(HOST, SPACE, ['music']);
 
@@ -238,6 +309,8 @@ describe('retractShowTopicLabels', () => {
         recordings: [{ topics: '["music"]' }],
       },
     ]);
+    seedOutstanding(SHOW_URI, 'music');
+    seedOutstanding(HOST, 'music');
 
     await retractShowTopicLabels(HOST, SPACE, ['music']);
 
@@ -252,6 +325,10 @@ describe('retractShowTopicLabels', () => {
       { pdsRecordUri: null, topics: '["gaming"]', spaceId: SPACE },
     ]);
     m.spaceFindMany.mockResolvedValue([]);
+    seedOutstanding(SHOW_URI, 'music');
+    seedOutstanding(SHOW_URI, 'gaming');
+    seedOutstanding(HOST, 'music');
+    seedOutstanding(HOST, 'gaming');
 
     await retractShowTopicLabels(HOST, SPACE);
 
@@ -259,32 +336,30 @@ describe('retractShowTopicLabels', () => {
     expect(m.emitLabel).toHaveBeenCalledWith(SHOW_URI, 'gaming', true);
   });
 
-  it('is a no-op when the show has no topics to retract', async () => {
+  it('is a no-op when the show has no outstanding labels to retract', async () => {
     m.spaceFindUnique.mockResolvedValue({ id: SPACE, calendarEventUri: null });
     m.recordingFindMany.mockResolvedValue([
-      { pdsRecordUri: null, topics: null },
+      { pdsRecordUri: null, topics: '["music"]' },
     ]);
     m.spaceFindMany.mockResolvedValue([]);
+    // Nothing was ever emitted, so nothing is outstanding.
 
-    await retractShowTopicLabels(HOST, SPACE);
+    await retractShowTopicLabels(HOST, SPACE, ['music']);
 
     expect(m.emitLabel).not.toHaveBeenCalled();
   });
 });
 
 describe('retractRecordingLabels', () => {
-  const CALENDAR_URI = `at://${HOST}/community.lexicon.calendar.event/${SPACE}`;
-  const SIDECAR_URI = `at://${HOST}/radio.rabble.show.recording/TID1`;
-
-  beforeEach(() => {
-    vi.clearAllMocks();
-  });
-
   it('retracts the sidecar, show record, calendar event and host DID when the recording was the only carrier', async () => {
     // No other recording in the space carries the topic.
     m.recordingFindMany.mockResolvedValue([]);
     // No other show of the host carries it either.
     m.spaceFindMany.mockResolvedValue([]);
+    seedOutstanding(SIDECAR_URI, 'music');
+    seedOutstanding(SHOW_URI, 'music');
+    seedOutstanding(CALENDAR_URI, 'music');
+    seedOutstanding(HOST, 'music');
 
     await retractRecordingLabels({
       id: 'rec1',
@@ -304,6 +379,7 @@ describe('retractRecordingLabels', () => {
   it('retracts only the sidecar when another recording in the same space still carries the topic', async () => {
     // A sibling recording in the same space still carries "music".
     m.recordingFindMany.mockResolvedValue([{ topics: '["music"]' }]);
+    seedOutstanding(SIDECAR_URI, 'music');
 
     await retractRecordingLabels({
       id: 'rec1',
@@ -328,6 +404,8 @@ describe('retractRecordingLabels', () => {
     m.spaceFindMany.mockResolvedValue([
       { id: 'other', excludedTopics: null, recordings: [{ topics: '["music"]' }] },
     ]);
+    seedOutstanding(SIDECAR_URI, 'music');
+    seedOutstanding(SHOW_URI, 'music');
 
     await retractRecordingLabels({
       id: 'rec1',
@@ -357,6 +435,19 @@ describe('retractRecordingLabels', () => {
     expect(m.emitLabel).not.toHaveBeenCalled();
   });
 
+  it('is a no-op when the recording has no outstanding labels', async () => {
+    await retractRecordingLabels({
+      id: 'rec1',
+      spaceId: SPACE,
+      hostDid: HOST,
+      pdsRecordUri: SIDECAR_URI,
+      topics: ['music'],
+      calendarEventUri: null,
+    });
+
+    expect(m.emitLabel).not.toHaveBeenCalled();
+  });
+
   it('still retracts the calendar event when the show delete won the race and the space row is already gone (issue #1068)', async () => {
     // The show delete removed the space row before this retraction ran, so
     // the calendar-event URI can only come from the caller's pre-delete
@@ -364,6 +455,12 @@ describe('retractRecordingLabels', () => {
     m.spaceFindUnique.mockResolvedValue(null);
     m.recordingFindMany.mockResolvedValue([]);
     m.spaceFindMany.mockResolvedValue([]);
+    // Retractions only fire for labels that are actually outstanding (#1067),
+    // so mark every subject this retraction would touch as outstanding.
+    seedOutstanding(SIDECAR_URI, 'music');
+    seedOutstanding(SHOW_URI, 'music');
+    seedOutstanding(CALENDAR_URI, 'music');
+    seedOutstanding(HOST, 'music');
 
     await retractRecordingLabels({
       id: 'rec1',
@@ -379,5 +476,121 @@ describe('retractRecordingLabels', () => {
     expect(m.emitLabel).toHaveBeenCalledWith(CALENDAR_URI, 'music', true);
     expect(m.emitLabel).toHaveBeenCalledWith(HOST, 'music', true);
     expect(m.spaceFindUnique).not.toHaveBeenCalled();
+  });
+});
+
+describe('retractLabel (issue #1067)', () => {
+  it('retracts an outstanding label', async () => {
+    seedOutstanding(SHOW_URI, 'music');
+
+    await expect(retractLabel(SHOW_URI, 'music')).resolves.toBe(true);
+
+    expect(m.emitLabel).toHaveBeenCalledWith(SHOW_URI, 'music', true);
+    // Fully retracted: the state row is cleared.
+    expect(m.store.get(m.keyOf(SHOW_URI, 'music'))).toBeUndefined();
+  });
+
+  it('does nothing for a label that was never emitted', async () => {
+    await expect(retractLabel(SHOW_URI, 'music')).resolves.toBe(true);
+    expect(m.emitLabel).not.toHaveBeenCalled();
+  });
+
+  it('retries a retraction the labeler rejected until it is accepted', async () => {
+    seedOutstanding(SHOW_URI, 'music');
+    let calls = 0;
+    m.emitLabel.mockImplementation(async () => {
+      calls += 1;
+      return calls >= 2; // fail the first attempt, accept the second
+    });
+
+    await expect(retractLabel(SHOW_URI, 'music')).resolves.toBe(true);
+
+    expect(m.emitLabel).toHaveBeenCalledTimes(2);
+    expect(m.emitLabel).toHaveBeenCalledWith(SHOW_URI, 'music', true);
+    expect(m.store.get(m.keyOf(SHOW_URI, 'music'))).toBeUndefined();
+  });
+
+  it('leaves the label pending when the labeler keeps rejecting it', async () => {
+    seedOutstanding(SHOW_URI, 'music');
+    m.emitLabel.mockImplementation(async () => false);
+
+    await expect(retractLabel(SHOW_URI, 'music')).resolves.toBe(false);
+
+    // Retried a few times, then left pending for a later operation to retry.
+    expect(m.emitLabel).toHaveBeenCalledTimes(2);
+    expect(m.store.get(m.keyOf(SHOW_URI, 'music'))).toEqual({
+      outstanding: true,
+      pendingRetraction: true,
+    });
+  });
+
+  it('retries a pending retraction on the next call once the labeler accepts it', async () => {
+    seedOutstanding(SHOW_URI, 'music');
+    m.emitLabel.mockImplementation(async () => false);
+    await retractLabel(SHOW_URI, 'music'); // fails, left pending
+    expect(m.store.get(m.keyOf(SHOW_URI, 'music'))).toEqual({
+      outstanding: true,
+      pendingRetraction: true,
+    });
+
+    // The labeler recovers; the next operation retries and succeeds.
+    m.emitLabel.mockImplementation(async () => true);
+    await expect(retractLabel(SHOW_URI, 'music')).resolves.toBe(true);
+    expect(m.store.get(m.keyOf(SHOW_URI, 'music'))).toBeUndefined();
+  });
+
+  it('does not re-issue a negation for a label that is no longer outstanding', async () => {
+    seedOutstanding(SHOW_URI, 'music');
+    await retractLabel(SHOW_URI, 'music'); // retracted, state cleared
+    m.emitLabel.mockClear();
+
+    await retractLabel(SHOW_URI, 'music'); // nothing outstanding now
+
+    expect(m.emitLabel).not.toHaveBeenCalled();
+  });
+
+  it('issues at most one negation per outstanding label across toggles', async () => {
+    // public -> restricted: one outstanding label, one negation.
+    seedOutstanding(SHOW_URI, 'music');
+    await retractLabel(SHOW_URI, 'music');
+    expect(m.emitLabel).toHaveBeenCalledTimes(1);
+
+    // Repeated while nothing is outstanding: no further negations.
+    await retractLabel(SHOW_URI, 'music');
+    await retractLabel(SHOW_URI, 'music');
+    expect(m.emitLabel).toHaveBeenCalledTimes(1);
+
+    // A new outstanding label (re-added) earns exactly one more negation.
+    seedOutstanding(SHOW_URI, 'music');
+    await retractLabel(SHOW_URI, 'music');
+    expect(m.emitLabel).toHaveBeenCalledTimes(2);
+  });
+});
+
+describe('retractShowTopicLabels dedup (issue #1067)', () => {
+  it('issues at most one negation per outstanding label across repeated calls', async () => {
+    m.spaceFindUnique.mockResolvedValue({ id: SPACE, calendarEventUri: null });
+    m.recordingFindMany.mockResolvedValue([
+      { pdsRecordUri: null, topics: '["music"]' },
+    ]);
+    m.spaceFindMany.mockResolvedValue([]);
+    seedOutstanding(SHOW_URI, 'music');
+    seedOutstanding(HOST, 'music');
+
+    // First restriction retracts the outstanding label.
+    await retractShowTopicLabels(HOST, SPACE, ['music']);
+    // A repeated restriction (e.g. toggling the audience) must not re-issue a
+    // negation for a label that is no longer outstanding.
+    await retractShowTopicLabels(HOST, SPACE, ['music']);
+    await retractShowTopicLabels(HOST, SPACE, ['music']);
+
+    const negCalls = m.emitLabel.mock.calls.filter((c) => c[2] === true);
+    expect(negCalls).toHaveLength(2); // SHOW_URI + HOST, once each
+    expect(negCalls).toEqual(
+      expect.arrayContaining([
+        [SHOW_URI, 'music', true],
+        [HOST, 'music', true],
+      ])
+    );
   });
 });

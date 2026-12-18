@@ -685,13 +685,19 @@ export async function deleteRecording(id: string): Promise<RecordingRow | null> 
   // The transcripts (issue #1025) are derivatives of this object: remove them
   // with the audio so no orphaned transcript outlives its recording.
   await deleteTranscriptObjects(current.s3Key, current.s3Bucket);
-  // Retract the recording's topic labels (issue #1057) while its row still
-  // holds the topics and sidecar URI to read them from. Best-effort: a labeler
-  // hiccup never blocks the delete itself.
+  // Delete the row BEFORE retracting its labels so the retraction's "still
+  // carries" checks see the post-delete state: a concurrently-deleted sibling
+  // is already gone, so the last delete to run retracts the show record and
+  // host-DID rollup instead of both assuming the other will (issue #1057).
+  await prisma.recording.delete({ where: { id } });
+  // Retract the recording's topic labels (issue #1057) after its row is gone.
+  // The topics and sidecar URI are already captured in `current`, and the show
+  // record/calendar event are read from the (still-present) space row, so the
+  // retraction needs no row that the delete above removed. Best-effort: a
+  // labeler hiccup never blocks the delete itself.
   await retractRecordingLabels(current).catch((err) => {
     logger.warn('recording.delete.retract_failed', { err, id });
   });
-  await prisma.recording.delete({ where: { id } });
   return current;
 }
 

@@ -19,6 +19,7 @@ const m = vi.hoisted(() => ({
   deleteObject: vi.fn(async () => true),
   getObjectSize: vi.fn(async () => 1234),
   getSignedDownloadUrl: vi.fn(async () => 'https://signed.example/file'),
+  retractRecordingLabels: vi.fn(async () => {}),
 }));
 
 vi.mock('@/lib/db', () => ({
@@ -47,6 +48,12 @@ vi.mock('@/lib/storage', () => ({
   getObjectSize: m.getObjectSize,
   getSignedDownloadUrl: m.getSignedDownloadUrl,
   getStorageConfig: () => ({ bucket: 'rabble-dev-recordings' }),
+}));
+
+// deleteRecording retracts a recording's topic labels (issue #1057); stub it so
+// these tests can assert the delete/retract ordering without a labeler.
+vi.mock('@/lib/show-labels', () => ({
+  retractRecordingLabels: m.retractRecordingLabels,
 }));
 
 import {
@@ -489,6 +496,32 @@ describe('deleteRecording', () => {
     expect((caught as RecordingStateError).code).toBe('in_progress');
     expect(m.deleteObject).not.toHaveBeenCalled();
     expect(m.delete).not.toHaveBeenCalled();
+  });
+
+  it('deletes each row before retracting its labels, so overlapping deletes cannot strand a label (issue #1057)', async () => {
+    // Two recordings in the same space sharing a topic: the overlap that used
+    // to strand the show-record/rollup label when both retracted before either
+    // row was gone.
+    m.findUnique.mockImplementation(({ where }) =>
+      Promise.resolve(row({ id: where.id }))
+    );
+
+    await deleteRecording('recA');
+    await deleteRecording('recB');
+
+    // Each delete must remove its row BEFORE retracting its labels, so the
+    // "still carries" checks see the post-delete state and a concurrently
+    // deleted sibling is already gone. Take the last two calls of each so the
+    // assertion holds even if the global call counter was not reset.
+    const dels = m.delete.mock.invocationCallOrder;
+    const rets = m.retractRecordingLabels.mock.invocationCallOrder;
+    const [delA, delB] = [dels[dels.length - 2], dels[dels.length - 1]];
+    const [retA, retB] = [rets[rets.length - 2], rets[rets.length - 1]];
+    expect(delA).toBeLessThan(retA);
+    expect(delB).toBeLessThan(retB);
+    // recA's row is gone before recB is retracted, so recB's "still carries"
+    // check no longer sees recA.
+    expect(delA).toBeLessThan(retB);
   });
 });
 

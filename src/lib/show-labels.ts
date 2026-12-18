@@ -247,9 +247,12 @@ export async function retractShowTopicLabels(
  * rollup when no other recording of the show — and no other show of the host —
  * still carries the topic.
  *
- * Call this *before* the recording row is deleted, so its topics and sidecar
- * URI can still be read. Best-effort: emitLabel never throws, so this never
- * does either.
+ * Call this *after* the recording row is deleted: the "still carries" checks
+ * below must see the post-delete state so the last deleter to run retracts the
+ * shared show and host-DID labels. Topics and sidecar URI come from the passed
+ * recording (captured by the caller before the delete); the calendar event
+ * comes from the still-present space row. Best-effort: emitLabel never throws,
+ * so this never does either.
  */
 export async function retractRecordingLabels(recording: {
   id: string;

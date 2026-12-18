@@ -24,10 +24,35 @@ import { showSavesToPds } from '@/lib/spaces';
 
 const VALID_LABEL_SLUGS: ReadonlySet<string> = new Set(TOPIC_SLUGS);
 
-// The labeler's own subject checks (MAX_SRC_LENGTH and AT_URI_RE in
-// labeler/src/index.ts): a URI it would refuse is never tracked or emitted.
-const MAX_SUBJECT_LENGTH = 256;
-const AT_URI_RE = /^at:\/\/[A-Za-z0-9._~:-]+(?:\/[A-Za-z0-9._~-]+)*\/?$/;
+// The labeler's own subject checks (MAX_SRC_LENGTH, AT_URI_RE and DID_RE in
+// labeler/src/index.ts): a subject the labeler would refuse is never tracked or
+// emitted. These are the app's copies of the labeler's constants — the drift
+// test in tests/labeler/labeler-drift.test.ts fails CI if they diverge.
+export const MAX_SUBJECT_LENGTH = 256;
+export const AT_URI_RE = /^at:\/\/[A-Za-z0-9._~:-]+(?:\/[A-Za-z0-9._~-]+)*\/?$/;
+// A DID (did:<method>:<method-specific-id>), e.g. the host's own `did:plc:…`
+// account, the subject of the account-level rollup label.
+export const DID_RE = /^did:[a-z][a-z0-9+.-]*:[A-Za-z0-9._~:-]+$/;
+
+/**
+ * True when `subject` and `value` would pass the labeler's own validation
+ * (labeler/src/index.ts `validateCreateLabelBody`): the subject is an AT URI or
+ * DID within the length cap, and the value is one of the labeler's published
+ * label values. Used to tell a 400 that is the labeler's own validation
+ * refusing an invalid label (safe to drop the tracking row) from one that is
+ * not (a proxy, a misconfigured LABELER_URL, a tightened labeler), in which
+ * case the label may still be live and the row must stay.
+ */
+export function isLabelerValidSubjectAndValue(
+  subject: string,
+  value: string
+): boolean {
+  const subjectOk =
+    typeof subject === 'string' &&
+    subject.length <= MAX_SUBJECT_LENGTH &&
+    (AT_URI_RE.test(subject) || DID_RE.test(subject));
+  return subjectOk && VALID_LABEL_SLUGS.has(value);
+}
 
 /**
  * True when `src` is an AT URI inside the given host's own repo
@@ -210,9 +235,13 @@ async function issueRetraction(
  *
  * When the labeler cannot be reached, the label is left marked as pending so a
  * later operation retries it, rather than dropping the retraction. When the
- * labeler refuses the negation as invalid it refused the same positive too, so
- * no label exists and the row is dropped. Returns true when there is nothing
- * left to retract for this pair.
+ * labeler refuses the negation (a 400), the row is dropped only if the subject
+ * and value are themselves invalid per the labeler's rules — proof the 400 was
+ * its own validation and no label can exist. A 400 on a valid subject/value is
+ * not a validation refusal (it came from a proxy, a misconfigured LABELER_URL,
+ * or a tightened labeler), so the label may still be live and the row is left
+ * pending instead. Returns true when there is nothing left to retract for this
+ * pair.
  */
 export async function retractLabel(subject: string, value: string): Promise<boolean> {
   const state = await getLabelState(subject, value);
@@ -220,10 +249,24 @@ export async function retractLabel(subject: string, value: string): Promise<bool
     return true;
   }
   const result = await issueRetraction(subject, value);
-  if (result !== 'failed') {
-    if (result === 'rejected') {
-      logger.warn('show_labels.retraction_rejected', { subject, value });
+  if (result === 'rejected') {
+    // A 400 is only a definitive "no such label" when it is provably the
+    // labeler's own validation refusing this subject/value. Re-check them
+    // against the labeler's rules: if they are valid, the 400 came from
+    // somewhere else (a proxy, a misconfigured LABELER_URL, a tightened
+    // labeler) and the label may still be live, so the row must stay pending.
+    // Only a subject/value the labeler itself would refuse proves no label
+    // exists, so only then is the row safe to drop.
+    if (isLabelerValidSubjectAndValue(subject, value)) {
+      logger.error('show_labels.rejection_unexpected', { subject, value });
+      await markRetractionPending(subject, value, state.markGen);
+      return false;
     }
+    logger.warn('show_labels.retraction_rejected', { subject, value });
+    await clearLabelState(subject, value, state.updatedAt);
+    return true;
+  }
+  if (result === 'accepted') {
     // Pass the updatedAt we read so a positive re-marked in between (which
     // bumps it) survives the delete.
     await clearLabelState(subject, value, state.updatedAt);

@@ -5,7 +5,8 @@
 import { describe, it, expect, beforeAll, afterAll } from 'vitest';
 import { DatabaseSync } from 'node:sqlite';
 import { Secp256k1Keypair } from '@atproto/crypto';
-import worker, { ALLOWED_LABEL_VALUES } from '../../labeler/src/index.js';
+import worker from '../../labeler/src/index.js';
+import { ALLOWED_LABEL_VALUES } from '../../labeler/src/validation.js';
 import { YOUTUBE_CATEGORIES } from '../../src/lib/tags.js';
 import { categoryToSlug } from '../../src/lib/show-topics.js';
 import type { D1Like } from '../../labeler/src/store.js';

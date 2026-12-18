@@ -1033,7 +1033,11 @@ describe('retryPendingRetractions (issue #1077)', () => {
     );
   });
 
-  it('drops a pending retraction the labeler refuses as invalid instead of retrying it', async () => {
+  it('keeps a pending retraction when the labeler 400s a valid subject/value', async () => {
+    // SHOW_URI is a well-formed AT URI and 'music' is a real topic slug, so a
+    // 400 here is not the labeler's own validation refusal — it came from
+    // somewhere else (a proxy, a misconfigured LABELER_URL, a tightened
+    // labeler) and the label may still be live. The row must stay pending.
     m.store.set(m.keyOf(SHOW_URI, 'music'), {
       outstanding: true,
       pendingRetraction: true,
@@ -1045,7 +1049,45 @@ describe('retryPendingRetractions (issue #1077)', () => {
     await expect(retryPendingRetractions()).resolves.toBe(1);
 
     expect(m.emitLabel).toHaveBeenCalledTimes(1);
-    expect(m.store.get(m.keyOf(SHOW_URI, 'music'))).toBeUndefined();
+    expect(m.store.get(m.keyOf(SHOW_URI, 'music'))).toEqual(
+      expect.objectContaining({ outstanding: true, pendingRetraction: true })
+    );
+  });
+
+  it('drops a pending retraction the labeler refuses when the subject is invalid', async () => {
+    // A subject the labeler would itself refuse: a 400 here is provably its own
+    // validation, so no label can exist and the row is dropped.
+    const badSubject = 'not-a-valid-subject';
+    m.store.set(m.keyOf(badSubject, 'music'), {
+      outstanding: true,
+      pendingRetraction: true,
+      updatedAt: new Date(),
+    });
+    m.labelEmissionFindMany.mockResolvedValue([{ subject: badSubject, value: 'music' }]);
+    m.emitLabel.mockImplementation(async () => 'rejected');
+
+    await expect(retryPendingRetractions()).resolves.toBe(1);
+
+    expect(m.emitLabel).toHaveBeenCalledTimes(1);
+    expect(m.store.get(m.keyOf(badSubject, 'music'))).toBeUndefined();
+  });
+
+  it('drops a pending retraction the labeler refuses when the value is not a label value', async () => {
+    // A valid subject but a value the labeler would never issue: the 400 is its
+    // own validation, so the row is dropped.
+    const badValue = 'not-a-real-slug';
+    m.store.set(m.keyOf(SHOW_URI, badValue), {
+      outstanding: true,
+      pendingRetraction: true,
+      updatedAt: new Date(),
+    });
+    m.labelEmissionFindMany.mockResolvedValue([{ subject: SHOW_URI, value: badValue }]);
+    m.emitLabel.mockImplementation(async () => 'rejected');
+
+    await expect(retryPendingRetractions()).resolves.toBe(1);
+
+    expect(m.emitLabel).toHaveBeenCalledTimes(1);
+    expect(m.store.get(m.keyOf(SHOW_URI, badValue))).toBeUndefined();
   });
 
   it('keeps retrying a pending retraction that timed out or hit a 5xx', async () => {

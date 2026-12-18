@@ -165,6 +165,13 @@ describe('POST /admin/labels', () => {
     expect(rowCount()).toBe(before);
   });
 
+  it('accepts an explicit neg: false as a positive label', async () => {
+    const before = rowCount();
+    const res = await post({ src: AT_URI, val: VALID_VAL, neg: false });
+    expect(res.status).toBe(201);
+    expect(rowCount()).toBe(before + 1);
+  });
+
   // --- unsupported optional fields (neg, exp) are rejected --------------------
 
   it.each([

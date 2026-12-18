@@ -28,6 +28,13 @@ module.exports = withNextIntl(nextConfig);
 
 // Make the Cloudflare bindings (D1, R2) available to `next dev`. In the
 // deployed Worker, OpenNext provides them.
+//
+// remoteBindings: false — the Workers AI binding has no local simulator, so
+// setting it up needs a remote proxy session authenticated with
+// CLOUDFLARE_API_TOKEN, which local/CI dev doesn't have. Without a token that
+// session fails and takes the whole platform context down (D1/R2 included).
+// Disabling remote bindings keeps D1/R2 working and leaves the AI binding as a
+// no-op locally; real deploys are real Workers and are unaffected.
 import('@opennextjs/cloudflare').then(({ initOpenNextCloudflareForDev }) =>
-  initOpenNextCloudflareForDev()
+  initOpenNextCloudflareForDev({ remoteBindings: false })
 );

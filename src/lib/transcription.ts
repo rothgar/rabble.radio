@@ -184,7 +184,8 @@ function buildTranscriptDocument(
  * store, run Whisper, store the transcript file next to the audio, record
  * its URL on the row, and (best-effort) on the show's shared PDS record.
  * Never throws — a failure is recorded on the row, mirroring the PDS-copy
- * behaviour.
+ * behaviour; in `next dev` a missing/failing WORKERS_AI binding is expected
+ * (remote bindings are disabled there) and is skipped instead of recorded.
  */
 export async function transcribeRecording(recording: RecordingRow): Promise<void> {
   const log = logger.child({ recordingId: recording.id });
@@ -240,6 +241,14 @@ export async function transcribeRecording(recording: RecordingRow): Promise<void
   try {
     transcription = await transcribeAudio(audio);
   } catch (err) {
+    // In `next dev` the WORKERS_AI binding is a no-op (remote bindings are
+    // disabled in next.config.js), so a missing or failing binding is expected
+    // there — skip rather than record an error. In production a missing or
+    // failing binding is a real fault and is recorded on the row.
+    if (process.env.NODE_ENV === 'development') {
+      log.info('transcription.skip_no_ai', { err: String(err) });
+      return;
+    }
     log.error('transcription.ai_failed', { err });
     await recordTranscriptError(recording.id, err);
     return;

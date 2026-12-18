@@ -612,6 +612,10 @@ export async function completeRecording(
   const existing = await prisma.recording.findUnique({ where: { egressId } });
   if (!existing) return null;
   const current = rowToRecording(existing as unknown as Record<string, unknown>);
+  // Only a `starting` recording can be completed. A redelivered egress_ended
+  // webhook (or a concurrent delivery) finds the row already settled and bails
+  // before doing any S3 work.
+  if (current.status !== 'starting') return null;
 
   const endedAt = options.endedAt ?? new Date();
   const detectedSize =
@@ -624,8 +628,11 @@ export async function completeRecording(
     current.s3Bucket
   );
 
-  const updated = await prisma.recording.update({
-    where: { egressId },
+  // Claim the finalize atomically: only one concurrent delivery can flip
+  // `starting` -> `available`, so the PDS copy / transcription are enqueued
+  // exactly once even if the egress_ended webhook is redelivered mid-flight.
+  const claim = await prisma.recording.updateMany({
+    where: { egressId, status: 'starting' },
     data: {
       status: 'available',
       endedAt,
@@ -633,7 +640,9 @@ export async function completeRecording(
       downloadUrl,
     },
   });
-  return rowToRecording(updated as unknown as Record<string, unknown>);
+  if (claim.count === 0) return null;
+  const updated = await prisma.recording.findUnique({ where: { egressId } });
+  return updated ? rowToRecording(updated as unknown as Record<string, unknown>) : null;
 }
 
 /**

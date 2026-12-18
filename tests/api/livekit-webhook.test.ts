@@ -31,6 +31,11 @@ const {
   mockIsAcceptedCoHost,
   mockCoHostStageOverCap,
   mockListenLimitStatus,
+  mockCompleteRecording,
+  mockFailRecording,
+  mockEnqueuePdsCopy,
+  mockEnqueueTranscription,
+  mockRecordingFindUnique,
 } = vi.hoisted(() => ({
   mockReceive: vi.fn(),
   mockGetSpaceById: vi.fn(),
@@ -69,6 +74,11 @@ const {
       plan: 'free',
     })
   ),
+  mockCompleteRecording: vi.fn(async (): Promise<Record<string, unknown> | null> => null),
+  mockFailRecording: vi.fn(async (): Promise<Record<string, unknown> | null> => null),
+  mockEnqueuePdsCopy: vi.fn(async () => undefined),
+  mockEnqueueTranscription: vi.fn(async () => undefined),
+  mockRecordingFindUnique: vi.fn(async (): Promise<Record<string, unknown> | null> => null),
 }));
 
 vi.mock('livekit-server-sdk', () => ({
@@ -123,9 +133,24 @@ vi.mock('@/lib/metrics', () => ({
 }));
 vi.mock('@/lib/live', () => ({ endLiveShow: mockEndLiveShow }));
 vi.mock('@/lib/db', () => ({
-  prisma: { space: { delete: mockSpaceDelete }, stageSpeaker: { deleteMany: mockStageSpeakerDeleteMany } },
+  prisma: {
+    space: { delete: mockSpaceDelete },
+    stageSpeaker: { deleteMany: mockStageSpeakerDeleteMany },
+    recording: { findUnique: mockRecordingFindUnique },
+  },
 }));
 vi.mock('@/lib/background', () => ({ runInBackground: mockRunInBackground }));
+vi.mock('@/lib/recording', () => ({
+  completeRecording: mockCompleteRecording,
+  failRecording: mockFailRecording,
+}));
+vi.mock('@/lib/recording-pds', () => ({
+  enqueuePdsCopyIfEligible: mockEnqueuePdsCopy,
+  syncSharedRecordAudioUrl: vi.fn(async () => undefined),
+}));
+vi.mock('@/lib/transcription', () => ({
+  enqueueTranscriptionIfEligible: mockEnqueueTranscription,
+}));
 
 // A show that has already aired once (lastLiveAt/sessionCount set): the
 // default for most tests here, which exercise the live-show path. Tests for
@@ -1534,5 +1559,73 @@ describe('POST /api/livekit/webhook', () => {
     expect(await a.json()).toEqual({ ok: true, ignored: 'participant_joined' });
     expect(await b.json()).toEqual({ ok: true, ignored: 'unknown_space' });
     expect(mockRecordJoin).not.toHaveBeenCalled();
+  });
+
+  it('finalizes the recording when its egress ends successfully (issue #1041)', async () => {
+    mockRecordingFindUnique.mockResolvedValueOnce({ id: 'rec1', egressId: 'eg1', status: 'starting' });
+    mockCompleteRecording.mockResolvedValueOnce({
+      id: 'rec1',
+      egressId: 'eg1',
+      spaceId: 'sp1',
+      status: 'available',
+    });
+    mockReceive.mockResolvedValueOnce({
+      event: 'egress_ended',
+      egressInfo: { egressId: 'eg1', status: 3, error: '' }, // 3 = EGRESS_COMPLETE
+    });
+    const { POST } = await import('@/app/api/livekit/webhook/route');
+    const res = await POST(post({}));
+    expect(res.status).toBe(200);
+    expect(await res.json()).toEqual({ ok: true, finalized: 'eg1' });
+    expect(mockCompleteRecording).toHaveBeenCalledWith('eg1');
+    expect(mockEnqueuePdsCopy).toHaveBeenCalledTimes(1);
+    expect(mockEnqueueTranscription).toHaveBeenCalledTimes(1);
+    expect(mockFailRecording).not.toHaveBeenCalled();
+  });
+
+  it('marks the recording failed when its egress ends without a usable file (issue #1041)', async () => {
+    mockRecordingFindUnique.mockResolvedValueOnce({ id: 'rec1', egressId: 'eg1', status: 'starting' });
+    mockReceive.mockResolvedValueOnce({
+      event: 'egress_ended',
+      egressInfo: { egressId: 'eg1', status: 4, error: 'egress failed' }, // 4 = EGRESS_FAILED
+    });
+    const { POST } = await import('@/app/api/livekit/webhook/route');
+    const res = await POST(post({}));
+    expect(res.status).toBe(200);
+    expect(await res.json()).toEqual({ ok: true, failed: 'eg1' });
+    expect(mockFailRecording).toHaveBeenCalledWith('eg1');
+    expect(mockCompleteRecording).not.toHaveBeenCalled();
+    expect(mockEnqueuePdsCopy).not.toHaveBeenCalled();
+    expect(mockEnqueueTranscription).not.toHaveBeenCalled();
+  });
+
+  it('ignores an egress_ended event for an egress it does not track (issue #1041)', async () => {
+    mockRecordingFindUnique.mockResolvedValueOnce(null);
+    mockReceive.mockResolvedValueOnce({
+      event: 'egress_ended',
+      egressInfo: { egressId: 'eg-unknown', status: 3, error: '' },
+    });
+    const { POST } = await import('@/app/api/livekit/webhook/route');
+    const res = await POST(post({}));
+    expect(res.status).toBe(200);
+    expect(await res.json()).toEqual({ ok: true, ignored: 'egress_ended_unknown' });
+    expect(mockCompleteRecording).not.toHaveBeenCalled();
+    expect(mockFailRecording).not.toHaveBeenCalled();
+  });
+
+  it('does not re-finalize a recording that is already settled (issue #1041)', async () => {
+    // A redelivered egress_ended for a recording that is no longer `starting`
+    // must be a no-op, so a retry cannot double-enqueue the PDS copy.
+    mockRecordingFindUnique.mockResolvedValueOnce({ id: 'rec1', egressId: 'eg1', status: 'available' });
+    mockReceive.mockResolvedValueOnce({
+      event: 'egress_ended',
+      egressInfo: { egressId: 'eg1', status: 3, error: '' },
+    });
+    const { POST } = await import('@/app/api/livekit/webhook/route');
+    const res = await POST(post({}));
+    expect(res.status).toBe(200);
+    expect(await res.json()).toEqual({ ok: true, ignored: 'egress_ended_settled' });
+    expect(mockCompleteRecording).not.toHaveBeenCalled();
+    expect(mockFailRecording).not.toHaveBeenCalled();
   });
 });

@@ -15,9 +15,7 @@ import {
   stopRecording,
 } from '@/lib/livekit';
 import { deleteLiveStatus, type BlueskySessionLike, type LiveStatusResult } from '@/lib/atproto';
-import { completeRecording, failRecording, findActiveRecordingForSpace } from '@/lib/recording';
-import { enqueuePdsCopyIfEligible } from '@/lib/recording-pds';
-import { enqueueTranscriptionIfEligible } from '@/lib/transcription';
+import { findActiveRecordingForSpace } from '@/lib/recording';
 import { endShowSession, getOpenSession } from '@/lib/metrics';
 import { setSpaceLive, type SpaceWithHost } from '@/lib/spaces';
 import { clearStageForSpace } from '@/lib/stage';
@@ -125,28 +123,19 @@ export async function endLiveShow(
     ...(reason ? { reason } : {}),
   });
 
-  // Stop any active recording for this space. Best-effort, except that a
-  // real stop failure (the egress may still be running) must leave the row
-  // `starting` rather than `available`: both delete routes key
-  // off that status to refuse deleting around a running egress.
+  // Stop any active recording for this space. This only asks LiveKit to stop
+  // the egress; the egress worker uploads the file to R2 only once it has
+  // finished, which happens after stopEgress returns. The recording is
+  // therefore finalized (marked `available` + PDS copy / transcription
+  // enqueued) by the `egress_ended` webhook, not here (issue #1041). A real
+  // stop failure (the egress may still be running) must leave the row
+  // `starting`: both delete routes key off that status to refuse deleting
+  // around a running egress.
   try {
     const active = await findActiveRecordingForSpace(spaceId);
     if (active) {
       const stopped = await stopRecording(active.egressId);
-      if (stopped) {
-        const completed = await completeRecording(active.egressId);
-        if (completed) {
-          // Hand the finished recording to the PDS-copy queue (a no-op for
-          // shows that don't save to a PDS). Best-effort: a queue hiccup must
-          // not break ending the show.
-          await enqueuePdsCopyIfEligible(completed).catch(() => undefined);
-          // Same for transcription (issue #1025): only shows that save to a
-          // PDS are transcribed, so a restricted show never is.
-          await enqueueTranscriptionIfEligible(completed).catch(() => undefined);
-        } else {
-          await failRecording(active.egressId).catch(() => undefined);
-        }
-      } else {
+      if (!stopped) {
         logger.error('recording.stop.egress_still_running', { spaceId, egressId: active.egressId });
       }
     }

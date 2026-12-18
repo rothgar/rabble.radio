@@ -892,6 +892,37 @@ describe('POST /api/spaces', () => {
     );
   });
 
+  it('scheduledAt without a title uses the default show title', async () => {
+    mockGetCurrentUser.mockResolvedValueOnce({
+      did: 'did:plc:host123',
+      handle: 'alice.bsky.social',
+      displayName: null,
+    });
+    const scheduled = new Date(Date.now() + 24 * 60 * 60 * 1000);
+    scheduled.setUTCMinutes(0, 0, 0);
+    mockCreateSpace.mockResolvedValueOnce(
+      makeSpaceRow({
+        id: 'sp_sched_default',
+        title: 'The @alice.bsky.social show',
+        status: 'scheduled',
+        scheduledAt: scheduled,
+      })
+    );
+    mockPublishCalendarEvent.mockResolvedValueOnce({ ok: false });
+
+    const { POST } = await import('@/app/api/spaces/route');
+    const req = new NextRequest('http://localhost/api/spaces', {
+      method: 'POST',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({ scheduledAt: scheduled.toISOString() }),
+    });
+    const res = await POST(req);
+    expect(res.status).toBe(201);
+    expect(mockCreateSpace).toHaveBeenCalledWith(
+      expect.objectContaining({ title: 'The @alice.bsky.social show', scheduledAt: scheduled })
+    );
+  });
+
   it('startNow: true without a title prefers the display name over the handle (issue #23)', async () => {
     mockGetCurrentUser.mockResolvedValueOnce({
       did: 'did:plc:host123',

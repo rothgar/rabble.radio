@@ -428,12 +428,6 @@ export function CreateSpaceForm({
   );
 
   const confirmSchedule = useCallback(async () => {
-    const trimmedTitle = title.trim();
-    if (!trimmedTitle) {
-      setError(t('titleRequiredScheduled'));
-      setOpenSheet(null);
-      return;
-    }
     const trimmed = scheduleInput.trim();
     if (!trimmed) {
       setError(t('scheduleDateRequired'));
@@ -460,7 +454,7 @@ export function CreateSpaceForm({
         tags: string[];
         coHostDids?: Array<{ did: string; handle?: string | null }>;
       } = {
-        title: trimmedTitle,
+        title: title.trim() || defaultTitle,
         scheduledAt: parsed.toISOString(),
         tags,
       };
@@ -474,7 +468,7 @@ export function CreateSpaceForm({
     } finally {
       setSubmitting(false);
     }
-  }, [coHosts, postSpace, scheduleInput, tags, t, title]);
+  }, [coHosts, defaultTitle, postSpace, scheduleInput, tags, t, title]);
 
   const submitLabel = submitting ? t('creating') : t('goLive');
 

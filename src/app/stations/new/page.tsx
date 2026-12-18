@@ -46,7 +46,6 @@ export default async function NewShowPage(): Promise<ReactElement> {
       </header>
       <div className="flex flex-col gap-2">
         <h1 className="text-3xl font-bold tracking-tight">{t('title')}</h1>
-        <p className="text-sm text-[var(--color-text-secondary)]">{t('description')}</p>
       </div>
       {!eligibility.eligible ? (
         <p

@@ -193,8 +193,7 @@
   },
   "NewStationPage": {
     "backToStations": "← ステーション",
-    "title": "番組を始める",
-    "description": "ステーションで見つけてもらえるよう、最大3つのトピックを選んでください。今すぐ始めると、まずオフエアでスタジオが開き、準備ができたら配信を開始できます。"
+    "title": "番組を始める"
   },
   "MePage": {
     "hostedTitle": "あなたがホストする番組",
@@ -528,7 +527,6 @@
     "cancel": "キャンセル",
     "creating": "作成中…",
     "schedule": "予約する",
-    "titleRequiredScheduled": "予約する番組にはタイトルが必要です。",
     "scheduleDateRequired": "予約日は必須です。",
     "scheduleDateInvalid": "予約日は無効です。",
     "createFailed": "スペースを作成できませんでした(HTTP {status})。",

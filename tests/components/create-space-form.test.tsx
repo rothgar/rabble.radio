@@ -288,13 +288,17 @@ describe('<CreateSpaceForm />', () => {
     expect(body.startNow).toBe(true);
   });
 
-  it('still needs a title to schedule a show', () => {
-    mockFetchSequence([{ ok: true, status: 201, body: { space: SCHEDULED_SPACE } }]);
+  it('schedules an untitled show under the default title', async () => {
+    const calls = mockFetchSequence([{ ok: true, status: 201, body: { space: SCHEDULED_SPACE } }]);
     render(<CreateSpaceForm defaultTitle="The Alice Example show" paidFeatures />);
     fireEvent.click(screen.getByTestId('schedule-button'));
+    fireEvent.change(screen.getByTestId('schedule-input'), { target: { value: '2030-01-15T14:30' } });
     fireEvent.click(screen.getByTestId('schedule-confirm'));
-    expect(screen.getByTestId('form-error')).toHaveTextContent('title');
-    expect(global.fetch).not.toHaveBeenCalled();
+    await waitFor(() => {
+      expect(pushMock).toHaveBeenCalledWith('/stations');
+    });
+    const body = JSON.parse(String(calls[0].init?.body)) as { title: string };
+    expect(body.title).toBe('The Alice Example show');
   });
 
   it('POSTs scheduledAt from the schedule sheet and navigates to /stations', async () => {

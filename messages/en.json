@@ -193,8 +193,7 @@
   },
   "NewStationPage": {
     "backToStations": "← Stations",
-    "title": "Start a show",
-    "description": "Pick up to 3 topics so people can find it in Stations. Starting now opens your studio off air; you go on air when you're ready."
+    "title": "Start a show"
   },
   "MePage": {
     "hostedTitle": "Shows you host",
@@ -528,7 +527,6 @@
     "cancel": "Cancel",
     "creating": "Creating…",
     "schedule": "Schedule",
-    "titleRequiredScheduled": "Give a scheduled show a title.",
     "scheduleDateRequired": "Schedule date is required.",
     "scheduleDateInvalid": "Schedule date is not valid.",
     "createFailed": "Failed to create space (HTTP {status}).",

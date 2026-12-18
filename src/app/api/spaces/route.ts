@@ -221,7 +221,11 @@ export async function POST(request: NextRequest): Promise<NextResponse> {
     check(!(hostless && startNow), 'Cannot combine hostless with startNow.');
 
     rawTitle = typeof body.title === 'string' ? body.title.trim() : '';
-    title = rawTitle || (startNow ? defaultShowTitle(user.handle, user.displayName) : '');
+    const wantsSchedule =
+      !hostless && typeof body.scheduledAt === 'string' && body.scheduledAt.trim() !== '';
+    title =
+      rawTitle ||
+      (startNow || wantsSchedule ? defaultShowTitle(user.handle, user.displayName) : '');
     check(title, 'Title is required.');
     check(title.length <= 200, 'Title must be 200 characters or fewer.');
 

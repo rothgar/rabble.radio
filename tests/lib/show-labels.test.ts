@@ -19,7 +19,7 @@ const m = vi.hoisted(() => {
   // from one that was re-marked outstanding in the meantime.
   const store = new Map<
     string,
-    { outstanding: boolean; pendingRetraction: boolean; updatedAt: Date }
+    { outstanding: boolean; pendingRetraction: boolean; updatedAt: Date; markGen?: number }
   >();
   const keyOf = (subject: string, value: string) => `${subject}\u0000${value}`;
   return {
@@ -44,7 +44,7 @@ vi.mock('@/lib/labeler', () => ({
   emitLabel: m.emitLabel,
   isLabelerConfigured: m.isLabelerConfigured,
 }));
-type LabelEmissionState = { outstanding: boolean; pendingRetraction: boolean };
+type LabelEmissionState = { outstanding: boolean; pendingRetraction: boolean; markGen?: number };
 type SubjectValueWhere = { subject_value: { subject: string; value: string } };
 
 vi.mock('@/lib/db', () => ({
@@ -56,7 +56,8 @@ vi.mock('@/lib/db', () => ({
       findUnique: vi.fn(
         async (args: { where: SubjectValueWhere }): Promise<LabelEmissionState | null> => {
           const k = m.keyOf(args.where.subject_value.subject, args.where.subject_value.value);
-          return m.store.get(k) ?? null;
+          const row = m.store.get(k);
+          return row ? { ...row, markGen: row.markGen ?? 0 } : null;
         }
       ),
       upsert: vi.fn(
@@ -70,7 +71,15 @@ vi.mock('@/lib/db', () => ({
           const existing = m.store.get(k);
           if (existing) {
             // @updatedAt: any write bumps the row's updatedAt.
-            const updated = { ...existing, ...args.update, updatedAt: now };
+            const { markGen, ...rest } = args.update as LabelEmissionState & {
+              markGen?: { increment: number };
+            };
+            const updated = {
+              ...existing,
+              ...rest,
+              ...(markGen ? { markGen: (existing.markGen ?? 0) + markGen.increment } : {}),
+              updatedAt: now,
+            };
             m.store.set(k, updated);
             return updated;
           }
@@ -98,15 +107,20 @@ vi.mock('@/lib/db', () => ({
       ),
       updateMany: vi.fn(
         async (args: {
-          where: { subject: string; value: string; updatedAt: Date };
-          data: LabelEmissionState;
+          where: { subject: string; value: string; updatedAt?: Date; markGen?: number };
+          data: Partial<LabelEmissionState> & { updatedAt?: Date };
         }) => {
           const k = m.keyOf(args.where.subject, args.where.value);
           const row = m.store.get(k);
-          if (!row || row.updatedAt.getTime() !== args.where.updatedAt.getTime()) {
+          if (
+            !row ||
+            (args.where.updatedAt !== undefined &&
+              row.updatedAt.getTime() !== args.where.updatedAt.getTime()) ||
+            (args.where.markGen !== undefined && (row.markGen ?? 0) !== args.where.markGen)
+          ) {
             return { count: 0 };
           }
-          m.store.set(k, { ...row, ...args.data, updatedAt: new Date() });
+          m.store.set(k, { ...row, ...args.data, updatedAt: args.data.updatedAt ?? new Date() });
           return { count: 1 };
         }
       ),
@@ -817,6 +831,7 @@ describe('retractLabel when the negation fails', () => {
           outstanding: true,
           pendingRetraction: false,
           updatedAt: reMarkedAt,
+          markGen: 1,
         });
       }
       return neg ? 'unknown' : 'accepted';
@@ -828,6 +843,7 @@ describe('retractLabel when the negation fails', () => {
       outstanding: true,
       pendingRetraction: false,
       updatedAt: reMarkedAt,
+      markGen: 1,
     });
 
     m.emitLabel.mockClear();
@@ -868,6 +884,37 @@ describe('retractLabel when the negation fails', () => {
     m.labelEmissionFindMany.mockResolvedValue([{ subject: SIDECAR_URI, value: 'music' }]);
     await expect(retryPendingRetractions()).resolves.toBe(1);
     expect(m.store.get(m.keyOf(SIDECAR_URI, 'music'))).toBeUndefined();
+  });
+
+  it('keeps tracking a positive the labeler stored after a crossing negation', async () => {
+    let resolvePositive!: (r: 'accepted') => void;
+    let resolveNegation!: (r: 'accepted') => void;
+    m.emitLabel.mockImplementation(async (_src, _val, neg) =>
+      new Promise((resolve) => {
+        if (neg) resolveNegation = resolve;
+        else resolvePositive = resolve;
+      })
+    );
+
+    const emit = emitTopicLabelsFor(SIDECAR_URI, ['music'], HOST);
+    await vi.waitFor(() => expect(resolvePositive).toBeDefined());
+    const retraction = retractLabel(SIDECAR_URI, 'music');
+    await vi.waitFor(() => expect(resolveNegation).toBeDefined());
+
+    // The labeler stored the negation, then the positive; the positive's
+    // answer arrives first.
+    resolvePositive('accepted');
+    await emit;
+    resolveNegation('accepted');
+    await retraction;
+
+    expect(m.store.get(m.keyOf(SIDECAR_URI, 'music'))).toEqual(
+      expect.objectContaining({ outstanding: true })
+    );
+    m.emitLabel.mockReset();
+    m.emitLabel.mockImplementation(async () => 'accepted');
+    await expect(retractLabel(SIDECAR_URI, 'music')).resolves.toBe(true);
+    expect(m.emitLabel).toHaveBeenCalledWith(SIDECAR_URI, 'music', true);
   });
 
   it('does not recreate a row another retraction deleted meanwhile', async () => {

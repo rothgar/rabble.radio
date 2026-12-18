@@ -1043,6 +1043,9 @@ model LabelEmission {
   /// A retraction (negation) has been issued but the labeler has not accepted
   /// it yet, so it must be retried.
   pendingRetraction Boolean @default(false)
+  /// Bumped only when a new positive is first marked, so a retraction can tell
+  /// a new positive apart from the post-emit write of one already in flight.
+  markGen     Int     @default(0)
   updatedAt   DateTime @updatedAt
 
   @@unique([subject, value])

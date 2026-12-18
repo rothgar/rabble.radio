@@ -90,18 +90,6 @@ async function getLabelState(subject: string, value: string) {
   });
 }
 
-async function setLabelState(
-  subject: string,
-  value: string,
-  state: { outstanding: boolean; pendingRetraction: boolean }
-): Promise<void> {
-  await prisma.labelEmission.upsert({
-    where: { subject_value: { subject, value } },
-    update: state,
-    create: { subject, value, ...state },
-  });
-}
-
 async function clearLabelState(
   subject: string,
   value: string,
@@ -119,12 +107,14 @@ async function clearLabelState(
 async function markRetractionPending(
   subject: string,
   value: string,
-  updatedAt: Date
+  markGen: number
 ): Promise<void> {
-  // Same guard as clearLabelState: a row re-marked by a newer positive keeps
-  // pendingRetraction false, and a row another retraction deleted stays gone.
+  // Guarded on markGen, not updatedAt: a new positive marked since the read
+  // keeps pendingRetraction false, while the post-emit touch of a positive
+  // already in flight (which only bumps updatedAt) does not undo the mark. A
+  // row another retraction deleted stays gone.
   await prisma.labelEmission.updateMany({
-    where: { subject, value, updatedAt },
+    where: { subject, value, markGen },
     data: { outstanding: true, pendingRetraction: true },
   });
 }
@@ -139,9 +129,10 @@ export async function markLabelOutstanding(
   subject: string,
   value: string
 ): Promise<void> {
-  await setLabelState(subject, value, {
-    outstanding: true,
-    pendingRetraction: false,
+  await prisma.labelEmission.upsert({
+    where: { subject_value: { subject, value } },
+    update: { outstanding: true, pendingRetraction: false, markGen: { increment: 1 } },
+    create: { subject, value, outstanding: true, pendingRetraction: false },
   });
 }
 
@@ -166,13 +157,19 @@ async function recordOutstanding(
 }
 
 /**
- * After an emit, recreate the tracking row if a concurrent retraction deleted
- * it during the emit window, so an accepted positive is never left untracked.
- * An existing row is left as it is: rewriting it would bump its updatedAt and
- * clear a retraction's pending mark that started after this emit's first mark.
+ * After an emit, bump the tracking row's updatedAt (so a retraction whose
+ * negation crossed this positive does not delete it) or recreate it if a
+ * retraction already did, so an accepted positive is never left untracked.
+ * pendingRetraction and markGen are left alone, so a retraction that started
+ * after this emit's first mark stays pending.
  */
-async function restoreIfCleared(subject: string, value: string): Promise<void> {
+async function touchOutstanding(subject: string, value: string): Promise<void> {
   try {
+    const { count } = await prisma.labelEmission.updateMany({
+      where: { subject, value },
+      data: { outstanding: true, updatedAt: new Date() },
+    });
+    if (count > 0) return;
     await prisma.labelEmission.create({
       data: { subject, value, outstanding: true, pendingRetraction: false },
     });
@@ -214,7 +211,7 @@ export async function retractLabel(subject: string, value: string): Promise<bool
     await clearLabelState(subject, value, state.updatedAt);
     return true;
   }
-  await markRetractionPending(subject, value, state.updatedAt);
+  await markRetractionPending(subject, value, state.markGen);
   return false;
 }
 
@@ -279,7 +276,7 @@ export async function emitTopicLabelsFor(
     // could never retract.
     if (await recordOutstanding(src, val)) {
       await emitLabel(src, val);
-      await restoreIfCleared(src, val);
+      await touchOutstanding(src, val);
     }
   }
 }
@@ -347,7 +344,7 @@ export async function emitShowTopicLabels(
       // positive is always tracked; skip the emit if the tracking write fails.
       if (await recordOutstanding(src, val)) {
         if ((await emitLabel(src, val)) === 'accepted') emitted += 1;
-        await restoreIfCleared(src, val);
+        await touchOutstanding(src, val);
       }
     }
   }
@@ -359,7 +356,7 @@ export async function emitShowTopicLabels(
     expected += 1;
     if (await recordOutstanding(hostDid, val)) {
       if ((await emitLabel(hostDid, val)) === 'accepted') emitted += 1;
-      await restoreIfCleared(hostDid, val);
+      await touchOutstanding(hostDid, val);
     }
   }
   log.info('show_labels.emitted', { emitted, expected });

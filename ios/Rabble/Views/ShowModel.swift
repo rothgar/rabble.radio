@@ -444,6 +444,7 @@ final class ShowModel: ObservableObject {
         if case .noAccess = room { return }
         pollTask?.cancel()
         pollTask = nil
+        lastReportedSpeakers = nil
         let r = lkRoom!
         Task { await r.disconnect() }
         room = .noAccess(String(localized: "You no longer have access to this show."))

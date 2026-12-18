@@ -392,6 +392,44 @@ export async function copyRecordingToPds(recording: RecordingRow): Promise<void>
 }
 
 /**
+ * Resolve the shared-record target for a recording, refusing any stored URI
+ * that is not bound to the show's own host repo and the shared-audio
+ * collection. The stored URI was written by an earlier code path that trusted
+ * the PDS's answer, so it is untrusted input: before it is used to pick an
+ * OAuth session and drive a putRecord it must be re-validated against the
+ * show's host (the same host binding the label code applies). A URI naming any
+ * other repo or collection is refused, so a stored value can never steer a
+ * write at a repo we do not own.
+ */
+async function resolveSharedRecordTarget(
+  recording: RecordingRow,
+  uri: string
+): Promise<[string, string, string] | null> {
+  const parsed = parseAtUri(uri);
+  if (!parsed) return null;
+  const [repo, collection] = parsed;
+  if (collection !== SHARED_AUDIO_RECORD_NSID) {
+    logger.warn('recording_pds.stored_uri_refused', {
+      recordingId: recording.id,
+      reason: 'foreign_collection',
+      collection,
+    });
+    return null;
+  }
+  const space = await getSpaceById(recording.spaceId).catch(() => null);
+  if (!space || space.hostId !== repo) {
+    logger.warn('recording_pds.stored_uri_refused', {
+      recordingId: recording.id,
+      reason: 'foreign_repo',
+      repo,
+      hostId: space ? space.hostId : null,
+    });
+    return null;
+  }
+  return parsed;
+}
+
+/**
  * Add (publish) or remove (unpublish) the `audioUrl` on a recording's shared
  * record, when a PDS copy exists. Best-effort: a failure here must never break
  * the publish/unpublish action itself.
@@ -402,14 +440,14 @@ export async function syncSharedRecordAudioUrl(
 ): Promise<void> {
   if (!recording.pdsSharedRecordUri) return;
 
-  const parsed = parseAtUri(recording.pdsSharedRecordUri);
-  if (!parsed) return;
-  const [repo, collection, rkey] = parsed;
+  const target = await resolveSharedRecordTarget(
+    recording,
+    recording.pdsSharedRecordUri
+  );
+  if (!target) return;
+  const [repo, collection, rkey] = target;
 
   try {
-    // The record lives in the owner's repo; the AT URI's repo segment is that
-    // owner's DID, so drive the update with their session (not the recording's
-    // hostDid, which may be a co-host who merely started the show).
     const agent = await agentForDid(repo);
     const { data } = await agent.com.atproto.repo.getRecord({
       repo,
@@ -453,9 +491,12 @@ export async function syncSharedRecordTranscripts(
 ): Promise<void> {
   if (!recording.pdsSharedRecordUri || entries.length === 0) return;
 
-  const parsed = parseAtUri(recording.pdsSharedRecordUri);
-  if (!parsed) return;
-  const [repo, collection, rkey] = parsed;
+  const target = await resolveSharedRecordTarget(
+    recording,
+    recording.pdsSharedRecordUri
+  );
+  if (!target) return;
+  const [repo, collection, rkey] = target;
 
   try {
     const agent = await agentForDid(repo);

@@ -10,6 +10,7 @@ const eslintConfig = [
       'node_modules/**',
       '.open-next/**',
       '.wrangler/**',
+      '**/.wrangler/**',
       'cloudflare-env.d.ts',
       'src/generated/**',
       'redesign/**',

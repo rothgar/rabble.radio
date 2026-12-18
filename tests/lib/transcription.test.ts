@@ -457,7 +457,7 @@ describe('transcribeRecording', () => {
   it('stores excluded topics but does not emit labels for them', async () => {
     aiRun.mockResolvedValue(WHISPER_OK);
     m.classifyShowTopics.mockResolvedValueOnce(['music', 'gaming']);
-    m.getSpaceById.mockResolvedValueOnce(
+    m.getSpaceById.mockResolvedValue(
       makeSpace({ excludedTopics: JSON.stringify(['music']) })
     );
 
@@ -481,13 +481,33 @@ describe('transcribeRecording', () => {
   it('emits nothing when every classified topic is excluded', async () => {
     aiRun.mockResolvedValue(WHISPER_OK);
     m.classifyShowTopics.mockResolvedValueOnce(['music']);
-    m.getSpaceById.mockResolvedValueOnce(
+    m.getSpaceById.mockResolvedValue(
       makeSpace({ excludedTopics: JSON.stringify(['music']) })
     );
 
     await transcribeRecording(makeRecording());
 
     expect(m.setRecordingTopics).toHaveBeenCalledWith('rec1', ['music']);
+    expect(m.emitShowTopicLabels).not.toHaveBeenCalled();
+  });
+
+  it('emits no labels when the show is restricted while the model runs', async () => {
+    aiRun.mockResolvedValue(WHISPER_OK);
+    m.classifyShowTopics.mockResolvedValueOnce(['music', 'gaming']);
+    // Public when first read at the start of transcription, but restricted by
+    // the re-read that happens once classification has completed.
+    m.getSpaceById
+      .mockResolvedValueOnce(makeSpace())
+      .mockResolvedValueOnce(makeSpace({ audience: 'followers' }));
+    m.showSavesToPds.mockReturnValueOnce(true).mockReturnValueOnce(false);
+
+    await transcribeRecording(makeRecording());
+
+    // The topics were still stored (store-first), but no labels were minted.
+    expect(m.setRecordingTopics).toHaveBeenCalledWith('rec1', [
+      'music',
+      'gaming',
+    ]);
     expect(m.emitShowTopicLabels).not.toHaveBeenCalled();
   });
 

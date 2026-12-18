@@ -29,6 +29,7 @@ import { isRestrictedAudience } from '@/lib/audience';
 import { prisma } from '@/lib/db';
 import { agentForDid } from '@/lib/atproto';
 import { showRecordAtUri } from '@/lib/show-records';
+import { getRecordingById } from '@/lib/recording';
 import type { RecordingRow, TranscriptEntry } from '@/lib/recording';
 import { parseSlugList } from '@/lib/space-topics';
 import { emitTopicLabelsFor } from '@/lib/show-labels';
@@ -390,14 +391,28 @@ export async function copyRecordingToPds(recording: RecordingRow): Promise<void>
       recordUri: sidecarUri,
     });
 
-    // The sidecar can outlive the show's topic classification: when the
-    // topics are already known, label this sidecar now; otherwise the
-    // classification step labels it once it runs. The host's topic
-    // exclusions apply here too.
-    const excluded = new Set(parseSlugList(space.excludedTopics ?? null));
-    const topicSlugs = recording.topics.filter((slug) => !excluded.has(slug));
-    if (topicSlugs.length > 0) {
-      await emitTopicLabelsFor(sidecarUri, topicSlugs, ownerDid);
+    // The sidecar can outlive the show's topic classification: when the topics
+    // are already known, label it now; otherwise the classification step labels
+    // it later. The blob upload above can outlast the show's state, so re-read
+    // the show and the row before emitting: a show that was restricted (or
+    // given new topic exclusions) while we copied must not be labelled, and we
+    // label the row's current topics, not the snapshot we started from.
+    // Best-effort and isolated from the record writes above: a failure here
+    // must not taint a copy that already succeeded (writePdsStatus recorded
+    // 'success' above), which the idempotency guard at the top relies on.
+    try {
+      const freshSpace = await getSpaceById(recording.spaceId);
+      if (freshSpace && showSavesToPds(freshSpace)) {
+        const fresh = await getRecordingById(recording.id);
+        const topics = (fresh ?? recording).topics;
+        const excluded = new Set(parseSlugList(freshSpace.excludedTopics ?? null));
+        const topicSlugs = topics.filter((slug) => !excluded.has(slug));
+        if (topicSlugs.length > 0) {
+          await emitTopicLabelsFor(sidecarUri, topicSlugs, ownerDid);
+        }
+      }
+    } catch (err) {
+      log.warn('recording_pds.label_failed', { err });
     }
 
     log.info('recording_pds.copied', {

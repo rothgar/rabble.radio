@@ -34,6 +34,7 @@ const m = vi.hoisted(() => {
     listAcceptedCoHosts: vi.fn(async () => []),
     recordingUpdate: vi.fn(async () => ({ count: 1 })),
     emitTopicLabelsFor: vi.fn(async () => undefined),
+    getRecordingById: vi.fn(),
   };
 });
 
@@ -47,6 +48,9 @@ vi.mock('@/lib/spaces', () => ({
 vi.mock('@/lib/cohosts', () => ({ listAcceptedCoHosts: m.listAcceptedCoHosts }));
 vi.mock('@/lib/show-labels', () => ({
   emitTopicLabelsFor: m.emitTopicLabelsFor,
+}));
+vi.mock('@/lib/recording', () => ({
+  getRecordingById: m.getRecordingById,
 }));
 vi.mock('@/lib/db', () => ({
   prisma: { recording: { update: m.recordingUpdate } },
@@ -276,6 +280,26 @@ describe('copyRecordingToPds', () => {
       ['gaming'],
       'did:plc:owner'
     );
+  });
+
+  it('emits no labels when the show is restricted while the copy runs', async () => {
+    // Public when first read, restricted by the re-read after the copy: the
+    // re-check must stop the labels from being minted.
+    m.getSpaceById
+      .mockResolvedValueOnce(makeSpace())
+      .mockResolvedValueOnce(makeSpace({ audience: 'followers' }));
+    m.showSavesToPds.mockReturnValueOnce(true).mockReturnValueOnce(false);
+    m.describeServer.mockResolvedValue({ data: { blobUploadLimit: 1_000_000_000 } });
+    m.uploadBlob.mockResolvedValue({
+      data: { blob: { ref: { toString: () => 'bafyCID' } } },
+    });
+    m.createRecord.mockResolvedValue({
+      data: { uri: 'at://did:plc:owner/radio.rabble.show.recording/TID1' },
+    });
+
+    await copyRecordingToPds(makeRecording({ topics: ['music', 'gaming'] }));
+
+    expect(m.emitTopicLabelsFor).not.toHaveBeenCalled();
   });
 
   it('skips (not fails) when the recording exceeds the PDS blob limit', async () => {

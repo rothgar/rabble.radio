@@ -498,13 +498,22 @@ async function classifyAndEmitTopicLabels(
   // The row keeps the raw classification; the host's topic exclusions apply
   // at emission, like on the web surfaces.
   await setRecordingTopics(recording.id, slugs);
-  const excluded = new Set(parseSlugList(space.excludedTopics ?? null));
+
+  // Classification takes long enough that the show may have changed since the
+  // snapshot we started from, so re-read it before emitting: a show that was
+  // restricted (or given new topic exclusions) while the model ran must not be
+  // labelled. Storing the topics first (above) means a restriction that lands
+  // after this re-read is still retracted by the normal PATCH path, which
+  // reads the topics we just stored.
+  const fresh = await getSpaceById(recording.spaceId);
+  if (!fresh || !showSavesToPds(fresh)) return;
+  const excluded = new Set(parseSlugList(fresh.excludedTopics ?? null));
   const active = slugs.filter((slug) => !excluded.has(slug));
   if (active.length === 0) return;
   await emitShowTopicLabels({
-    hostDid: space.hostId,
-    spaceId: space.id,
-    calendarEventUri: space.calendarEventUri,
+    hostDid: fresh.hostId,
+    spaceId: fresh.id,
+    calendarEventUri: fresh.calendarEventUri,
     sidecarUri: recording.pdsRecordUri,
     slugs: active,
   });

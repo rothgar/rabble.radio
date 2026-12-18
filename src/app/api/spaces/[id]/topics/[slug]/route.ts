@@ -3,7 +3,9 @@
 // The host records that they do not want an auto-classified topic label on
 // their show (issue #1029). The slug is added to the show's exclusion list,
 // persisted on the space, and the label stops appearing in stations, search
-// and the host's own show card. Idempotent: repeating the call is a no-op.
+// and the host's own show card. Idempotent: repeating the call never adds
+// the slug twice, and it re-attempts a retraction the labeler has not yet
+// accepted instead of leaving it stuck.
 //
 // 401 if unauthenticated, 404 if the caller is not the show's host (a 403
 // would tell a non-host that the show exists, issue #758), 400 for a slug
@@ -39,18 +41,22 @@ export async function DELETE(
     return jsonError(400, 'validation_error', 'Unknown topic slug.');
   }
   const current = parseSlugList(resolved.space.excludedTopics ?? null);
-  if (!current.includes(slug)) {
-    const next = [...current, slug];
+  const alreadyExcluded = current.includes(slug);
+  if (!alreadyExcluded) {
     await prisma.space.update({
       where: { id: resolved.space.id },
-      data: { excludedTopics: JSON.stringify(next) },
+      data: { excludedTopics: JSON.stringify([...current, slug]) },
     });
-    // Retract the label the host just excluded (issue #1057). Best-effort: a
-    // labeler or DB hiccup must not fail the exclusion itself.
-    await retractShowTopicLabels(resolved.space.hostId, resolved.space.id, [slug]).catch(
-      (err) => logger.warn('space.topic_exclude.retract_failed', { err, spaceId: resolved.space.id })
-    );
-    return NextResponse.json({ ok: true, excludedTopics: next });
   }
-  return NextResponse.json({ ok: true, excludedTopics: current });
+  // Always attempt the retraction (issue #1067): it is a no-op when the label
+  // is not outstanding, and it retries a retraction the labeler previously
+  // rejected or timed out on, even when the slug was already excluded.
+  // Best-effort: a labeler or DB hiccup must not fail the exclusion itself.
+  await retractShowTopicLabels(resolved.space.hostId, resolved.space.id, [slug]).catch(
+    (err) => logger.warn('space.topic_exclude.retract_failed', { err, spaceId: resolved.space.id })
+  );
+  return NextResponse.json({
+    ok: true,
+    excludedTopics: alreadyExcluded ? current : [...current, slug],
+  });
 }

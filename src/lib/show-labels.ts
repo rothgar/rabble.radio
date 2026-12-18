@@ -16,7 +16,7 @@
 import { prisma } from '@/lib/db';
 import { SPACE_AUDIENCE } from '@/lib/audience';
 import { logger } from '@/lib/logger';
-import { emitLabel } from '@/lib/labeler';
+import { emitLabel, isLabelerConfigured } from '@/lib/labeler';
 import { showRecordAtUri } from '@/lib/show-records';
 import { getTopicSlugsBySpace, parseSlugList } from '@/lib/space-topics';
 import { TOPIC_SLUGS } from '@/lib/show-topics';
@@ -55,6 +55,123 @@ function slugsToLabelValues(slugs: readonly string[]): string[] {
   return out;
 }
 
+// --- Label state tracking (issue #1067) ------------------------------------
+//
+// The labeler is append-only and the app previously kept no record of what it
+// asked it to issue, so a retraction the labeler rejected or timed out on was
+// lost, and a repeated retraction re-issued a negation for a label that was not
+// (or no longer was) outstanding. A LabelEmission row per (subject, value)
+// records the current state so retractions are issued only for labels that are
+// actually outstanding, are retried until the labeler accepts them, and are
+// never re-issued for a label that is not currently outstanding.
+
+// Kept low on purpose: each attempt costs up to the labeler's own timeout, and
+// the retraction runs inside a user-facing request, so a hung labeler must not
+// be able to hold it for long. The "until accepted" guarantee is carried by the
+// pendingRetraction state (retried by the next operation), not by piling on
+// attempts here.
+const MAX_EMIT_ATTEMPTS = 2;
+const RETRY_DELAY_MS = 300;
+
+function sleep(ms: number): Promise<void> {
+  return new Promise((resolve) => setTimeout(resolve, ms));
+}
+
+async function getLabelState(subject: string, value: string) {
+  return prisma.labelEmission.findUnique({
+    where: { subject_value: { subject, value } },
+  });
+}
+
+async function setLabelState(
+  subject: string,
+  value: string,
+  state: { outstanding: boolean; pendingRetraction: boolean }
+): Promise<void> {
+  await prisma.labelEmission.upsert({
+    where: { subject_value: { subject, value } },
+    update: state,
+    create: { subject, value, ...state },
+  });
+}
+
+async function clearLabelState(subject: string, value: string): Promise<void> {
+  await prisma.labelEmission.deleteMany({ where: { subject, value } });
+}
+
+/**
+ * Mark (subject, value) as an outstanding positive label so it can later be
+ * retracted. Called optimistically *before* the positive is emitted, so a label
+ * the labeler accepts stays retractable even if our own timeout fires first. A
+ * new positive supersedes any in-flight retraction of the same label.
+ */
+export async function markLabelOutstanding(
+  subject: string,
+  value: string
+): Promise<void> {
+  await setLabelState(subject, value, {
+    outstanding: true,
+    pendingRetraction: false,
+  });
+}
+
+/**
+ * Best-effort wrapper around {@link markLabelOutstanding} used at the emit
+ * sites: record the label as outstanding *before* we ask the labeler to issue
+ * it, so an accepted positive is always retractable. Returns false (and logs)
+ * when the tracking write fails; the caller must then skip the emit so we never
+ * create a label we could not later retract.
+ */
+async function recordOutstanding(
+  subject: string,
+  value: string
+): Promise<boolean> {
+  try {
+    await markLabelOutstanding(subject, value);
+    return true;
+  } catch (err) {
+    logger.warn('show_labels.track_failed', { err, subject, value });
+    return false;
+  }
+}
+
+/**
+ * Issue a negation label for (subject, value), retrying briefly if the labeler
+ * rejects or times out on it. Returns true when the labeler accepted it.
+ */
+async function issueRetraction(subject: string, value: string): Promise<boolean> {
+  for (let attempt = 0; attempt < MAX_EMIT_ATTEMPTS; attempt++) {
+    if ((await emitLabel(subject, value, true)) === 'accepted') return true;
+    if (attempt < MAX_EMIT_ATTEMPTS - 1) await sleep(RETRY_DELAY_MS);
+  }
+  return false;
+}
+
+/**
+ * Retract one label if it is (or was) outstanding. A label is only retracted
+ * when it is currently outstanding or a retraction is already in flight for it;
+ * a label that was never emitted, or already fully retracted, is left alone.
+ *
+ * When the labeler does not accept the retraction, the label is left marked as
+ * pending so a later operation retries it, rather than dropping the
+ * retraction. Returns true when there is nothing left to retract for this pair.
+ */
+export async function retractLabel(subject: string, value: string): Promise<boolean> {
+  const state = await getLabelState(subject, value);
+  if (!state || (!state.outstanding && !state.pendingRetraction)) {
+    return true;
+  }
+  if (await issueRetraction(subject, value)) {
+    await clearLabelState(subject, value);
+    return true;
+  }
+  await setLabelState(subject, value, {
+    outstanding: true,
+    pendingRetraction: true,
+  });
+  return false;
+}
+
 /**
  * Emit one label per topic on a single AT URI, but only if that URI is a
  * record in the host's own repo. Best-effort: emitLabel never throws, so this
@@ -69,8 +186,19 @@ export async function emitTopicLabelsFor(
     logger.warn('show_labels.skip_foreign_subject', { src, hostDid });
     return;
   }
+  if (!isLabelerConfigured()) return;
   for (const val of slugsToLabelValues(slugs)) {
-    await emitLabel(src, val);
+    // Record the label as outstanding *before* emitting so that an accepted
+    // positive is always tracked and retractable, even if our own timeout fires
+    // first or the tracking write is the only thing that survives. If the
+    // tracking write fails we skip the emit rather than create a label we
+    // could never retract.
+    if (await recordOutstanding(src, val)) {
+      await emitLabel(src, val);
+      // Re-establish in case a concurrent retraction cleared the row during the
+      // (up-to-5s) emit window, so an accepted positive is never left untracked.
+      await recordOutstanding(src, val);
+    }
   }
 }
 
@@ -105,6 +233,10 @@ export async function emitShowTopicLabels(
   input: ShowTopicLabelsInput
 ): Promise<void> {
   const { hostDid, spaceId, slugs } = input;
+  // With no labeler provisioned no labels can exist, so there is nothing to
+  // track; skipping also avoids accumulating tracking rows that could never be
+  // retracted (issue #1067).
+  if (!isLabelerConfigured()) return;
   const values = slugsToLabelValues(slugs);
   if (values.length === 0) return;
 
@@ -129,7 +261,14 @@ export async function emitShowTopicLabels(
     }
     for (const val of values) {
       expected += 1;
-      if (await emitLabel(src, val)) emitted += 1;
+      // Record before emitting (see emitTopicLabelsFor) so an accepted
+      // positive is always tracked; skip the emit if the tracking write fails.
+      if (await recordOutstanding(src, val)) {
+        if ((await emitLabel(src, val)) === 'accepted') emitted += 1;
+        // Re-establish in case a concurrent retraction cleared the row during
+        // the emit, so an accepted positive is never left untracked.
+        await recordOutstanding(src, val);
+      }
     }
   }
   // The host's own DID carries a rollup of the show's topics (issue #1057), so
@@ -138,7 +277,12 @@ export async function emitShowTopicLabels(
   // from our own database, never a PDS reply.
   for (const val of values) {
     expected += 1;
-    if (await emitLabel(hostDid, val)) emitted += 1;
+    if (await recordOutstanding(hostDid, val)) {
+      if ((await emitLabel(hostDid, val)) === 'accepted') emitted += 1;
+      // Re-establish in case a concurrent retraction cleared the row during the
+      // emit, so an accepted positive is never left untracked.
+      await recordOutstanding(hostDid, val);
+    }
   }
   log.info('show_labels.emitted', { emitted, expected });
 }
@@ -204,12 +348,12 @@ export async function applyShowRetractions(
         log.warn('show_labels.skip_foreign_subject', { src, hostDid });
         continue;
       }
-      await emitLabel(src, val, true);
+      await retractLabel(src, val);
     }
     // Retract the host's DID rollup only when no other show of the host still
     // carries the topic; otherwise the label must stay up (issue #1057).
     if (!(await hostStillCarriesTopic(hostDid, val, spaceId))) {
-      await emitLabel(hostDid, val, true);
+      await retractLabel(hostDid, val);
     }
   }
   log.info('show_labels.retracted', { slugs: values.length });
@@ -291,7 +435,7 @@ export async function retractRecordingLabels(recording: {
     // The recording's own sidecar is always retracted: it is this recording's
     // own label, independent of any other recording.
     if (pdsRecordUri && isHostRecordUri(pdsRecordUri, hostDid)) {
-      await emitLabel(pdsRecordUri, val, true);
+      await retractLabel(pdsRecordUri, val);
     }
     // The show-level subjects (show record, calendar event) and the host-DID
     // rollup are retracted only when no other recording of the show still
@@ -301,11 +445,11 @@ export async function retractRecordingLabels(recording: {
     }
     for (const src of showSubjects) {
       if (isHostRecordUri(src, hostDid)) {
-        await emitLabel(src, val, true);
+        await retractLabel(src, val);
       }
     }
     if (!(await hostStillCarriesTopic(hostDid, val, spaceId))) {
-      await emitLabel(hostDid, val, true);
+      await retractLabel(hostDid, val);
     }
   }
   log.info('recording_labels.retracted', { slugs: values.length });

@@ -3,10 +3,10 @@
 // Per-join TURN credentials from Cloudflare's hosted TURN service
 // (https://developers.cloudflare.com/realtime/turn/).
 //
-// The LiveKit SFU runs behind the homelab NAT. Listeners on the LAN reach it
-// directly, but anyone else needs a relay the SFU can talk to from behind
-// NAT. Running LiveKit's embedded TURN would need a forwarded public port, a
-// TLS certificate and dynamic DNS; Cloudflare's TURN only needs an API call.
+// The LiveKit SFU runs on LiveKit Cloud. Clients behind a NAT still need a
+// relay the SFU can reach; running our own TURN server would need a public
+// address, a TLS certificate and dynamic DNS, while Cloudflare's hosted TURN
+// only needs an API call.
 //
 // Credentials are minted for every join with a TTL that outlives any
 // realistic session and handed to the client in the join response. Each

@@ -159,10 +159,6 @@ model Space {
   /// True once the host has turned this show into its own podcast feed,
   /// scoped to just its published recordings (/podcast/[handle]/show/[id]/feed.xml).
   podcastFeedEnabled Boolean @default(false)
-  /// Unused: the PDS-copy decision is computed server-side instead of
-  /// stored per show (showSavesToPds in src/lib/spaces.ts, issue #939).
-  /// Nothing reads or writes this column; kept rather than migrated away.
-  saveToPds Boolean @default(false)
   /// Host's override for this show's feed <title>; null means derive it
   /// ("<show title> — <host> on Rabble Radio"). Issue #857.
   podcastTitle String?
@@ -470,7 +466,8 @@ model ShowSessionTag {
 }
 
 /// One participant's presence in one ShowSession. `identity` is a DID or an
-/// anonymous `anon:<uuid>` identity; `role` is the highest role reached.
+/// anonymous `anon:<hash>` identity (a one-way hash of a cookie secret,
+/// src/lib/anonymous.ts); `role` is the highest role reached.
 model ShowParticipation {
   id           String    @id @default(cuid())
   sessionId    String

@@ -108,7 +108,7 @@
     // a plan there (issue #768).
     "APPLE_ALLOW_SANDBOX": "true",
     // Dids let through with a Sandbox App Store transaction even on this
-    // (production) deployment -- Apple's own App Review, which tests the
+    // (development) deployment -- Apple's own App Review, which tests the
     // live production build signed into a Sandbox tester account (issue
     // #483, security audit). Empty by default: nothing changes until the
     // owner adds one.

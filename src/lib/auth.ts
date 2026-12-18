@@ -16,9 +16,9 @@
 //     verify the signed client assertions we mint with the configured
 //     ES256 private key.
 //
-// The mode is chosen at process start from the PUBLIC_URL env var. All
-// state/session stores are still in-memory Maps for the MVP single
-// replica; TODO: replace with Redis before scaling out.
+// The mode is chosen at process start from the PUBLIC_URL env var. State
+// and session stores are D1-backed (src/lib/oauth-session-store.ts), so
+// they survive restarts and are shared across isolates.
 
 import {
   OAuthClient,
@@ -128,8 +128,8 @@ function getStateStore(): NodeSavedStateStore {
 
 function getSessionStore(): NodeSavedSessionStore {
   if (!globalThis.__bluesky_spaces_session_store__) {
-    // Persist OAuth sessions in Postgres so they survive server restarts
-    // and can be shared across replicas.
+    // Persist OAuth sessions in D1 so they survive restarts and are shared
+    // across isolates.
     globalThis.__bluesky_spaces_session_store__ = createPrismaSessionStore() as SessionStore;
   }
   return globalThis.__bluesky_spaces_session_store__;
@@ -326,8 +326,8 @@ function getPublicInit(): Promise<PublicInitResult> {
  *
  * In loopback mode the client is built synchronously (no JWKS to load).
  *
- * State and session stores are in-memory Maps. Acceptable for MVP single
- * replica; TODO: replace with Redis before scaling out.
+ * State and session stores are D1-backed (src/lib/oauth-session-store.ts),
+ * so they survive restarts and are shared across isolates.
  */
 export function getOAuthClient(): Promise<OAuthClientLike> {
   if (PUBLIC_URL) {

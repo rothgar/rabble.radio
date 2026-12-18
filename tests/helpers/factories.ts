@@ -63,7 +63,6 @@ export function makeSpace(
     musicMood: null,
     musicOnStage: true,
     podcastFeedEnabled: false,
-    saveToPds: false,
     podcastTitle: null,
     podcastDescription: null,
     podcastArtKey: null,

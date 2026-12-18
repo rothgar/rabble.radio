@@ -121,6 +121,9 @@ beforeEach(() => {
   });
   m.listAcceptedCoHosts.mockResolvedValue([]);
   m.recordingUpdate.mockResolvedValue({ count: 1 });
+  // The sync functions re-validate the stored URI against the show's host, so
+  // they need a resolvable space whose hostId matches the URI's repo segment.
+  m.getSpaceById.mockResolvedValue(makeSpace());
 });
 
 describe('copyRecordingToPds', () => {
@@ -297,6 +300,31 @@ describe('syncSharedRecordAudioUrl', () => {
     await syncSharedRecordAudioUrl(makeRecording({ pdsSharedRecordUri: null }), true);
     expect(m.agentForDid).not.toHaveBeenCalled();
   });
+
+  it('is a no-op when the stored URI names a repo other than the host', async () => {
+    await syncSharedRecordAudioUrl(
+      makeRecording({
+        pdsSharedRecordUri:
+          'at://did:plc:attacker/community.lexicon.media.audio.recording/TID1',
+      }),
+      true
+    );
+
+    expect(m.agentForDid).not.toHaveBeenCalled();
+    expect(m.putRecord).not.toHaveBeenCalled();
+  });
+
+  it('is a no-op when the stored URI names a foreign collection', async () => {
+    await syncSharedRecordAudioUrl(
+      makeRecording({
+        pdsSharedRecordUri: 'at://did:plc:owner/some.other.collection/TID1',
+      }),
+      true
+    );
+
+    expect(m.agentForDid).not.toHaveBeenCalled();
+    expect(m.putRecord).not.toHaveBeenCalled();
+  });
 });
 
 describe('syncSharedRecordTranscripts', () => {
@@ -359,6 +387,31 @@ describe('syncSharedRecordTranscripts', () => {
       [jsonEntry]
     );
     expect(m.agentForDid).not.toHaveBeenCalled();
+  });
+
+  it('is a no-op when the stored URI names a repo other than the host', async () => {
+    await syncSharedRecordTranscripts(
+      makeRecording({
+        pdsSharedRecordUri:
+          'at://did:plc:attacker/community.lexicon.media.audio.recording/TID1',
+      }),
+      [jsonEntry]
+    );
+
+    expect(m.agentForDid).not.toHaveBeenCalled();
+    expect(m.putRecord).not.toHaveBeenCalled();
+  });
+
+  it('is a no-op when the stored URI names a foreign collection', async () => {
+    await syncSharedRecordTranscripts(
+      makeRecording({
+        pdsSharedRecordUri: 'at://did:plc:owner/some.other.collection/TID1',
+      }),
+      [jsonEntry]
+    );
+
+    expect(m.agentForDid).not.toHaveBeenCalled();
+    expect(m.putRecord).not.toHaveBeenCalled();
   });
 });
 

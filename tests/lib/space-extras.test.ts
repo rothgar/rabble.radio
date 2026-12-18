@@ -69,7 +69,7 @@ const rec = {
   sizeBytes: 1234, downloadUrl: null, hostDid: 'did:h', published: false, publishedAt: null,
   pdsUploadStatus: null, pdsBlobCid: null, pdsSharedRecordUri: null, pdsRecordUri: null,
   pdsUploadError: null,
-  transcripts: [], transcriptError: null, topics: [],
+  transcripts: [], transcriptError: null, transcriptAttempts: 0, topics: [],
   createdAt: new Date(), updatedAt: new Date(),
 };
 

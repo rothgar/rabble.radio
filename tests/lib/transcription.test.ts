@@ -14,6 +14,8 @@ const m = vi.hoisted(() => ({
   showSavesToPds: vi.fn(),
   defaultPublicOrigin: () => 'https://rabble.rodeo',
   recordingUpdate: vi.fn(async () => ({ count: 1 })),
+  recordingFindMany: vi.fn(),
+  recordingUpdateMany: vi.fn(),
   agentForDid: vi.fn(),
   listAcceptedCoHosts: vi.fn(async () => []),
 }));
@@ -28,18 +30,26 @@ vi.mock('@/lib/spaces', () => ({
   showSavesToPds: m.showSavesToPds,
 }));
 vi.mock('@/lib/db', () => ({
-  prisma: { recording: { update: m.recordingUpdate } },
+  prisma: {
+    recording: {
+      update: m.recordingUpdate,
+      findMany: m.recordingFindMany,
+      updateMany: m.recordingUpdateMany,
+    },
+  },
 }));
 vi.mock('@/lib/atproto', () => ({ agentForDid: m.agentForDid }));
 vi.mock('@/lib/cohosts', () => ({ listAcceptedCoHosts: m.listAcceptedCoHosts }));
 
 import {
   MAX_TRANSCRIBABLE_BYTES,
+  MAX_TRANSCRIPT_ATTEMPTS,
   WHISPER_MODEL,
   enqueueTranscription,
   enqueueTranscriptionIfEligible,
   normalizeTranscription,
   recordingTranscriptUrl,
+  retryFailedTranscriptions,
   transcribeRecording,
 } from '@/lib/transcription';
 import type { RecordingRow } from '@/lib/recording';
@@ -84,6 +94,7 @@ function makeRecording(overrides: Partial<RecordingRow> = {}): RecordingRow {
     pdsUploadError: null,
     transcripts: [],
     transcriptError: null,
+    transcriptAttempts: 0,
     topics: [],
     createdAt: new Date('2026-01-01T18:00:00.000Z'),
     updatedAt: new Date('2026-01-01T19:00:00.000Z'),
@@ -419,5 +430,53 @@ describe('recordingTranscriptUrl', () => {
     expect(recordingTranscriptUrl('abc123')).toBe(
       'https://rabble.rodeo/api/recordings/abc123/transcript'
     );
+  });
+});
+
+describe('retryFailedTranscriptions', () => {
+  it('re-enqueues a failed recording and bumps its attempt counter', async () => {
+    m.recordingFindMany.mockResolvedValue([{ id: 'rec1' }]);
+    m.recordingUpdateMany.mockResolvedValue({ count: 1 });
+
+    const retried = await retryFailedTranscriptions();
+
+    // Only rows with a recorded error, no transcript yet, and under the cap.
+    expect(m.recordingFindMany).toHaveBeenCalledWith({
+      where: {
+        transcriptError: { not: null },
+        transcripts: null,
+        transcriptAttempts: { lt: MAX_TRANSCRIPT_ATTEMPTS },
+      },
+      select: { id: true },
+    });
+    // The attempt counter is bumped (capped) and the recording re-enqueued.
+    expect(m.recordingUpdateMany).toHaveBeenCalledWith({
+      where: { id: 'rec1', transcriptAttempts: { lt: MAX_TRANSCRIPT_ATTEMPTS } },
+      data: { transcriptAttempts: { increment: 1 } },
+    });
+    expect(queueSend).toHaveBeenCalledWith({ kind: 'transcribe', recordingId: 'rec1' });
+    expect(retried).toBe(1);
+  });
+
+  it('does not re-enqueue a row that has reached the attempt cap', async () => {
+    // Found as a candidate, but by the time it is re-checked it is at the cap,
+    // so the guarded update is a no-op and nothing is enqueued.
+    m.recordingFindMany.mockResolvedValue([{ id: 'rec1' }]);
+    m.recordingUpdateMany.mockResolvedValue({ count: 0 });
+
+    const retried = await retryFailedTranscriptions();
+
+    expect(queueSend).not.toHaveBeenCalled();
+    expect(retried).toBe(0);
+  });
+
+  it('is a no-op when there are no stuck recordings', async () => {
+    m.recordingFindMany.mockResolvedValue([]);
+
+    const retried = await retryFailedTranscriptions();
+
+    expect(retried).toBe(0);
+    expect(m.recordingUpdateMany).not.toHaveBeenCalled();
+    expect(queueSend).not.toHaveBeenCalled();
   });
 });

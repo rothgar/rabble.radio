@@ -45,6 +45,15 @@ export const WHISPER_MODEL = '@cf/openai/whisper-large-v3-turbo';
  */
 export const MAX_TRANSCRIBABLE_BYTES = 24 * 1024 * 1024; // 24 MB
 
+/**
+ * How many times the transcription-retry backstop (issue #1035) will re-drive a
+ * recording whose transcription failed before giving up. Each retry lands on a
+ * later 5-minute cron tick, so this caps both the number of attempts and the
+ * wall-clock window a permanently broken recording (corrupt or oversized
+ * audio) is retried for.
+ */
+export const MAX_TRANSCRIPT_ATTEMPTS = 12;
+
 /** One timestamped segment of a transcript. */
 export interface TranscriptSegment {
   /** Segment start, seconds from the start of the recording. */
@@ -468,4 +477,45 @@ export async function enqueueTranscriptionIfEligible(
 ): Promise<void> {
   const space = await getSpaceById(recording.spaceId).catch(() => null);
   if (space && showSavesToPds(space)) enqueueTranscription(recording.id);
+}
+
+/**
+ * Cron backstop for failed transcriptions (issue #1035). The end-of-show flow
+ * enqueues each recording exactly once, so a transcription that fails (Workers
+ * AI error, audio read failure, ...) is never retried: the queue acks the
+ * message and the row is left with a `transcriptError` and no transcript
+ * forever. This sweep re-drives those rows.
+ *
+ * A recording is a candidate when it has a recorded transcription error, no
+ * transcript yet, and has not already been re-driven {@link
+ * MAX_TRANSCRIPT_ATTEMPTS} times. Each candidate is re-enqueued on the
+ * transcription queue (the same queue the end-of-show flow uses) and its
+ * attempt counter is bumped, so a permanently broken recording stops being
+ * retried once the cap is reached. Returns the number of recordings
+ * re-enqueued.
+ */
+export async function retryFailedTranscriptions(): Promise<number> {
+  const rows = await prisma.recording.findMany({
+    where: {
+      transcriptError: { not: null },
+      transcripts: null,
+      transcriptAttempts: { lt: MAX_TRANSCRIPT_ATTEMPTS },
+    },
+    select: { id: true },
+  });
+
+  let retried = 0;
+  for (const { id } of rows) {
+    // Re-check the cap at update time so two overlapping sweeps can't push a
+    // row past it; a no-op (count 0) means it already reached the cap, so skip
+    // the enqueue.
+    const { count } = await prisma.recording.updateMany({
+      where: { id, transcriptAttempts: { lt: MAX_TRANSCRIPT_ATTEMPTS } },
+      data: { transcriptAttempts: { increment: 1 } },
+    });
+    if (count === 0) continue;
+    enqueueTranscription(id);
+    retried += 1;
+  }
+  return retried;
 }

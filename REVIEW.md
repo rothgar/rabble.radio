@@ -3482,3 +3482,21 @@ to edge.
   `encodeLabelPayload` building that canonical object (`src` = the labeler's
   DID, `uri` = the AT URI, `ver` defaulting to 1); `tests/labeler/signing.test.ts`
   pins the DRISL bytes and a signature for a fixed label as the drift canary.
+
+## src/lib/transcription.ts (transcription-retry backstop, issue #1035)
+
+- `retryFailedTranscriptions` (the cron backstop) re-enqueues any recording
+  with `transcriptError IS NOT NULL AND transcripts IS NULL` while
+  `transcriptAttempts < MAX_TRANSCRIPT_ATTEMPTS`, on every 5-minute tick. It
+  has no in-flight awareness: `transcriptError` stays set until an attempt
+  completes, so a transcription still running when the next tick fires is
+  re-enqueued again — a duplicate (paid) Whisper run — and the
+  `MAX_TRANSCRIPT_ATTEMPTS` budget is consumed per tick, not per completed
+  attempt (a permanently broken recording whose attempts each take ~10 min
+  gets ~6 real attempts, not 12). This is deliberate and accepted: the failure
+  is bounded and idempotent (worst case a redundant paid run, no data risk),
+  and a naive in-flight flag would need its own stuck-marker recovery to avoid
+  leaking a permanently-"in-flight" row. If a recording's transcription
+  reliably outlasts the 5-minute tick, the fix is a last-enqueued timestamp
+  with a cooldown longer than the worst-case run — not a boolean in-flight
+  flag.

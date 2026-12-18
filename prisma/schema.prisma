@@ -296,6 +296,11 @@ model Recording {
   transcripts     String?
   /// Last transcription error message, when the transcription failed.
   transcriptError String?
+  /// How many times the transcription-retry backstop (issue #1035) has
+  /// re-enqueued this recording after a failed attempt. Bounded by
+  /// MAX_TRANSCRIPT_ATTEMPTS so a permanently broken recording is not retried
+  /// forever.
+  transcriptAttempts Int @default(0)
   /// 0-3 auto-classified topic slugs (issue #1026), derived from the show's
   /// transcript by a small LLM call constrained to the fixed YouTube-category
   /// list in src/lib/tags.ts. Stored as a JSON array of slugs, e.g.

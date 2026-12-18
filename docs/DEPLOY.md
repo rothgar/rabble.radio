@@ -207,6 +207,13 @@ to TestFlight too, already pointed at rabble.radio (`RABBLE_BASE_URL` in
 `MARKETING_VERSION` is the tag's own version rather than the development
 deploy's next patch.
 
+It also deploys the atproto labeler Worker (`labeler.rabble.radio`,
+`docs/LABELER.md`): it pushes the labeler's `LABELER_PRIVATE_KEY` and
+`LABELER_ADMIN_TOKEN` to the Worker, deploys it from
+`labeler/wrangler.jsonc`, then checks that
+`https://labeler.rabble.radio/healthz` reports `ok`. The labeler is
+production-only — a push to `main` never deploys it.
+
 The same run's `android-release` job builds a signed `.aab` against
 `https://rabble.radio` with `./gradlew bundleRelease -PandroidVersionCode=<n>
 -PandroidVersionName=<v>` (`<n>` from `scripts/lib/android-version.mjs`: the

@@ -61,22 +61,22 @@ async function lastSuccessfulSha() {
 
 const base = pickDiffBase({ lastSuccessfulSha: await lastSuccessfulSha(), before, isAncestor });
 
-let web, android, ios, labeler;
+let web, android, ios;
 if (base) {
   const files = execFileSync('git', ['diff', '--name-only', base, sha], { encoding: 'utf8' })
     .split('\n')
     .filter(Boolean);
-  ({ web, android, ios, labeler } = classifyChanges(files));
+  ({ web, android, ios } = classifyChanges(files));
 } else {
   // No successful run yet and no usable `before`: first push, or a
   // force-push with no common history. Do everything.
-  web = android = ios = labeler = true;
+  web = android = ios = true;
 }
 
-console.log(`web=${web} android=${android} ios=${ios} labeler=${labeler}`);
+console.log(`web=${web} android=${android} ios=${ios}`);
 if (process.env.GITHUB_OUTPUT) {
   appendFileSync(
     process.env.GITHUB_OUTPUT,
-    `web=${web}\nandroid=${android}\nios=${ios}\nlabeler=${labeler}\n`,
+    `web=${web}\nandroid=${android}\nios=${ios}\n`,
   );
 }

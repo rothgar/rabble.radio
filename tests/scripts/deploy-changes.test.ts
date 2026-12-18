@@ -61,34 +61,29 @@ describe('classifyChanges', () => {
       web: false,
       android: true,
       ios: false,
-      labeler: false,
     });
     expect(classifyChanges(['ios/Rabble/ShowModel.swift'])).toEqual({
       web: false,
       android: false,
       ios: true,
-      labeler: false,
     });
     expect(classifyChanges(['src/app/page.tsx'])).toEqual({
       web: true,
       android: false,
       ios: false,
-      labeler: false,
     });
   });
 
-  it('flags only the labeler track for labeler files', () => {
+  it('deploys nothing from main for labeler files (deploy-production.yml owns them)', () => {
     expect(classifyChanges(['labeler/src/index.ts'])).toEqual({
       web: false,
       android: false,
       ios: false,
-      labeler: true,
     });
     expect(classifyChanges(['scripts/labeler-publish-service.mjs'])).toEqual({
       web: false,
       android: false,
       ios: false,
-      labeler: true,
     });
   });
 
@@ -97,7 +92,6 @@ describe('classifyChanges', () => {
       web: true,
       android: true,
       ios: true,
-      labeler: true,
     });
   });
 
@@ -106,7 +100,6 @@ describe('classifyChanges', () => {
       web: false,
       android: false,
       ios: false,
-      labeler: false,
     });
   });
 });

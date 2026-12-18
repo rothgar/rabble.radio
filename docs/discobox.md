@@ -218,7 +218,8 @@ running `.discobox/skills/security-audit`.
 - **When:** a PR whose files match `src/lib/{session,auth,oauth-session-store,atproto,atproto-runtime,admin,hosts,stage,audience,blocks,live,livekit,payments,tips}.ts`,
   anything under `src/app/api/{auth,admin,tips,livekit}/**`, `src/app/api/spaces/[id]/{join,live,stage}/**`,
   the OAuth metadata or JWKS routes, `prisma/schema.prisma` or `prisma/d1/**`,
-  `custom-worker.ts`, `src/lib/security-headers.ts`, `wrangler.jsonc`, or
+  `custom-worker.ts`, `src/lib/security-headers.ts`, `wrangler.jsonc`,
+  `labeler/**` (the Worker that signs as Rabble's labeler identity), or
   any subscription, plan or limit code; or a PR labelled `security-review`
   (the manager adds the label when the paths match, and anyone can add it by
   hand). A new commit after the verdict re-runs it.

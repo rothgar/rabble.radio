@@ -145,7 +145,9 @@ sequenceDiagram
 ## 1. Deployments and Workers
 
 There is one Worker codebase and two Wrangler environments in
-`wrangler.jsonc`. No other Workers exist on `main` (there is no labeler).
+`wrangler.jsonc`. The only other Worker is the atproto labeler
+(`labeler/wrangler.jsonc`, serving `labeler.rabble.radio`), deployed only by
+`deploy-production.yml` — see `docs/LABELER.md`.
 
 | | Development | Production |
 |---|---|---|
@@ -421,7 +423,9 @@ publish the `community.lexicon.*` lexicons itself.
 | `app.bsky.notification.listActivitySubscriptions` | User's session | Keeps imported follows' `notify` flag in step with the Bluesky bell | `src/lib/atproto.ts`, `src/lib/follow-import.ts` |
 | `listNotifications`, `feed.searchPosts` | rabble.radio account | Mentions and site-link watcher | `src/lib/bluesky-mentions.ts` |
 
-The app does not use Jetstream or the firehose. There is no labeler.
+The app does not use Jetstream or the firehose. Rabble's own labeler
+(`labeler.rabble.radio`, see `docs/LABELER.md`) is a separate Worker
+deployed only by `deploy-production.yml`.
 
 ### What breaks when a service is down
 

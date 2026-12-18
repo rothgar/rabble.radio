@@ -22,7 +22,6 @@ export function classifyChanges(files) {
   let web = false;
   let android = false;
   let ios = false;
-  let labeler = false;
   for (const f of files) {
     if (f.startsWith('android/')) android = true;
     else if (f.startsWith('ios/')) ios = true;
@@ -30,14 +29,15 @@ export function classifyChanges(files) {
       web = true;
       android = true;
       ios = true;
-      labeler = true;
-    } else if (f.startsWith('labeler/') || f.startsWith('scripts/labeler-')) {
-      // The labeler is a separate Worker with its own D1 database; only its
-      // own files (and its scripts/) trigger a labeler deploy, not the web app.
-      labeler = true;
-    } else if (/^(docs|kanban|redesign|\.discobox|\.claude)\//.test(f) || f.endsWith('.md')) {
-      // docs-only change: no deploy needed
+    } else if (
+      f.startsWith('labeler/') ||
+      f.startsWith('scripts/labeler-') ||
+      /^(docs|kanban|redesign|\.discobox|\.claude)\//.test(f) ||
+      f.endsWith('.md')
+    ) {
+      // No deploy from a push to main: docs, and the labeler (a separate
+      // Worker deployed only by deploy-production.yml).
     } else web = true;
   }
-  return { web, android, ios, labeler };
+  return { web, android, ios };
 }

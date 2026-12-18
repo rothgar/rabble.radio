@@ -1,10 +1,11 @@
 import SwiftUI
 
-/// The "Start a show" form (mirrors the web's CreateSpaceForm at
-/// /stations/new): a title, up to three topics, when (now or scheduled) and
-/// who can join. Scheduling and restricting who can join need a paid plan
-/// (src/lib/paid-features.ts); without one they stay on screen, tagged
-/// "Paid", but can't be picked.
+/// The "Start a show" form, mirroring the web's CreateSpaceForm: a top bar
+/// with Cancel / Schedule / Go live, the host's avatar beside the title
+/// field, a "who can join" pill, and icon buttons that open sheets for
+/// tags and co-hosts. Scheduling, restricting who can join and inviting
+/// co-hosts need a paid plan (src/lib/paid-features.ts); without one those
+/// sheets explain that instead.
 struct CreateShowView: View {
     @EnvironmentObject private var env: AppEnvironment
     @EnvironmentObject private var nav: Navigator
@@ -12,21 +13,28 @@ struct CreateShowView: View {
     @State private var me: Me?
     @State private var title = ""
     @State private var tags: [String] = []
-    @State private var mode: Mode = .now
-    @State private var scheduleDate: Date
     @State private var audience = "public"
     @State private var invitees: [Invitee] = []
-    @State private var scheduleLockedNote = false
+    @State private var coHosts: [Invitee] = []
+    @State private var scheduledAt: Date
     @State private var submitting = false
     @State private var error: String?
+    /// Which sheet is open; nil means all are closed.
+    @State private var openSheet: Sheet?
 
-    private enum Mode: String {
-        case now
-        case schedule
+    // Sheet drafts: edited inside the sheet, committed on Save.
+    @State private var draftAudience = "public"
+    @State private var draftInvitees: [Invitee] = []
+    @State private var draftTags: [String] = []
+    @State private var draftCoHosts: [Invitee] = []
+
+    private enum Sheet: String, Identifiable {
+        case audience, tags, cohosts, schedule
+        var id: String { rawValue }
     }
 
     init() {
-        _scheduleDate = State(initialValue: Self.defaultScheduleDate())
+        _scheduledAt = State(initialValue: Self.defaultScheduleDate())
     }
 
     private var paidFeatures: Bool { me?.paidFeatures ?? false }
@@ -39,32 +47,116 @@ struct CreateShowView: View {
         return Self.defaultShowTitle(handle: me.handle, displayName: me.displayName)
     }
 
-    private var submitLabel: LocalizedStringKey {
-        if submitting { return "Creating…" }
-        return mode == .now ? "Start now" : "Schedule"
+    /// The "who can join" pill label: "Anyone can join" for a public show,
+    /// otherwise the picked modes' labels joined by commas (mirrors the
+    /// web's audiencePillLabel).
+    private var audiencePillLabel: String {
+        let modes = Audience.selectedModes(in: audience)
+        guard !modes.isEmpty else { return String(localized: "Anyone can join") }
+        let labels: [String: String] = [
+            "followers": String(localized: "Your followers"),
+            "following": String(localized: "People you follow"),
+            "invited": String(localized: "People you invite"),
+        ]
+        return modes.compactMap { labels[$0] }.joined(separator: ", ")
     }
 
     var body: some View {
         ScrollView {
-            VStack(alignment: .leading, spacing: 20) {
-                titleSection
-                tagsSection
-                whenSection
-                audienceSection
+            VStack(alignment: .leading, spacing: 16) {
+                // Avatar + title
+                HStack(spacing: 12) {
+                    Avatar(
+                        name: me?.displayName ?? me?.handle ?? "",
+                        avatarUrl: me?.avatarUrl,
+                        size: 44
+                    )
+                    TextField(defaultTitle, text: $title)
+                        .font(RabbleFont.style(.body))
+                        .autocorrectionDisabled()
+                        .onChange(of: title) { _, newValue in
+                            // Same 200-character cap as the web form and the
+                            // Android client.
+                            if newValue.count > 200 {
+                                title = String(newValue.prefix(200))
+                            }
+                        }
+                        .frame(minHeight: 44)
+                        .padding(.horizontal, 12)
+                        .background(RabbleColors.surface)
+                        .clipShape(RoundedRectangle(cornerRadius: 8, style: .continuous))
+                        .overlay(
+                            RoundedRectangle(cornerRadius: 8, style: .continuous)
+                                .strokeBorder(RabbleColors.border, lineWidth: 1.5)
+                        )
+                }
+                audiencePillButton
+                HStack(spacing: 8) {
+                    countedIconButton(
+                        systemName: "tag",
+                        label: "Tags",
+                        count: openSheet == .tags ? draftTags.count : tags.count
+                    ) {
+                        draftTags = tags
+                        openSheet = .tags
+                    }
+                    countedIconButton(
+                        systemName: "person.2",
+                        label: "Co-hosts",
+                        count: openSheet == .cohosts ? draftCoHosts.count : coHosts.count
+                    ) {
+                        draftCoHosts = coHosts
+                        openSheet = .cohosts
+                    }
+                }
                 if let error {
                     Text(error)
-                        .font(RabbleFont.style(.caption))
+                        .font(RabbleFont.style(.body))
                         .foregroundStyle(RabbleColors.liveText)
                 }
-                buttons
             }
             .padding(16)
             .frame(maxWidth: contentMaxWidth)
             .frame(maxWidth: .infinity)
         }
         .background(RabbleColors.bg.ignoresSafeArea())
-        .navigationTitle("Start a show")
         .navigationBarTitleDisplayMode(.inline)
+        .navigationBarBackButtonHidden(true)
+        .toolbar {
+            ToolbarItem(placement: .topBarLeading) {
+                Button("Cancel") { nav.pop() }
+            }
+            ToolbarItem(placement: .topBarTrailing) {
+                Button("Schedule") { openSheet = .schedule }
+                    .disabled(submitting)
+            }
+            ToolbarItem(placement: .topBarTrailing) {
+                Button {
+                    submitNow()
+                } label: {
+                    HStack(spacing: 6) {
+                        if submitting {
+                            ProgressView().controlSize(.small)
+                        }
+                        Text("Go live")
+                    }
+                }
+                .buttonStyle(.borderedProminent)
+                .disabled(submitting)
+            }
+        }
+        .sheet(item: $openSheet) { sheet in
+            switch sheet {
+            case .audience:
+                audienceSheet
+            case .tags:
+                tagsSheet
+            case .cohosts:
+                coHostsSheet
+            case .schedule:
+                scheduleSheet
+            }
+        }
         .task {
             if let m = try? await env.api.me() {
                 me = m
@@ -72,24 +164,195 @@ struct CreateShowView: View {
         }
     }
 
-    // MARK: - Sections
+    // MARK: - Sheets
 
-    private var titleSection: some View {
-        VStack(alignment: .leading, spacing: 6) {
-            HStack(spacing: 4) {
-                Text("Title").font(RabbleFont.style(.subheadline, .medium))
-                if mode == .now {
-                    Text("(optional)").foregroundStyle(RabbleColors.textTertiary)
+    private var audienceSheet: some View {
+        AudienceSheetContent(
+            draftAudience: $draftAudience,
+            draftInvitees: $draftInvitees,
+            locked: !paidFeatures,
+            onOpenPlans: {
+                openSheet = nil
+                nav.push(.plans)
+            },
+            onSave: {
+                audience = draftAudience
+                invitees = draftInvitees
+                openSheet = nil
+            }
+        )
+    }
+
+    private var tagsSheet: some View {
+        VStack(alignment: .leading, spacing: 12) {
+            Text("Tags").font(RabbleFont.style(.headline, .semibold))
+            FlowLayout(spacing: 8) {
+                ForEach(Tags.categories, id: \.self) { tag in
+                    tagChip(tag)
                 }
             }
-            TextField(
-                mode == .now ? defaultTitle : String(localized: "e.g. Weekly Builders Roundup"),
-                text: $title
-            )
-            .font(RabbleFont.style(.body))
-            .autocorrectionDisabled()
+            Button {
+                tags = draftTags
+                openSheet = nil
+            } label: {
+                Text("Save").frame(maxWidth: .infinity)
+            }
+            .buttonStyle(.borderedProminent)
             .frame(minHeight: 44)
-            .padding(.horizontal, 12)
+        }
+        .padding(16)
+    }
+
+    @ViewBuilder
+    private var coHostsSheet: some View {
+        VStack(alignment: .leading, spacing: 12) {
+            Text("Co-hosts").font(RabbleFont.style(.headline, .semibold))
+            if paidFeatures {
+                ActorSearchPicker(
+                    selected: $draftCoHosts,
+                    searchPlaceholder: "Search to invite a co-host",
+                    emptyText: "No co-hosts invited yet.",
+                    maxItems: MAX_COHOSTS
+                )
+                Button {
+                    coHosts = draftCoHosts
+                    openSheet = nil
+                } label: {
+                    Text("Save").frame(maxWidth: .infinity)
+                }
+                .buttonStyle(.borderedProminent)
+                .frame(minHeight: 44)
+            } else {
+                Text("Inviting co-hosts is part of a paid plan.")
+                    .font(RabbleFont.style(.body))
+                    .foregroundStyle(RabbleColors.textSecondary)
+                Button("See plans") {
+                    openSheet = nil
+                    nav.push(.plans)
+                }
+                .font(RabbleFont.style(.body, .medium))
+            }
+        }
+        .padding(16)
+    }
+
+    @ViewBuilder
+    private var scheduleSheet: some View {
+        VStack(alignment: .leading, spacing: 12) {
+            Text("Schedule").font(RabbleFont.style(.headline, .semibold))
+            if paidFeatures {
+                Text("Start time")
+                    .font(RabbleFont.style(.subheadline, .medium))
+                DatePicker(
+                    "Start time",
+                    selection: $scheduledAt,
+                    in: Date()...maxScheduleDate,
+                    displayedComponents: [.date, .hourAndMinute]
+                )
+                .font(RabbleFont.style(.body))
+                Button {
+                    confirmSchedule()
+                } label: {
+                    HStack(spacing: 6) {
+                        if submitting {
+                            ProgressView().controlSize(.small)
+                        }
+                        Text("Schedule")
+                    }
+                    .frame(maxWidth: .infinity)
+                }
+                .buttonStyle(.borderedProminent)
+                .frame(minHeight: 44)
+                .disabled(submitting)
+            } else {
+                Text("Scheduling a show is part of a paid plan. You can start one now.")
+                    .font(RabbleFont.style(.body))
+                    .foregroundStyle(RabbleColors.textSecondary)
+                Button("See plans") {
+                    openSheet = nil
+                    nav.push(.plans)
+                }
+                .font(RabbleFont.style(.body, .medium))
+            }
+        }
+        .padding(16)
+    }
+
+    // MARK: - Actions
+
+    private func submitNow() {
+        guard !submitting else { return }
+        let trimmedTitle = title.trimmingCharacters(in: .whitespacesAndNewlines)
+        submitting = true
+        error = nil
+        Task {
+            do {
+                let show = try await env.api.createShow(
+                    title: trimmedTitle.isEmpty ? nil : trimmedTitle,
+                    tags: tags,
+                    audience: audience,
+                    inviteDids: Audience.hasMode("invited", in: audience) ? invitees : [],
+                    coHostDids: coHosts
+                )
+                nav.goToShow(
+                    id: show.id,
+                    title: show.title,
+                    autoJoin: true,
+                    hostingShow: env.hostingShow
+                )
+            } catch {
+                self.error = error.localizedDescription
+                self.submitting = false
+            }
+        }
+    }
+
+    private func confirmSchedule() {
+        guard !submitting else { return }
+        let trimmedTitle = title.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !trimmedTitle.isEmpty else {
+            error = String(localized: "Give a scheduled show a title.")
+            openSheet = nil
+            return
+        }
+        submitting = true
+        error = nil
+        Task {
+            do {
+                _ = try await env.api.createShow(
+                    title: trimmedTitle,
+                    tags: tags,
+                    coHostDids: coHosts,
+                    scheduledAt: snapToQuarter(scheduledAt)
+                )
+                nav.pop()
+            } catch {
+                self.error = error.localizedDescription
+                self.openSheet = nil
+            }
+            self.submitting = false
+        }
+    }
+
+    // MARK: - Subviews
+
+    private var audiencePillButton: some View {
+        Button {
+            draftAudience = audience
+            draftInvitees = invitees
+            openSheet = .audience
+        } label: {
+            HStack {
+                Text(audiencePillLabel)
+                    .font(RabbleFont.style(.body, .medium))
+                    .lineLimit(1)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                Image(systemName: "chevron.down")
+                    .font(RabbleFont.sans(14, .medium))
+            }
+            .foregroundStyle(RabbleColors.text)
+            .padding(.horizontal, 16)
+            .frame(minHeight: 48)
             .background(RabbleColors.surface)
             .clipShape(RoundedRectangle(cornerRadius: 8, style: .continuous))
             .overlay(
@@ -97,34 +360,44 @@ struct CreateShowView: View {
                     .strokeBorder(RabbleColors.border, lineWidth: 1.5)
             )
         }
+        .buttonStyle(.plain)
     }
 
-    private var tagsSection: some View {
-        VStack(alignment: .leading, spacing: 8) {
-            HStack(spacing: 4) {
-                Text("Tags").font(RabbleFont.style(.subheadline, .medium))
-                Text("(pick up to 3)").foregroundStyle(RabbleColors.textTertiary)
-            }
-            FlowLayout(spacing: 8) {
-                ForEach(Tags.categories, id: \.self) { tag in
-                    tagButton(tag)
+    private func countedIconButton(systemName: String, label: LocalizedStringKey, count: Int, action: @escaping () -> Void) -> some View {
+        Button(action: action) {
+            Image(systemName: systemName)
+                .font(RabbleFont.sans(20, .medium))
+                .foregroundStyle(RabbleColors.text)
+                .frame(width: 44, height: 44)
+                .overlay(alignment: .topTrailing) {
+                    if count > 0 {
+                        Text("\(count)")
+                            .font(RabbleFont.sans(11, .semibold))
+                            .foregroundStyle(RabbleColors.textOnAccent)
+                            .padding(.horizontal, 5)
+                            .padding(.vertical, 2)
+                            .background(RabbleColors.accent, in: Capsule())
+                            .offset(x: 8, y: -4)
+                    }
                 }
-            }
-            Text("\(tags.count)/3 selected")
-                .font(RabbleFont.style(.caption))
-                .foregroundStyle(RabbleColors.textTertiary)
         }
+        .buttonStyle(.plain)
+        .accessibilityLabel(Text(label))
     }
 
-    private func tagButton(_ tag: String) -> some View {
-        let selected = tags.contains(tag)
-        let disabled = !selected && tags.count >= 3
+    private func tagChip(_ tag: String) -> some View {
+        let selected = draftTags.contains(tag)
+        let disabled = !selected && draftTags.count >= MAX_TAGS
         return Button {
-            toggleTag(tag)
+            if selected {
+                draftTags.removeAll { $0 == tag }
+            } else if draftTags.count < MAX_TAGS {
+                draftTags.append(tag)
+            }
         } label: {
-            Text(tag)
+            Text(verbatim: tag)
                 .font(RabbleFont.style(.caption, .medium))
-                .padding(.horizontal, 10)
+                .padding(.horizontal, 12)
                 .frame(minHeight: 44)
                 .foregroundStyle(selected ? RabbleColors.textOnAccent : RabbleColors.textSecondary)
                 .background(selected ? RabbleColors.accent : RabbleColors.surface)
@@ -134,156 +407,6 @@ struct CreateShowView: View {
         .buttonStyle(.plain)
         .disabled(disabled)
         .opacity(disabled ? 0.4 : 1)
-    }
-
-    private var whenSection: some View {
-        VStack(alignment: .leading, spacing: 8) {
-            Text("When").font(RabbleFont.style(.subheadline, .medium))
-            modeOption(.now, label: "Start now", hint: "Open the studio and go on air when you're ready")
-            modeOption(.schedule, label: "Schedule for later", hint: "Pick a time; followers can set a reminder")
-            if scheduleLockedNote {
-                Text("Scheduling a show is part of a paid plan. You can start one now.")
-                    .font(RabbleFont.style(.caption))
-                    .foregroundStyle(RabbleColors.textSecondary)
-            }
-            if mode == .schedule {
-                DatePicker(
-                    "Schedule for later",
-                    selection: $scheduleDate,
-                    in: Date()...maxScheduleDate,
-                    displayedComponents: [.date, .hourAndMinute]
-                )
-                .font(RabbleFont.style(.body))
-                .frame(maxWidth: .infinity, alignment: .leading)
-                Text("15-minute increments, up to 30 days in the future.")
-                    .font(RabbleFont.style(.caption))
-                    .foregroundStyle(RabbleColors.textTertiary)
-            }
-        }
-    }
-
-    @ViewBuilder
-    private var audienceSection: some View {
-        if mode == .now {
-            AudiencePicker(
-                audience: audience,
-                onAudienceChange: { audience = $0 },
-                invitees: invitees,
-                onInviteesChange: { invitees = $0 },
-                disabled: submitting,
-                locked: !paidFeatures
-            )
-        } else {
-            Text("A scheduled show is open to everyone; restricting who can join is only available when you start now.")
-                .font(RabbleFont.style(.caption))
-                .foregroundStyle(RabbleColors.textTertiary)
-        }
-    }
-
-    private var buttons: some View {
-        VStack(spacing: 8) {
-            Button {
-                submit()
-            } label: {
-                Text(submitLabel)
-            }
-            .buttonStyle(.borderedProminent)
-            .disabled(submitting)
-            .wideButton()
-            Button("Cancel") { nav.pop() }
-                .buttonStyle(.bordered)
-                .wideButton()
-        }
-    }
-
-    // MARK: - Actions
-
-    private func toggleTag(_ tag: String) {
-        if let idx = tags.firstIndex(of: tag) {
-            tags.remove(at: idx)
-        } else if tags.count < 3 {
-            tags.append(tag)
-        }
-    }
-
-    private func chooseMode(_ newMode: Mode) {
-        if newMode == .schedule && !paidFeatures {
-            scheduleLockedNote = true
-            return
-        }
-        scheduleLockedNote = false
-        mode = newMode
-    }
-
-    private func submit() {
-        if submitting { return }
-        let trimmedTitle = title.trimmingCharacters(in: .whitespacesAndNewlines)
-        if mode == .schedule && trimmedTitle.isEmpty {
-            error = String(localized: "Give a scheduled show a title.")
-            return
-        }
-        submitting = true
-        error = nil
-        Task {
-            do {
-                let show: Show
-                if mode == .now {
-                    show = try await env.api.createShow(
-                        title: trimmedTitle.isEmpty ? nil : trimmedTitle,
-                        tags: tags,
-                        audience: audience,
-                        inviteDids: Audience.hasMode("invited", in: audience) ? invitees : []
-                    )
-                } else {
-                    show = try await env.api.createShow(
-                        title: trimmedTitle.isEmpty ? nil : trimmedTitle,
-                        tags: tags,
-                        scheduledAt: snapToQuarter(scheduleDate)
-                    )
-                }
-                if mode == .now {
-                    nav.goToShow(id: show.id, title: show.title, autoJoin: true, hostingShow: env.hostingShow)
-                } else {
-                    nav.pop()
-                }
-            } catch {
-                self.error = error.localizedDescription
-            }
-            submitting = false
-        }
-    }
-
-    // MARK: - Mode options
-
-    private func modeOption(_ mode: Mode, label: LocalizedStringKey, hint: LocalizedStringKey) -> some View {
-        let selected = self.mode == mode
-        let locked = (mode == .schedule) && !paidFeatures
-        return Button {
-            chooseMode(mode)
-        } label: {
-            VStack(alignment: .leading, spacing: 2) {
-                HStack(spacing: 6) {
-                    Text(label)
-                        .font(RabbleFont.style(.subheadline, .medium))
-                        .foregroundStyle(RabbleColors.text)
-                    if locked { PaidTag() }
-                }
-                Text(hint)
-                    .font(RabbleFont.style(.caption))
-                    .foregroundStyle(RabbleColors.textTertiary)
-            }
-            .frame(maxWidth: .infinity, alignment: .leading)
-            .padding(.horizontal, 12)
-            .padding(.vertical, 8)
-            .background(selected ? RabbleColors.accentMuted : RabbleColors.surface)
-            .clipShape(RoundedRectangle(cornerRadius: 8, style: .continuous))
-            .overlay(
-                RoundedRectangle(cornerRadius: 8, style: .continuous)
-                    .strokeBorder(selected ? RabbleColors.accent : RabbleColors.border, lineWidth: 1.5)
-            )
-        }
-        .buttonStyle(.plain)
-        .frame(minHeight: 44)
     }
 
     // MARK: - Date helpers
@@ -323,3 +446,9 @@ struct CreateShowView: View {
         return Date(timeIntervalSince1970: (ceil(secs / 900.0)) * 900)
     }
 }
+
+/// Mirrors MAX_SHOW_COHOSTS in src/lib/cohosts.ts.
+private let MAX_COHOSTS = 3
+
+/// Mirrors the web's MAX_TAGS on the create form.
+private let MAX_TAGS = 3

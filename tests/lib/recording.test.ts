@@ -13,7 +13,9 @@ const m = vi.hoisted(() => ({
   update: vi.fn(),
   updateMany: vi.fn(),
   delete: vi.fn(),
+  deleteMany: vi.fn(),
   spaceFindMany: vi.fn(),
+  spaceFindUnique: vi.fn(),
   speakerCreate: vi.fn(),
   speakerFindMany: vi.fn(),
   deleteObject: vi.fn(async () => true),
@@ -32,6 +34,7 @@ vi.mock('@/lib/db', () => ({
       update: m.update,
       updateMany: m.updateMany,
       delete: m.delete,
+      deleteMany: m.deleteMany,
     },
     speakerTimelineEvent: {
       create: m.speakerCreate,
@@ -39,6 +42,7 @@ vi.mock('@/lib/db', () => ({
     },
     space: {
       findMany: m.spaceFindMany,
+      findUnique: m.spaceFindUnique,
     },
   },
 }));
@@ -468,20 +472,20 @@ describe('deleteRecording', () => {
     const deleted = await deleteRecording('rec1');
     expect(deleted?.id).toBe('rec1');
     expect(m.deleteObject).toHaveBeenCalledWith('recordings/space-sp1-1.mp4', 'rabble-dev-recordings');
-    expect(m.delete).toHaveBeenCalledWith({ where: { id: 'rec1' } });
+    expect(m.deleteMany).toHaveBeenCalledWith({ where: { id: 'rec1' } });
   });
 
   it('still deletes the row when the S3 object is already gone', async () => {
     m.findUnique.mockResolvedValueOnce(row());
     m.deleteObject.mockResolvedValueOnce(false);
     await deleteRecording('rec1');
-    expect(m.delete).toHaveBeenCalledWith({ where: { id: 'rec1' } });
+    expect(m.deleteMany).toHaveBeenCalledWith({ where: { id: 'rec1' } });
   });
 
   it('returns null for an unknown recording', async () => {
     m.findUnique.mockResolvedValueOnce(null);
     expect(await deleteRecording('nope')).toBeNull();
-    expect(m.delete).not.toHaveBeenCalled();
+    expect(m.deleteMany).not.toHaveBeenCalled();
   });
 
   it('refuses a recording whose egress is still running', async () => {
@@ -495,7 +499,7 @@ describe('deleteRecording', () => {
     expect(caught).toBeInstanceOf(RecordingStateError);
     expect((caught as RecordingStateError).code).toBe('in_progress');
     expect(m.deleteObject).not.toHaveBeenCalled();
-    expect(m.delete).not.toHaveBeenCalled();
+    expect(m.deleteMany).not.toHaveBeenCalled();
   });
 
   it('deletes each row before retracting its labels, so overlapping deletes cannot strand a label (issue #1057)', async () => {
@@ -513,7 +517,7 @@ describe('deleteRecording', () => {
     // "still carries" checks see the post-delete state and a concurrently
     // deleted sibling is already gone. Take the last two calls of each so the
     // assertion holds even if the global call counter was not reset.
-    const dels = m.delete.mock.invocationCallOrder;
+    const dels = m.deleteMany.mock.invocationCallOrder;
     const rets = m.retractRecordingLabels.mock.invocationCallOrder;
     const [delA, delB] = [dels[dels.length - 2], dels[dels.length - 1]];
     const [retA, retB] = [rets[rets.length - 2], rets[rets.length - 1]];
@@ -522,6 +526,30 @@ describe('deleteRecording', () => {
     // recA's row is gone before recB is retracted, so recB's "still carries"
     // check no longer sees recA.
     expect(delA).toBeLessThan(retB);
+  });
+
+  it('captures the calendar event URI before deleting the row, so the retraction survives a concurrent show delete (issue #1068)', async () => {
+    const calendarUri = 'at://did:plc:host/community.lexicon.calendar.event/sp1';
+    m.findUnique.mockResolvedValueOnce(row());
+    m.spaceFindUnique.mockResolvedValueOnce({ calendarEventUri: calendarUri });
+
+    await deleteRecording('rec1');
+
+    // The space row is read BEFORE the recording row is deleted...
+    const spaceRead = m.spaceFindUnique.mock.invocationCallOrder[0];
+    const del = m.deleteMany.mock.invocationCallOrder[0];
+    const retract = m.retractRecordingLabels.mock.invocationCallOrder[0];
+    expect(spaceRead).toBeLessThan(del);
+    expect(del).toBeLessThan(retract);
+    // ...and the captured URI reaches the retraction, which runs after the
+    // row is gone and may find the space row deleted by a concurrent show
+    // delete.
+    expect(m.retractRecordingLabels).toHaveBeenCalledWith(
+      expect.objectContaining({
+        id: 'rec1',
+        calendarEventUri: calendarUri,
+      })
+    );
   });
 });
 

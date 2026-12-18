@@ -198,15 +198,17 @@ async function handleCreateLabel(request: Request, env: LabelerEnv): Promise<Res
     return json({ error: 'Unauthorized' }, 401);
   }
 
-  let body: { src?: string; val?: string; cts?: string };
+  let body: unknown;
   try {
-    body = (await request.json()) as { src?: string; val?: string; cts?: string };
+    body = await request.json();
   } catch {
     return json({ error: 'Invalid JSON body' }, 400);
   }
-  if (!body.src || !body.val) {
-    return json({ error: 'Both "src" (AT URI) and "val" are required' }, 400);
-  }
+  // Validate before signing or storing: the store has no delete path, so a
+  // malformed row would persist forever with a signature that can never verify.
+  const problem = validateCreateLabelBody(body);
+  if (problem) return json({ error: problem }, 400);
+  const { src, val, cts } = body as { src: string; val: string; cts?: string };
 
   const did = didFor(request, env);
   const keypair = await Secp256k1Keypair.import(
@@ -214,24 +216,19 @@ async function handleCreateLabel(request: Request, env: LabelerEnv): Promise<Res
   );
   const payload: LabelPayload = {
     did,
-    uri: body.src,
-    val: body.val,
-    cts: body.cts ?? new Date().toISOString(),
+    uri: src,
+    val,
+    cts: cts ?? new Date().toISOString(),
   };
   const sig = await signLabel(keypair, payload);
 
   const store = new LabelStore(env.DB);
-  const seq = await store.add({
-    src: body.src,
-    val: body.val,
-    cts: payload.cts,
-    sig,
-  });
+  const seq = await store.add({ src, val, cts: payload.cts, sig });
 
   return json(
     {
       seq,
-      ...toAtprotoLabel({ seq, src: body.src, val: body.val, cts: payload.cts, sig }, did),
+      ...toAtprotoLabel({ seq, src, val, cts: payload.cts, sig }, did),
     },
     201,
   );
@@ -337,6 +334,115 @@ function parseCursor(raw: string | null): number | null | undefined {
 
 function sleep(ms: number): Promise<void> {
   return new Promise((resolve) => setTimeout(resolve, ms));
+}
+
+// --- admin label-creation validation ------------------------------------------
+
+/** atproto's limit on a label value's length, in UTF-8 bytes. */
+const MAX_LABEL_VALUE_BYTES = 128;
+
+// Real AT URIs (at://<did>/<collection>/<rkey>) are well under this; the cap
+// stops a mistyped or maliciously long src from persisting a row no consumer
+// will ever accept, which the store cannot later delete.
+const MAX_SRC_LENGTH = 256;
+
+// The only label values this labeler may issue. This must stay in sync with
+// YOUTUBE_CATEGORIES in src/lib/tags.ts — the single source of truth that
+// scripts/labeler-publish-service.mjs publishes as the labeler's labelValues.
+// tests/labeler/admin-labels.test.ts fails CI if the two ever drift apart.
+export const ALLOWED_LABEL_VALUES: readonly string[] = [
+  'Autos & Vehicles',
+  'Comedy',
+  'Education',
+  'Entertainment',
+  'Film & Animation',
+  'Gaming',
+  'Howto & Style',
+  'Music',
+  'News & Politics',
+  'Nonprofits & Activism',
+  'People & Blogs',
+  'Pets & Animals',
+  'Science & Technology',
+  'Sports',
+  'Travel & Events',
+];
+
+// AT URIs look like `at://did:plc:…/app.bsky.feed.post/3abc`. The DID part
+// contains colons, so the WHATWG URL parser cannot parse them; this check
+// keeps the Worker free of the full @atproto/api client.
+const AT_URI_RE = /^at:\/\/[A-Za-z0-9._~:-]+(?:\/[A-Za-z0-9._~-]+)*\/?$/;
+
+const RFC3339_RE =
+  /^(\d{4})-(\d{2})-(\d{2})T(\d{2}):(\d{2}):(\d{2})(?:\.\d+)?(Z|[+-]\d{2}:\d{2})$/;
+
+/**
+ * Validate a `POST /admin/labels` body before anything is signed or stored.
+ * Returns an error message, or null when the body is a valid
+ * `{ src, val, cts? }` label.
+ */
+function validateCreateLabelBody(body: unknown): string | null {
+  if (typeof body !== 'object' || body === null || Array.isArray(body)) {
+    return 'Body must be a JSON object with "src" and "val"';
+  }
+  const { src, val, cts, neg, exp } = body as {
+    src?: unknown;
+    val?: unknown;
+    cts?: unknown;
+    neg?: unknown;
+    exp?: unknown;
+  };
+  // We only ever issue permanent, positive labels. A retraction (neg) or an
+  // expiry (exp) is rejected outright rather than silently stored: silently
+  // ignoring either would persist a label meaning something different from what
+  // the caller asked for, and the store has no delete path to fix it.
+  if (neg) {
+    return '"neg" (retraction) is not supported: this labeler only issues positive labels';
+  }
+  if (exp) {
+    return '"exp" (expiry) is not supported: this labeler only issues permanent labels';
+  }
+  if (!isAtUri(src)) return '"src" must be an AT URI (at://…)';
+  if (src.length > MAX_SRC_LENGTH) {
+    return `"src" must be at most ${MAX_SRC_LENGTH} characters`;
+  }
+  if (typeof val !== 'string' || val.length === 0) {
+    return '"val" must be a non-empty string';
+  }
+  // Only the labeler's published categories may be issued. Anything else (e.g.
+  // a global Bluesky value like "!hide") is rejected so a leaked admin token
+  // cannot mint arbitrary labels against arbitrary accounts or records.
+  if (!ALLOWED_LABEL_VALUES.includes(val)) {
+    return '"val" must be one of the labeler\'s published label values';
+  }
+  if (new TextEncoder().encode(val).length > MAX_LABEL_VALUE_BYTES) {
+    return `"val" must be at most ${MAX_LABEL_VALUE_BYTES} UTF-8 bytes`;
+  }
+  if (cts !== undefined && !isRfc3339Timestamp(cts)) {
+    return '"cts" must be an RFC 3339 timestamp';
+  }
+  return null;
+}
+
+function isAtUri(value: unknown): value is string {
+  return typeof value === 'string' && AT_URI_RE.test(value);
+}
+
+function isRfc3339Timestamp(value: unknown): value is string {
+  if (typeof value !== 'string') return false;
+  const m = RFC3339_RE.exec(value);
+  if (!m) return false;
+  const [, year, month, day, hour, minute, second, offset] = m;
+  if (Number(month) < 1 || Number(month) > 12) return false;
+  const daysInMonth = new Date(Date.UTC(Number(year), Number(month), 0)).getDate();
+  if (Number(day) < 1 || Number(day) > daysInMonth) return false;
+  if (Number(hour) > 23 || Number(minute) > 59 || Number(second) > 59) return false;
+  if (offset !== 'Z') {
+    // Offset is "+HH:MM" or "-HH:MM".
+    if (Number(offset.slice(1, 3)) > 23) return false;
+    if (Number(offset.slice(4, 6)) > 59) return false;
+  }
+  return true;
 }
 
 // Re-exported for tests and for consumers that want to verify a label directly

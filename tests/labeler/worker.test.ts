@@ -87,7 +87,7 @@ describe('labeler Worker (end-to-end)', () => {
       new Request('http://labeler.test/admin/labels', {
         method: 'POST',
         headers: { authorization: 'Bearer test-admin-token' },
-        body: JSON.stringify({ src: AT_URI, val: 'rabble:moderated' }),
+        body: JSON.stringify({ src: AT_URI, val: 'Music' }),
       }),
       env as never,
       ctx,
@@ -95,7 +95,7 @@ describe('labeler Worker (end-to-end)', () => {
     expect(created.status).toBe(201);
     const createdBody = (await created.json()) as Record<string, unknown>;
     expect(createdBody.uri).toBe(AT_URI);
-    expect(createdBody.val).toBe('rabble:moderated');
+    expect(createdBody.val).toBe('Music');
     // The label is attributed to the labeler's own DID (a did:plc).
     expect(createdBody.src).toBe(LABELER_DID);
 
@@ -114,7 +114,7 @@ describe('labeler Worker (end-to-end)', () => {
     expect(qBody.labels).toHaveLength(1);
     const label = qBody.labels[0];
     expect(label.uri).toBe(AT_URI);
-    expect(label.val).toBe('rabble:moderated');
+    expect(label.val).toBe('Music');
     expect(label.src).toBe(LABELER_DID);
 
     // 3. The signature verifies against the labeler's public key. The signed
@@ -154,7 +154,7 @@ describe('labeler Worker (end-to-end)', () => {
       const text = new TextDecoder().decode(value!);
       // The backfill must carry the label we emitted, as an SSE data frame.
       expect(text).toContain('data:');
-      expect(text).toContain('rabble:moderated');
+      expect(text).toContain('Music');
     } finally {
       await reader.cancel();
     }

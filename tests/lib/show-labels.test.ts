@@ -15,7 +15,12 @@ import { describe, it, expect, vi, beforeEach } from 'vitest';
 
 const m = vi.hoisted(() => {
   // In-memory stand-in for the LabelEmission table, keyed by subject\u0000value.
-  const store = new Map<string, { outstanding: boolean; pendingRetraction: boolean }>();
+  // Each row carries an updatedAt so a retraction can tell a row it read apart
+  // from one that was re-marked outstanding in the meantime.
+  const store = new Map<
+    string,
+    { outstanding: boolean; pendingRetraction: boolean; updatedAt: Date }
+  >();
   const keyOf = (subject: string, value: string) => `${subject}\u0000${value}`;
   return {
     emitLabel: vi.fn(
@@ -61,25 +66,41 @@ vi.mock('@/lib/db', () => ({
           create: { subject: string; value: string } & LabelEmissionState;
         }) => {
           const k = m.keyOf(args.where.subject_value.subject, args.where.subject_value.value);
+          const now = new Date();
           const existing = m.store.get(k);
           if (existing) {
-            const updated = { ...existing, ...args.update };
+            // @updatedAt: any write bumps the row's updatedAt.
+            const updated = { ...existing, ...args.update, updatedAt: now };
             m.store.set(k, updated);
             return updated;
           }
-          const created: LabelEmissionState = {
+          const created = {
             outstanding: args.create.outstanding,
             pendingRetraction: args.create.pendingRetraction,
+            updatedAt: now,
           };
           m.store.set(k, created);
           return created;
         }
       ),
-      deleteMany: vi.fn(async (args: { where: { subject: string; value: string } }) => {
-        const k = m.keyOf(args.where.subject, args.where.value);
-        m.store.delete(k);
-        return { count: 1 };
-      }),
+      deleteMany: vi.fn(
+        async (args: {
+          where: { subject: string; value: string; updatedAt?: Date };
+        }) => {
+          const k = m.keyOf(args.where.subject, args.where.value);
+          const row = m.store.get(k);
+          if (!row) return { count: 0 };
+          // Mirror the guarded delete: only remove a row the caller still owns.
+          if (
+            args.where.updatedAt !== undefined &&
+            row.updatedAt.getTime() !== args.where.updatedAt.getTime()
+          ) {
+            return { count: 0 };
+          }
+          m.store.delete(k);
+          return { count: 1 };
+        }
+      ),
     },
   },
 }));
@@ -104,7 +125,11 @@ const SIDECAR_URI = `at://${HOST}/radio.rabble.show.recording/TID1`;
 // Seed a (subject, value) pair as an outstanding positive label, i.e. the state
 // a successful positive emission leaves behind.
 function seedOutstanding(subject: string, value: string): void {
-  m.store.set(m.keyOf(subject, value), { outstanding: true, pendingRetraction: false });
+  m.store.set(m.keyOf(subject, value), {
+    outstanding: true,
+    pendingRetraction: false,
+    updatedAt: new Date(),
+  });
 }
 
 beforeEach(() => {
@@ -137,14 +162,18 @@ describe('emitShowTopicLabels', () => {
       slugs: ['music'],
     });
 
-    expect(m.store.get(m.keyOf(SHOW_URI, 'music'))).toEqual({
-      outstanding: true,
-      pendingRetraction: false,
-    });
-    expect(m.store.get(m.keyOf(HOST, 'music'))).toEqual({
-      outstanding: true,
-      pendingRetraction: false,
-    });
+    expect(m.store.get(m.keyOf(SHOW_URI, 'music'))).toEqual(
+      expect.objectContaining({
+        outstanding: true,
+        pendingRetraction: false,
+      })
+    );
+    expect(m.store.get(m.keyOf(HOST, 'music'))).toEqual(
+      expect.objectContaining({
+        outstanding: true,
+        pendingRetraction: false,
+      })
+    );
   });
 
   it('still tracks the label as outstanding when the outcome is unknown (timeout)', async () => {
@@ -159,14 +188,18 @@ describe('emitShowTopicLabels', () => {
       slugs: ['music'],
     });
 
-    expect(m.store.get(m.keyOf(SHOW_URI, 'music'))).toEqual({
-      outstanding: true,
-      pendingRetraction: false,
-    });
-    expect(m.store.get(m.keyOf(HOST, 'music'))).toEqual({
-      outstanding: true,
-      pendingRetraction: false,
-    });
+    expect(m.store.get(m.keyOf(SHOW_URI, 'music'))).toEqual(
+      expect.objectContaining({
+        outstanding: true,
+        pendingRetraction: false,
+      })
+    );
+    expect(m.store.get(m.keyOf(HOST, 'music'))).toEqual(
+      expect.objectContaining({
+        outstanding: true,
+        pendingRetraction: false,
+      })
+    );
   });
 
   it('keeps the tracking row when the labeler did not create the label', async () => {
@@ -183,14 +216,18 @@ describe('emitShowTopicLabels', () => {
       slugs: ['music'],
     });
 
-    expect(m.store.get(m.keyOf(SHOW_URI, 'music'))).toEqual({
-      outstanding: true,
-      pendingRetraction: false,
-    });
-    expect(m.store.get(m.keyOf(HOST, 'music'))).toEqual({
-      outstanding: true,
-      pendingRetraction: false,
-    });
+    expect(m.store.get(m.keyOf(SHOW_URI, 'music'))).toEqual(
+      expect.objectContaining({
+        outstanding: true,
+        pendingRetraction: false,
+      })
+    );
+    expect(m.store.get(m.keyOf(HOST, 'music'))).toEqual(
+      expect.objectContaining({
+        outstanding: true,
+        pendingRetraction: false,
+      })
+    );
   });
 
   it('skips the emit entirely when the tracking write fails, so no untracked label is minted', async () => {
@@ -230,14 +267,18 @@ describe('emitShowTopicLabels', () => {
     });
 
     // The row is back after the emit, so the accepted label stays retractable.
-    expect(m.store.get(m.keyOf(SHOW_URI, 'music'))).toEqual({
-      outstanding: true,
-      pendingRetraction: false,
-    });
-    expect(m.store.get(m.keyOf(HOST, 'music'))).toEqual({
-      outstanding: true,
-      pendingRetraction: false,
-    });
+    expect(m.store.get(m.keyOf(SHOW_URI, 'music'))).toEqual(
+      expect.objectContaining({
+        outstanding: true,
+        pendingRetraction: false,
+      })
+    );
+    expect(m.store.get(m.keyOf(HOST, 'music'))).toEqual(
+      expect.objectContaining({
+        outstanding: true,
+        pendingRetraction: false,
+      })
+    );
   });
 
   it('does nothing when the labeler is not configured', async () => {
@@ -640,20 +681,24 @@ describe('retractLabel (issue #1067)', () => {
 
     // Retried a few times, then left pending for a later operation to retry.
     expect(m.emitLabel).toHaveBeenCalledTimes(2);
-    expect(m.store.get(m.keyOf(SHOW_URI, 'music'))).toEqual({
-      outstanding: true,
-      pendingRetraction: true,
-    });
+    expect(m.store.get(m.keyOf(SHOW_URI, 'music'))).toEqual(
+      expect.objectContaining({
+        outstanding: true,
+        pendingRetraction: true,
+      })
+    );
   });
 
   it('retries a pending retraction on the next call once the labeler accepts it', async () => {
     seedOutstanding(SHOW_URI, 'music');
     m.emitLabel.mockImplementation(async () => 'not_created');
     await retractLabel(SHOW_URI, 'music'); // fails, left pending
-    expect(m.store.get(m.keyOf(SHOW_URI, 'music'))).toEqual({
-      outstanding: true,
-      pendingRetraction: true,
-    });
+    expect(m.store.get(m.keyOf(SHOW_URI, 'music'))).toEqual(
+      expect.objectContaining({
+        outstanding: true,
+        pendingRetraction: true,
+      })
+    );
 
     // The labeler recovers; the next operation retries and succeeds.
     m.emitLabel.mockImplementation(async () => 'accepted');
@@ -686,6 +731,45 @@ describe('retractLabel (issue #1067)', () => {
     seedOutstanding(SHOW_URI, 'music');
     await retractLabel(SHOW_URI, 'music');
     expect(m.emitLabel).toHaveBeenCalledTimes(2);
+  });
+
+  it('keeps a row a concurrent positive re-marks outstanding during the retraction', async () => {
+    // The row as retractLabel reads it: an outstanding positive.
+    const readAt = new Date('2024-01-01T00:00:00.000Z');
+    m.store.set(m.keyOf(SHOW_URI, 'music'), {
+      outstanding: true,
+      pendingRetraction: false,
+      updatedAt: readAt,
+    });
+
+    // While the negation is in flight, a concurrent positive re-marks the same
+    // row outstanding, bumping its updatedAt past the value retractLabel read.
+    let reMarked = false;
+    m.emitLabel.mockImplementation(async (_src, _val, neg) => {
+      if (neg && !reMarked) {
+        reMarked = true;
+        m.store.set(m.keyOf(SHOW_URI, 'music'), {
+          outstanding: true,
+          pendingRetraction: false,
+          updatedAt: new Date('2024-01-01T00:00:01.000Z'),
+        });
+      }
+      return 'accepted';
+    });
+
+    await retractLabel(SHOW_URI, 'music');
+
+    // The row was re-marked after we read it, so the delete must have skipped
+    // it: the (re-emitted) label stays tracked and retractable.
+    expect(m.store.get(m.keyOf(SHOW_URI, 'music'))).toEqual({
+      outstanding: true,
+      pendingRetraction: false,
+      updatedAt: new Date('2024-01-01T00:00:01.000Z'),
+    });
+
+    // A later retraction can still retract the re-emitted label.
+    await expect(retractLabel(SHOW_URI, 'music')).resolves.toBe(true);
+    expect(m.store.get(m.keyOf(SHOW_URI, 'music'))).toBeUndefined();
   });
 });
 
@@ -720,7 +804,11 @@ describe('retractShowTopicLabels dedup (issue #1067)', () => {
 describe('retryPendingRetractions (issue #1077)', () => {
   it('re-drives a pending retraction and clears it once the labeler accepts it', async () => {
     // A retraction left pending by a show delete (issue #1077).
-    m.store.set(m.keyOf(SHOW_URI, 'music'), { outstanding: true, pendingRetraction: true });
+    m.store.set(m.keyOf(SHOW_URI, 'music'), {
+      outstanding: true,
+      pendingRetraction: true,
+      updatedAt: new Date(),
+    });
     m.labelEmissionFindMany.mockResolvedValue([{ subject: SHOW_URI, value: 'music' }]);
     m.emitLabel.mockImplementation(async () => 'accepted');
 
@@ -732,7 +820,11 @@ describe('retryPendingRetractions (issue #1077)', () => {
   });
 
   it('leaves the row pending when the labeler is still down', async () => {
-    m.store.set(m.keyOf(SHOW_URI, 'music'), { outstanding: true, pendingRetraction: true });
+    m.store.set(m.keyOf(SHOW_URI, 'music'), {
+      outstanding: true,
+      pendingRetraction: true,
+      updatedAt: new Date(),
+    });
     m.labelEmissionFindMany.mockResolvedValue([{ subject: SHOW_URI, value: 'music' }]);
     m.emitLabel.mockImplementation(async () => 'not_created');
 
@@ -740,17 +832,23 @@ describe('retryPendingRetractions (issue #1077)', () => {
 
     // A negation was attempted, but the row stays pending for the next tick.
     expect(m.emitLabel).toHaveBeenCalledWith(SHOW_URI, 'music', true);
-    expect(m.store.get(m.keyOf(SHOW_URI, 'music'))).toEqual({
-      outstanding: true,
-      pendingRetraction: true,
-    });
+    expect(m.store.get(m.keyOf(SHOW_URI, 'music'))).toEqual(
+      expect.objectContaining({
+        outstanding: true,
+        pendingRetraction: true,
+      })
+    );
   });
 
   it('does not retract a row a newer positive has since superseded', async () => {
     // The row was pending when the sweep selected it, but a fresh positive was
     // emitted since (flipping pendingRetraction back to false). Retrying it now
     // would retract the new positive, so it must be left alone.
-    m.store.set(m.keyOf(SHOW_URI, 'music'), { outstanding: true, pendingRetraction: false });
+    m.store.set(m.keyOf(SHOW_URI, 'music'), {
+      outstanding: true,
+      pendingRetraction: false,
+      updatedAt: new Date(),
+    });
     m.labelEmissionFindMany.mockResolvedValue([{ subject: SHOW_URI, value: 'music' }]);
     m.emitLabel.mockImplementation(async () => 'accepted');
 
@@ -758,10 +856,12 @@ describe('retryPendingRetractions (issue #1077)', () => {
 
     expect(m.emitLabel).not.toHaveBeenCalled();
     // The superseded row is left exactly as it is.
-    expect(m.store.get(m.keyOf(SHOW_URI, 'music'))).toEqual({
-      outstanding: true,
-      pendingRetraction: false,
-    });
+    expect(m.store.get(m.keyOf(SHOW_URI, 'music'))).toEqual(
+      expect.objectContaining({
+        outstanding: true,
+        pendingRetraction: false,
+      })
+    );
   });
 
   it('is a no-op when there are no pending retractions', async () => {

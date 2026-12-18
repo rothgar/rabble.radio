@@ -37,6 +37,9 @@ export interface AudiencePickerProps {
   disabled?: boolean;
   /** The host has no paid plan: only "Everyone" can be picked. */
   locked?: boolean;
+  /** False when the surrounding sheet already provides the "Who can join"
+   *  heading (the create-show composer's audience sheet). */
+  showHeader?: boolean;
 }
 
 export function AudiencePicker({
@@ -46,6 +49,7 @@ export function AudiencePicker({
   onInviteesChange,
   disabled = false,
   locked = false,
+  showHeader = true,
 }: AudiencePickerProps): ReactElement {
   const t = useTranslations('AudiencePicker');
   const [inviteInput, setInviteInput] = useState('');
@@ -79,8 +83,12 @@ export function AudiencePicker({
 
   return (
     <div className="flex flex-col gap-2">
-      <span className="text-sm font-medium text-[var(--color-text)]">{t('whoCanJoin')}</span>
-      <span className="text-xs text-[var(--color-text-tertiary)]">{t('selectAny')}</span>
+      {showHeader ? (
+        <>
+          <span className="text-sm font-medium text-[var(--color-text)]">{t('whoCanJoin')}</span>
+          <span className="text-xs text-[var(--color-text-tertiary)]">{t('selectAny')}</span>
+        </>
+      ) : null}
       <div
         className="flex flex-col gap-2"
         role="group"

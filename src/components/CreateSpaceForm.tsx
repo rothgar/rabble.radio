@@ -2,38 +2,38 @@
 
 // src/components/CreateSpaceForm.tsx
 //
-// The "Start a show" form: every Start a show button opens it. Title
-// (optional when starting now: the server names the show after the host),
-// up to three topics, when (now, or scheduled), and who can join. POSTs
-// JSON to /api/spaces and, on success, either opens the studio (start now)
-// or goes back to the stations list (scheduled).
-//
-// Scheduling and restricting who can join need a paid plan
-// (src/lib/paid-features.ts). Without `paidFeatures` both stay on screen,
-// tagged "Paid"; picking one explains that instead of selecting it. The
-// API refuses them on its own either way.
+// The "Start a show" composer, modelled on the Bluesky composer: a top bar
+// with Cancel and the two actions (Schedule, Go live), the host's avatar
+// beside the title field, a "who can join" pill, and a bottom row of icon
+// buttons that open sheets for tags and co-hosts. Scheduling and
+// restricting who can join need a paid plan (src/lib/paid-features.ts);
+// without `paidFeatures` the sheets explain that instead.
 
 import {
   useCallback,
+  useEffect,
   useRef,
   useState,
   type FormEvent,
   type ReactElement,
+  type ReactNode,
 } from 'react';
+import { createPortal } from 'react-dom';
 import { useRouter, useSearchParams } from 'next/navigation';
 import { useTranslations } from 'next-intl';
 import Link from 'next/link';
+import { CaretDown, Tag, UsersThree, X } from '@phosphor-icons/react';
 import type { PublicSpace } from '@/types';
 import { isValidTag, MAX_TAGS_PER_SHOW, YOUTUBE_CATEGORIES } from '@/lib/tags';
 import { formatLocalDateTime } from '@/lib/format';
 import { AudiencePicker, type AudienceInvitee } from '@/components/AudiencePicker';
 import { HandleInput } from '@/components/HandleInput';
 import type { ActorSuggestion } from '@/lib/bluesky-typeahead';
-import { audienceHasMode, SPACE_AUDIENCE } from '@/lib/audience';
-import { PaidTag } from '@/components/PaidTag';
+import { audienceHasMode, audienceModes, SPACE_AUDIENCE } from '@/lib/audience';
 import { useActiveRoomOptional } from '@/components/ActiveRoomProvider';
 import { usePrefersReducedMotion } from '@/components/usePrefersReducedMotion';
-import { SIGNAL_OUT_MS, SignalMark, type SignalMotion } from '@/components/ui/SignalMark';
+import { Avatar, Button, SignalMark, type SignalMotion } from '@/components/ui';
+import { SIGNAL_OUT_MS } from '@/components/ui/SignalMark';
 
 /**
  * Co-host cap for the create form. Mirrors MAX_SHOW_COHOSTS in
@@ -45,8 +45,6 @@ const MAX_COHOSTS = 3;
 function wait(ms: number): Promise<void> {
   return new Promise((resolve) => setTimeout(resolve, ms));
 }
-
-type Mode = 'now' | 'schedule';
 
 interface StartNowJoinPayload {
   token: string;
@@ -124,14 +122,93 @@ export interface CreateSpaceFormProps {
    * (`defaultShowTitle`), shown as that field's placeholder so
    * the host sees the name they'd get rather than a generic hint. */
   defaultTitle: string;
+  /** The host's avatar image, if any (initials fallback otherwise). */
+  hostAvatar?: string | null;
+  /** The host's display name, for the avatar's initials fallback. */
+  hostName?: string;
+}
+
+type SheetKind = 'audience' | 'tags' | 'cohosts' | 'schedule';
+
+/**
+ * The sheet chrome shared by the audience, tags, co-host and schedule
+ * sheets: a scrim, a bottom sheet on phones, a centred dialog from `sm:`
+ * up, Escape-to-close, and a focus stop on open.
+ */
+function Sheet({
+  title,
+  closeLabel,
+  testId,
+  onClose,
+  children,
+}: {
+  title: string;
+  closeLabel: string;
+  testId: string;
+  onClose: () => void;
+  children: ReactNode;
+}): ReactElement {
+  const panelRef = useRef<HTMLDivElement>(null);
+
+  useEffect(() => {
+    panelRef.current?.focus();
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') onClose();
+    };
+    document.addEventListener('keydown', onKey);
+    return () => document.removeEventListener('keydown', onKey);
+  }, [onClose]);
+
+  return createPortal(
+    <div className="fixed inset-0 z-50 flex items-end justify-center sm:items-center">
+      {/* eslint-disable-next-line jsx-a11y/click-events-have-key-events, jsx-a11y/no-static-element-interactions -- the scrim is the sheet's tap-outside-to-close surface */}
+      <div
+        className="absolute inset-0 bg-[var(--color-scrim)]"
+        data-testid={`${testId}-scrim`}
+        onClick={onClose}
+      />
+      <div
+        ref={panelRef}
+        role="dialog"
+        aria-modal="true"
+        aria-labelledby={`${testId}-title`}
+        tabIndex={-1}
+        className="relative z-10 flex max-h-[85vh] w-full max-w-md flex-col overflow-hidden rounded-t-xl border border-[var(--color-border-strong)] bg-[var(--color-surface-raised)] shadow-lg outline-none sm:rounded-xl"
+        data-testid={testId}
+      >
+        <div className="flex items-center justify-between gap-2 border-b border-[var(--color-divider)] px-4 py-2">
+          <h2
+            id={`${testId}-title`}
+            className="text-title font-semibold text-[var(--color-text)]"
+          >
+            {title}
+          </h2>
+          <button
+            type="button"
+            onClick={onClose}
+            aria-label={closeLabel}
+            className="flex min-h-touch min-w-touch items-center justify-center rounded-full text-[var(--color-text-secondary)] hover:bg-[var(--color-ink-muted)] focus:outline-none focus-visible:ring-2 focus-visible:ring-[var(--color-accent)]"
+            data-testid={`${testId}-close`}
+          >
+            <X size={18} weight="bold" aria-hidden="true" />
+          </button>
+        </div>
+        <div className="flex flex-col gap-3 overflow-y-auto px-4 pt-4 pb-[max(1rem,env(safe-area-inset-bottom))]">{children}</div>
+      </div>
+    </div>,
+    document.body
+  );
 }
 
 export function CreateSpaceForm({
   paidFeatures = false,
   weeklyShowUsage,
   defaultTitle,
+  hostAvatar = null,
+  hostName = '',
 }: CreateSpaceFormProps): ReactElement {
   const t = useTranslations('CreateSpaceForm');
+  const ta = useTranslations('AudiencePicker');
   const router = useRouter();
   const searchParams = useSearchParams();
   const { signalEcho } = useActiveRoomOptional() ?? {};
@@ -139,11 +216,6 @@ export function CreateSpaceForm({
   const pressedAt = useRef(0);
   const [submitAnim, setSubmitAnim] = useState<{ motion: Extract<SignalMotion, 'out'>; key: number } | null>(null);
   const [title, setTitle] = useState('');
-  const [mode, setMode] = useState<Mode>('now');
-  const [scheduleInput, setScheduleInput] = useState<string>(() =>
-    computeDefaultSchedule()
-  );
-  const [scheduleLockedNote, setScheduleLockedNote] = useState(false);
   const [submitting, setSubmitting] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [audience, setAudience] = useState('public');
@@ -157,419 +229,388 @@ export function CreateSpaceForm({
     return tag && isValidTag(tag) ? [tag] : [];
   });
 
-  const MODE_OPTIONS: Array<{ value: Mode; label: string; hint: string }> = [
-    { value: 'now', label: t('startNow'), hint: t('modeNowHint') },
-    { value: 'schedule', label: t('scheduleLater'), hint: t('modeScheduleHint') },
-  ];
+  // Which sheet is open; null means all are closed.
+  const [openSheet, setOpenSheet] = useState<SheetKind | null>(null);
+  // Sheet drafts: edited inside the sheet, committed on Save.
+  const [draftAudience, setDraftAudience] = useState('public');
+  const [draftInvitees, setDraftInvitees] = useState<AudienceInvitee[]>([]);
+  const [draftTags, setDraftTags] = useState<string[]>([]);
+  const [draftCoHosts, setDraftCoHosts] = useState<AudienceInvitee[]>([]);
+  const [scheduleInput, setScheduleInput] = useState('');
 
   const atWeeklyShowLimit =
     weeklyShowUsage !== undefined &&
     weeklyShowUsage.limit !== null &&
     weeklyShowUsage.used >= weeklyShowUsage.limit;
-  const weeklyShowsLeft =
-    weeklyShowUsage && weeklyShowUsage.limit !== null
-      ? Math.max(0, weeklyShowUsage.limit - weeklyShowUsage.used)
-      : null;
 
-  const chooseMode = useCallback(
-    (next: Mode) => {
-      if (next === 'schedule' && !paidFeatures) {
-        setScheduleLockedNote(true);
-        return;
-      }
-      setScheduleLockedNote(false);
-      setMode(next);
-      if (next === 'schedule') {
-        setScheduleInput((current) =>
-          current && current.length > 0 ? current : computeDefaultSchedule()
-        );
-      }
-    },
-    [paidFeatures]
-  );
+  const openAudienceSheet = useCallback(() => {
+    setDraftAudience(audience);
+    setDraftInvitees(invitees);
+    setOpenSheet('audience');
+  }, [audience, invitees]);
 
-  const toggleTag = useCallback((tag: string) => {
-    setTags((prev) => {
+  const openTagsSheet = useCallback(() => {
+    setDraftTags(tags);
+    setOpenSheet('tags');
+  }, [tags]);
+
+  const openCoHostsSheet = useCallback(() => {
+    setDraftCoHosts(coHosts);
+    setOpenSheet('cohosts');
+  }, [coHosts]);
+
+  const openScheduleSheet = useCallback(() => {
+    setScheduleInput((current) => (current ? current : computeDefaultSchedule()));
+    setOpenSheet('schedule');
+  }, []);
+
+  const closeSheet = useCallback(() => setOpenSheet(null), []);
+
+  const saveAudience = useCallback(() => {
+    setAudience(draftAudience);
+    setInvitees(draftInvitees);
+    setOpenSheet(null);
+  }, [draftAudience, draftInvitees]);
+
+  const saveTags = useCallback(() => {
+    setTags(draftTags);
+    setOpenSheet(null);
+  }, [draftTags]);
+
+  const saveCoHosts = useCallback(() => {
+    setCoHosts(draftCoHosts);
+    setOpenSheet(null);
+  }, [draftCoHosts]);
+
+  const toggleDraftTag = useCallback((tag: string) => {
+    setDraftTags((prev) => {
       if (prev.includes(tag)) return prev.filter((t) => t !== tag);
       if (prev.length >= MAX_TAGS_PER_SHOW) return prev;
       return [...prev, tag];
     });
   }, []);
 
-  // Add a co-host picked from the typeahead. Capped at
-  // MAX_COHOSTS; a repeat pick is a no-op.
-  const addCoHost = useCallback((suggestion: ActorSuggestion) => {
+  // Add a co-host picked from the typeahead. Capped at MAX_COHOSTS; a
+  // repeat pick is a no-op.
+  const addDraftCoHost = useCallback((suggestion: ActorSuggestion) => {
     setCoHostInput('');
-    setCoHosts((prev) => {
+    setDraftCoHosts((prev) => {
       if (prev.some((c) => c.did === suggestion.did)) return prev;
       if (prev.length >= MAX_COHOSTS) return prev;
       return [...prev, { did: suggestion.did, handle: suggestion.handle }];
     });
   }, []);
 
-  const removeCoHost = useCallback((did: string) => {
-    setCoHosts((prev) => prev.filter((c) => c.did !== did));
+  const removeDraftCoHost = useCallback((did: string) => {
+    setDraftCoHosts((prev) => prev.filter((c) => c.did !== did));
   }, []);
+
+  const postSpace = useCallback(
+    async (payload: {
+      title?: string;
+      startNow?: true;
+      scheduledAt?: string;
+      tags: string[];
+      audience?: string;
+      inviteDids?: Array<{ did: string; handle?: string | null }>;
+      coHostDids?: Array<{ did: string; handle?: string | null }>;
+    }) => {
+      const res = await fetch('/api/spaces', {
+        method: 'POST',
+        headers: { 'content-type': 'application/json' },
+        body: JSON.stringify(payload),
+      });
+      const body = (await res.json().catch(() => ({}))) as {
+        space?: PublicSpace;
+        startNow?: boolean;
+        token?: string;
+        wsUrl?: string;
+        role?: string;
+        roomName?: string;
+        identity?: string;
+        handle?: string;
+        displayName?: string | null;
+        avatarUrl?: string | null;
+        message?: string;
+        error?: string;
+      };
+      if (!res.ok || !body.space) {
+        throw new Error(body.message || body.error || t('createFailed', { status: res.status }));
+      }
+      if (
+        body.startNow === true &&
+        body.token &&
+        body.wsUrl &&
+        body.role &&
+        body.roomName &&
+        body.identity &&
+        body.handle
+      ) {
+        const join: StartNowJoinPayload = {
+          token: body.token,
+          wsUrl: body.wsUrl,
+          role: body.role,
+          roomName: body.roomName,
+          identity: body.identity,
+          handle: body.handle,
+          displayName: body.displayName ?? null,
+          avatarUrl: body.avatarUrl ?? null,
+        };
+        if (typeof window !== 'undefined') {
+          window.sessionStorage.setItem(`rabble_join_${body.space.id}`, JSON.stringify(join));
+        }
+        // The show exists and the studio is opening — the header logo
+        // echoes `signal-out` once. A scheduled show doesn't open a
+        // studio, so it doesn't echo.
+        signalEcho?.('out');
+        // Navigation waits only for the button's arc's remaining time,
+        // capped at its own duration — not at all under reduced motion,
+        // where no arc played to wait for.
+        if (!reducedMotion) {
+          const elapsed = Date.now() - pressedAt.current;
+          const remaining = Math.max(0, SIGNAL_OUT_MS - elapsed);
+          if (remaining > 0) await wait(remaining);
+        }
+        router.push(`/show/${body.space.id}`);
+      } else {
+        router.push('/stations');
+      }
+    },
+    [reducedMotion, router, signalEcho, t]
+  );
 
   const onSubmit = useCallback(
     async (event: FormEvent<HTMLFormElement>) => {
       event.preventDefault();
       if (submitting) return;
-      const trimmedTitle = title.trim();
-      if (!trimmedTitle && mode === 'schedule') {
-        setError(t('titleRequiredScheduled'));
-        return;
-      }
       setSubmitting(true);
       setError(null);
-      // Play the submit button's own arc from the moment of press — only in
-      // start-now mode, which is the only one that opens a studio to echo.
-      if (mode === 'now' && !reducedMotion) {
+      // Play the submit button's own arc from the moment of press.
+      if (!reducedMotion) {
         pressedAt.current = Date.now();
         setSubmitAnim((prev) => ({ motion: 'out', key: (prev?.key ?? 0) + 1 }));
       }
       try {
+        const trimmedTitle = title.trim();
         const payload: {
           title?: string;
-          startNow?: true;
-          scheduledAt?: string;
+          startNow: true;
+          audience: string;
           tags: string[];
-          audience?: string;
           inviteDids?: Array<{ did: string; handle?: string | null }>;
           coHostDids?: Array<{ did: string; handle?: string | null }>;
-        } = { tags };
+        } = {
+          startNow: true,
+          audience,
+          tags,
+        };
         if (trimmedTitle) {
           payload.title = trimmedTitle;
         }
-        if (mode === 'now') {
-          payload.startNow = true;
-          // A restricted audience can only apply to a show
-          // starting right now: scheduling one is rejected server-side, so
-          // the picker is hidden while scheduling below. Always sent, even
-          // "public": an untitled start reuses the host's default show,
-          // which keeps whatever audience it had unless told otherwise.
-          payload.audience = audience;
-          if (audienceHasMode(audience, SPACE_AUDIENCE.INVITED)) {
-            payload.inviteDids = invitees.map((i) => ({ did: i.did, handle: i.handle }));
-          }
-        } else {
-          const trimmedSchedule = scheduleInput.trim();
-          if (!trimmedSchedule) {
-            setError(t('scheduleDateRequired'));
-            setSubmitting(false);
-            return;
-          }
-          // `<input type="datetime-local">` returns a local-time string
-          // like "2025-01-31T19:00" with no timezone. Convert to an ISO
-          // string so the server interprets the schedule in the user's
-          // wall clock.
-          const parsed = new Date(trimmedSchedule);
-          if (Number.isNaN(parsed.getTime())) {
-            setError(t('scheduleDateInvalid'));
-            setSubmitting(false);
-            return;
-          }
-          payload.scheduledAt = parsed.toISOString();
+        // A restricted audience is only meaningful for a show starting
+        // right now; always sent, even "public", because an untitled
+        // start reuses the host's default show, which keeps whatever
+        // audience it had unless told otherwise.
+        if (audienceHasMode(audience, SPACE_AUDIENCE.INVITED)) {
+          payload.inviteDids = invitees.map((i) => ({ did: i.did, handle: i.handle }));
         }
-        // Co-hosts are independent of the start/schedule mode.
         if (coHosts.length > 0) {
           payload.coHostDids = coHosts.map((c) => ({ did: c.did, handle: c.handle }));
         }
-        const res = await fetch('/api/spaces', {
-          method: 'POST',
-          headers: { 'content-type': 'application/json' },
-          body: JSON.stringify(payload),
-        });
-        const body = (await res.json().catch(() => ({}))) as {
-          space?: PublicSpace;
-          startNow?: boolean;
-          token?: string;
-          wsUrl?: string;
-          role?: string;
-          roomName?: string;
-          identity?: string;
-          handle?: string;
-          displayName?: string | null;
-          avatarUrl?: string | null;
-          message?: string;
-          error?: string;
-        };
-        if (!res.ok || !body.space) {
-          setError(
-            body.message ||
-              body.error ||
-              t('createFailed', { status: res.status })
-          );
-          return;
-        }
-        if (
-          body.startNow === true &&
-          body.token &&
-          body.wsUrl &&
-          body.role &&
-          body.roomName &&
-          body.identity &&
-          body.handle
-        ) {
-          const join: StartNowJoinPayload = {
-            token: body.token,
-            wsUrl: body.wsUrl,
-            role: body.role,
-            roomName: body.roomName,
-            identity: body.identity,
-            handle: body.handle,
-            displayName: body.displayName ?? null,
-            avatarUrl: body.avatarUrl ?? null,
-          };
-          if (typeof window !== 'undefined') {
-            window.sessionStorage.setItem(
-              `rabble_join_${body.space.id}`,
-              JSON.stringify(join)
-            );
-          }
-          // The show exists and the studio is opening — the header logo
-          // echoes `signal-out` once. A scheduled show (below)
-          // doesn't open a studio, so it doesn't echo.
-          signalEcho?.('out');
-          // Navigation waits only for the button's arc's remaining time,
-          // capped at its own duration — not at all under reduced motion,
-          // where no arc played to wait for.
-          if (!reducedMotion) {
-            const elapsed = Date.now() - pressedAt.current;
-            const remaining = Math.max(0, SIGNAL_OUT_MS - elapsed);
-            if (remaining > 0) await wait(remaining);
-          }
-          router.push(`/show/${body.space.id}`);
-          return;
-        }
-        router.push('/stations');
+        await postSpace(payload);
       } catch (err) {
-        setError(
-          err instanceof Error ? err.message : t('unexpectedError')
-        );
+        setError(err instanceof Error ? err.message : t('unexpectedError'));
       } finally {
         setSubmitting(false);
       }
     },
-    [audience, coHosts, invitees, mode, reducedMotion, router, scheduleInput, signalEcho, submitting, t, tags, title]
+    [audience, coHosts, invitees, postSpace, reducedMotion, submitting, tags, t, title]
   );
 
-  const submitLabel = submitting
-    ? t('creating')
-    : mode === 'now'
-      ? t('startNow')
-      : t('schedule');
+  const confirmSchedule = useCallback(async () => {
+    const trimmedTitle = title.trim();
+    if (!trimmedTitle) {
+      setError(t('titleRequiredScheduled'));
+      setOpenSheet(null);
+      return;
+    }
+    const trimmed = scheduleInput.trim();
+    if (!trimmed) {
+      setError(t('scheduleDateRequired'));
+      // Close the sheet so the error, rendered on the form behind it, is
+      // visible instead of hidden under the scrim.
+      setOpenSheet(null);
+      return;
+    }
+    // `<input type="datetime-local">` returns a local-time string like
+    // "2025-01-31T19:00" with no timezone. Convert to an ISO string so the
+    // server interprets the schedule in the user's wall clock.
+    const parsed = new Date(trimmed);
+    if (Number.isNaN(parsed.getTime())) {
+      setError(t('scheduleDateInvalid'));
+      setOpenSheet(null);
+      return;
+    }
+    setSubmitting(true);
+    setError(null);
+    try {
+      const payload: {
+        title: string;
+        scheduledAt: string;
+        tags: string[];
+        coHostDids?: Array<{ did: string; handle?: string | null }>;
+      } = {
+        title: trimmedTitle,
+        scheduledAt: parsed.toISOString(),
+        tags,
+      };
+      if (coHosts.length > 0) {
+        payload.coHostDids = coHosts.map((c) => ({ did: c.did, handle: c.handle }));
+      }
+      await postSpace(payload);
+      setOpenSheet(null);
+    } catch (err) {
+      setError(err instanceof Error ? err.message : t('unexpectedError'));
+    } finally {
+      setSubmitting(false);
+    }
+  }, [coHosts, postSpace, scheduleInput, tags, t, title]);
+
+  const submitLabel = submitting ? t('creating') : t('goLive');
+
+  // The pill's label: "Anyone can join" for a public show, otherwise the
+  // picked audience options joined by commas.
+  const audiencePillLabel =
+    audience === SPACE_AUDIENCE.PUBLIC
+      ? ta('everyoneHint')
+      : audienceModes(audience)
+          .map((mode) =>
+            mode === SPACE_AUDIENCE.FOLLOWERS
+              ? ta('followers')
+              : mode === SPACE_AUDIENCE.FOLLOWING
+                ? ta('following')
+                : ta('invited')
+          )
+          .join(', ');
+
+  // While a sheet is open its icon badge tracks the draft being edited;
+  // otherwise it shows the committed selection.
+  const tagsCount = openSheet === 'tags' ? draftTags.length : tags.length;
+  const coHostsCount = openSheet === 'cohosts' ? draftCoHosts.length : coHosts.length;
 
   return (
     <form onSubmit={onSubmit} className="flex flex-col gap-4">
-      {weeklyShowsLeft !== null ? (
+      <div className="flex items-center justify-between gap-2">
+        <Button variant="ghost" size="sm" href="/stations" data-testid="cancel-link">
+          {t('cancel')}
+        </Button>
+        <div className="flex items-center gap-2">
+          <Button
+            variant="ghost"
+            size="sm"
+            type="button"
+            onClick={openScheduleSheet}
+            disabled={submitting}
+            data-testid="schedule-button"
+          >
+            {t('schedule')}
+          </Button>
+          <Button type="submit" disabled={submitting} data-testid="submit-button">
+            {submitAnim ? (
+              <SignalMark size={16} motion={submitAnim.motion} playKey={submitAnim.key} />
+            ) : null}
+            {submitLabel}
+          </Button>
+        </div>
+      </div>
+
+      {atWeeklyShowLimit ? (
         <p
-          role={atWeeklyShowLimit ? 'alert' : 'status'}
+          role="alert"
           className="text-xs text-[var(--color-text-secondary)]"
           data-testid="weekly-show-usage"
         >
-          {atWeeklyShowLimit
-            ? `${t('weeklyShowLimitMessage', { limit: weeklyShowUsage?.limit ?? 0 })}${
-                weeklyShowUsage?.resetsAt
-                  ? ` ${t('weeklyShowLimitNextSlot', { when: formatLocalDateTime(weeklyShowUsage.resetsAt) })}`
-                  : ''
-              }`
-            : t('weeklyShowsLeft', { count: weeklyShowsLeft ?? 0 })}
+          {t('weeklyShowLimitMessage', { limit: weeklyShowUsage?.limit ?? 0 })}
+          {weeklyShowUsage?.resetsAt
+            ? ` ${t('weeklyShowLimitNextSlot', { when: formatLocalDateTime(weeklyShowUsage.resetsAt) })}`
+            : ''}
         </p>
       ) : null}
-      <div className="flex flex-col gap-1">
-        <label htmlFor="title" className="text-sm font-medium text-[var(--color-text)]">
-          {t('titleLabel')}{' '}
-          {mode === 'now' ? <span className="text-[var(--color-text-tertiary)]">{t('optional')}</span> : null}
-        </label>
+
+      <div className="flex items-center gap-3">
+        <Avatar
+          size={44}
+          name={hostName}
+          url={hostAvatar}
+          ring="none"
+          tone="surface"
+          className="shrink-0"
+          data-testid="host-avatar"
+        />
         <input
           id="title"
           name="title"
           type="text"
-          required={mode === 'schedule'}
           maxLength={200}
           value={title}
           onChange={(e) => setTitle(e.target.value)}
-          placeholder={mode === 'now' ? defaultTitle : t('titlePlaceholder')}
-          className="rounded-md border border-[var(--color-border)] bg-[var(--color-surface)] px-3 py-2 text-sm text-[var(--color-text)] placeholder-[var(--color-text-tertiary)] focus:border-[var(--color-accent-2)] focus:outline-none"
+          placeholder={defaultTitle}
+          aria-label={t('titleLabel')}
+          className="min-w-0 flex-1 rounded-md border border-[var(--color-border)] bg-[var(--color-surface)] px-3 py-2 text-sm text-[var(--color-text)] placeholder-[var(--color-text-tertiary)] focus:border-[var(--color-accent-2)] focus:outline-none"
           data-testid="title-input"
         />
       </div>
 
-      <div className="flex flex-col gap-2">
-        <span className="text-sm font-medium text-[var(--color-text)]">
-          {t('tagsLabel')} <span className="text-[var(--color-text-tertiary)]">{t('tagsLimit', { max: MAX_TAGS_PER_SHOW })}</span>
+      <Button
+        variant="secondary"
+        size="sm"
+        fullWidth
+        type="button"
+        onClick={openAudienceSheet}
+        aria-haspopup="dialog"
+        data-testid="audience-pill"
+      >
+        <span className="flex w-full items-center justify-between gap-2">
+          <span className="truncate">{audiencePillLabel}</span>
+          <CaretDown size={16} weight="bold" aria-hidden="true" className="shrink-0" />
         </span>
-        <div
-          className="flex flex-wrap gap-2"
-          data-testid="tag-picker"
-          role="group"
-          aria-label={t('tagsAriaLabel')}
+      </Button>
+
+      <div className="flex items-center gap-3">
+        <button
+          type="button"
+          onClick={openTagsSheet}
+          aria-label={t('tagsLabel')}
+          className="relative flex min-h-touch min-w-touch items-center justify-center rounded-full text-[var(--color-text-secondary)] hover:bg-[var(--color-ink-muted)] focus:outline-none focus-visible:ring-2 focus-visible:ring-[var(--color-accent)]"
+          data-testid="tags-button"
         >
-          {YOUTUBE_CATEGORIES.map((tag) => {
-            const selected = tags.includes(tag);
-            const disabled = !selected && tags.length >= MAX_TAGS_PER_SHOW;
-            return (
-              <button
-                key={tag}
-                type="button"
-                aria-pressed={selected}
-                disabled={disabled}
-                onClick={() => toggleTag(tag)}
-                className={
-                  'rounded-full border px-3 py-1.5 text-xs font-medium transition-colors focus:outline-none focus-visible:ring-2 focus-visible:ring-[var(--color-accent)] ' +
-                  (selected
-                    ? 'border-[var(--color-accent)] bg-[var(--color-accent)] text-white'
-                    : 'border-[var(--color-border)] bg-[var(--color-surface)] text-[var(--color-text-secondary)] hover:bg-[var(--color-ink-muted)] ' +
-                      (disabled ? 'opacity-40' : ''))
-                }
-                data-testid={`tag-option-${tag}`}
-              >
-                {tag}
-              </button>
-            );
-          })}
-        </div>
-        <p className="text-xs text-[var(--color-text-tertiary)]" data-testid="tag-count">
-          {t('tagsSelected', { count: tags.length, max: MAX_TAGS_PER_SHOW })}
-        </p>
-      </div>
-
-      <div className="flex flex-col gap-2">
-        <span className="text-sm font-medium text-[var(--color-text)]">{t('whenLabel')}</span>
-        <div className="flex flex-col gap-2" role="radiogroup" aria-label={t('whenLabel')} data-testid="mode-picker">
-          {MODE_OPTIONS.map((opt) => {
-            const selected = mode === opt.value;
-            const optionLocked = opt.value === 'schedule' && !paidFeatures;
-            return (
-              <button
-                key={opt.value}
-                type="button"
-                role="radio"
-                aria-checked={selected}
-                aria-disabled={optionLocked || undefined}
-                disabled={submitting}
-                onClick={() => chooseMode(opt.value)}
-                className={
-                  'flex min-h-touch min-w-touch flex-col items-start rounded-md border px-3 py-2 text-left transition-colors focus:outline-none focus-visible:ring-2 focus-visible:ring-[var(--color-accent)] disabled:opacity-40 ' +
-                  (selected
-                    ? 'border-[var(--color-accent)] bg-[var(--color-accent-muted)]'
-                    : 'border-[var(--color-border)] bg-[var(--color-surface)] hover:bg-[var(--color-ink-muted)]')
-                }
-                data-testid={`mode-option-${opt.value}`}
-              >
-                <span className="flex items-center gap-2 text-sm font-medium text-[var(--color-text)]">
-                  {opt.label}
-                  {optionLocked ? <PaidTag /> : null}
-                </span>
-                <span className="text-xs text-[var(--color-text-tertiary)]">{opt.hint}</span>
-              </button>
-            );
-          })}
-        </div>
-        {scheduleLockedNote ? (
-          <p role="status" className="text-xs text-[var(--color-text-secondary)]" data-testid="schedule-locked-note">
-            {t('scheduleLockedMessage')}{' '}
-            <Link href="/plans" className="underline" data-testid="schedule-locked-note-plans">
-              {t('seePlans')}
-            </Link>
-          </p>
-        ) : null}
-      </div>
-
-      {mode === 'schedule' ? (
-        <div className="flex flex-col gap-1">
-          <label
-            htmlFor="scheduleInput"
-            className="text-sm font-medium text-[var(--color-text)]"
-          >
-            {t('scheduleLater')}
-          </label>
-          <input
-            id="scheduleInput"
-            name="scheduleInput"
-            type="datetime-local"
-            step={900}
-            value={scheduleInput}
-            onChange={(e) => setScheduleInput(e.target.value)}
-            className="rounded-md border border-[var(--color-border)] bg-[var(--color-surface)] px-3 py-2 text-sm text-[var(--color-text)] placeholder-[var(--color-text-tertiary)] focus:border-[var(--color-accent-2)] focus:outline-none"
-            data-testid="schedule-input"
-          />
-          <p className="text-xs text-[var(--color-text-tertiary)]">
-            {t('scheduleHint')}
-          </p>
-        </div>
-      ) : null}
-
-      {mode === 'now' ? (
-        <AudiencePicker
-          audience={audience}
-          onAudienceChange={setAudience}
-          invitees={invitees}
-          onInviteesChange={setInvitees}
-          disabled={submitting}
-          locked={!paidFeatures}
-        />
-      ) : (
-        <p className="text-xs text-[var(--color-text-tertiary)]">
-          {t('scheduledAudienceNote')}
-        </p>
-      )}
-
-      <div className="flex flex-col gap-2">
-        <div className="flex items-center gap-2">
-          <span className="text-sm font-medium text-[var(--color-text)]">
-            {t('coHostsLabel')}
-          </span>
-          {!paidFeatures ? <PaidTag /> : null}
-        </div>
-        <span className="text-xs text-[var(--color-text-tertiary)]">
-          {t('coHostsHint', { max: MAX_COHOSTS })}
-        </span>
-        <HandleInput
-          id="cohost-invite-input"
-          testId="cohost-handle-input"
-          value={coHostInput}
-          onChange={setCoHostInput}
-          onPick={addCoHost}
-          disabled={submitting || !paidFeatures}
-          required={false}
-          placeholder={t('coHostSearchPlaceholder')}
-        />
-        {coHosts.length > 0 ? (
-          <ul className="flex flex-wrap gap-2" data-testid="cohost-list">
-            {coHosts.map((c) => (
-              <li
-                key={c.did}
-                className="flex items-center gap-1 rounded-full border border-[var(--color-border)] bg-[var(--color-surface)] py-1 pl-3 pr-1 text-xs text-[var(--color-text)]"
-                data-testid="cohost-chip"
-              >
-                <span>{c.handle ? `@${c.handle}` : c.did}</span>
-                <button
-                  type="button"
-                  onClick={() => removeCoHost(c.did)}
-                  aria-label={t('removeCoHost', { name: c.handle ?? c.did })}
-                  className="flex min-h-touch min-w-touch items-center justify-center rounded-full text-[var(--color-text-tertiary)] hover:text-[var(--color-text)]"
-                  data-testid="cohost-remove"
-                >
-                  ×
-                </button>
-              </li>
-            ))}
-          </ul>
-        ) : (
-          <p className="text-xs text-[var(--color-text-tertiary)]" data-testid="cohost-empty">
-            {t('coHostNoneYet')}
-          </p>
-        )}
-        {!paidFeatures ? (
-          <p role="status" className="text-xs text-[var(--color-text-secondary)]" data-testid="cohost-locked-note">
-            {t('coHostLockedMessage')}{' '}
-            <Link href="/plans" className="underline" data-testid="cohost-locked-note-plans">
-              {t('seePlans')}
-            </Link>
-          </p>
-        ) : null}
+          <Tag size={22} weight="bold" aria-hidden="true" />
+          {tagsCount > 0 ? (
+            <span
+              className="absolute -right-1 -top-1 flex h-5 min-w-5 items-center justify-center rounded-full bg-[var(--color-accent)] px-1 text-caption font-semibold text-white"
+              data-testid="tags-count"
+            >
+              {tagsCount}
+            </span>
+          ) : null}
+        </button>
+        <button
+          type="button"
+          onClick={openCoHostsSheet}
+          aria-label={t('coHostsLabel')}
+          className="relative flex min-h-touch min-w-touch items-center justify-center rounded-full text-[var(--color-text-secondary)] hover:bg-[var(--color-ink-muted)] focus:outline-none focus-visible:ring-2 focus-visible:ring-[var(--color-accent)]"
+          data-testid="cohosts-button"
+        >
+          <UsersThree size={22} weight="bold" aria-hidden="true" />
+          {coHostsCount > 0 ? (
+            <span
+              className="absolute -right-1 -top-1 flex h-5 min-w-5 items-center justify-center rounded-full bg-[var(--color-accent)] px-1 text-caption font-semibold text-white"
+              data-testid="cohosts-count"
+            >
+              {coHostsCount}
+            </span>
+          ) : null}
+        </button>
       </div>
 
       {error ? (
@@ -581,23 +622,177 @@ export function CreateSpaceForm({
           {error}
         </p>
       ) : null}
-      <div className="flex items-center justify-end gap-2">
-        <Link
-          href="/stations"
-          className="inline-flex min-h-touch items-center rounded-md border border-[var(--color-border)] px-4 text-sm hover:bg-[var(--color-ink-muted)]"
+
+      {openSheet === 'audience' ? (
+        <Sheet
+          title={ta('whoCanJoin')}
+          closeLabel={t('close')}
+          testId="audience-sheet"
+          onClose={closeSheet}
         >
-          {t('cancel')}
-        </Link>
-        <button
-          type="submit"
-          disabled={submitting}
-          className="inline-flex min-h-touch items-center gap-1.5 rounded-md bg-[var(--color-accent)] px-4 text-sm font-medium text-white pressable hover:bg-[var(--color-accent-hover)] disabled:opacity-50"
-          data-testid="submit-button"
+          <AudiencePicker
+            audience={draftAudience}
+            onAudienceChange={setDraftAudience}
+            invitees={draftInvitees}
+            onInviteesChange={setDraftInvitees}
+            locked={!paidFeatures}
+            showHeader={false}
+          />
+          <Button type="button" onClick={saveAudience} data-testid="audience-save" fullWidth>
+            {t('save')}
+          </Button>
+        </Sheet>
+      ) : null}
+
+      {openSheet === 'tags' ? (
+        <Sheet
+          title={t('tagsLabel')}
+          closeLabel={t('close')}
+          testId="tags-sheet"
+          onClose={closeSheet}
         >
-          {submitAnim ? <SignalMark size={16} motion={submitAnim.motion} playKey={submitAnim.key} /> : null}
-          {submitLabel}
-        </button>
-      </div>
+          <div
+            className="flex flex-wrap gap-2"
+            role="group"
+            aria-label={t('tagsAriaLabel')}
+            data-testid="tag-picker"
+          >
+            {YOUTUBE_CATEGORIES.map((tag) => {
+              const selected = draftTags.includes(tag);
+              const disabled = !selected && draftTags.length >= MAX_TAGS_PER_SHOW;
+              return (
+                <button
+                  key={tag}
+                  type="button"
+                  aria-pressed={selected}
+                  disabled={disabled}
+                  onClick={() => toggleDraftTag(tag)}
+                  className={
+                    'min-h-touch rounded-full border px-3 py-1.5 text-xs font-medium transition-colors focus:outline-none focus-visible:ring-2 focus-visible:ring-[var(--color-accent)] ' +
+                    (selected
+                      ? 'border-[var(--color-accent)] bg-[var(--color-accent)] text-white'
+                      : 'border-[var(--color-border)] bg-[var(--color-surface)] text-[var(--color-text-secondary)] hover:bg-[var(--color-ink-muted)] ' +
+                        (disabled ? 'opacity-40' : ''))
+                  }
+                  data-testid={`tag-option-${tag}`}
+                >
+                  {tag}
+                </button>
+              );
+            })}
+          </div>
+          <Button type="button" onClick={saveTags} data-testid="tags-save" fullWidth>
+            {t('save')}
+          </Button>
+        </Sheet>
+      ) : null}
+
+      {openSheet === 'cohosts' ? (
+        <Sheet
+          title={t('coHostsLabel')}
+          closeLabel={t('close')}
+          testId="cohosts-sheet"
+          onClose={closeSheet}
+        >
+          {paidFeatures ? (
+            <>
+              <HandleInput
+                id="cohost-invite-input"
+                testId="cohost-handle-input"
+                value={coHostInput}
+                onChange={setCoHostInput}
+                onPick={addDraftCoHost}
+                required={false}
+                placeholder={t('coHostSearchPlaceholder')}
+              />
+              {draftCoHosts.length > 0 ? (
+                <ul className="flex flex-wrap gap-2" data-testid="cohost-list">
+                  {draftCoHosts.map((c) => (
+                    <li
+                      key={c.did}
+                      className="flex items-center gap-1 rounded-full border border-[var(--color-border)] bg-[var(--color-surface)] py-1 pl-3 pr-1 text-xs text-[var(--color-text)]"
+                      data-testid="cohost-chip"
+                    >
+                      <span>{c.handle ? `@${c.handle}` : c.did}</span>
+                      <button
+                        type="button"
+                        onClick={() => removeDraftCoHost(c.did)}
+                        aria-label={t('removeCoHost', { name: c.handle ?? c.did })}
+                        className="flex min-h-touch min-w-touch items-center justify-center rounded-full text-[var(--color-text-tertiary)] hover:text-[var(--color-text)]"
+                        data-testid="cohost-remove"
+                      >
+                        ×
+                      </button>
+                    </li>
+                  ))}
+                </ul>
+              ) : (
+                <p className="text-xs text-[var(--color-text-tertiary)]" data-testid="cohost-empty">
+                  {t('coHostNoneYet')}
+                </p>
+              )}
+              <Button type="button" onClick={saveCoHosts} data-testid="cohosts-save" fullWidth>
+                {t('save')}
+              </Button>
+            </>
+          ) : (
+            <p
+              role="status"
+              className="text-xs text-[var(--color-text-secondary)]"
+              data-testid="cohost-locked-note"
+            >
+              {t('coHostLockedMessage')}{' '}
+              <Link href="/plans" className="underline" data-testid="cohost-locked-note-plans">
+                {t('seePlans')}
+              </Link>
+            </p>
+          )}
+        </Sheet>
+      ) : null}
+
+      {openSheet === 'schedule' ? (
+        <Sheet
+          title={t('schedule')}
+          closeLabel={t('close')}
+          testId="schedule-sheet"
+          onClose={closeSheet}
+        >
+          {paidFeatures ? (
+            <>
+              <input
+                id="scheduleInput"
+                type="datetime-local"
+                step={900}
+                value={scheduleInput}
+                onChange={(e) => setScheduleInput(e.target.value)}
+                aria-label={t('scheduleWhen')}
+                className="w-full rounded-md border border-[var(--color-border)] bg-[var(--color-surface)] px-3 py-2 text-sm text-[var(--color-text)] focus:border-[var(--color-accent-2)] focus:outline-none"
+                data-testid="schedule-input"
+              />
+              <Button
+                type="button"
+                onClick={confirmSchedule}
+                disabled={submitting}
+                data-testid="schedule-confirm"
+                fullWidth
+              >
+                {t('schedule')}
+              </Button>
+            </>
+          ) : (
+            <p
+              role="status"
+              className="text-xs text-[var(--color-text-secondary)]"
+              data-testid="schedule-locked-note"
+            >
+              {t('scheduleLockedMessage')}{' '}
+              <Link href="/plans" className="underline" data-testid="schedule-locked-note-plans">
+                {t('seePlans')}
+              </Link>
+            </p>
+          )}
+        </Sheet>
+      ) : null}
     </form>
   );
 }

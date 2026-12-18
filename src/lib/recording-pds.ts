@@ -30,6 +30,8 @@ import { prisma } from '@/lib/db';
 import { agentForDid } from '@/lib/atproto';
 import { showRecordAtUri } from '@/lib/show-records';
 import type { RecordingRow, TranscriptEntry } from '@/lib/recording';
+import { parseSlugList } from '@/lib/space-topics';
+import { emitTopicLabelsFor } from '@/lib/show-labels';
 
 // The single source of truth for the two record namespaces written here. If the
 // shared record is renamed after forum review, change it here (and in the
@@ -376,6 +378,17 @@ export async function copyRecordingToPds(recording: RecordingRow): Promise<void>
       sharedRecordUri: shared.uri,
       recordUri: sidecarRecord.uri,
     });
+
+    // The sidecar can outlive the show's topic classification: when the
+    // topics are already known, label this sidecar now; otherwise the
+    // classification step labels it once it runs. The host's topic
+    // exclusions apply here too.
+    const excluded = new Set(parseSlugList(space.excludedTopics ?? null));
+    const topicSlugs = recording.topics.filter((slug) => !excluded.has(slug));
+    if (topicSlugs.length > 0) {
+      await emitTopicLabelsFor(sidecarRecord.uri, topicSlugs);
+    }
+
     log.info('recording_pds.copied', {
       blobCid,
       sharedUri: shared.uri,

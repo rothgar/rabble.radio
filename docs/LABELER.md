@@ -185,6 +185,13 @@ key (for the DID document / PLC update in step 2). The private key is printed
 - `POST /admin/labels` — emit a new label (gated by `LABELER_ADMIN_TOKEN`)
 - `GET /healthz` — liveness / provisioning status
 
+The main app is the only client of `POST /admin/labels`: after a show's
+recording is transcribed and its topics classified, the app emits one label
+per topic slug on the show's `radio.rabble.show` record, its calendar event,
+its recording sidecar, and the host's own DID (issue #1028). It authenticates
+with the same `LABELER_ADMIN_TOKEN`, set on the app's Workers as a secret
+under the same name (see `docs/DEPLOY.md`).
+
 ## Limits and rate limiting
 
 The two public read endpoints are open to anonymous callers, so they are

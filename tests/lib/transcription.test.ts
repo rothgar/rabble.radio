@@ -21,6 +21,9 @@ const m = vi.hoisted(() => ({
   >(async () => []),
   agentForDid: vi.fn(),
   listAcceptedCoHosts: vi.fn(async () => []),
+  classifyShowTopics: vi.fn(async () => [] as string[]),
+  emitShowTopicLabels: vi.fn(async () => undefined),
+  setRecordingTopics: vi.fn(async () => null),
 }));
 
 vi.mock('@opennextjs/cloudflare', () => ({
@@ -44,6 +47,16 @@ vi.mock('@/lib/db', () => ({
 }));
 vi.mock('@/lib/atproto', () => ({ agentForDid: m.agentForDid }));
 vi.mock('@/lib/cohosts', () => ({ listAcceptedCoHosts: m.listAcceptedCoHosts }));
+vi.mock('@/lib/show-topics', () => ({
+  classifyShowTopics: m.classifyShowTopics,
+}));
+vi.mock('@/lib/show-labels', () => ({
+  emitShowTopicLabels: m.emitShowTopicLabels,
+}));
+vi.mock('@/lib/recording', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('@/lib/recording')>()),
+  setRecordingTopics: m.setRecordingTopics,
+}));
 
 import {
   MAX_TRANSCRIBABLE_BYTES,
@@ -405,6 +418,91 @@ describe('transcribeRecording', () => {
       where: { id: 'rec1' },
       data: { transcriptError: 'object gone' },
     });
+  });
+
+  it('classifies the transcript, stores the topics, and emits their labels', async () => {
+    aiRun.mockResolvedValue(WHISPER_OK);
+    m.classifyShowTopics.mockResolvedValueOnce(['music', 'gaming']);
+
+    await transcribeRecording(makeRecording());
+
+    expect(m.classifyShowTopics).toHaveBeenCalledWith({
+      transcript: 'hello world',
+      title: 'My Show',
+      description: undefined,
+    });
+    expect(m.setRecordingTopics).toHaveBeenCalledWith('rec1', [
+      'music',
+      'gaming',
+    ]);
+    expect(m.emitShowTopicLabels).toHaveBeenCalledWith({
+      hostDid: 'did:plc:owner',
+      spaceId: 'space1',
+      calendarEventUri: undefined,
+      sidecarUri: null,
+      slugs: ['music', 'gaming'],
+    });
+  });
+
+  it('stores an empty classification without emitting any labels', async () => {
+    aiRun.mockResolvedValue(WHISPER_OK);
+    m.classifyShowTopics.mockResolvedValueOnce([]);
+
+    await transcribeRecording(makeRecording());
+
+    expect(m.setRecordingTopics).toHaveBeenCalledWith('rec1', []);
+    expect(m.emitShowTopicLabels).not.toHaveBeenCalled();
+  });
+
+  it('stores excluded topics but does not emit labels for them', async () => {
+    aiRun.mockResolvedValue(WHISPER_OK);
+    m.classifyShowTopics.mockResolvedValueOnce(['music', 'gaming']);
+    m.getSpaceById.mockResolvedValueOnce(
+      makeSpace({ excludedTopics: JSON.stringify(['music']) })
+    );
+
+    await transcribeRecording(makeRecording());
+
+    // The row keeps the raw classification...
+    expect(m.setRecordingTopics).toHaveBeenCalledWith('rec1', [
+      'music',
+      'gaming',
+    ]);
+    // ...but the excluded topic is not emitted.
+    expect(m.emitShowTopicLabels).toHaveBeenCalledWith({
+      hostDid: 'did:plc:owner',
+      spaceId: 'space1',
+      calendarEventUri: undefined,
+      sidecarUri: null,
+      slugs: ['gaming'],
+    });
+  });
+
+  it('emits nothing when every classified topic is excluded', async () => {
+    aiRun.mockResolvedValue(WHISPER_OK);
+    m.classifyShowTopics.mockResolvedValueOnce(['music']);
+    m.getSpaceById.mockResolvedValueOnce(
+      makeSpace({ excludedTopics: JSON.stringify(['music']) })
+    );
+
+    await transcribeRecording(makeRecording());
+
+    expect(m.setRecordingTopics).toHaveBeenCalledWith('rec1', ['music']);
+    expect(m.emitShowTopicLabels).not.toHaveBeenCalled();
+  });
+
+  it('still stores the transcript when classification fails', async () => {
+    aiRun.mockResolvedValue(WHISPER_OK);
+    m.classifyShowTopics.mockRejectedValueOnce(new Error('model down'));
+
+    await transcribeRecording(makeRecording());
+
+    // The transcript is stored regardless of the classification failure.
+    expect(m.recordingUpdate).toHaveBeenCalledWith(
+      expect.objectContaining({ where: { id: 'rec1' } })
+    );
+    expect(m.setRecordingTopics).not.toHaveBeenCalled();
+    expect(m.emitShowTopicLabels).not.toHaveBeenCalled();
   });
 });
 

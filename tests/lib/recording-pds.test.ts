@@ -33,6 +33,7 @@ const m = vi.hoisted(() => {
     showSavesToPds: vi.fn(),
     listAcceptedCoHosts: vi.fn(async () => []),
     recordingUpdate: vi.fn(async () => ({ count: 1 })),
+    emitTopicLabelsFor: vi.fn(async () => undefined),
   };
 });
 
@@ -44,6 +45,9 @@ vi.mock('@/lib/spaces', () => ({
   showSavesToPds: m.showSavesToPds,
 }));
 vi.mock('@/lib/cohosts', () => ({ listAcceptedCoHosts: m.listAcceptedCoHosts }));
+vi.mock('@/lib/show-labels', () => ({
+  emitTopicLabelsFor: m.emitTopicLabelsFor,
+}));
 vi.mock('@/lib/db', () => ({
   prisma: { recording: { update: m.recordingUpdate } },
 }));
@@ -175,6 +179,64 @@ describe('copyRecordingToPds', () => {
           pdsRecordUri: 'at://did:plc:owner/radio.rabble.show.recording/TID1',
         }),
       })
+    );
+  });
+
+  it('emits the sidecar topic labels when the recording has topics', async () => {
+    m.showSavesToPds.mockReturnValue(true);
+    m.getSpaceById.mockResolvedValue(makeSpace());
+    m.describeServer.mockResolvedValue({ data: { blobUploadLimit: 1_000_000_000 } });
+    m.uploadBlob.mockResolvedValue({
+      data: { blob: { ref: { toString: () => 'bafyCID' } } },
+    });
+    m.createRecord.mockResolvedValue({
+      data: { uri: 'at://did:plc:owner/radio.rabble.show.recording/TID1' },
+    });
+
+    await copyRecordingToPds(makeRecording({ topics: ['music', 'gaming'] }));
+
+    expect(m.emitTopicLabelsFor).toHaveBeenCalledTimes(1);
+    expect(m.emitTopicLabelsFor).toHaveBeenCalledWith(
+      'at://did:plc:owner/radio.rabble.show.recording/TID1',
+      ['music', 'gaming']
+    );
+  });
+
+  it('emits no sidecar labels when the recording has no topics yet', async () => {
+    m.showSavesToPds.mockReturnValue(true);
+    m.getSpaceById.mockResolvedValue(makeSpace());
+    m.describeServer.mockResolvedValue({ data: { blobUploadLimit: 1_000_000_000 } });
+    m.uploadBlob.mockResolvedValue({
+      data: { blob: { ref: { toString: () => 'bafyCID' } } },
+    });
+    m.createRecord.mockResolvedValue({
+      data: { uri: 'at://did:plc:owner/radio.rabble.show.recording/TID1' },
+    });
+
+    await copyRecordingToPds(makeRecording());
+
+    expect(m.emitTopicLabelsFor).not.toHaveBeenCalled();
+  });
+
+  it('does not emit labels for topics the host excluded', async () => {
+    m.showSavesToPds.mockReturnValue(true);
+    m.getSpaceById.mockResolvedValue(
+      makeSpace({ excludedTopics: JSON.stringify(['music']) })
+    );
+    m.describeServer.mockResolvedValue({ data: { blobUploadLimit: 1_000_000_000 } });
+    m.uploadBlob.mockResolvedValue({
+      data: { blob: { ref: { toString: () => 'bafyCID' } } },
+    });
+    m.createRecord.mockResolvedValue({
+      data: { uri: 'at://did:plc:owner/radio.rabble.show.recording/TID1' },
+    });
+
+    await copyRecordingToPds(makeRecording({ topics: ['music', 'gaming'] }));
+
+    expect(m.emitTopicLabelsFor).toHaveBeenCalledTimes(1);
+    expect(m.emitTopicLabelsFor).toHaveBeenCalledWith(
+      'at://did:plc:owner/radio.rabble.show.recording/TID1',
+      ['gaming']
     );
   });
 

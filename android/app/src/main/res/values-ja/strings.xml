@@ -288,7 +288,6 @@
     <!-- Create-show form -->
     <string name="create_tags_label">タグ</string>
     <string name="create_schedule_locked_note">番組の予約は有料プランの機能です。今すぐ開始することはできます。</string>
-    <string name="create_title_required_schedule">予約する番組にはタイトルが必要です。</string>
     <string name="create_error_generic">番組を作成できませんでした。もう一度お試しください。</string>
     <string name="create_submit_schedule">予約する</string>
     <string name="create_submitting">作成中…</string>

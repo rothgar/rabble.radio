@@ -2597,17 +2597,6 @@
         }
       }
     },
-    "Give a scheduled show a title.": {
-      "extractionState": "manual",
-      "localizations": {
-        "ja": {
-          "stringUnit": {
-            "state": "needs_review",
-            "value": "予約する番組にはタイトルが必要です。"
-          }
-        }
-      }
-    },
     "About": {
       "extractionState": "manual",
       "localizations": {

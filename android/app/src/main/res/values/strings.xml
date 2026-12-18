@@ -288,7 +288,6 @@
     <!-- Create-show form -->
     <string name="create_tags_label">Tags</string>
     <string name="create_schedule_locked_note">Scheduling a show is part of a paid plan. You can start one now.</string>
-    <string name="create_title_required_schedule">Give a scheduled show a title.</string>
     <string name="create_error_generic">Could not create the show. Please try again.</string>
     <string name="create_submit_schedule">Schedule</string>
     <string name="create_submitting">Creating…</string>

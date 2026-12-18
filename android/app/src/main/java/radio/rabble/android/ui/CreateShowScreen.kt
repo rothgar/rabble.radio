@@ -127,7 +127,6 @@ fun CreateShowScreen(
 
     // Pre-computed in the composable body (a composable context) so the
     // non-composable submit() below can reuse them.
-    val strTitleRequired = stringResource(R.string.create_title_required_schedule)
     val strErrorGeneric = stringResource(R.string.create_error_generic)
 
     fun submitNow() {
@@ -154,17 +153,12 @@ fun CreateShowScreen(
 
     fun confirmSchedule() {
         if (submitting) return
-        if (title.isBlank()) {
-            error = strTitleRequired
-            openSheet = null
-            return
-        }
         error = null
         submitting = true
         scope.launch {
             try {
                 api.createShow(
-                    title = title.trim(),
+                    title = title.trim().ifBlank { defaultTitle },
                     tags = tags,
                     startNow = false,
                     scheduledAt = scheduledAt.atZone(ZoneId.systemDefault()).toInstant().toString(),

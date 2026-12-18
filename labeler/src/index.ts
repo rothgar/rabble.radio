@@ -69,6 +69,11 @@ interface CtxLike {
 // that bounds how fresh the stream is.
 const SUBSCRIBE_POLL_MS = 2_000;
 const PAGE_LIMIT = 250;
+// How long a single subscribeLabels connection may stay open before the server
+// closes it (the client then reconnects and resumes from its last cursor).
+// Bounds how long one subscription can pin an isolate and keep polling D1,
+// restoring the cost bound the old self-terminating stream had.
+const MAX_SUBSCRIBE_LIFETIME_MS = 10 * 60 * 1000;
 // Hard cap on how many uriPatterns a single queryLabels request may carry.
 // Each pattern becomes a bound parameter, and D1 caps bound parameters per
 // query, so an unbounded list would both blow that limit and build an
@@ -180,6 +185,18 @@ async function handleSubscribeLabels(
   if (!isProvisioned(env)) return notProvisioned();
   if (!(await rateLimitOk(request, env))) return rateLimited();
 
+  // A subscription is only valid as a WebSocket upgrade handshake. Reject
+  // anything else — a plain GET/HEAD, or a GET without the upgrade headers —
+  // before doing any subscription work, so a non-upgrade request never creates
+  // a socket or a 101 response.
+  const isWsUpgrade =
+    request.method === 'GET' &&
+    /websocket/i.test(request.headers.get('Upgrade') ?? '') &&
+    /upgrade/i.test(request.headers.get('Connection') ?? '');
+  if (!isWsUpgrade) {
+    return json({ error: 'WebSocket upgrade required' }, 400);
+  }
+
   const url = new URL(request.url);
   const cursor = parseCursor(url.searchParams.get('cursor'));
   if (cursor === null) {
@@ -220,8 +237,10 @@ async function handleSubscribeLabels(
   })();
 
   // Push the backfill, then keep polling for new labels until the client goes
-  // away. Registered with waitUntil so the isolate is not recycled mid-stream.
+  // away or the subscription reaches its maximum lifetime. Registered with
+  // waitUntil so the isolate is not recycled mid-stream.
   const pushLoop = (async () => {
+    const startedAt = Date.now();
     try {
       // A cursor beyond the newest label is a client error. The subscription is
       // already established (the 101 upgrade has happened), so report it the way
@@ -244,6 +263,7 @@ async function handleSubscribeLabels(
       }
       let lastSeq = backfill.length > 0 ? backfill[backfill.length - 1].seq : startSeq;
       while (!closed) {
+        if (Date.now() - startedAt >= MAX_SUBSCRIBE_LIFETIME_MS) break;
         await sleep(SUBSCRIBE_POLL_MS);
         if (closed) break;
         const fresh = await store.since(lastSeq, PAGE_LIMIT);
@@ -257,8 +277,26 @@ async function handleSubscribeLabels(
           lastSeq = fresh[fresh.length - 1].seq;
         }
       }
+      // If the loop ended because the lifetime cap was hit (rather than the
+      // client disconnecting), close our side so the client reconnects and
+      // resumes from its last cursor. Bounding the lifetime stops one
+      // subscription from pinning an isolate and D1 reads indefinitely.
+      if (!closed) {
+        try {
+          server.close(1000, 'subscription lifetime limit reached');
+        } catch {
+          /* already closed */
+        }
+      }
     } catch {
-      // The client disconnected or a store error occurred; stop pushing.
+      // A transient store error (or a send to a vanished client) ends the
+      // stream. Close our side so the client sees the close and reconnects
+      // with its cursor, instead of being left on a live-but-silent socket.
+      try {
+        server.close(1011, 'labeler error; please reconnect');
+      } catch {
+        /* already closed */
+      }
     }
   })();
   ctx.waitUntil(pushLoop);

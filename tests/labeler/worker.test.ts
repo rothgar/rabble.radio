@@ -200,7 +200,9 @@ describe('labeler Worker (end-to-end)', () => {
       // expected throw and assert on what was pushed to the socket.
       await worker
         .fetch(
-          new Request('http://labeler.test/xrpc/com.atproto.label.subscribeLabels'),
+          new Request('http://labeler.test/xrpc/com.atproto.label.subscribeLabels', {
+            headers: { Upgrade: 'websocket', Connection: 'upgrade' },
+          }),
           env as never,
           ctx,
         )
@@ -221,6 +223,19 @@ describe('labeler Worker (end-to-end)', () => {
     } finally {
       (globalThis as Record<string, unknown>).WebSocketPair = RealPair;
     }
+  });
+
+  it('rejects a non-upgrade request to subscribeLabels with 400', async () => {
+    // A plain GET (no WebSocket upgrade headers) is not a valid subscription,
+    // so it is rejected before any socket is created.
+    const res = await worker.fetch(
+      new Request('http://labeler.test/xrpc/com.atproto.label.subscribeLabels'),
+      env as never,
+      ctx,
+    );
+    expect(res.status).toBe(400);
+    const body = (await res.json()) as { error: string };
+    expect(body.error).toMatch(/websocket upgrade/i);
   });
 
   it('rejects queryLabels over the pattern cap with 400 and runs no query', async () => {

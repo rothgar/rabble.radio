@@ -112,6 +112,7 @@ import {
   retractLabel,
   retractShowTopicLabels,
   retractRecordingLabels,
+  retractStaleTopicLabels,
   retryPendingRetractions,
 } from '@/lib/show-labels';
 import { prisma } from '@/lib/db';
@@ -869,6 +870,119 @@ describe('retryPendingRetractions (issue #1077)', () => {
 
     await expect(retryPendingRetractions()).resolves.toBe(0);
 
+    expect(m.emitLabel).not.toHaveBeenCalled();
+  });
+});
+
+describe('retractStaleTopicLabels (issue #1079)', () => {
+  it('retracts every emitted label when the show was restricted mid-emit', async () => {
+    // Public when the emit started, restricted by the time the post-emit
+    // re-read runs: every label we just minted is now stale.
+    m.spaceFindUnique.mockResolvedValue({
+      id: SPACE,
+      hostId: HOST,
+      audience: 'followers',
+      excludedTopics: null,
+      calendarEventUri: null,
+    });
+    m.spaceFindMany.mockResolvedValue([]);
+    for (const slug of ['music', 'gaming']) {
+      seedOutstanding(SHOW_URI, slug);
+      seedOutstanding(CALENDAR_URI, slug);
+      seedOutstanding(SIDECAR_URI, slug);
+      seedOutstanding(HOST, slug);
+    }
+
+    await retractStaleTopicLabels(HOST, SPACE, ['music', 'gaming'], [
+      SHOW_URI,
+      CALENDAR_URI,
+      SIDECAR_URI,
+    ]);
+
+    // Every emitted subject is retracted, host-DID rollup included.
+    for (const slug of ['music', 'gaming']) {
+      expect(m.emitLabel).toHaveBeenCalledWith(SHOW_URI, slug, true);
+      expect(m.emitLabel).toHaveBeenCalledWith(CALENDAR_URI, slug, true);
+      expect(m.emitLabel).toHaveBeenCalledWith(SIDECAR_URI, slug, true);
+      expect(m.emitLabel).toHaveBeenCalledWith(HOST, slug, true);
+    }
+  });
+
+  it('retracts only the topic that became excluded, leaving the rest live', async () => {
+    // Still public, but "music" was excluded while we were emitting.
+    m.spaceFindUnique.mockResolvedValue({
+      id: SPACE,
+      hostId: HOST,
+      audience: 'public',
+      excludedTopics: JSON.stringify(['music']),
+      calendarEventUri: null,
+    });
+    m.spaceFindMany.mockResolvedValue([]);
+    for (const slug of ['music', 'gaming']) {
+      seedOutstanding(SHOW_URI, slug);
+      seedOutstanding(CALENDAR_URI, slug);
+      seedOutstanding(SIDECAR_URI, slug);
+      seedOutstanding(HOST, slug);
+    }
+
+    await retractStaleTopicLabels(HOST, SPACE, ['music', 'gaming'], [
+      SHOW_URI,
+      CALENDAR_URI,
+      SIDECAR_URI,
+    ]);
+
+    // "music" is retracted on every subject; "gaming" is left untouched.
+    for (const subject of [SHOW_URI, CALENDAR_URI, SIDECAR_URI, HOST]) {
+      expect(m.emitLabel).toHaveBeenCalledWith(subject, 'music', true);
+      expect(m.emitLabel).not.toHaveBeenCalledWith(subject, 'gaming', true);
+    }
+  });
+
+  it('retracts every subject when the show was deleted mid-emit', async () => {
+    // The space row is gone, so it cannot be re-read: the calendar and sidecar
+    // URIs must come from the caller's captured subjects, not the (now deleted)
+    // rows, or those two labels would be stranded live.
+    m.spaceFindUnique.mockResolvedValue(null);
+    m.spaceFindMany.mockResolvedValue([]);
+    for (const subject of [SHOW_URI, CALENDAR_URI, SIDECAR_URI, HOST]) {
+      seedOutstanding(subject, 'music');
+    }
+
+    await retractStaleTopicLabels(HOST, SPACE, ['music'], [
+      SHOW_URI,
+      CALENDAR_URI,
+      SIDECAR_URI,
+    ]);
+
+    // Every emitted subject is retracted, including the calendar event and the
+    // sidecar whose rows no longer exist to be re-read.
+    expect(m.emitLabel).toHaveBeenCalledWith(SHOW_URI, 'music', true);
+    expect(m.emitLabel).toHaveBeenCalledWith(CALENDAR_URI, 'music', true);
+    expect(m.emitLabel).toHaveBeenCalledWith(SIDECAR_URI, 'music', true);
+    expect(m.emitLabel).toHaveBeenCalledWith(HOST, 'music', true);
+  });
+
+  it('does nothing when nothing went stale', async () => {
+    // Still public, nothing excluded: the re-read finds nothing to retract.
+    m.spaceFindUnique.mockResolvedValue({
+      id: SPACE,
+      hostId: HOST,
+      audience: 'public',
+      excludedTopics: null,
+      calendarEventUri: null,
+    });
+    seedOutstanding(SHOW_URI, 'music');
+
+    await retractStaleTopicLabels(HOST, SPACE, ['music'], [SHOW_URI]);
+
+    expect(m.emitLabel).not.toHaveBeenCalled();
+  });
+
+  it('is a no-op when nothing was emitted', async () => {
+    await retractStaleTopicLabels(HOST, SPACE, [], []);
+
+    // No re-read is even needed when there is nothing that could be stale.
+    expect(m.spaceFindUnique).not.toHaveBeenCalled();
     expect(m.emitLabel).not.toHaveBeenCalled();
   });
 });

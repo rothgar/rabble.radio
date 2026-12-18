@@ -25,6 +25,7 @@ import { getStorageClient } from '@/lib/storage';
 import { getSpaceById, defaultPublicOrigin, showSavesToPds } from '@/lib/spaces';
 import { prisma } from '@/lib/db';
 import {
+  getRecordingById,
   getSpeakerTimeline,
   setRecordingTopics,
   transcriptKeyFor,
@@ -35,7 +36,12 @@ import {
 import { syncSharedRecordTranscripts } from '@/lib/recording-pds';
 import { classifyShowTopics } from '@/lib/show-topics';
 import { parseSlugList } from '@/lib/space-topics';
-import { emitShowTopicLabels } from '@/lib/show-labels';
+import {
+  emitShowTopicLabels,
+  retractRecordingLabels,
+  retractStaleTopicLabels,
+} from '@/lib/show-labels';
+import { showRecordAtUri } from '@/lib/show-records';
 
 /** The Workers AI Whisper model used for transcription. */
 export const WHISPER_MODEL = '@cf/openai/whisper-large-v3-turbo';
@@ -522,6 +528,32 @@ async function classifyAndEmitTopicLabels(
     sidecarUri: recording.pdsRecordUri,
     slugs: active,
   });
+  // The emit loop can outlast a restriction, exclusion, or delete that lands
+  // mid-emit, so re-read the show and retract anything that went stale while we
+  // were still emitting. The subjects are passed in rather than re-read because
+  // a concurrent delete may have removed the rows by now.
+  await retractStaleTopicLabels(fresh.hostId, fresh.id, active, [
+    showRecordAtUri(fresh.hostId, fresh.id),
+    ...(fresh.calendarEventUri ? [fresh.calendarEventUri] : []),
+    ...(recording.pdsRecordUri ? [recording.pdsRecordUri] : []),
+  ]);
+  // retractStaleTopicLabels re-reads only the show, so a recording deleted
+  // mid-emit (deleteRecording retracts only what had been emitted before it ran)
+  // would otherwise leave the labels minted above live. Re-read the recording
+  // row and, if it is gone, retract what we just emitted through the
+  // recording-aware path, which knows whether a sibling recording still carries
+  // each topic.
+  const stillThere = await getRecordingById(recording.id);
+  if (!stillThere) {
+    await retractRecordingLabels({
+      id: recording.id,
+      spaceId: recording.spaceId,
+      hostDid: fresh.hostId,
+      pdsRecordUri: recording.pdsRecordUri,
+      topics: active,
+      calendarEventUri: fresh.calendarEventUri ?? null,
+    });
+  }
 }
 
 /** Read the whole recording object into memory (it must be whole for the model). */

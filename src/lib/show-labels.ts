@@ -20,6 +20,7 @@ import { emitLabel, isLabelerConfigured } from '@/lib/labeler';
 import { showRecordAtUri } from '@/lib/show-records';
 import { getTopicSlugsBySpace, parseSlugList } from '@/lib/space-topics';
 import { TOPIC_SLUGS } from '@/lib/show-topics';
+import { showSavesToPds } from '@/lib/spaces';
 
 const VALID_LABEL_SLUGS: ReadonlySet<string> = new Set(TOPIC_SLUGS);
 
@@ -439,6 +440,53 @@ export async function retractShowTopicLabels(
   const collected = await collectShowRetractions(hostDid, spaceId, slugs);
   if (!collected) return;
   await applyShowRetractions(hostDid, spaceId, collected);
+}
+
+/**
+ * Re-read the show and retract any of the labels just emitted that are no
+ * longer valid. An emit loop runs for up to a labeler round-trip per label, so
+ * a restriction, topic exclusion, or delete that lands mid-emit is invisible to
+ * it: the labels it mints after that change's own retraction would otherwise
+ * stay live on a show that is no longer public.
+ *
+ * `emittedSubjects` are the record AT URIs the emit just labelled (the show
+ * record and, when present, its calendar event and recording sidecar). They are
+ * passed in rather than re-read, because a concurrent delete may have removed
+ * the space and recording rows by the time this runs — the caller's copy is
+ * then the only reliable one. The host's DID rollup is retracted too, under the
+ * same "no other show carries the topic" rule as a normal retraction.
+ *
+ * Best-effort: a failure is logged, never thrown, so it can never break the
+ * caller.
+ */
+export async function retractStaleTopicLabels(
+  hostDid: string,
+  spaceId: string,
+  emittedSlugs: readonly string[],
+  emittedSubjects: readonly string[]
+): Promise<void> {
+  if (emittedSlugs.length === 0 || emittedSubjects.length === 0) return;
+  try {
+    const fresh = await prisma.space.findUnique({ where: { id: spaceId } });
+    // A deleted show no longer saves to a PDS either, so a missing row is
+    // treated like a restricted one: everything just emitted is stale.
+    const stillSaves = fresh ? showSavesToPds(fresh) : false;
+    const excluded = new Set(parseSlugList(fresh?.excludedTopics ?? null));
+    const stale = emittedSlugs.filter(
+      (slug) => !stillSaves || excluded.has(slug)
+    );
+    if (stale.length === 0) return;
+    await applyShowRetractions(hostDid, spaceId, {
+      values: stale,
+      subjects: [...emittedSubjects],
+    });
+  } catch (err) {
+    logger.warn('show_labels.stale_retract_failed', {
+      err,
+      spaceId,
+      slugs: emittedSlugs,
+    });
+  }
 }
 
 /**

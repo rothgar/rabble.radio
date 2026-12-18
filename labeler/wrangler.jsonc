@@ -1,0 +1,44 @@
+{
+  // Rabble atproto labeler — a small, self-contained Cloudflare Worker.
+  //
+  // This is a SEPARATE Worker from the main rabble app (see the top-level
+  // wrangler.jsonc). It has its own D1 database. The labeler's identity is a
+  // dedicated Bluesky account (a `did:plc` DID); its public key lives in that
+  // account's DID document, so this Worker only needs the private key and the
+  // DID (see docs/LABELER.md for the full owner runbook).
+  //
+  // One-time setup (see docs/LABELER.md for the full runbook):
+  //   1. wrangler d1 create rabble-labeler          # prints a database_id
+  //   2. paste that id into "database_id" below
+  //   3. wrangler d1 migrations apply rabble-labeler --config labeler/wrangler.jsonc
+  //   4. wrangler secret put LABELER_PRIVATE_KEY --config labeler/wrangler.jsonc
+  //   5. wrangler secret put LABELER_ADMIN_TOKEN --config labeler/wrangler.jsonc
+  //   6. wrangler deploy --config labeler/wrangler.jsonc
+  "name": "rabble-labeler",
+  // Paths are relative to this config file's directory (labeler/).
+  "main": "src/index.ts",
+  "compatibility_date": "2026-10-01",
+  "compatibility_flags": ["nodejs_compat"],
+  "d1_databases": [
+    {
+      "binding": "DB",
+      "database_name": "rabble-labeler",
+      // REPLACE with the id printed by `wrangler d1 create rabble-labeler`.
+      "database_id": "00000000-0000-0000-0000-000000000000",
+      "migrations_dir": "migrations"
+    }
+  ],
+  // Serve the labeler on its own custom domain so the #atproto_labeler
+  // service endpoint is https://labeler.rabble.radio. The domain must be
+  // added to the rabble.radio Cloudflare zone (A/DSSET record) first.
+  "routes": [
+    { "pattern": "labeler.rabble.radio", "custom_domain": true }
+  ],
+  "vars": {
+    // The labeler's identity is the dedicated Bluesky account
+    // @labeler.rabble.radio (a did:plc). LABELER_DID is required for the
+    // labeler to be provisioned; LABELER_URL pins the public base URL.
+    "LABELER_DID": "did:plc:zwgoyedb6ciomgjut2anmd4t",
+    "LABELER_URL": "https://labeler.rabble.radio"
+  }
+}

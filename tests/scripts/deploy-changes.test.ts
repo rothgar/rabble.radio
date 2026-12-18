@@ -57,13 +57,48 @@ describe('pickDiffBase', () => {
 
 describe('classifyChanges', () => {
   it('flags only the tracks whose files changed', () => {
-    expect(classifyChanges(['android/app/src/Main.kt'])).toEqual({ web: false, android: true, ios: false });
-    expect(classifyChanges(['ios/Rabble/ShowModel.swift'])).toEqual({ web: false, android: false, ios: true });
-    expect(classifyChanges(['src/app/page.tsx'])).toEqual({ web: true, android: false, ios: false });
+    expect(classifyChanges(['android/app/src/Main.kt'])).toEqual({
+      web: false,
+      android: true,
+      ios: false,
+      labeler: false,
+    });
+    expect(classifyChanges(['ios/Rabble/ShowModel.swift'])).toEqual({
+      web: false,
+      android: false,
+      ios: true,
+      labeler: false,
+    });
+    expect(classifyChanges(['src/app/page.tsx'])).toEqual({
+      web: true,
+      android: false,
+      ios: false,
+      labeler: false,
+    });
+  });
+
+  it('flags only the labeler track for labeler files', () => {
+    expect(classifyChanges(['labeler/src/index.ts'])).toEqual({
+      web: false,
+      android: false,
+      ios: false,
+      labeler: true,
+    });
+    expect(classifyChanges(['scripts/labeler-publish-service.mjs'])).toEqual({
+      web: false,
+      android: false,
+      ios: false,
+      labeler: true,
+    });
   });
 
   it('flags every track when the workflow itself changed', () => {
-    expect(classifyChanges(['.github/workflows/deploy.yml'])).toEqual({ web: true, android: true, ios: true });
+    expect(classifyChanges(['.github/workflows/deploy.yml'])).toEqual({
+      web: true,
+      android: true,
+      ios: true,
+      labeler: true,
+    });
   });
 
   it('ignores docs-only changes', () => {
@@ -71,6 +106,7 @@ describe('classifyChanges', () => {
       web: false,
       android: false,
       ios: false,
+      labeler: false,
     });
   });
 });

@@ -60,6 +60,7 @@ import {
   listRecordingObjectsForSpace,
   RecordingStateError,
   setRecordingPublished,
+  setRecordingTopics,
   toPublicRecording,
 } from '@/lib/recording';
 
@@ -499,5 +500,53 @@ describe('deleteRecordingObjects', () => {
     ]);
     // Two recordings -> four objects (audio + transcript each).
     expect(m.deleteObject).toHaveBeenCalledTimes(4);
+  });
+});
+
+describe('setRecordingTopics', () => {
+  it('stores the classified slugs as a JSON array on the row', async () => {
+    m.findUnique.mockResolvedValueOnce(row());
+    m.update.mockResolvedValueOnce(row({ topics: '["music","gaming"]' }));
+    const updated = await setRecordingTopics('rec1', ['music', 'gaming']);
+    expect(m.update).toHaveBeenCalledWith({
+      where: { id: 'rec1' },
+      data: { topics: '["music","gaming"]' },
+    });
+    expect(updated?.topics).toEqual(['music', 'gaming']);
+  });
+
+  it('stores an empty array for a classified-but-empty result', async () => {
+    m.findUnique.mockResolvedValueOnce(row());
+    m.update.mockResolvedValueOnce(row({ topics: '[]' }));
+    const updated = await setRecordingTopics('rec1', []);
+    expect(m.update).toHaveBeenCalledWith({
+      where: { id: 'rec1' },
+      data: { topics: '[]' },
+    });
+    expect(updated?.topics).toEqual([]);
+  });
+
+  it('returns null when the recording does not exist', async () => {
+    m.findUnique.mockResolvedValueOnce(null);
+    await expect(setRecordingTopics('missing', ['music'])).resolves.toBeNull();
+    expect(m.update).not.toHaveBeenCalled();
+  });
+});
+
+describe('topics row mapping', () => {
+  it('parses the stored JSON array of slugs', async () => {
+    m.findUnique.mockResolvedValueOnce(
+      row({ topics: '["science-technology","music"]' })
+    );
+    const rec = await getRecordingById('rec1');
+    expect(rec?.topics).toEqual(['science-technology', 'music']);
+  });
+
+  it('treats a null or malformed topics column as empty', async () => {
+    m.findUnique.mockResolvedValueOnce(row({ topics: null }));
+    expect((await getRecordingById('rec1'))?.topics).toEqual([]);
+
+    m.findUnique.mockResolvedValueOnce(row({ topics: 'not-json' }));
+    expect((await getRecordingById('rec1'))?.topics).toEqual([]);
   });
 });

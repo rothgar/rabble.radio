@@ -352,7 +352,13 @@ export async function copyRecordingToPds(recording: RecordingRow): Promise<void>
   });
 
   try {
-    const { data: shared } = await agent.com.atproto.repo.createRecord({
+    // The shared record's AT URI is fixed by the repo, collection and record
+    // key we chose, so build it here rather than trusting the PDS's reply: a
+    // hostile PDS could otherwise point it at a foreign repo, which the later
+    // audio/transcript syncs would then write into with that repo's own
+    // session.
+    const sharedUri = `at://${ownerDid}/${SHARED_AUDIO_RECORD_NSID}/${tid}`;
+    await agent.com.atproto.repo.createRecord({
       repo: ownerDid,
       collection: SHARED_AUDIO_RECORD_NSID,
       rkey: tid,
@@ -360,12 +366,17 @@ export async function copyRecordingToPds(recording: RecordingRow): Promise<void>
     });
 
     const sidecar = buildRecordingSidecar({
-      recordingUri: shared.uri,
+      recordingUri: sharedUri,
       spaceId: recording.spaceId,
       createdAt: nowIso,
       showUri: showRecordAtUri(space.hostId, space.id),
     });
-    const { data: sidecarRecord } = await agent.com.atproto.repo.createRecord({
+    // The sidecar's AT URI is fixed by the repo, collection and record key we
+    // chose, so build it here rather than trusting the PDS's reply: a hostile
+    // PDS could otherwise answer with a foreign URI and have a permanent label
+    // minted on someone else's record.
+    const sidecarUri = `at://${ownerDid}/${RECORDING_SIDECAR_NSID}/${tid}`;
+    await agent.com.atproto.repo.createRecord({
       repo: ownerDid,
       collection: RECORDING_SIDECAR_NSID,
       rkey: tid,
@@ -375,8 +386,8 @@ export async function copyRecordingToPds(recording: RecordingRow): Promise<void>
     await writePdsStatus(recording.id, {
       status: 'success',
       blobCid,
-      sharedRecordUri: shared.uri,
-      recordUri: sidecarRecord.uri,
+      sharedRecordUri: sharedUri,
+      recordUri: sidecarUri,
     });
 
     // The sidecar can outlive the show's topic classification: when the
@@ -386,13 +397,13 @@ export async function copyRecordingToPds(recording: RecordingRow): Promise<void>
     const excluded = new Set(parseSlugList(space.excludedTopics ?? null));
     const topicSlugs = recording.topics.filter((slug) => !excluded.has(slug));
     if (topicSlugs.length > 0) {
-      await emitTopicLabelsFor(sidecarRecord.uri, topicSlugs);
+      await emitTopicLabelsFor(sidecarUri, topicSlugs, ownerDid);
     }
 
     log.info('recording_pds.copied', {
       blobCid,
-      sharedUri: shared.uri,
-      sidecarUri: sidecarRecord.uri,
+      sharedUri,
+      sidecarUri,
     });
   } catch (err) {
     log.error('recording_pds.record_failed', { err });

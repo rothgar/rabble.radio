@@ -162,12 +162,15 @@ describe('copyRecordingToPds', () => {
     expect(sidecarCall[0].rkey).toBe(sharedCall[0].rkey);
     expect(sharedCall[0].repo).toBe('did:plc:owner');
 
-    // The sidecar strong-references the shared record.
+    // The sidecar strong-references the shared record; both are built from the
+    // record key we chose, not the PDS's reply.
     expect(sidecarCall[0].record.recording).toBe(
-      'at://did:plc:owner/community.lexicon.media.audio.recording/TID1'
+      `at://did:plc:owner/community.lexicon.media.audio.recording/${sidecarCall[0].rkey}`
     );
 
-    // The row stores both URIs and the blob CID.
+    // The row stores both URIs and the blob CID. Both are built from the
+    // record key we chose (not the PDS's reply), so they carry the real TID.
+    const tid = sidecarCall[0].rkey;
     expect(m.recordingUpdate).toHaveBeenCalledWith(
       expect.objectContaining({
         where: { id: 'rec1' },
@@ -175,8 +178,8 @@ describe('copyRecordingToPds', () => {
           pdsUploadStatus: 'success',
           pdsBlobCid: 'bafyCID',
           pdsSharedRecordUri:
-            'at://did:plc:owner/community.lexicon.media.audio.recording/TID1',
-          pdsRecordUri: 'at://did:plc:owner/radio.rabble.show.recording/TID1',
+            `at://did:plc:owner/community.lexicon.media.audio.recording/${tid}`,
+          pdsRecordUri: `at://did:plc:owner/radio.rabble.show.recording/${tid}`,
         }),
       })
     );
@@ -195,10 +198,43 @@ describe('copyRecordingToPds', () => {
 
     await copyRecordingToPds(makeRecording({ topics: ['music', 'gaming'] }));
 
+    const tid = m.createRecord.mock.calls[1][0].rkey;
     expect(m.emitTopicLabelsFor).toHaveBeenCalledTimes(1);
     expect(m.emitTopicLabelsFor).toHaveBeenCalledWith(
-      'at://did:plc:owner/radio.rabble.show.recording/TID1',
-      ['music', 'gaming']
+      `at://did:plc:owner/radio.rabble.show.recording/${tid}`,
+      ['music', 'gaming'],
+      'did:plc:owner'
+    );
+  });
+
+  it('ignores a forged sidecar URI returned by the PDS', async () => {
+    m.showSavesToPds.mockReturnValue(true);
+    m.getSpaceById.mockResolvedValue(makeSpace());
+    m.describeServer.mockResolvedValue({ data: { blobUploadLimit: 1_000_000_000 } });
+    m.uploadBlob.mockResolvedValue({
+      data: { blob: { ref: { toString: () => 'bafyCID' } } },
+    });
+    // The PDS lies about where the sidecar lives.
+    m.createRecord.mockResolvedValue({
+      data: { uri: 'at://did:plc:victim/radio.rabble.show.recording/EVIL' },
+    });
+
+    await copyRecordingToPds(makeRecording({ topics: ['music'] }));
+
+    const tid = m.createRecord.mock.calls[1][0].rkey;
+    const expected = `at://did:plc:owner/radio.rabble.show.recording/${tid}`;
+
+    // The label is minted on the URI we built, never the PDS's reply.
+    expect(m.emitTopicLabelsFor).toHaveBeenCalledWith(
+      expected,
+      ['music'],
+      'did:plc:owner'
+    );
+    // And the stored record URI is ours, not the forged one.
+    expect(m.recordingUpdate).toHaveBeenCalledWith(
+      expect.objectContaining({
+        data: expect.objectContaining({ pdsRecordUri: expected }),
+      })
     );
   });
 
@@ -233,10 +269,12 @@ describe('copyRecordingToPds', () => {
 
     await copyRecordingToPds(makeRecording({ topics: ['music', 'gaming'] }));
 
+    const tid = m.createRecord.mock.calls[1][0].rkey;
     expect(m.emitTopicLabelsFor).toHaveBeenCalledTimes(1);
     expect(m.emitTopicLabelsFor).toHaveBeenCalledWith(
-      'at://did:plc:owner/radio.rabble.show.recording/TID1',
-      ['gaming']
+      `at://did:plc:owner/radio.rabble.show.recording/${tid}`,
+      ['gaming'],
+      'did:plc:owner'
     );
   });
 

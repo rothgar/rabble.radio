@@ -127,6 +127,19 @@ The value is the base64-encoded 32-byte secp256k1 private scalar (see
 wrangler deploy --config labeler/wrangler.jsonc
 ```
 
+## Deployment
+
+The labeler is production-only. It is deployed **only** by
+`.github/workflows/deploy-production.yml` — on a `v*` tag or a manual run
+(Actions, Run workflow) — never by a push to `main`. That workflow pushes
+`LABELER_PRIVATE_KEY` and `LABELER_ADMIN_TOKEN` to the Worker as secrets and
+deploys it, then checks `https://labeler.rabble.radio/healthz` reports
+`ok` before the run is green.
+
+The command in step 7 is for the initial manual deploy only; from then on,
+changes under `labeler/` reach the live Worker only through a production
+deploy (a `v*` tag or a manual run of `deploy-production.yml`).
+
 ## Runtime config
 
 | Variable              | Value                                  | Secret? |

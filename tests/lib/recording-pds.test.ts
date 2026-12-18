@@ -33,6 +33,8 @@ const m = vi.hoisted(() => {
     showSavesToPds: vi.fn(),
     listAcceptedCoHosts: vi.fn(async () => []),
     recordingUpdate: vi.fn(async () => ({ count: 1 })),
+    emitTopicLabelsFor: vi.fn(async () => undefined),
+    getRecordingById: vi.fn(),
   };
 });
 
@@ -44,6 +46,12 @@ vi.mock('@/lib/spaces', () => ({
   showSavesToPds: m.showSavesToPds,
 }));
 vi.mock('@/lib/cohosts', () => ({ listAcceptedCoHosts: m.listAcceptedCoHosts }));
+vi.mock('@/lib/show-labels', () => ({
+  emitTopicLabelsFor: m.emitTopicLabelsFor,
+}));
+vi.mock('@/lib/recording', () => ({
+  getRecordingById: m.getRecordingById,
+}));
 vi.mock('@/lib/db', () => ({
   prisma: { recording: { update: m.recordingUpdate } },
 }));
@@ -158,12 +166,15 @@ describe('copyRecordingToPds', () => {
     expect(sidecarCall[0].rkey).toBe(sharedCall[0].rkey);
     expect(sharedCall[0].repo).toBe('did:plc:owner');
 
-    // The sidecar strong-references the shared record.
+    // The sidecar strong-references the shared record; both are built from the
+    // record key we chose, not the PDS's reply.
     expect(sidecarCall[0].record.recording).toBe(
-      'at://did:plc:owner/community.lexicon.media.audio.recording/TID1'
+      `at://did:plc:owner/community.lexicon.media.audio.recording/${sidecarCall[0].rkey}`
     );
 
-    // The row stores both URIs and the blob CID.
+    // The row stores both URIs and the blob CID. Both are built from the
+    // record key we chose (not the PDS's reply), so they carry the real TID.
+    const tid = sidecarCall[0].rkey;
     expect(m.recordingUpdate).toHaveBeenCalledWith(
       expect.objectContaining({
         where: { id: 'rec1' },
@@ -171,11 +182,153 @@ describe('copyRecordingToPds', () => {
           pdsUploadStatus: 'success',
           pdsBlobCid: 'bafyCID',
           pdsSharedRecordUri:
-            'at://did:plc:owner/community.lexicon.media.audio.recording/TID1',
-          pdsRecordUri: 'at://did:plc:owner/radio.rabble.show.recording/TID1',
+            `at://did:plc:owner/community.lexicon.media.audio.recording/${tid}`,
+          pdsRecordUri: `at://did:plc:owner/radio.rabble.show.recording/${tid}`,
         }),
       })
     );
+  });
+
+  it('emits the sidecar topic labels when the recording has topics', async () => {
+    m.showSavesToPds.mockReturnValue(true);
+    m.getSpaceById.mockResolvedValue(makeSpace());
+    m.describeServer.mockResolvedValue({ data: { blobUploadLimit: 1_000_000_000 } });
+    m.uploadBlob.mockResolvedValue({
+      data: { blob: { ref: { toString: () => 'bafyCID' } } },
+    });
+    m.createRecord.mockResolvedValue({
+      data: { uri: 'at://did:plc:owner/radio.rabble.show.recording/TID1' },
+    });
+    // The emission labels the row's current topics, read fresh at emit time.
+    m.getRecordingById.mockResolvedValue(
+      makeRecording({ topics: ['music', 'gaming'] })
+    );
+
+    await copyRecordingToPds(makeRecording({ topics: ['music', 'gaming'] }));
+
+    const tid = m.createRecord.mock.calls[1][0].rkey;
+    expect(m.emitTopicLabelsFor).toHaveBeenCalledTimes(1);
+    expect(m.emitTopicLabelsFor).toHaveBeenCalledWith(
+      `at://did:plc:owner/radio.rabble.show.recording/${tid}`,
+      ['music', 'gaming'],
+      'did:plc:owner'
+    );
+  });
+
+  it('ignores a forged sidecar URI returned by the PDS', async () => {
+    m.showSavesToPds.mockReturnValue(true);
+    m.getSpaceById.mockResolvedValue(makeSpace());
+    m.describeServer.mockResolvedValue({ data: { blobUploadLimit: 1_000_000_000 } });
+    m.uploadBlob.mockResolvedValue({
+      data: { blob: { ref: { toString: () => 'bafyCID' } } },
+    });
+    // The PDS lies about where the sidecar lives.
+    m.createRecord.mockResolvedValue({
+      data: { uri: 'at://did:plc:victim/radio.rabble.show.recording/EVIL' },
+    });
+    m.getRecordingById.mockResolvedValue(makeRecording({ topics: ['music'] }));
+
+    await copyRecordingToPds(makeRecording({ topics: ['music'] }));
+
+    const tid = m.createRecord.mock.calls[1][0].rkey;
+    const expected = `at://did:plc:owner/radio.rabble.show.recording/${tid}`;
+
+    // The label is minted on the URI we built, never the PDS's reply.
+    expect(m.emitTopicLabelsFor).toHaveBeenCalledWith(
+      expected,
+      ['music'],
+      'did:plc:owner'
+    );
+    // And the stored record URI is ours, not the forged one.
+    expect(m.recordingUpdate).toHaveBeenCalledWith(
+      expect.objectContaining({
+        data: expect.objectContaining({ pdsRecordUri: expected }),
+      })
+    );
+  });
+
+  it('emits no sidecar labels when the recording has no topics yet', async () => {
+    m.showSavesToPds.mockReturnValue(true);
+    m.getSpaceById.mockResolvedValue(makeSpace());
+    m.describeServer.mockResolvedValue({ data: { blobUploadLimit: 1_000_000_000 } });
+    m.uploadBlob.mockResolvedValue({
+      data: { blob: { ref: { toString: () => 'bafyCID' } } },
+    });
+    m.createRecord.mockResolvedValue({
+      data: { uri: 'at://did:plc:owner/radio.rabble.show.recording/TID1' },
+    });
+    // The fresh re-read finds the row but with no topics classified yet.
+    m.getRecordingById.mockResolvedValue(makeRecording());
+
+    await copyRecordingToPds(makeRecording());
+
+    expect(m.emitTopicLabelsFor).not.toHaveBeenCalled();
+  });
+
+  it('does not emit labels for topics the host excluded', async () => {
+    m.showSavesToPds.mockReturnValue(true);
+    m.getSpaceById.mockResolvedValue(
+      makeSpace({ excludedTopics: JSON.stringify(['music']) })
+    );
+    m.describeServer.mockResolvedValue({ data: { blobUploadLimit: 1_000_000_000 } });
+    m.uploadBlob.mockResolvedValue({
+      data: { blob: { ref: { toString: () => 'bafyCID' } } },
+    });
+    m.createRecord.mockResolvedValue({
+      data: { uri: 'at://did:plc:owner/radio.rabble.show.recording/TID1' },
+    });
+    m.getRecordingById.mockResolvedValue(
+      makeRecording({ topics: ['music', 'gaming'] })
+    );
+
+    await copyRecordingToPds(makeRecording({ topics: ['music', 'gaming'] }));
+
+    const tid = m.createRecord.mock.calls[1][0].rkey;
+    expect(m.emitTopicLabelsFor).toHaveBeenCalledTimes(1);
+    expect(m.emitTopicLabelsFor).toHaveBeenCalledWith(
+      `at://did:plc:owner/radio.rabble.show.recording/${tid}`,
+      ['gaming'],
+      'did:plc:owner'
+    );
+  });
+
+  it('emits no labels when the show is restricted while the copy runs', async () => {
+    // Public when first read, restricted by the re-read after the copy: the
+    // re-check must stop the labels from being minted.
+    m.getSpaceById
+      .mockResolvedValueOnce(makeSpace())
+      .mockResolvedValueOnce(makeSpace({ audience: 'followers' }));
+    m.showSavesToPds.mockReturnValueOnce(true).mockReturnValueOnce(false);
+    m.describeServer.mockResolvedValue({ data: { blobUploadLimit: 1_000_000_000 } });
+    m.uploadBlob.mockResolvedValue({
+      data: { blob: { ref: { toString: () => 'bafyCID' } } },
+    });
+    m.createRecord.mockResolvedValue({
+      data: { uri: 'at://did:plc:owner/radio.rabble.show.recording/TID1' },
+    });
+
+    await copyRecordingToPds(makeRecording({ topics: ['music', 'gaming'] }));
+
+    expect(m.emitTopicLabelsFor).not.toHaveBeenCalled();
+  });
+
+  it('emits no labels when the recording is deleted while the copy runs', async () => {
+    m.showSavesToPds.mockReturnValue(true);
+    m.getSpaceById.mockResolvedValue(makeSpace());
+    m.describeServer.mockResolvedValue({ data: { blobUploadLimit: 1_000_000_000 } });
+    m.uploadBlob.mockResolvedValue({
+      data: { blob: { ref: { toString: () => 'bafyCID' } } },
+    });
+    m.createRecord.mockResolvedValue({
+      data: { uri: 'at://did:plc:owner/radio.rabble.show.recording/TID1' },
+    });
+    // The host deleted the recording while the copy ran, so the fresh re-read
+    // finds no row even though the snapshot we started from had topics.
+    m.getRecordingById.mockResolvedValue(null);
+
+    await copyRecordingToPds(makeRecording({ topics: ['music', 'gaming'] }));
+
+    expect(m.emitTopicLabelsFor).not.toHaveBeenCalled();
   });
 
   it('skips (not fails) when the recording exceeds the PDS blob limit', async () => {

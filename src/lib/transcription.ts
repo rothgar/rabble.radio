@@ -26,12 +26,16 @@ import { getSpaceById, defaultPublicOrigin, showSavesToPds } from '@/lib/spaces'
 import { prisma } from '@/lib/db';
 import {
   getSpeakerTimeline,
+  setRecordingTopics,
   transcriptKeyFor,
   transcriptVttKeyFor,
   type RecordingRow,
   type TranscriptEntry,
 } from '@/lib/recording';
 import { syncSharedRecordTranscripts } from '@/lib/recording-pds';
+import { classifyShowTopics } from '@/lib/show-topics';
+import { parseSlugList } from '@/lib/space-topics';
+import { emitShowTopicLabels } from '@/lib/show-labels';
 
 /** The Workers AI Whisper model used for transcription. */
 export const WHISPER_MODEL = '@cf/openai/whisper-large-v3-turbo';
@@ -453,6 +457,71 @@ export async function transcribeRecording(recording: RecordingRow): Promise<void
       log.warn('transcription.pds_sync_failed', { err });
     });
   }
+
+  // Best-effort: classify the show's topics from the fresh transcript and
+  // emit them as labels on the show's PDS records (issue #1028). A failure
+  // here must never undo the transcript that was just stored.
+  await classifyAndEmitTopicLabels(recording, space, transcription).catch(
+    (err) => {
+      log.warn('transcription.classify_failed', { err });
+    }
+  );
+}
+
+/**
+ * The slice of the show row the topic-classification step needs.
+ */
+interface ClassifySpace {
+  id: string;
+  title: string;
+  description: string | null;
+  hostId: string;
+  calendarEventUri?: string | null;
+  excludedTopics?: string | null;
+}
+
+/**
+ * Classify the show's topics from its fresh transcript, store the slugs on
+ * the recording, and emit them as labels on the show's PDS records (issue
+ * #1028). The caller treats the whole thing as best-effort.
+ */
+async function classifyAndEmitTopicLabels(
+  recording: RecordingRow,
+  space: ClassifySpace,
+  transcription: Transcription
+): Promise<void> {
+  const slugs = await classifyShowTopics({
+    transcript: transcription.text,
+    title: space.title,
+    description: space.description,
+  });
+  // The row keeps the raw classification; the host's topic exclusions apply
+  // at emission, like on the web surfaces.
+  const stored = await setRecordingTopics(recording.id, slugs);
+  // The host may have deleted the recording while the model ran. In that case
+  // the row is gone and setRecordingTopics returns null: emitting now would
+  // mint labels for a recording that no longer exists, with nothing left to
+  // retract them, so stop.
+  if (!stored) return;
+
+  // Classification takes long enough that the show may have changed since the
+  // snapshot we started from, so re-read it before emitting: a show that was
+  // restricted (or given new topic exclusions) while the model ran must not be
+  // labelled. Storing the topics first (above) means a restriction that lands
+  // after this re-read is still retracted by the normal PATCH path, which
+  // reads the topics we just stored.
+  const fresh = await getSpaceById(recording.spaceId);
+  if (!fresh || !showSavesToPds(fresh)) return;
+  const excluded = new Set(parseSlugList(fresh.excludedTopics ?? null));
+  const active = slugs.filter((slug) => !excluded.has(slug));
+  if (active.length === 0) return;
+  await emitShowTopicLabels({
+    hostDid: fresh.hostId,
+    spaceId: fresh.id,
+    calendarEventUri: fresh.calendarEventUri,
+    sidecarUri: recording.pdsRecordUri,
+    slugs: active,
+  });
 }
 
 /** Read the whole recording object into memory (it must be whole for the model). */

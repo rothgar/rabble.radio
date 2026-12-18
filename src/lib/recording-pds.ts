@@ -29,7 +29,10 @@ import { isRestrictedAudience } from '@/lib/audience';
 import { prisma } from '@/lib/db';
 import { agentForDid } from '@/lib/atproto';
 import { showRecordAtUri } from '@/lib/show-records';
+import { getRecordingById } from '@/lib/recording';
 import type { RecordingRow, TranscriptEntry } from '@/lib/recording';
+import { parseSlugList } from '@/lib/space-topics';
+import { emitTopicLabelsFor } from '@/lib/show-labels';
 
 // The single source of truth for the two record namespaces written here. If the
 // shared record is renamed after forum review, change it here (and in the
@@ -350,7 +353,13 @@ export async function copyRecordingToPds(recording: RecordingRow): Promise<void>
   });
 
   try {
-    const { data: shared } = await agent.com.atproto.repo.createRecord({
+    // The shared record's AT URI is fixed by the repo, collection and record
+    // key we chose, so build it here rather than trusting the PDS's reply: a
+    // hostile PDS could otherwise point it at a foreign repo, which the later
+    // audio/transcript syncs would then write into with that repo's own
+    // session.
+    const sharedUri = `at://${ownerDid}/${SHARED_AUDIO_RECORD_NSID}/${tid}`;
+    await agent.com.atproto.repo.createRecord({
       repo: ownerDid,
       collection: SHARED_AUDIO_RECORD_NSID,
       rkey: tid,
@@ -358,12 +367,17 @@ export async function copyRecordingToPds(recording: RecordingRow): Promise<void>
     });
 
     const sidecar = buildRecordingSidecar({
-      recordingUri: shared.uri,
+      recordingUri: sharedUri,
       spaceId: recording.spaceId,
       createdAt: nowIso,
       showUri: showRecordAtUri(space.hostId, space.id),
     });
-    const { data: sidecarRecord } = await agent.com.atproto.repo.createRecord({
+    // The sidecar's AT URI is fixed by the repo, collection and record key we
+    // chose, so build it here rather than trusting the PDS's reply: a hostile
+    // PDS could otherwise answer with a foreign URI and have a permanent label
+    // minted on someone else's record.
+    const sidecarUri = `at://${ownerDid}/${RECORDING_SIDECAR_NSID}/${tid}`;
+    await agent.com.atproto.repo.createRecord({
       repo: ownerDid,
       collection: RECORDING_SIDECAR_NSID,
       rkey: tid,
@@ -373,13 +387,43 @@ export async function copyRecordingToPds(recording: RecordingRow): Promise<void>
     await writePdsStatus(recording.id, {
       status: 'success',
       blobCid,
-      sharedRecordUri: shared.uri,
-      recordUri: sidecarRecord.uri,
+      sharedRecordUri: sharedUri,
+      recordUri: sidecarUri,
     });
+
+    // The sidecar can outlive the show's topic classification: when the topics
+    // are already known, label it now; otherwise the classification step labels
+    // it later. The blob upload above can outlast the show's state, so re-read
+    // the show and the row before emitting: a show that was restricted (or
+    // given new topic exclusions) while we copied must not be labelled, and we
+    // label the row's current topics, not the snapshot we started from.
+    // Best-effort and isolated from the record writes above: a failure here
+    // must not taint a copy that already succeeded (writePdsStatus recorded
+    // 'success' above), which the idempotency guard at the top relies on.
+    try {
+      const freshSpace = await getSpaceById(recording.spaceId);
+      if (freshSpace && showSavesToPds(freshSpace)) {
+        const fresh = await getRecordingById(recording.id);
+        // The recording may have been deleted while the copy ran. If the fresh
+        // read finds no row, skip rather than labelling from the (now stale)
+        // snapshot we started from: a deleted recording's labels would have
+        // nothing to anchor to and nothing left to retract them.
+        if (fresh) {
+          const excluded = new Set(parseSlugList(freshSpace.excludedTopics ?? null));
+          const topicSlugs = fresh.topics.filter((slug) => !excluded.has(slug));
+          if (topicSlugs.length > 0) {
+            await emitTopicLabelsFor(sidecarUri, topicSlugs, ownerDid);
+          }
+        }
+      }
+    } catch (err) {
+      log.warn('recording_pds.label_failed', { err });
+    }
+
     log.info('recording_pds.copied', {
       blobCid,
-      sharedUri: shared.uri,
-      sidecarUri: sidecarRecord.uri,
+      sharedUri,
+      sidecarUri,
     });
   } catch (err) {
     log.error('recording_pds.record_failed', { err });

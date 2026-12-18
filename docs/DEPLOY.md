@@ -36,8 +36,8 @@ TestFlight run, since it builds the whole tree anyway.
 
 Worker secrets (`SESSION_SECRET`, `JWKS_PRIVATE_KEY`, `LIVEKIT_*`, `S3_*`,
 `VAPID_PRIVATE_KEY`, `FEEDBACK_READ_TOKEN`, `CRASH_REPORT_SECRET`,
-`FIREBASE_SERVICE_ACCOUNT_JSON`) are not touched by a deploy; set them once with
-`wrangler secret put NAME --name rabble-dev`.
+`FIREBASE_SERVICE_ACCOUNT_JSON`) are not touched by a deploy; set them once
+with `wrangler secret put NAME --name rabble-dev`.
 
 `LABELER_ADMIN_TOKEN` is deliberately **not** one of these. It is set on the
 production Worker only (below): the labeler signs as Rabble's production

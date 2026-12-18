@@ -21,6 +21,10 @@ on:
         description: Build and publish the Android APK
         type: boolean
         default: true
+      labeler:
+        description: Deploy the atproto labeler Worker
+        type: boolean
+        default: true
 
 concurrency:
   group: deploy-${{ github.ref }}
@@ -39,6 +43,7 @@ jobs:
     outputs:
       web: ${{ steps.pick.outputs.web }}
       android: ${{ steps.pick.outputs.android }}
+      labeler: ${{ steps.pick.outputs.labeler }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -53,15 +58,16 @@ jobs:
           BEFORE: ${{ github.event.before }}
           IN_WEB: ${{ inputs.web }}
           IN_ANDROID: ${{ inputs.android }}
+          IN_LABELER: ${{ inputs.labeler }}
           GH_REPO: ${{ github.repository }}
           GH_BRANCH: ${{ github.ref_name }}
           GH_TOKEN: ${{ github.token }}
         run: |
           set -euo pipefail
           if [ "$EVENT" = workflow_dispatch ]; then
-            web=$IN_WEB; android=$IN_ANDROID
-            echo "web=$web android=$android"
-            printf 'web=%s\nandroid=%s\n' "$web" "$android" >> "$GITHUB_OUTPUT"
+            web=$IN_WEB; android=$IN_ANDROID; labeler=$IN_LABELER
+            echo "web=$web android=$android labeler=$labeler"
+            printf 'web=%s\nandroid=%s\nlabeler=%s\n' "$web" "$android" "$labeler" >> "$GITHUB_OUTPUT"
           else
             node scripts/deploy-changes.mjs
           fi
@@ -257,3 +263,38 @@ jobs:
           pnpm exec wrangler r2 object put rabble-dev-recordings/builds/rabble-android.apk \
             --remote --file android/app/build/outputs/apk/debug/app-debug.apk \
             --content-type application/vnd.android.package-archive
+
+  # Deploys the atproto labeler (a separate Worker with its own D1 database).
+  # It is skipped while the labeler's secrets are missing: until the owner sets
+  # LABELER_PRIVATE_KEY and LABELER_ADMIN_TOKEN as repository secrets, the job
+  # logs a warning and exits without deploying, so a fresh checkout never fails
+  # the deploy just because the labeler has not been provisioned yet.
+  labeler:
+    name: Labeler Worker
+    needs: changes
+    if: needs.changes.outputs.labeler == 'true'
+    runs-on: ubuntu-latest
+    env:
+      CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+      CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version: 22
+          cache: pnpm
+      - run: pnpm install --frozen-lockfile
+      - name: Deploy the labeler (skipped while its secrets are missing)
+        env:
+          LABELER_PRIVATE_KEY: ${{ secrets.LABELER_PRIVATE_KEY }}
+          LABELER_ADMIN_TOKEN: ${{ secrets.LABELER_ADMIN_TOKEN }}
+        run: |
+          if [ -z "$LABELER_PRIVATE_KEY" ] || [ -z "$LABELER_ADMIN_TOKEN" ]; then
+            echo "::warning::LABELER_PRIVATE_KEY / LABELER_ADMIN_TOKEN are not set as repository secrets; skipping the labeler deploy. Set them to enable it."
+            exit 0
+          fi
+          # Push the secrets to Cloudflare, then deploy the Worker.
+          printf '%s' "$LABELER_PRIVATE_KEY" | pnpm exec wrangler secret put LABELER_PRIVATE_KEY --config labeler/wrangler.jsonc
+          printf '%s' "$LABELER_ADMIN_TOKEN" | pnpm exec wrangler secret put LABELER_ADMIN_TOKEN --config labeler/wrangler.jsonc
+          pnpm exec wrangler deploy --config labeler/wrangler.jsonc

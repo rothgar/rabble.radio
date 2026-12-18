@@ -28,11 +28,17 @@
       "migrations_dir": "migrations"
     }
   ],
+  // Serve the labeler on its own custom domain so the #atproto_labeler
+  // service endpoint is https://labeler.rabble.radio. The domain must be
+  // added to the rabble.radio Cloudflare zone (A/DSSET record) first.
+  "routes": [
+    { "pattern": "labeler.rabble.radio", "custom_domain": true }
+  ],
   "vars": {
-    // The labeler's DID (a `did:plc` from its Bluesky account) and base URL.
-    // LABELER_DID is required for the labeler to be provisioned; LABELER_URL
-    // pins the public base URL instead of deriving it from the request host.
-    // "LABELER_DID": "did:plc:…",
-    // "LABELER_URL": "https://labeler.rabble.radio"
+    // The labeler's identity is the dedicated Bluesky account
+    // @labeler.rabble.radio (a did:plc). LABELER_DID is required for the
+    // labeler to be provisioned; LABELER_URL pins the public base URL.
+    "LABELER_DID": "did:plc:zwgoyedb6ciomgjut2anmd4t",
+    "LABELER_URL": "https://labeler.rabble.radio"
   }
 }

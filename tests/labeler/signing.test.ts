@@ -9,7 +9,8 @@ import {
 } from '../../labeler/src/label.js';
 
 const LABEL: LabelPayload = {
-  src: 'at://did:plc:abc123/app.bsky.feed.post/3abc',
+  did: 'did:plc:abc123',
+  uri: 'at://did:plc:abc123/app.bsky.feed.post/3abc',
   cts: '2026-01-01T00:00:00.000Z',
   val: 'rabble:moderated',
 };
@@ -49,8 +50,8 @@ describe('label sign/verify round-trip (secp256k1)', () => {
   it('produces a deterministic digest for a given payload', async () => {
     // The signed digest depends only on the payload, so two encodings of the
     // same label must be byte-identical regardless of key insertion order.
-    const a = encodeLabelPayload({ src: 'x', cts: 'c', val: 'v' });
-    const b = encodeLabelPayload({ val: 'v', cts: 'c', src: 'x' });
+    const a = encodeLabelPayload({ did: 'd', uri: 'u', cts: 'c', val: 'v' });
+    const b = encodeLabelPayload({ val: 'v', cts: 'c', uri: 'u', did: 'd' });
     expect(Buffer.from(a).equals(Buffer.from(b))).toBe(true);
   });
 
@@ -69,5 +70,35 @@ describe('label sign/verify round-trip (secp256k1)', () => {
     await expect(
       verifySignature(kp.did(), encodeLabelPayload({ ...LABEL, val: 'x' }), sigBytes),
     ).resolves.toBe(false);
+  });
+});
+
+describe('known-answer: pinned DRISL encoding and signature', () => {
+  // A fixed label and a fixed (test-only) private key, so the expected bytes
+  // are stable. If the DRISL encoding or the signing pipeline ever drifts,
+  // these pinned values stop matching and the test fails.
+  const FIXED_LABEL: LabelPayload = {
+    did: 'did:plc:abc',
+    uri: 'at://x',
+    val: 'v',
+    cts: '2026-01-01T00:00:00.000Z',
+    ver: 1,
+  };
+  // Test-only key (bytes 0x01..0x20); not a secret, safe to pin in a test.
+  const FIXED_PRIV = new Uint8Array(Array.from({ length: 32 }, (_, i) => i + 1));
+
+  it('encodes the canonical label to the pinned DRISL byte string', () => {
+    // DRISL (deterministic CBOR) of {src,uri,val,cts,ver}, keys sorted bytewise.
+    expect(Buffer.from(encodeLabelPayload(FIXED_LABEL)).toString('hex')).toBe(
+      'a5636374737818323032362d30312d30315430303a30303a30302e3030305a637372636b' +
+        '6469643a706c633a616263637572696661743a2f2f786376616c61766376657201',
+    );
+  });
+
+  it('signs the pinned label to the pinned secp256k1 signature', async () => {
+    const kp = await Secp256k1Keypair.import(FIXED_PRIV);
+    expect(await signLabel(kp, FIXED_LABEL)).toBe(
+      'giRqEqqsopOFeFWZtPE4bX2wFWZfpmexbHWXfIH4a_Bvz4N8h9FXS14sCq44lMKJPIMm_YU5Aa4mvW5uugxFTg',
+    );
   });
 });

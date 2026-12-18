@@ -117,10 +117,12 @@ describe('labeler Worker (end-to-end)', () => {
     expect(label.val).toBe('rabble:moderated');
     expect(label.src).toBe(LABELER_DID);
 
-    // 3. The signature verifies against the labeler's public key.
+    // 3. The signature verifies against the labeler's public key. The signed
+    //    content is the canonical label object (src = the labeler's DID, uri =
+    //    the AT URI), so verification must reconstruct the same object.
     const ok = await verifyLabel(
       keypair.publicKeyBytes(),
-      { src: AT_URI, cts: label.cts, val: label.val },
+      { did: LABELER_DID, uri: AT_URI, cts: label.cts, val: label.val },
       label.sig,
     );
     expect(ok).toBe(true);

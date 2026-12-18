@@ -5,7 +5,7 @@ labeler. It is a **separate Worker** from the main app — it has its own D1
 database and its own domain.
 
 The labeler's identity is a dedicated Bluesky account (a `did:plc` DID, e.g.
-`@labels.rabble.radio`). Its public key and service endpoint live in that
+`@labeler.rabble.radio`). Its public key and service endpoint live in that
 account's DID document (managed via the PLC), so this Worker only needs the
 private key and the DID at runtime. See [`docs/LABELER.md`](../docs/LABELER.md)
 for the full owner setup runbook.
@@ -16,6 +16,14 @@ It serves:
 - `GET /xrpc/com.atproto.label.subscribeLabels` — SSE stream of new labels
 - `POST /admin/labels` — emit a new label (gated by `LABELER_ADMIN_TOKEN`)
 - `GET /healthz` — liveness / provisioning status
+
+> **Note on `subscribeLabels`:** the atproto spec describes this as a
+> WebSocket stream of binary DRISL-CBOR frames. This Worker deliberately
+> serves it as a Server-Sent Events (JSON text) stream instead — enough for a
+> labeler that only ever appends labels, and simpler to run on a Worker (no
+> WebSocket upgrade or binary framing). A spec-exact WebSocket/binary
+> implementation is a documented follow-up, not a blocker for the labeler to
+> issue and serve labels.
 
 Labels are signed with a **secp256k1** key (one of the two key types atproto
 accepts, alongside P-256). The signature is the 64-byte compact ECDSA form

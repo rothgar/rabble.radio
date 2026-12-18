@@ -82,9 +82,10 @@ async function handleQueryLabels(request: Request, env: LabelerEnv): Promise<Res
     return json({ error: 'uriPatterns is required' }, 400);
   }
   const limit = clampInt(url.searchParams.get('limit'), 1, PAGE_LIMIT, 50);
-  const cursorParam = url.searchParams.get('cursor');
-  const cursor =
-    cursorParam !== null && cursorParam !== '' ? Number(cursorParam) : undefined;
+  const cursor = parseCursor(url.searchParams.get('cursor'));
+  if (cursor === null) {
+    return json({ error: 'cursor must be a non-negative integer' }, 400);
+  }
 
   const store = new LabelStore(env.DB);
   const { labels, cursor: nextCursor } = await store.query(patterns, limit, cursor);
@@ -92,12 +93,25 @@ async function handleQueryLabels(request: Request, env: LabelerEnv): Promise<Res
   return json(queryResponse(labels.map((l) => toAtprotoLabel(l, did)), nextCursor));
 }
 
+/**
+ * Stream new labels to a subscriber.
+ *
+ * Deliberate simplification: the atproto spec's `subscribeLabels` is a
+ * WebSocket carrying binary DRISL-CBOR frames, but this Worker serves the
+ * stream as Server-Sent Events (JSON text) instead. That is enough for a
+ * labeler that only ever appends labels, and keeps the Worker free of a
+ * WebSocket upgrade and binary framing. A spec-exact WebSocket/binary
+ * implementation is a documented follow-up (see the README).
+ */
 async function handleSubscribeLabels(request: Request, env: LabelerEnv): Promise<Response> {
   if (!isProvisioned(env)) return notProvisioned();
 
   const url = new URL(request.url);
-  const cursorParam = url.searchParams.get('cursor');
-  const startSeq = cursorParam !== null && cursorParam !== '' ? Number(cursorParam) : 0;
+  const cursor = parseCursor(url.searchParams.get('cursor'));
+  if (cursor === null) {
+    return json({ error: 'cursor must be a non-negative integer' }, 400);
+  }
+  const startSeq = cursor ?? 0;
 
   const store = new LabelStore(env.DB);
   const did = didFor(request, env);
@@ -194,11 +208,13 @@ async function handleCreateLabel(request: Request, env: LabelerEnv): Promise<Res
     return json({ error: 'Both "src" (AT URI) and "val" are required' }, 400);
   }
 
+  const did = didFor(request, env);
   const keypair = await Secp256k1Keypair.import(
     base64ToBytes(env.LABELER_PRIVATE_KEY as string),
   );
   const payload: LabelPayload = {
-    src: body.src,
+    did,
+    uri: body.src,
     val: body.val,
     cts: body.cts ?? new Date().toISOString(),
   };
@@ -212,7 +228,6 @@ async function handleCreateLabel(request: Request, env: LabelerEnv): Promise<Res
     sig,
   });
 
-  const did = didFor(request, env);
   return json(
     {
       seq,
@@ -305,6 +320,19 @@ function clampInt(raw: string | null, min: number, max: number, fallback: number
   const n = Number.parseInt(raw, 10);
   if (Number.isNaN(n)) return fallback;
   return Math.max(min, Math.min(max, n));
+}
+
+/**
+ * Parse a `cursor` query param into a non-negative integer seq. Returns
+ * `undefined` when the param is absent or empty, `null` when it is present but
+ * not a non-negative integer (so the caller can reject it with a 400), and the
+ * parsed value otherwise.
+ */
+function parseCursor(raw: string | null): number | null | undefined {
+  if (raw === null || raw === '') return undefined;
+  const n = Number(raw);
+  if (!Number.isInteger(n) || n < 0) return null;
+  return n;
 }
 
 function sleep(ms: number): Promise<void> {

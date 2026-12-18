@@ -1,9 +1,15 @@
 // Label signing and verification.
 //
-// A label binds a value to an AT URI at a point in time. The signed payload is
-// the DRISL (deterministic CBOR) encoding of exactly three fields:
+// A label binds a value to an AT URI at a point in time. What gets signed is
+// the DRISL (deterministic CBOR) encoding of the *canonical* label object —
+// the full `com.atproto.label.defs#label` shape, minus the signature:
 //
-//   { src: <AT URI the label applies to>, cts: <ISO-8601 timestamp>, val: <value> }
+//   { src: <labeler DID>, uri: <AT URI>, val: <value>, cts: <ISO-8601>, ver: 1 }
+//
+// Signing the canonical object (not an internal representation) is what makes
+// the signature verifiable by any spec-compliant client: a verifier
+// reconstructs the same object from the label it received and checks the
+// signature against the labeler's public key.
 //
 // The labeler signs the SHA-256 digest of that DRISL encoding with a secp256k1
 // ECDSA key (one of the two key types atproto accepts for labelers, alongside
@@ -13,8 +19,7 @@
 // The labeler's identity is a dedicated Bluesky account (a `did:plc` DID). Its
 // public key is published in that account's DID document, so a verifier
 // resolves the labeler's DID, reads the public key, and checks the signature
-// against it. There is therefore no separate "who signed this" field in the
-// signed payload — the key *is* the identity.
+// against it.
 
 import {
   Secp256k1Keypair,
@@ -23,14 +28,23 @@ import {
 } from '@atproto/crypto';
 import { drislEncode } from './cbor.js';
 
-/** The three fields that make up a signed label. */
+/**
+ * The fields of a label that get signed. These map onto the canonical
+ * `com.atproto.label.defs#label` object: `did` becomes the label's `src`
+ * (the labeler), `uri` is the AT URI the label applies to, and `ver` (default
+ * 1) is the label version.
+ */
 export interface LabelPayload {
+  /** The labeler's DID — becomes the label's `src` field. */
+  did: string;
   /** AT URI the label applies to, e.g. `at://did:plc:…/app.bsky.feed.post/3a`. */
-  src: string;
-  /** Creation time, ISO-8601 (RFC 3339) UTC. */
-  cts: string;
+  uri: string;
   /** The label value, e.g. a moderation tag. */
   val: string;
+  /** Creation time, ISO-8601 (RFC 3339) UTC. */
+  cts: string;
+  /** Label version; defaults to 1. */
+  ver?: number;
 }
 
 export interface SignedLabel extends LabelPayload {
@@ -39,12 +53,19 @@ export interface SignedLabel extends LabelPayload {
 }
 
 /**
- * Canonical byte form of a label payload: the DRISL encoding of the three
- * signed fields. This is the exact byte string that gets hashed (SHA-256) and
- * signed, so it must be stable across implementations.
+ * Canonical byte form of a label: the DRISL encoding of the full
+ * `com.atproto.label.defs#label` object (minus the signature). This is the
+ * exact byte string that gets hashed (SHA-256) and signed, so it must match
+ * what any verifier reconstructs from the label it receives.
  */
 export function encodeLabelPayload(label: LabelPayload): Uint8Array {
-  return drislEncode({ src: label.src, cts: label.cts, val: label.val });
+  return drislEncode({
+    src: label.did,
+    uri: label.uri,
+    val: label.val,
+    cts: label.cts,
+    ver: label.ver ?? 1,
+  });
 }
 
 /**

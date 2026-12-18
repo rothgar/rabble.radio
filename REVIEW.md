@@ -3468,3 +3468,17 @@ to edge.
   and it must be repeated in both the top-level and `env.production`
   configs, because wrangler does not inherit bindings into named
   environments.
+
+## labeler/src/label.ts (signed content is the canonical DRISL label, never the internal row)
+
+- The signed content must be the canonical DRISL (deterministic CBOR) encoding
+  of the *complete* `com.atproto.label.defs#label` object —
+  `{src: <labeler DID>, uri: <AT URI>, val, cts, ver}` plus `neg`/`exp`/`cid`
+  when present — per https://atproto.com/specs/label. Never sign the internal
+  representation (the D1 `labels` row's `{src: <AT URI>, cts, val}`): a
+  spec-compliant verifier reconstructs that canonical object from the label it
+  receives and re-derives the digest, so signing anything else (the internal
+  row shape, or omitting `ver`) makes every signature unverifiable. Keep
+  `encodeLabelPayload` building that canonical object (`src` = the labeler's
+  DID, `uri` = the AT URI, `ver` defaulting to 1); `tests/labeler/signing.test.ts`
+  pins the DRISL bytes and a signature for a fixed label as the drift canary.

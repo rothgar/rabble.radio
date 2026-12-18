@@ -473,13 +473,22 @@ describe('listRecordingObjectsForSpace', () => {
 });
 
 describe('deleteRecordingObjects', () => {
-  it('best-effort deletes every given object', async () => {
+  it('best-effort deletes every given object and its transcript', async () => {
     await deleteRecordingObjects([
       { s3Key: 'recordings/a.mp4', s3Bucket: 'b1' },
       { s3Key: 'recordings/b.mp4', s3Bucket: 'b2' },
     ]);
+    // Each recording's audio and its derivative transcript are both removed.
     expect(m.deleteObject).toHaveBeenCalledWith('recordings/a.mp4', 'b1');
+    expect(m.deleteObject).toHaveBeenCalledWith(
+      'recordings/a.mp4.transcript.json',
+      'b1'
+    );
     expect(m.deleteObject).toHaveBeenCalledWith('recordings/b.mp4', 'b2');
+    expect(m.deleteObject).toHaveBeenCalledWith(
+      'recordings/b.mp4.transcript.json',
+      'b2'
+    );
   });
 
   it('keeps going when one object is already gone', async () => {
@@ -488,6 +497,7 @@ describe('deleteRecordingObjects', () => {
       { s3Key: 'recordings/a.mp4', s3Bucket: 'b1' },
       { s3Key: 'recordings/b.mp4', s3Bucket: 'b2' },
     ]);
-    expect(m.deleteObject).toHaveBeenCalledTimes(2);
+    // Two recordings -> four objects (audio + transcript each).
+    expect(m.deleteObject).toHaveBeenCalledTimes(4);
   });
 });

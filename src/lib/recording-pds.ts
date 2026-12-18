@@ -90,6 +90,8 @@ export interface SharedAudioRecordInput {
   audioCid: string;
   /** Present only while the recording is a published episode. */
   audioUrl?: string;
+  /** Present once the show has a transcript (issue #1025). */
+  transcriptUrl?: string;
   durationSeconds?: number | null;
   contributors: Contributor[];
   /** ISO datetime the recording started. */
@@ -114,6 +116,7 @@ export function buildSharedAudioRecord(
     createdAt: input.createdAt,
   };
   if (input.audioUrl) record.audioUrl = input.audioUrl;
+  if (input.transcriptUrl) record.transcriptUrl = input.transcriptUrl;
   if (input.durationSeconds != null) record.durationSeconds = input.durationSeconds;
   if (input.contributors.length > 0) record.contributors = input.contributors;
   if (input.publishedAt) record.publishedAt = input.publishedAt;
@@ -334,6 +337,9 @@ export async function copyRecordingToPds(recording: RecordingRow): Promise<void>
     title: space.title,
     audioCid: blobCid,
     audioUrl: recording.published ? recordingAudioUrl(recording.id) : undefined,
+    // The transcript (issue #1025) may have been stored before the PDS copy
+    // ran; carry its URL onto the shared record when it already exists.
+    transcriptUrl: recording.transcriptUrl ?? undefined,
     durationSeconds: durationSecondsOf(recording),
     contributors,
     recordedAt: recording.startedAt.toISOString(),
@@ -427,6 +433,47 @@ export async function syncSharedRecordAudioUrl(
     logger.warn('recording_pds.audio_url_sync_failed', {
       recordingId: recording.id,
       published,
+      err,
+    });
+  }
+}
+
+/**
+ * Add the transcript URL to a recording's shared record, when one exists
+ * (issue #1025). Best-effort: a failure here must never break the
+ * transcription flow itself.
+ */
+export async function syncSharedRecordTranscriptUrl(
+  recording: RecordingRow,
+  transcriptUrl: string
+): Promise<void> {
+  if (!recording.pdsSharedRecordUri) return;
+
+  const parsed = parseAtUri(recording.pdsSharedRecordUri);
+  if (!parsed) return;
+  const [repo, collection, rkey] = parsed;
+
+  try {
+    const agent = await agentForDid(repo);
+    const { data } = await agent.com.atproto.repo.getRecord({
+      repo,
+      collection,
+      rkey,
+    });
+    const record: Record<string, unknown> = {
+      $type: collection,
+      ...(data.value as Record<string, unknown>),
+    };
+    record.transcriptUrl = transcriptUrl;
+    await agent.com.atproto.repo.putRecord({
+      repo,
+      collection,
+      rkey,
+      record,
+    });
+  } catch (err) {
+    logger.warn('recording_pds.transcript_url_sync_failed', {
+      recordingId: recording.id,
       err,
     });
   }

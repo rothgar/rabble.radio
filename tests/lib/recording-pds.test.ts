@@ -91,6 +91,8 @@ function makeRecording(overrides: Partial<RecordingRow> = {}): RecordingRow {
     pdsSharedRecordUri: null,
     pdsRecordUri: null,
     pdsUploadError: null,
+    transcriptUrl: null,
+    transcriptError: null,
     createdAt: new Date('2026-01-01T18:00:00.000Z'),
     updatedAt: new Date('2026-01-01T19:00:00.000Z'),
     ...overrides,

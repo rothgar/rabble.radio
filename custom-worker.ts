@@ -80,13 +80,17 @@ export default {
   },
 
   // Queue consumer. Two queues feed this worker (wrangler.jsonc):
-  //  - PDS-copy (issue #924): a recording id, forwarded to the internal
-  //    /api/recordings/pds-copy route, which streams the recording to the
-  //    owner's PDS.
+  //  - The PDS-copy queue carries two message kinds:
+  //      - PDS-copy (issue #924): a bare recording id, forwarded to the
+  //        internal /api/recordings/pds-copy route, which streams the
+  //        recording to the owner's PDS.
+  //      - Transcription (issue #1025): { kind: 'transcribe', recordingId },
+  //        forwarded to /api/recordings/transcribe, which runs the Workers
+  //        AI Whisper model over the recording and stores the transcript.
   //  - Push notifications (issue #972): a show event ({ kind, spaceId, ... }),
   //    forwarded to /api/push/fanout, which pages through the recipients in
   //    bounded batches instead of fanning out inside the host's request.
-  // Both routes run in the OpenNext fetch-handler context, the only place the
+  // All routes run in the OpenNext fetch-handler context, the only place the
   // D1/Prisma context is available, and are guarded by the cron token.
   async queue(
     batch: { messages: Array<{ body: Record<string, unknown> | null | undefined }> },
@@ -100,6 +104,24 @@ export default {
     for (const message of batch.messages) {
       const body = message.body;
       if (!body) continue;
+      // Transcription (issue #1025): { kind: 'transcribe', recordingId }.
+      // Checked before the PDS-copy branch, which matches any message that
+      // carries a recordingId.
+      if (
+        body.kind === 'transcribe' &&
+        typeof body.recordingId === 'string' &&
+        body.recordingId
+      ) {
+        const request = new Request(`${base}/api/recordings/transcribe`, {
+          method: 'POST',
+          headers,
+          body: JSON.stringify({ recordingId: body.recordingId }),
+        });
+        // Await so the message is only acked once the transcription attempt
+        // has run; it is idempotent, so a retry after a failure is safe.
+        await handler.fetch(request, env, ctx);
+        continue;
+      }
       // PDS-copy (issue #924): { recordingId }
       if (typeof body.recordingId === 'string' && body.recordingId) {
         const request = new Request(`${base}/api/recordings/pds-copy`, {

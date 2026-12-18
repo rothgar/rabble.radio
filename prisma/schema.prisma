@@ -289,6 +289,11 @@ model Recording {
   pdsRecordUri    String?
   /// Last PDS upload error message, when the upload failed.
   pdsUploadError  String?
+  /// Stable URL of the stored transcript (issue #1025), served from the
+  /// transcript object next to the audio in the recordings bucket.
+  transcriptUrl   String?
+  /// Last transcription error message, when the transcription failed.
+  transcriptError String?
   createdAt       DateTime  @default(now())
   updatedAt       DateTime  @updatedAt
 

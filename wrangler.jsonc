@@ -21,6 +21,8 @@
     }
   ],
   "r2_buckets": [{ "binding": "RECORDINGS", "bucket_name": "rabble-dev-recordings" }],
+  // Workers AI (issue #1025): Whisper transcription of recorded shows.
+  "bindings": [{ "binding": "WORKERS_AI", "type": "ai" }],
   "triggers": { "crons": ["*/5 * * * *"] },
   // PDS-copy queue (issue #924): the end-of-show flow enqueues a recording id;
   // the queue consumer (custom-worker.ts) forwards it to the internal
@@ -132,6 +134,8 @@
         }
       ],
       "r2_buckets": [{ "binding": "RECORDINGS", "bucket_name": "rabble-prod-recordings" }],
+      // Workers AI (issue #1025): Whisper transcription of recorded shows.
+      "bindings": [{ "binding": "WORKERS_AI", "type": "ai" }],
       "triggers": { "crons": ["*/5 * * * *"] },
       // PDS-copy queue; see the top-level queues block. Its own queue: a queue
       // has one consumer, and rabble-dev already consumes rabble-pds-copy. The

@@ -56,6 +56,10 @@ export interface RecordingRow {
   /** AT URI of the `radio.rabble.show.recording` sidecar record. */
   pdsRecordUri: string | null;
   pdsUploadError: string | null;
+  /** Stable URL of the stored transcript (issue #1025), once transcribed. */
+  transcriptUrl: string | null;
+  /** Last transcription error message, when the transcription failed. */
+  transcriptError: string | null;
   createdAt: Date;
   updatedAt: Date;
 }
@@ -70,6 +74,14 @@ export function buildRecordingKey(roomName: string, startedAt: Date): string {
   const safeRoom = roomName.replace(/[^a-zA-Z0-9._-]/g, '_');
   const ts = startedAt.getTime();
   return `recordings/${safeRoom}-${ts}.mp4`;
+}
+
+/**
+ * The S3 key of a recording's transcript file (issue #1025): stored next to
+ * the audio object it was derived from, so the two lifecycle together.
+ */
+export function transcriptKeyFor(s3Key: string): string {
+  return `${s3Key}.transcript.json`;
 }
 
 /** D1 hands back ISO strings or epoch numbers for DATETIME columns. */
@@ -108,6 +120,8 @@ function rowToRecording(row: Record<string, unknown>): RecordingRow {
     pdsSharedRecordUri: (row.pdsSharedRecordUri as string | null) ?? null,
     pdsRecordUri: (row.pdsRecordUri as string | null) ?? null,
     pdsUploadError: (row.pdsUploadError as string | null) ?? null,
+    transcriptUrl: (row.transcriptUrl as string | null) ?? null,
+    transcriptError: (row.transcriptError as string | null) ?? null,
     createdAt: toDate(row.createdAt),
     updatedAt: toDate(row.updatedAt),
   };
@@ -503,6 +517,9 @@ export async function deleteRecording(id: string): Promise<RecordingRow | null> 
     );
   }
   await deleteObject(current.s3Key, current.s3Bucket).catch(() => false);
+  // The transcript (issue #1025) is a derivative of this object: remove it
+  // with the audio so no orphaned transcript outlives its recording.
+  await deleteObject(transcriptKeyFor(current.s3Key), current.s3Bucket).catch(() => false);
   await prisma.recording.delete({ where: { id } });
   return current;
 }
@@ -536,6 +553,9 @@ export async function listRecordingObjectsForSpace(spaceId: string): Promise<Rec
 export async function deleteRecordingObjects(refs: RecordingObjectRef[]): Promise<void> {
   for (const { s3Key, s3Bucket } of refs) {
     await deleteObject(s3Key, s3Bucket).catch(() => false);
+    // The transcript (issue #1025) is a derivative of this object: remove it
+    // with the audio so a deleted space leaves no orphaned transcript behind.
+    await deleteObject(transcriptKeyFor(s3Key), s3Bucket).catch(() => false);
   }
 }
 
@@ -635,6 +655,9 @@ export async function expireOldRecordings(
   for (const raw of rows) {
     const row = rowToRecording(raw as unknown as Record<string, unknown>);
     await deleteObject(row.s3Key, row.s3Bucket).catch(() => false);
+    // The transcript (issue #1025) is a derivative of the audio object: it
+    // expires with it.
+    await deleteObject(transcriptKeyFor(row.s3Key), row.s3Bucket).catch(() => false);
     await prisma.recording.update({
       where: { id: row.id },
       data: { status: 'expired', downloadUrl: null },

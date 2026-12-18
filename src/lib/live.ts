@@ -17,6 +17,7 @@ import {
 import { deleteLiveStatus, type BlueskySessionLike, type LiveStatusResult } from '@/lib/atproto';
 import { completeRecording, failRecording, findActiveRecordingForSpace } from '@/lib/recording';
 import { enqueuePdsCopyIfEligible } from '@/lib/recording-pds';
+import { enqueueTranscriptionIfEligible } from '@/lib/transcription';
 import { endShowSession, getOpenSession } from '@/lib/metrics';
 import { setSpaceLive, type SpaceWithHost } from '@/lib/spaces';
 import { clearStageForSpace } from '@/lib/stage';
@@ -139,6 +140,9 @@ export async function endLiveShow(
           // shows that don't save to a PDS). Best-effort: a queue hiccup must
           // not break ending the show.
           await enqueuePdsCopyIfEligible(completed).catch(() => undefined);
+          // Same for transcription (issue #1025): only shows that save to a
+          // PDS are transcribed, so a restricted show never is.
+          await enqueueTranscriptionIfEligible(completed).catch(() => undefined);
         } else {
           await failRecording(active.egressId).catch(() => undefined);
         }

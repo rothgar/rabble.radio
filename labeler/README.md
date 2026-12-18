@@ -13,21 +13,22 @@ for the full owner setup runbook.
 It serves:
 
 - `GET /xrpc/com.atproto.label.queryLabels` — pull labels by AT-URI pattern
-- `GET /xrpc/com.atproto.label.subscribeLabels` — SSE stream of new labels
+- `GET /xrpc/com.atproto.label.subscribeLabels` — WebSocket subscription of new
+  labels (DAG-CBOR frames)
 - `POST /admin/labels` — emit a new label (gated by `LABELER_ADMIN_TOKEN`)
 - `GET /healthz` — liveness / provisioning status
 
-> **Note on `subscribeLabels`:** the atproto spec describes this as a
-> WebSocket stream of binary DRISL-CBOR frames. This Worker deliberately
-> serves it as a Server-Sent Events (JSON text) stream instead — enough for a
-> labeler that only ever appends labels, and simpler to run on a Worker (no
-> WebSocket upgrade or binary framing). A spec-exact WebSocket/binary
-> implementation is a documented follow-up, not a blocker for the labeler to
-> issue and serve labels.
+`subscribeLabels` is a WebSocket, as the atproto spec requires: each message is
+a DAG-CBOR frame, a `{op: 1, t: "#labels"}` header followed by a
+`{seq, labels}` body. A cursor beyond the newest label is reported with a
+`{op: -1}` `FutureCursor` error frame.
 
 Labels are signed with a **secp256k1** key (one of the two key types atproto
 accepts, alongside P-256). The signature is the 64-byte compact ECDSA form
-(low-S) over the SHA-256 of the label's DRISL (deterministic CBOR) encoding.
+(low-S) over the SHA-256 of the label's DRISL (deterministic CBOR) encoding of
+the full `com.atproto.label.defs#label` object (minus `sig`):
+`{src, uri, val, cts, ver: 1, neg}`. On the wire the signature is served in the
+lexicon's `bytes` form — `{"$bytes": "…"}` in JSON.
 
 Until the key material is provisioned, the label endpoints return `503` and
 the labeler is effectively **off**. `/healthz` and `/` still respond (with a

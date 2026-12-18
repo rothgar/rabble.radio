@@ -167,7 +167,8 @@ key (for the DID document / PLC update in step 2). The private key is printed
 ## What the Worker serves
 
 - `GET /xrpc/com.atproto.label.queryLabels` — pull labels by AT-URI pattern
-- `GET /xrpc/com.atproto.label.subscribeLabels` — SSE stream of new labels
+- `GET /xrpc/com.atproto.label.subscribeLabels` — WebSocket subscription of new
+  labels (DAG-CBOR frames)
 - `POST /admin/labels` — emit a new label (gated by `LABELER_ADMIN_TOKEN`)
 - `GET /healthz` — liveness / provisioning status
 

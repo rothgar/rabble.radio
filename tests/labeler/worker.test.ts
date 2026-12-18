@@ -123,7 +123,13 @@ describe('labeler Worker (end-to-end)', () => {
     );
     expect(q.status).toBe(200);
     const qBody = (await q.json()) as {
-      labels: Array<{ uri: string; val: string; cts: string; sig: string; src: string }>;
+      labels: Array<{
+        uri: string;
+        val: string;
+        cts: string;
+        sig: { $bytes: string };
+        src: string;
+      }>;
     };
     expect(qBody.labels).toHaveLength(1);
     const label = qBody.labels[0];
@@ -134,10 +140,17 @@ describe('labeler Worker (end-to-end)', () => {
     // 3. The signature verifies against the labeler's public key. The signed
     //    content is the canonical label object (src = the labeler's DID, uri =
     //    the AT URI), so verification must reconstruct the same object.
+    //
+    // The XRPC JSON form encodes a `bytes` field as {"$bytes": "<base64>"};
+    // convert that standard base64 to the base64url form verifyLabel expects.
+    const sigB64Url = label.sig.$bytes
+      .replace(/\+/g, '-')
+      .replace(/\//g, '_')
+      .replace(/=+$/, '');
     const ok = await verifyLabel(
       keypair.publicKeyBytes(),
       { did: LABELER_DID, uri: AT_URI, cts: label.cts, val: label.val },
-      label.sig,
+      sigB64Url,
     );
     expect(ok).toBe(true);
   });
@@ -154,24 +167,73 @@ describe('labeler Worker (end-to-end)', () => {
     expect(res.status).toBe(401);
   });
 
-  it('streams previously-emitted labels over subscribeLabels (SSE)', async () => {
+  it('pushes the backfill to a new subscriber over subscribeLabels', async () => {
+    // The Worker drives the Cloudflare WebSocket-server API (WebSocketPair +
+    // the `webSocket` Response option), neither of which exists in Node. Install
+    // a fake so the subscription path can be exercised end to end.
+    const serverEnd = {
+      sent: [] as Uint8Array[],
+      closed: false,
+      accept() {},
+      addEventListener() {},
+      send(data: Uint8Array) {
+        this.sent.push(data);
+      },
+      close() {
+        this.closed = true;
+      },
+    };
+    // The client end is only handed to the 101 response; the handler never
+    // reads from it, so an empty stand-in is enough.
+    const clientEnd = {};
+    const RealPair = (globalThis as Record<string, unknown>).WebSocketPair;
+    (globalThis as Record<string, unknown>).WebSocketPair = function () {
+      return [clientEnd, serverEnd];
+    };
+
+    try {
+      // The handler finishes by returning a 101 "Switching Protocols" response,
+      // which Node's Response constructor rejects (it only allows 200-599). The
+      // backfill is pushed *before* that response is built, so we swallow the
+      // expected throw and assert on what was pushed to the socket.
+      await worker
+        .fetch(
+          new Request('http://labeler.test/xrpc/com.atproto.label.subscribeLabels', {
+            headers: { Upgrade: 'websocket', Connection: 'upgrade' },
+          }),
+          env as never,
+          ctx,
+        )
+        .catch(() => {
+          /* the 101 upgrade response cannot be built in Node; that's expected */
+        });
+
+      // The backfill is pushed asynchronously by the push loop; wait for it.
+      for (let i = 0; i < 200 && serverEnd.sent.length === 0; i++) {
+        await new Promise((r) => setTimeout(r, 5));
+      }
+      expect(serverEnd.sent.length).toBeGreaterThan(0);
+
+      // The backfill frame is a CBOR header + body; the label value we emitted
+      // earlier must appear in the encoded bytes.
+      const text = new TextDecoder().decode(serverEnd.sent[0]);
+      expect(text).toContain('music');
+    } finally {
+      (globalThis as Record<string, unknown>).WebSocketPair = RealPair;
+    }
+  });
+
+  it('rejects a non-upgrade request to subscribeLabels with 400', async () => {
+    // A plain GET (no WebSocket upgrade headers) is not a valid subscription,
+    // so it is rejected before any socket is created.
     const res = await worker.fetch(
       new Request('http://labeler.test/xrpc/com.atproto.label.subscribeLabels'),
       env as never,
       ctx,
     );
-    expect(res.status).toBe(200);
-    expect(res.headers.get('content-type')).toMatch(/text\/event-stream/);
-    const reader = res.body!.getReader();
-    try {
-      const { value } = await reader.read();
-      const text = new TextDecoder().decode(value!);
-      // The backfill must carry the label we emitted, as an SSE data frame.
-      expect(text).toContain('data:');
-      expect(text).toContain('music');
-    } finally {
-      await reader.cancel();
-    }
+    expect(res.status).toBe(400);
+    const body = (await res.json()) as { error: string };
+    expect(body.error).toMatch(/websocket upgrade/i);
   });
 
   it('rejects queryLabels over the pattern cap with 400 and runs no query', async () => {

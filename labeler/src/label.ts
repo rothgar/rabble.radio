@@ -33,6 +33,13 @@ import { drislEncode } from './cbor.js';
  * `com.atproto.label.defs#label` object: `did` becomes the label's `src`
  * (the labeler), `uri` is the AT URI the label applies to, and `ver` (default
  * 1) is the label version.
+ *
+ * The signed object is the *whole* label minus its signature — every field a
+ * verifier will see on the wire must be in the signed set, otherwise a
+ * spec-compliant verifier (which recomputes the bytes from the received label)
+ * would reconstruct different bytes and reject the signature. In particular
+ * `neg` is always present (defaulting to `false`), matching how the reference
+ * implementations coerce it (`neg: !!label.neg`).
  */
 export interface LabelPayload {
   /** The labeler's DID — becomes the label's `src` field. */
@@ -43,6 +50,8 @@ export interface LabelPayload {
   val: string;
   /** Creation time, ISO-8601 (RFC 3339) UTC. */
   cts: string;
+  /** Whether this is a negation (retraction) label. Defaults to `false`. */
+  neg?: boolean;
   /** Label version; defaults to 1. */
   ver?: number;
 }
@@ -57,6 +66,13 @@ export interface SignedLabel extends LabelPayload {
  * `com.atproto.label.defs#label` object (minus the signature). This is the
  * exact byte string that gets hashed (SHA-256) and signed, so it must match
  * what any verifier reconstructs from the label it receives.
+ *
+ * The signed object is the *whole* label minus `sig`: every field a verifier
+ * will see on the wire (`src`, `uri`, `val`, `cts`, `ver`, `neg`) is included
+ * so that a spec-compliant verifier — which recomputes the bytes from the
+ * received label — reconstructs the identical byte string. `neg` is always
+ * present (coerced to a boolean) to match the reference implementations, which
+ * sign `excludeNullish({ …label, ver: 1, neg: !!label.neg })`.
  */
 export function encodeLabelPayload(label: LabelPayload): Uint8Array {
   return drislEncode({
@@ -65,6 +81,7 @@ export function encodeLabelPayload(label: LabelPayload): Uint8Array {
     val: label.val,
     cts: label.cts,
     ver: label.ver ?? 1,
+    neg: label.neg ?? false,
   });
 }
 
@@ -136,6 +153,33 @@ export function bytesToBase64Url(bytes: Uint8Array): string {
       B64URL_ALPHABET[(triple >> 12) & 63] +
       (i + 1 < bin.length ? B64URL_ALPHABET[(triple >> 6) & 63] : '') +
       (i + 2 < bin.length ? B64URL_ALPHABET[triple & 63] : '');
+  }
+  return out;
+}
+
+/**
+ * Standard base64 (RFC 4648, `+`/`/` and `=` padding). This is the encoding the
+ * XRPC JSON form of a `bytes` field uses inside `{"$bytes": …}` — as opposed to
+ * the base64url form used to *store* signatures in D1.
+ */
+export function bytesToBase64(bytes: Uint8Array): string {
+  let bin = '';
+  for (let i = 0; i < bytes.length; i++) bin += String.fromCharCode(bytes[i]);
+  // btoa is available in Workers and in the Node test runtime; fall back to a
+  // manual encoder if it is ever missing.
+  if (typeof btoa === 'function') return btoa(bin);
+  const A = 'ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/';
+  let out = '';
+  for (let i = 0; i < bin.length; i += 3) {
+    const b1 = bin.charCodeAt(i);
+    const b2 = i + 1 < bin.length ? bin.charCodeAt(i + 1) : 0;
+    const b3 = i + 2 < bin.length ? bin.charCodeAt(i + 2) : 0;
+    const triple = (b1 << 16) | (b2 << 8) | b3;
+    out +=
+      A[(triple >> 18) & 63] +
+      A[(triple >> 12) & 63] +
+      (i + 1 < bin.length ? A[(triple >> 6) & 63] : '=') +
+      (i + 2 < bin.length ? A[triple & 63] : '=');
   }
   return out;
 }

@@ -2,9 +2,15 @@
 //
 // Covers the transcript classifier: slug generation, mapping model output onto
 // the allowed category list (dropping anything the model invented), and the
-// Workers AI orchestration with a mocked fetch.
+// Workers AI orchestration with a mocked WORKERS_AI binding.
 
 import { describe, it, expect, vi, beforeEach } from 'vitest';
+
+const m = vi.hoisted(() => ({ getCloudflareContext: vi.fn() }));
+vi.mock('@opennextjs/cloudflare', () => ({
+  getCloudflareContext: m.getCloudflareContext,
+}));
+
 import {
   categoryToSlug,
   TOPIC_SLUGS,
@@ -50,15 +56,17 @@ describe('mapTopicsToSlugs', () => {
   });
 
   it('drops invented slugs that merely look plausible', () => {
-    expect(mapTopicsToSlugs(['music', 'science-technology', 'science-tech'])).toEqual([
-      'music',
-      'science-technology',
-    ]);
+    expect(
+      mapTopicsToSlugs(['music', 'science-technology', 'science-tech'])
+    ).toEqual(['music', 'science-technology']);
     expect(mapTopicsToSlugs(['food', 'cooking', 'music'])).toEqual(['music']);
   });
 
   it('normalises case and surrounding whitespace', () => {
-    expect(mapTopicsToSlugs(['  Music  ', 'GAMING'])).toEqual(['music', 'gaming']);
+    expect(mapTopicsToSlugs(['  Music  ', 'GAMING'])).toEqual([
+      'music',
+      'gaming',
+    ]);
   });
 
   it('de-duplicates slugs', () => {
@@ -100,106 +108,85 @@ describe('classifyShowTopics', () => {
     description: 'A show about cars',
   };
 
-  function mockFetch(responseBody: unknown, ok = true, status = 200) {
-    const fn = vi.fn(async () => ({
-      ok,
-      status,
-      json: async () => responseBody,
-    }));
-    return fn as unknown as typeof fetch;
-  }
-
-  const creds = { accountId: 'acct-123', apiToken: 'token-abc' };
+  const aiRun = vi.fn();
 
   beforeEach(() => {
     vi.unstubAllEnvs();
+    aiRun.mockReset();
+    m.getCloudflareContext.mockReturnValue({
+      env: { WORKERS_AI: { run: aiRun } },
+    });
   });
 
   it('maps the model response onto the allowed slugs', async () => {
-    const fetchImpl = mockFetch({
-      result: { response: '["autos-vehicles","entertainment"]' },
+    aiRun.mockResolvedValue({
+      response: '["autos-vehicles","entertainment"]',
     });
-    const out = await classifyShowTopics(input, {
-      fetchImpl: fetchImpl as typeof fetch,
-      ...creds,
-    });
+    const out = await classifyShowTopics(input);
     expect(out).toEqual(['autos-vehicles', 'entertainment']);
-    expect(fetchImpl).toHaveBeenCalledTimes(1);
+    expect(aiRun).toHaveBeenCalledTimes(1);
   });
 
   it('drops slugs the model invented', async () => {
-    const fetchImpl = mockFetch({
-      result: { response: '["music","made-up-topic","gaming"]' },
+    aiRun.mockResolvedValue({
+      response: '["music","made-up-topic","gaming"]',
     });
-    const out = await classifyShowTopics(input, {
-      fetchImpl: fetchImpl as typeof fetch,
-      ...creds,
-    });
+    const out = await classifyShowTopics(input);
     expect(out).toEqual(['music', 'gaming']);
   });
 
   it('handles an array embedded in prose or code fences', async () => {
-    const fetchImpl = mockFetch({
-      result: { response: 'Here are the topics:\n```json\n["music","gaming"]\n```' },
+    aiRun.mockResolvedValue({
+      response: 'Here are the topics:\n```json\n["music","gaming"]\n```',
     });
-    const out = await classifyShowTopics(input, {
-      fetchImpl: fetchImpl as typeof fetch,
-      ...creds,
-    });
+    const out = await classifyShowTopics(input);
     expect(out).toEqual(['music', 'gaming']);
   });
 
   it('returns [] when the model finds no fitting topic', async () => {
-    const fetchImpl = mockFetch({ result: { response: '[]' } });
-    const out = await classifyShowTopics(input, {
-      fetchImpl: fetchImpl as typeof fetch,
-      ...creds,
-    });
+    aiRun.mockResolvedValue({ response: '[]' });
+    const out = await classifyShowTopics(input);
     expect(out).toEqual([]);
   });
 
-  it('returns [] when no credentials are configured, without calling fetch', async () => {
-    const fetchImpl = mockFetch({ result: { response: '["music"]' } });
-    const out = await classifyShowTopics(input, {
-      fetchImpl: fetchImpl as typeof fetch,
-      accountId: '',
-      apiToken: '',
-    });
+  it('returns [] without calling the model when the WORKERS_AI binding is absent', async () => {
+    m.getCloudflareContext.mockReturnValue({ env: {} });
+    const out = await classifyShowTopics(input);
     expect(out).toEqual([]);
-    expect(fetchImpl).not.toHaveBeenCalled();
+    expect(aiRun).not.toHaveBeenCalled();
   });
 
-  it('throws when the API returns an error status', async () => {
-    const fetchImpl = mockFetch({ error: 'boom' }, false, 500);
-    await expect(
-      classifyShowTopics(input, {
-        fetchImpl: fetchImpl as typeof fetch,
-        ...creds,
-      })
-    ).rejects.toThrow(/HTTP 500/);
+  it('propagates a model failure', async () => {
+    aiRun.mockRejectedValue(new Error('model down'));
+    await expect(classifyShowTopics(input)).rejects.toThrow('model down');
   });
 
-  it('sends the transcript, title and description in the request', async () => {
-    const fetchImpl = vi.fn(async () => ({
-      ok: true,
-      status: 200,
-      json: async () => ({ result: { response: '["music"]' } }),
-    }));
-    await classifyShowTopics(input, {
-      fetchImpl: fetchImpl as unknown as typeof fetch,
-      ...creds,
-    });
-    const call = (fetchImpl as unknown as ReturnType<typeof vi.fn>).mock
-      .calls[0] as [string, RequestInit];
-    const body = JSON.parse(call[1].body as string);
-    const userMessage = body.messages.find(
-      (m: { role: string }) => m.role === 'user'
-    ).content as string;
-    expect(userMessage).toContain('Car Talk');
-    expect(userMessage).toContain('A show about cars');
-    expect(userMessage).toContain('electric cars and racing');
-    // The prompt must constrain the model to the allowed slug list.
-    expect(userMessage).toContain('autos-vehicles');
-    expect(userMessage).toContain('science-technology');
+  it('sends the transcript, title and description in the prompt', async () => {
+    aiRun.mockResolvedValue({ response: '["music"]' });
+    await classifyShowTopics(input);
+    const [model, params] = aiRun.mock.calls[0] as [
+      string,
+      { prompt: string; max_tokens: number },
+    ];
+    expect(typeof model).toBe('string');
+    expect(model.length).toBeGreaterThan(0);
+    expect(params.max_tokens).toBe(100);
+    // The prompt must carry the show's content and constrain the model to the
+    // allowed slug list.
+    expect(params.prompt).toContain('Car Talk');
+    expect(params.prompt).toContain('A show about cars');
+    expect(params.prompt).toContain('electric cars and racing');
+    expect(params.prompt).toContain('autos-vehicles');
+    expect(params.prompt).toContain('science-technology');
+  });
+
+  it('honours the SHOW_TOPICS_MODEL and maxTokens overrides', async () => {
+    vi.stubEnv('SHOW_TOPICS_MODEL', '@cf/test/model');
+    aiRun.mockResolvedValue({ response: '[]' });
+    await classifyShowTopics(input, { maxTokens: 42 });
+    expect(aiRun).toHaveBeenCalledWith(
+      '@cf/test/model',
+      expect.objectContaining({ max_tokens: 42 })
+    );
   });
 });

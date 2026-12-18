@@ -6,6 +6,7 @@
 // is then mapped back onto the allowed slug list so the model can never invent
 // a topic (issue #1026, part of #1022).
 
+import { getCloudflareContext } from '@opennextjs/cloudflare';
 import { logger } from '@/lib/logger';
 import { MAX_TAGS_PER_SHOW, YOUTUBE_CATEGORIES } from '@/lib/tags';
 
@@ -61,16 +62,14 @@ export interface ClassifyInput {
 }
 
 export interface ClassifyOptions {
-  /** Injectable fetch (defaults to the global fetch); used by tests. */
-  fetchImpl?: typeof fetch;
   /** Workers AI model id (defaults to a small instruct model). */
   model?: string;
-  /** Cloudflare account id (defaults to CLOUDFLARE_ACCOUNT_ID). */
-  accountId?: string;
-  /** Cloudflare API token (defaults to CLOUDFLARE_API_TOKEN). */
-  apiToken?: string;
   /** Max completion tokens to request (default 100 — plenty for a few slugs). */
   maxTokens?: number;
+}
+
+interface AiBinding {
+  run(model: string, input: Record<string, unknown>): Promise<unknown>;
 }
 
 /** Small, cheap instruct model: enough to pick a few labels, cheap to run. */
@@ -78,6 +77,8 @@ const DEFAULT_MODEL = '@cf/meta/llama-3.2-3b-instruct';
 
 function buildPrompt(input: ClassifyInput): string {
   const lines: string[] = [
+    'You classify radio shows into topics. Reply with a JSON array of slugs only — no prose, no markdown.',
+    '',
     'Pick 0 to 3 topics for this radio show. Choose ONLY from this exact list of slugs:',
     TOPIC_SLUGS.join(', '),
     '',
@@ -134,57 +135,28 @@ function extractSlugCandidates(raw: string): unknown {
  *
  * The model is constrained to the fixed category list both in the prompt and
  * by post-hoc validation (mapTopicsToSlugs), so it can only ever return slugs
- * that are real categories. Returns [] (rather than throwing) when no
- * credentials are configured; a failed HTTP call throws so a caller can decide
- * how to handle a real outage.
+ * that are real categories. Returns [] (rather than throwing) when the
+ * WORKERS_AI binding is unavailable (tests, `next dev`); a failing model call
+ * throws so a caller can decide how to handle a real outage.
  */
 export async function classifyShowTopics(
   input: ClassifyInput,
   options: ClassifyOptions = {}
 ): Promise<string[]> {
-  const accountId = options.accountId ?? process.env.CLOUDFLARE_ACCOUNT_ID ?? '';
-  const apiToken = options.apiToken ?? process.env.CLOUDFLARE_API_TOKEN ?? '';
-  if (!accountId || !apiToken) {
-    // A deployment without Cloudflare creds would otherwise classify nothing
-    // and never say so; surface it so a misconfiguration is visible.
+  const { env } = getCloudflareContext();
+  const ai = (env as { WORKERS_AI?: AiBinding }).WORKERS_AI;
+  if (!ai) {
     logger.warn('show_topics.classify_skipped', {
-      reason: !accountId ? 'missing_account_id' : 'missing_api_token',
+      reason: 'no_workers_ai_binding',
     });
     return [];
   }
 
   const model = options.model ?? process.env.SHOW_TOPICS_MODEL ?? DEFAULT_MODEL;
-  const doFetch = options.fetchImpl ?? globalThis.fetch?.bind(globalThis);
-  if (!doFetch) throw new Error('No fetch implementation available for the Workers AI call');
+  const raw = (await ai.run(model, {
+    prompt: buildPrompt(input),
+    max_tokens: options.maxTokens ?? 100,
+  })) as { response?: string };
 
-  const url = `https://api.cloudflare.com/client/v4/accounts/${encodeURIComponent(
-    accountId
-  )}/ai/run/${model}`;
-
-  const res = await doFetch(url, {
-    method: 'POST',
-    headers: {
-      Authorization: `Bearer ${apiToken}`,
-      'Content-Type': 'application/json',
-    },
-    body: JSON.stringify({
-      messages: [
-        {
-          role: 'system',
-          content:
-            'You classify radio shows into topics. Reply with a JSON array of slugs only — no prose, no markdown.',
-        },
-        { role: 'user', content: buildPrompt(input) },
-      ],
-      max_tokens: options.maxTokens ?? 100,
-    }),
-  });
-
-  if (!res.ok) {
-    throw new Error(`Workers AI request failed: HTTP ${res.status}`);
-  }
-
-  const data = (await res.json()) as { result?: { response?: string } };
-  const raw = data?.result?.response ?? '';
-  return mapTopicsToSlugs(extractSlugCandidates(raw));
+  return mapTopicsToSlugs(extractSlugCandidates(raw?.response ?? ''));
 }

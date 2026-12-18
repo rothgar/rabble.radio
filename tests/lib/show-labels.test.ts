@@ -29,6 +29,7 @@ const m = vi.hoisted(() => {
     spaceFindUnique: vi.fn(),
     spaceFindMany: vi.fn(),
     recordingFindMany: vi.fn(),
+    labelEmissionFindMany: vi.fn(),
     store,
     keyOf,
   };
@@ -46,6 +47,7 @@ vi.mock('@/lib/db', () => ({
     space: { findUnique: m.spaceFindUnique, findMany: m.spaceFindMany },
     recording: { findMany: m.recordingFindMany },
     labelEmission: {
+      findMany: m.labelEmissionFindMany,
       findUnique: vi.fn(
         async (args: { where: SubjectValueWhere }): Promise<LabelEmissionState | null> => {
           const k = m.keyOf(args.where.subject_value.subject, args.where.subject_value.value);
@@ -89,6 +91,7 @@ import {
   retractLabel,
   retractShowTopicLabels,
   retractRecordingLabels,
+  retryPendingRetractions,
 } from '@/lib/show-labels';
 import { prisma } from '@/lib/db';
 
@@ -711,5 +714,61 @@ describe('retractShowTopicLabels dedup (issue #1067)', () => {
         [HOST, 'music', true],
       ])
     );
+  });
+});
+
+describe('retryPendingRetractions (issue #1077)', () => {
+  it('re-drives a pending retraction and clears it once the labeler accepts it', async () => {
+    // A retraction left pending by a show delete (issue #1077).
+    m.store.set(m.keyOf(SHOW_URI, 'music'), { outstanding: true, pendingRetraction: true });
+    m.labelEmissionFindMany.mockResolvedValue([{ subject: SHOW_URI, value: 'music' }]);
+    m.emitLabel.mockImplementation(async () => 'accepted');
+
+    await expect(retryPendingRetractions()).resolves.toBe(1);
+
+    // The negation was re-issued and the row cleared once the labeler accepted.
+    expect(m.emitLabel).toHaveBeenCalledWith(SHOW_URI, 'music', true);
+    expect(m.store.get(m.keyOf(SHOW_URI, 'music'))).toBeUndefined();
+  });
+
+  it('leaves the row pending when the labeler is still down', async () => {
+    m.store.set(m.keyOf(SHOW_URI, 'music'), { outstanding: true, pendingRetraction: true });
+    m.labelEmissionFindMany.mockResolvedValue([{ subject: SHOW_URI, value: 'music' }]);
+    m.emitLabel.mockImplementation(async () => 'not_created');
+
+    await expect(retryPendingRetractions()).resolves.toBe(1);
+
+    // A negation was attempted, but the row stays pending for the next tick.
+    expect(m.emitLabel).toHaveBeenCalledWith(SHOW_URI, 'music', true);
+    expect(m.store.get(m.keyOf(SHOW_URI, 'music'))).toEqual({
+      outstanding: true,
+      pendingRetraction: true,
+    });
+  });
+
+  it('does not retract a row a newer positive has since superseded', async () => {
+    // The row was pending when the sweep selected it, but a fresh positive was
+    // emitted since (flipping pendingRetraction back to false). Retrying it now
+    // would retract the new positive, so it must be left alone.
+    m.store.set(m.keyOf(SHOW_URI, 'music'), { outstanding: true, pendingRetraction: false });
+    m.labelEmissionFindMany.mockResolvedValue([{ subject: SHOW_URI, value: 'music' }]);
+    m.emitLabel.mockImplementation(async () => 'accepted');
+
+    await expect(retryPendingRetractions()).resolves.toBe(0);
+
+    expect(m.emitLabel).not.toHaveBeenCalled();
+    // The superseded row is left exactly as it is.
+    expect(m.store.get(m.keyOf(SHOW_URI, 'music'))).toEqual({
+      outstanding: true,
+      pendingRetraction: false,
+    });
+  });
+
+  it('is a no-op when there are no pending retractions', async () => {
+    m.labelEmissionFindMany.mockResolvedValue([]);
+
+    await expect(retryPendingRetractions()).resolves.toBe(0);
+
+    expect(m.emitLabel).not.toHaveBeenCalled();
   });
 });

@@ -11,10 +11,12 @@
 
 import { NextResponse, type NextRequest } from 'next/server';
 import { prisma } from '@/lib/db';
+import { logger } from '@/lib/logger';
 import { resolveSpaceForUser } from '@/lib/spaces';
 import { jsonError, requireUser } from '@/lib/api';
 import { TOPIC_SLUGS } from '@/lib/show-topics';
 import { parseSlugList } from '@/lib/space-topics';
+import { retractShowTopicLabels } from '@/lib/show-labels';
 
 export const dynamic = 'force-dynamic';
 export const runtime = 'nodejs';
@@ -43,6 +45,11 @@ export async function DELETE(
       where: { id: resolved.space.id },
       data: { excludedTopics: JSON.stringify(next) },
     });
+    // Retract the label the host just excluded (issue #1057). Best-effort: a
+    // labeler or DB hiccup must not fail the exclusion itself.
+    await retractShowTopicLabels(resolved.space.hostId, resolved.space.id, [slug]).catch(
+      (err) => logger.warn('space.topic_exclude.retract_failed', { err, spaceId: resolved.space.id })
+    );
     return NextResponse.json({ ok: true, excludedTopics: next });
   }
   return NextResponse.json({ ok: true, excludedTopics: current });

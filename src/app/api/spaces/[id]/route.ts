@@ -52,6 +52,7 @@ import {
   listRecordingObjectsForSpace,
 } from '@/lib/recording';
 import { deleteShowRecord, publishShowRecord } from '@/lib/show-records';
+import { retractShowTopicLabels } from '@/lib/show-labels';
 import { prisma } from '@/lib/db';
 import { logger } from '@/lib/logger';
 import { check, ValidationError, validationErrorResponse } from '@/lib/validation';
@@ -383,6 +384,18 @@ export async function PATCH(
       await evictNowUnauthorized(updated, user.did);
     }
 
+    // A show that was public and is now restricted must not keep its public
+    // topic labels (issue #1057): retract them, recomputing the host's DID
+    // rollup from the host's remaining public shows. Best-effort.
+    if (
+      !isRestrictedAudience(resolved.space.audience) &&
+      isRestrictedAudience(updated.audience)
+    ) {
+      await retractShowTopicLabels(updated.hostId, updated.id).catch((err) => {
+        logger.warn('space.patch.retract_failed', { err, spaceId: updated.id });
+      });
+    }
+
     if (
       patch.audience !== undefined &&
       isRestrictedAudience(patch.audience) &&
@@ -596,6 +609,13 @@ export async function DELETE(
     // Delete the show's `radio.rabble.show` record from the host's repo
     // (issue #978). Best-effort: a PDS hiccup never blocks the space delete.
     await deleteShowRecord(space.hostId, space.id);
+
+    // Retract the show's topic labels (issue #1057) while its recordings still
+    // exist to read the topics from; must run before the row delete below.
+    // Best-effort: a labeler hiccup never blocks the space delete.
+    await retractShowTopicLabels(space.hostId, space.id).catch((err) => {
+      logger.warn('space.delete.retract_failed', { err, spaceId: space.id });
+    });
 
     // Read the recordings' S3 locations before the space row (and so its
     // Recording rows, which cascade) is gone: deleting the objects first

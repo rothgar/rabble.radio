@@ -351,7 +351,13 @@ async function handleCreateLabel(request: Request, env: LabelerEnv): Promise<Res
   // malformed row would persist forever with a signature that can never verify.
   const problem = validateCreateLabelBody(body);
   if (problem) return json({ error: problem }, 400);
-  const { src, val, cts } = body as { src: string; val: string; cts?: string };
+  const { src, val, cts, neg } = body as {
+    src: string;
+    val: string;
+    cts?: string;
+    neg?: boolean;
+  };
+  const isNegation = neg === true;
 
   const did = didFor(request, env);
   const keypair = await Secp256k1Keypair.import(
@@ -362,16 +368,20 @@ async function handleCreateLabel(request: Request, env: LabelerEnv): Promise<Res
     uri: src,
     val,
     cts: cts ?? new Date().toISOString(),
+    neg: isNegation,
   };
   const sig = await signLabel(keypair, payload);
 
   const store = new LabelStore(env.DB);
-  const seq = await store.add({ src, val, cts: payload.cts, sig });
+  const seq = await store.add({ src, val, cts: payload.cts, neg: isNegation, sig });
 
   // Shape the response through toLabelJson so `sig` comes back in the XRPC
   // `bytes` form ({"$bytes": …}) rather than a raw Uint8Array, which would
   // serialise to a numeric-keyed object.
-  const created = toAtprotoLabel({ seq, src, val, cts: payload.cts, sig }, did);
+  const created = toAtprotoLabel(
+    { seq, src, val, cts: payload.cts, neg: isNegation, sig },
+    did,
+  );
   return json({ seq, ...toLabelJson(created) }, 201);
 }
 
@@ -543,6 +553,10 @@ export const ALLOWED_LABEL_VALUES: readonly string[] = [
 // keeps the Worker free of the full @atproto/api client.
 const AT_URI_RE = /^at:\/\/[A-Za-z0-9._~:-]+(?:\/[A-Za-z0-9._~-]+)*\/?$/;
 
+// A DID (did:<method>:<method-specific-id>), e.g. the host's own `did:plc:…`
+// account, which is the subject of the account-level rollup label.
+const DID_RE = /^did:[a-z][a-z0-9+.-]*:[A-Za-z0-9._~:-]+$/;
+
 const RFC3339_RE =
   /^(\d{4})-(\d{2})-(\d{2})T(\d{2}):(\d{2}):(\d{2})(?:\.\d+)?(Z|[+-]\d{2}:\d{2})$/;
 
@@ -562,17 +576,17 @@ function validateCreateLabelBody(body: unknown): string | null {
     neg?: unknown;
     exp?: unknown;
   };
-  // We only ever issue permanent, positive labels. A retraction (neg) or an
-  // expiry (exp) is rejected outright rather than silently stored: silently
-  // ignoring either would persist a label meaning something different from what
-  // the caller asked for, and the store has no delete path to fix it.
-  if (neg) {
-    return '"neg" (retraction) is not supported: this labeler only issues positive labels';
+  // A retraction (neg) is a first-class label (issue #1057); it must be a real
+  // boolean, never silently dropped. An expiry (exp) is still unsupported:
+  // silently ignoring it would persist a label meaning something different from
+  // what the caller asked for, and the store has no delete path to fix it.
+  if (neg !== undefined && typeof neg !== 'boolean') {
+    return '"neg" must be a boolean';
   }
   if (exp) {
     return '"exp" (expiry) is not supported: this labeler only issues permanent labels';
   }
-  if (!isAtUri(src)) return '"src" must be an AT URI (at://…)';
+  if (!isValidSubject(src)) return '"src" must be an AT URI (at://…) or a DID (did:…)';
   if (src.length > MAX_SRC_LENGTH) {
     return `"src" must be at most ${MAX_SRC_LENGTH} characters`;
   }
@@ -596,6 +610,16 @@ function validateCreateLabelBody(body: unknown): string | null {
 
 function isAtUri(value: unknown): value is string {
   return typeof value === 'string' && AT_URI_RE.test(value);
+}
+
+function isDid(value: unknown): value is string {
+  return typeof value === 'string' && DID_RE.test(value);
+}
+
+// A label subject is either an AT URI (a record in a host's repo) or a DID
+// (the host's own account, for the account-level rollup label).
+function isValidSubject(value: unknown): value is string {
+  return isAtUri(value) || isDid(value);
 }
 
 function isRfc3339Timestamp(value: unknown): value is string {

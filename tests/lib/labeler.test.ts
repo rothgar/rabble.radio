@@ -38,7 +38,7 @@ describe('emitLabel', () => {
 
     const ok = await emitLabel(SRC, 'music');
 
-    expect(ok).toBe(true);
+    expect(ok).toBe('accepted');
     expect(m.fetch).toHaveBeenCalledTimes(1);
     const [url, init] = m.fetch.mock.calls[0] as [string, RequestInit];
     expect(url).toBe(
@@ -59,7 +59,7 @@ describe('emitLabel', () => {
 
     const ok = await emitLabel(SRC, 'music', true);
 
-    expect(ok).toBe(true);
+    expect(ok).toBe('accepted');
     const [, init] = m.fetch.mock.calls[0] as [string, RequestInit];
     expect(JSON.parse(init.body as string)).toEqual({
       src: SRC,
@@ -78,29 +78,55 @@ describe('emitLabel', () => {
     expect(url).toBe('https://labeler.rabble.radio/admin/labels');
   });
 
-  it('returns true on any 2xx response', async () => {
+  it('returns accepted on any 2xx response', async () => {
     m.fetch.mockResolvedValue(new Response('created', { status: 201 }));
-    await expect(emitLabel(SRC, 'music')).resolves.toBe(true);
+    await expect(emitLabel(SRC, 'music')).resolves.toBe('accepted');
   });
 
-  it('returns false without throwing when the labeler rejects the label', async () => {
+  it('returns not_created without throwing when the labeler rejects the label', async () => {
     m.fetch.mockResolvedValue(new Response('no', { status: 403 }));
-    await expect(emitLabel(SRC, 'music')).resolves.toBe(false);
+    await expect(emitLabel(SRC, 'music')).resolves.toBe('not_created');
   });
 
-  it('returns false without throwing when the labeler is unreachable', async () => {
+  it('returns not_created without throwing when the labeler is unreachable', async () => {
     m.fetch.mockRejectedValue(new Error('connection refused'));
-    await expect(emitLabel(SRC, 'music')).resolves.toBe(false);
+    await expect(emitLabel(SRC, 'music')).resolves.toBe('not_created');
   });
 
-  it('is a no-op that returns false when the labeler is not configured', async () => {
+  it('returns unknown without throwing on a 5xx response', async () => {
+    m.fetch.mockResolvedValue(new Response('oops', { status: 500 }));
+    await expect(emitLabel(SRC, 'music')).resolves.toBe('unknown');
+  });
+
+  it('returns unknown without throwing when the request times out', async () => {
+    vi.useFakeTimers();
+    try {
+      m.fetch.mockImplementation(
+        (_url: string, init?: RequestInit) =>
+          new Promise((_resolve, reject) => {
+            const signal = init?.signal as AbortSignal;
+            signal.addEventListener('abort', () => {
+              reject(new Error('aborted'));
+            });
+          })
+      );
+
+      const pending = emitLabel(SRC, 'music');
+      await vi.advanceTimersByTimeAsync(6000);
+      await expect(pending).resolves.toBe('unknown');
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it('is a no-op that returns not_created when the labeler is not configured', async () => {
     delete process.env.LABELER_URL;
-    await expect(emitLabel(SRC, 'music')).resolves.toBe(false);
+    await expect(emitLabel(SRC, 'music')).resolves.toBe('not_created');
     expect(m.fetch).not.toHaveBeenCalled();
 
     process.env.LABELER_URL = 'https://labeler.rabble.radio';
     delete process.env.LABELER_ADMIN_TOKEN;
-    await expect(emitLabel(SRC, 'music')).resolves.toBe(false);
+    await expect(emitLabel(SRC, 'music')).resolves.toBe('not_created');
     expect(m.fetch).not.toHaveBeenCalled();
   });
 });

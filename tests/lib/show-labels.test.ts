@@ -18,7 +18,14 @@ const m = vi.hoisted(() => {
   const store = new Map<string, { outstanding: boolean; pendingRetraction: boolean }>();
   const keyOf = (subject: string, value: string) => `${subject}\u0000${value}`;
   return {
-    emitLabel: vi.fn(async (_src: string, _val: string, _neg = false) => true),
+    emitLabel: vi.fn(
+      async (
+        _src: string,
+        _val: string,
+        _neg = false
+      ): Promise<'accepted' | 'not_created' | 'unknown'> => 'accepted'
+    ),
+    isLabelerConfigured: vi.fn(() => true),
     spaceFindUnique: vi.fn(),
     spaceFindMany: vi.fn(),
     recordingFindMany: vi.fn(),
@@ -27,7 +34,10 @@ const m = vi.hoisted(() => {
   };
 });
 
-vi.mock('@/lib/labeler', () => ({ emitLabel: m.emitLabel }));
+vi.mock('@/lib/labeler', () => ({
+  emitLabel: m.emitLabel,
+  isLabelerConfigured: m.isLabelerConfigured,
+}));
 type LabelEmissionState = { outstanding: boolean; pendingRetraction: boolean };
 type SubjectValueWhere = { subject_value: { subject: string; value: string } };
 
@@ -80,6 +90,7 @@ import {
   retractShowTopicLabels,
   retractRecordingLabels,
 } from '@/lib/show-labels';
+import { prisma } from '@/lib/db';
 
 const HOST = 'did:plc:owner';
 const SPACE = 'space1';
@@ -96,7 +107,8 @@ function seedOutstanding(subject: string, value: string): void {
 beforeEach(() => {
   vi.clearAllMocks();
   m.store.clear();
-  m.emitLabel.mockImplementation(async () => true);
+  m.emitLabel.mockImplementation(async () => 'accepted');
+  m.isLabelerConfigured.mockReturnValue(true);
 });
 
 describe('emitShowTopicLabels', () => {
@@ -130,6 +142,113 @@ describe('emitShowTopicLabels', () => {
       outstanding: true,
       pendingRetraction: false,
     });
+  });
+
+  it('still tracks the label as outstanding when the outcome is unknown (timeout)', async () => {
+    // The labeler timed out: our 5s AbortSignal fired, so we do not know
+    // whether it stored the label. The row must stay so the label remains
+    // retractable — an untracked positive would be unretractable.
+    m.emitLabel.mockImplementation(async () => 'unknown');
+
+    await emitShowTopicLabels({
+      hostDid: HOST,
+      spaceId: SPACE,
+      slugs: ['music'],
+    });
+
+    expect(m.store.get(m.keyOf(SHOW_URI, 'music'))).toEqual({
+      outstanding: true,
+      pendingRetraction: false,
+    });
+    expect(m.store.get(m.keyOf(HOST, 'music'))).toEqual({
+      outstanding: true,
+      pendingRetraction: false,
+    });
+  });
+
+  it('keeps the tracking row when the labeler did not create the label', async () => {
+    // A 'not_created' result on a *re*-emit can be a transient failure (e.g. the
+    // labeler briefly unreachable) while the label is still live from an earlier
+    // emit. Clearing the row here would make that live label unretractable, so
+    // we keep it and err on the side of tracking. (The cost is a harmless
+    // phantom row when a first-time emit genuinely created nothing.)
+    m.emitLabel.mockImplementation(async () => 'not_created');
+
+    await emitShowTopicLabels({
+      hostDid: HOST,
+      spaceId: SPACE,
+      slugs: ['music'],
+    });
+
+    expect(m.store.get(m.keyOf(SHOW_URI, 'music'))).toEqual({
+      outstanding: true,
+      pendingRetraction: false,
+    });
+    expect(m.store.get(m.keyOf(HOST, 'music'))).toEqual({
+      outstanding: true,
+      pendingRetraction: false,
+    });
+  });
+
+  it('skips the emit entirely when the tracking write fails, so no untracked label is minted', async () => {
+    const upsertSpy = vi.spyOn(prisma.labelEmission, 'upsert');
+    upsertSpy.mockRejectedValue(new Error('d1 down'));
+    try {
+      // Must not throw (never-throws contract) and must not mint a label we
+      // cannot later retract.
+      await expect(
+        emitShowTopicLabels({
+          hostDid: HOST,
+          spaceId: SPACE,
+          slugs: ['music'],
+        })
+      ).resolves.toBeUndefined();
+      expect(m.emitLabel).not.toHaveBeenCalled();
+    } finally {
+      upsertSpy.mockRestore();
+    }
+  });
+
+  it('re-establishes the tracking row if a concurrent retraction clears it during the emit', async () => {
+    // A concurrent retraction (audience change, delete, …) can read the row,
+    // issue its negation and delete the row while our emit is still in flight.
+    // We must re-establish the row afterwards, or an accepted positive would be
+    // left untracked and therefore unretractable.
+    m.emitLabel.mockImplementation(async (src, val) => {
+      // Simulate a concurrent retraction clearing the row mid-emit.
+      m.store.delete(m.keyOf(src, val));
+      return 'accepted';
+    });
+
+    await emitShowTopicLabels({
+      hostDid: HOST,
+      spaceId: SPACE,
+      slugs: ['music'],
+    });
+
+    // The row is back after the emit, so the accepted label stays retractable.
+    expect(m.store.get(m.keyOf(SHOW_URI, 'music'))).toEqual({
+      outstanding: true,
+      pendingRetraction: false,
+    });
+    expect(m.store.get(m.keyOf(HOST, 'music'))).toEqual({
+      outstanding: true,
+      pendingRetraction: false,
+    });
+  });
+
+  it('does nothing when the labeler is not configured', async () => {
+    m.isLabelerConfigured.mockReturnValue(false);
+
+    await emitShowTopicLabels({
+      hostDid: HOST,
+      spaceId: SPACE,
+      slugs: ['music'],
+    });
+
+    // No labeler means no labels can exist, so nothing is emitted or tracked.
+    expect(m.emitLabel).not.toHaveBeenCalled();
+    expect(m.store.size).toBe(0);
   });
 
   it('also labels the calendar event and the recording sidecar when present', async () => {
@@ -500,7 +619,7 @@ describe('retractLabel (issue #1067)', () => {
     let calls = 0;
     m.emitLabel.mockImplementation(async () => {
       calls += 1;
-      return calls >= 2; // fail the first attempt, accept the second
+      return calls >= 2 ? 'accepted' : 'not_created'; // fail first, accept second
     });
 
     await expect(retractLabel(SHOW_URI, 'music')).resolves.toBe(true);
@@ -512,7 +631,7 @@ describe('retractLabel (issue #1067)', () => {
 
   it('leaves the label pending when the labeler keeps rejecting it', async () => {
     seedOutstanding(SHOW_URI, 'music');
-    m.emitLabel.mockImplementation(async () => false);
+    m.emitLabel.mockImplementation(async () => 'not_created');
 
     await expect(retractLabel(SHOW_URI, 'music')).resolves.toBe(false);
 
@@ -526,7 +645,7 @@ describe('retractLabel (issue #1067)', () => {
 
   it('retries a pending retraction on the next call once the labeler accepts it', async () => {
     seedOutstanding(SHOW_URI, 'music');
-    m.emitLabel.mockImplementation(async () => false);
+    m.emitLabel.mockImplementation(async () => 'not_created');
     await retractLabel(SHOW_URI, 'music'); // fails, left pending
     expect(m.store.get(m.keyOf(SHOW_URI, 'music'))).toEqual({
       outstanding: true,
@@ -534,7 +653,7 @@ describe('retractLabel (issue #1067)', () => {
     });
 
     // The labeler recovers; the next operation retries and succeeds.
-    m.emitLabel.mockImplementation(async () => true);
+    m.emitLabel.mockImplementation(async () => 'accepted');
     await expect(retractLabel(SHOW_URI, 'music')).resolves.toBe(true);
     expect(m.store.get(m.keyOf(SHOW_URI, 'music'))).toBeUndefined();
   });

@@ -16,7 +16,7 @@
 import { prisma } from '@/lib/db';
 import { SPACE_AUDIENCE } from '@/lib/audience';
 import { logger } from '@/lib/logger';
-import { emitLabel } from '@/lib/labeler';
+import { emitLabel, isLabelerConfigured } from '@/lib/labeler';
 import { showRecordAtUri } from '@/lib/show-records';
 import { getTopicSlugsBySpace, parseSlugList } from '@/lib/space-topics';
 import { TOPIC_SLUGS } from '@/lib/show-topics';
@@ -100,9 +100,10 @@ async function clearLabelState(subject: string, value: string): Promise<void> {
 }
 
 /**
- * Record that a positive label was emitted and accepted, so it is now
- * outstanding and can later be retracted. A new positive supersedes any
- * in-flight retraction of the same label.
+ * Mark (subject, value) as an outstanding positive label so it can later be
+ * retracted. Called optimistically *before* the positive is emitted, so a label
+ * the labeler accepts stays retractable even if our own timeout fires first. A
+ * new positive supersedes any in-flight retraction of the same label.
  */
 export async function markLabelOutstanding(
   subject: string,
@@ -115,12 +116,32 @@ export async function markLabelOutstanding(
 }
 
 /**
+ * Best-effort wrapper around {@link markLabelOutstanding} used at the emit
+ * sites: record the label as outstanding *before* we ask the labeler to issue
+ * it, so an accepted positive is always retractable. Returns false (and logs)
+ * when the tracking write fails; the caller must then skip the emit so we never
+ * create a label we could not later retract.
+ */
+async function recordOutstanding(
+  subject: string,
+  value: string
+): Promise<boolean> {
+  try {
+    await markLabelOutstanding(subject, value);
+    return true;
+  } catch (err) {
+    logger.warn('show_labels.track_failed', { err, subject, value });
+    return false;
+  }
+}
+
+/**
  * Issue a negation label for (subject, value), retrying briefly if the labeler
  * rejects or times out on it. Returns true when the labeler accepted it.
  */
 async function issueRetraction(subject: string, value: string): Promise<boolean> {
   for (let attempt = 0; attempt < MAX_EMIT_ATTEMPTS; attempt++) {
-    if (await emitLabel(subject, value, true)) return true;
+    if ((await emitLabel(subject, value, true)) === 'accepted') return true;
     if (attempt < MAX_EMIT_ATTEMPTS - 1) await sleep(RETRY_DELAY_MS);
   }
   return false;
@@ -165,9 +186,18 @@ export async function emitTopicLabelsFor(
     logger.warn('show_labels.skip_foreign_subject', { src, hostDid });
     return;
   }
+  if (!isLabelerConfigured()) return;
   for (const val of slugsToLabelValues(slugs)) {
-    if (await emitLabel(src, val)) {
-      await markLabelOutstanding(src, val);
+    // Record the label as outstanding *before* emitting so that an accepted
+    // positive is always tracked and retractable, even if our own timeout fires
+    // first or the tracking write is the only thing that survives. If the
+    // tracking write fails we skip the emit rather than create a label we
+    // could never retract.
+    if (await recordOutstanding(src, val)) {
+      await emitLabel(src, val);
+      // Re-establish in case a concurrent retraction cleared the row during the
+      // (up-to-5s) emit window, so an accepted positive is never left untracked.
+      await recordOutstanding(src, val);
     }
   }
 }
@@ -203,6 +233,10 @@ export async function emitShowTopicLabels(
   input: ShowTopicLabelsInput
 ): Promise<void> {
   const { hostDid, spaceId, slugs } = input;
+  // With no labeler provisioned no labels can exist, so there is nothing to
+  // track; skipping also avoids accumulating tracking rows that could never be
+  // retracted (issue #1067).
+  if (!isLabelerConfigured()) return;
   const values = slugsToLabelValues(slugs);
   if (values.length === 0) return;
 
@@ -227,9 +261,13 @@ export async function emitShowTopicLabels(
     }
     for (const val of values) {
       expected += 1;
-      if (await emitLabel(src, val)) {
-        emitted += 1;
-        await markLabelOutstanding(src, val);
+      // Record before emitting (see emitTopicLabelsFor) so an accepted
+      // positive is always tracked; skip the emit if the tracking write fails.
+      if (await recordOutstanding(src, val)) {
+        if ((await emitLabel(src, val)) === 'accepted') emitted += 1;
+        // Re-establish in case a concurrent retraction cleared the row during
+        // the emit, so an accepted positive is never left untracked.
+        await recordOutstanding(src, val);
       }
     }
   }
@@ -239,9 +277,11 @@ export async function emitShowTopicLabels(
   // from our own database, never a PDS reply.
   for (const val of values) {
     expected += 1;
-    if (await emitLabel(hostDid, val)) {
-      emitted += 1;
-      await markLabelOutstanding(hostDid, val);
+    if (await recordOutstanding(hostDid, val)) {
+      if ((await emitLabel(hostDid, val)) === 'accepted') emitted += 1;
+      // Re-establish in case a concurrent retraction cleared the row during the
+      // emit, so an accepted positive is never left untracked.
+      await recordOutstanding(hostDid, val);
     }
   }
   log.info('show_labels.emitted', { emitted, expected });

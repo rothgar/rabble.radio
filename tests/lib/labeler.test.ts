@@ -88,6 +88,11 @@ describe('emitLabel', () => {
     await expect(emitLabel(SRC, 'music')).resolves.toBe('not_created');
   });
 
+  it('returns rejected when the labeler refuses the label as invalid', async () => {
+    m.fetch.mockResolvedValue(new Response('bad src', { status: 400 }));
+    await expect(emitLabel(SRC, 'music', true)).resolves.toBe('rejected');
+  });
+
   it('returns not_created without throwing when the labeler is unreachable', async () => {
     m.fetch.mockRejectedValue(new Error('connection refused'));
     await expect(emitLabel(SRC, 'music')).resolves.toBe('not_created');

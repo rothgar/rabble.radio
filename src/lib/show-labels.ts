@@ -24,6 +24,11 @@ import { showSavesToPds } from '@/lib/spaces';
 
 const VALID_LABEL_SLUGS: ReadonlySet<string> = new Set(TOPIC_SLUGS);
 
+// The labeler's own subject checks (MAX_SRC_LENGTH and AT_URI_RE in
+// labeler/src/index.ts): a URI it would refuse is never tracked or emitted.
+const MAX_SUBJECT_LENGTH = 256;
+const AT_URI_RE = /^at:\/\/[A-Za-z0-9._~:-]+(?:\/[A-Za-z0-9._~-]+)*\/?$/;
+
 /**
  * True when `src` is an AT URI inside the given host's own repo
  * (`at://<hostDid>/...`). The trailing slash in the prefix keeps a host's
@@ -35,7 +40,9 @@ export function isHostRecordUri(src: string, hostDid: string): boolean {
   return (
     typeof src === 'string' &&
     hostDid !== '' &&
-    src.startsWith(`at://${hostDid}/`)
+    src.startsWith(`at://${hostDid}/`) &&
+    src.length <= MAX_SUBJECT_LENGTH &&
+    AT_URI_RE.test(src)
   );
 }
 
@@ -181,14 +188,19 @@ async function touchOutstanding(subject: string, value: string): Promise<void> {
 
 /**
  * Issue a negation label for (subject, value), retrying briefly if the labeler
- * rejects or times out on it. Returns true when the labeler accepted it.
+ * could not be reached or answered with an error. Returns 'accepted',
+ * 'rejected' when the labeler refused the negation as invalid, or 'failed'.
  */
-async function issueRetraction(subject: string, value: string): Promise<boolean> {
+async function issueRetraction(
+  subject: string,
+  value: string
+): Promise<'accepted' | 'rejected' | 'failed'> {
   for (let attempt = 0; attempt < MAX_EMIT_ATTEMPTS; attempt++) {
-    if ((await emitLabel(subject, value, true)) === 'accepted') return true;
+    const result = await emitLabel(subject, value, true);
+    if (result === 'accepted' || result === 'rejected') return result;
     if (attempt < MAX_EMIT_ATTEMPTS - 1) await sleep(RETRY_DELAY_MS);
   }
-  return false;
+  return 'failed';
 }
 
 /**
@@ -196,16 +208,22 @@ async function issueRetraction(subject: string, value: string): Promise<boolean>
  * when it is currently outstanding or a retraction is already in flight for it;
  * a label that was never emitted, or already fully retracted, is left alone.
  *
- * When the labeler does not accept the retraction, the label is left marked as
- * pending so a later operation retries it, rather than dropping the
- * retraction. Returns true when there is nothing left to retract for this pair.
+ * When the labeler cannot be reached, the label is left marked as pending so a
+ * later operation retries it, rather than dropping the retraction. When the
+ * labeler refuses the negation as invalid it refused the same positive too, so
+ * no label exists and the row is dropped. Returns true when there is nothing
+ * left to retract for this pair.
  */
 export async function retractLabel(subject: string, value: string): Promise<boolean> {
   const state = await getLabelState(subject, value);
   if (!state || (!state.outstanding && !state.pendingRetraction)) {
     return true;
   }
-  if (await issueRetraction(subject, value)) {
+  const result = await issueRetraction(subject, value);
+  if (result !== 'failed') {
+    if (result === 'rejected') {
+      logger.warn('show_labels.retraction_rejected', { subject, value });
+    }
     // Pass the updatedAt we read so a positive re-marked in between (which
     // bumps it) survives the delete.
     await clearLabelState(subject, value, state.updatedAt);

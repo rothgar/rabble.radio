@@ -68,6 +68,7 @@ export default {
       '/api/spaces/end-overlong',
       '/api/spaces/remove-listen-limited',
       '/api/spaces/suggest',
+      '/api/recordings/transcription-retry',
       '/api/users/resync-follows',
       '/api/mentions/collect',
       '/api/plan-limit-events/prune',

@@ -79,6 +79,11 @@ export interface RecordingRow {
   /** Last transcription error message, when the transcription failed. */
   transcriptError: string | null;
   /**
+   * How many times the transcription-retry backstop (issue #1035) has
+   * re-enqueued this recording after a failed attempt.
+   */
+  transcriptAttempts: number;
+  /**
    * 0-3 auto-classified topic slugs (issue #1026), e.g. `["music","gaming"]`.
    * Empty until the recording has been classified.
    */
@@ -202,6 +207,7 @@ function rowToRecording(row: Record<string, unknown>): RecordingRow {
     pdsUploadError: (row.pdsUploadError as string | null) ?? null,
     transcripts: parseTranscripts(row.transcripts),
     transcriptError: (row.transcriptError as string | null) ?? null,
+    transcriptAttempts: (row.transcriptAttempts as number | undefined) ?? 0,
     topics: parseTopics(row.topics),
     createdAt: toDate(row.createdAt),
     updatedAt: toDate(row.updatedAt),

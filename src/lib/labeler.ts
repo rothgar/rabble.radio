@@ -47,15 +47,19 @@ export function isLabelerConfigured(): boolean {
  * now exist and so must be tracked as retractable:
  *
  * - `'accepted'`    — the labeler confirmed it stored the label.
+ * - `'rejected'`    — the labeler refused the label as invalid (a 400). It
+ *                     will refuse the same label every time, so retrying it is
+ *                     pointless.
  * - `'not_created'` — the label was definitely NOT stored: the labeler is not
- *                     configured, it rejected the request, or the request never
- *                     reached it (connection failure).
+ *                     configured, it refused the request for another reason
+ *                     (auth, rate limit), or the request never reached it
+ *                     (connection failure).
  * - `'unknown'`     — the request was sent but no definitive answer arrived
  *                     (a timeout, or a 5xx that may or may not have been
  *                     applied). The label MAY exist, so callers must treat it
  *                     as possibly outstanding.
  */
-export type EmitResult = 'accepted' | 'not_created' | 'unknown';
+export type EmitResult = 'accepted' | 'rejected' | 'not_created' | 'unknown';
 
 /**
  * Emit one label: `val` on the AT URI (or DID) `src`, through the labeler's
@@ -119,7 +123,7 @@ export async function emitLabel(
       return 'unknown';
     }
     logger.warn('labeler.emit_rejected', { src, val, neg, status: res.status });
-    return 'not_created';
+    return res.status === 400 ? 'rejected' : 'not_created';
   } catch (err) {
     // A timeout means the request was sent but no answer arrived in time, so
     // the label may have been stored; any other failure (connection refused,

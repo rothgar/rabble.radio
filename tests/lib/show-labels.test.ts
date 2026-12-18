@@ -28,7 +28,7 @@ const m = vi.hoisted(() => {
         _src: string,
         _val: string,
         _neg = false
-      ): Promise<'accepted' | 'not_created' | 'unknown'> => 'accepted'
+      ): Promise<'accepted' | 'rejected' | 'not_created' | 'unknown'> => 'accepted'
     ),
     isLabelerConfigured: vi.fn(() => true),
     spaceFindUnique: vi.fn(),
@@ -352,6 +352,18 @@ describe('emitShowTopicLabels', () => {
     expect(m.emitLabel).toHaveBeenCalledWith(CALENDAR_URI, 'music');
     expect(m.emitLabel).toHaveBeenCalledWith(SIDECAR_URI, 'music');
     expect(m.emitLabel).toHaveBeenCalledWith(HOST, 'music');
+  });
+
+  it('never tracks or emits a calendar event URI the labeler would refuse', async () => {
+    const badUris = [
+      `at://${HOST}/community.lexicon.calendar.event/x?y`,
+      `at://${HOST}/community.lexicon.calendar.event/${'a'.repeat(256)}`,
+    ];
+    for (const calendarEventUri of badUris) {
+      await emitShowTopicLabels({ hostDid: HOST, spaceId: SPACE, slugs: ['music'], calendarEventUri });
+      expect(m.emitLabel).not.toHaveBeenCalledWith(calendarEventUri, 'music');
+      expect(m.store.has(m.keyOf(calendarEventUri, 'music'))).toBe(false);
+    }
   });
 
   it('emits nothing when the show has no topics', async () => {
@@ -1018,6 +1030,38 @@ describe('retryPendingRetractions (issue #1077)', () => {
         outstanding: true,
         pendingRetraction: false,
       })
+    );
+  });
+
+  it('drops a pending retraction the labeler refuses as invalid instead of retrying it', async () => {
+    m.store.set(m.keyOf(SHOW_URI, 'music'), {
+      outstanding: true,
+      pendingRetraction: true,
+      updatedAt: new Date(),
+    });
+    m.labelEmissionFindMany.mockResolvedValue([{ subject: SHOW_URI, value: 'music' }]);
+    m.emitLabel.mockImplementation(async () => 'rejected');
+
+    await expect(retryPendingRetractions()).resolves.toBe(1);
+
+    expect(m.emitLabel).toHaveBeenCalledTimes(1);
+    expect(m.store.get(m.keyOf(SHOW_URI, 'music'))).toBeUndefined();
+  });
+
+  it('keeps retrying a pending retraction that timed out or hit a 5xx', async () => {
+    m.store.set(m.keyOf(SHOW_URI, 'music'), {
+      outstanding: true,
+      pendingRetraction: true,
+      updatedAt: new Date(),
+    });
+    m.labelEmissionFindMany.mockResolvedValue([{ subject: SHOW_URI, value: 'music' }]);
+    m.emitLabel.mockImplementation(async () => 'unknown');
+
+    await retryPendingRetractions();
+    await retryPendingRetractions();
+
+    expect(m.store.get(m.keyOf(SHOW_URI, 'music'))).toEqual(
+      expect.objectContaining({ outstanding: true, pendingRetraction: true })
     );
   });
 

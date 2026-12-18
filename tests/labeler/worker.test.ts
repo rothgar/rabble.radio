@@ -1,3 +1,6 @@
+// @vitest-environment node
+// Uses node:sqlite below; the node (not happy-dom) environment is what lets
+// Vite externalise that built-in instead of trying to bundle it.
 import { describe, it, expect, beforeAll, afterAll } from 'vitest';
 import { DatabaseSync } from 'node:sqlite';
 import worker from '../../labeler/src/index.js';

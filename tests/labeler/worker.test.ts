@@ -174,6 +174,8 @@ describe('labeler Worker (end-to-end)', () => {
     const serverEnd = {
       sent: [] as Uint8Array[],
       closed: false,
+      accept() {},
+      addEventListener() {},
       send(data: Uint8Array) {
         this.sent.push(data);
       },
@@ -181,13 +183,9 @@ describe('labeler Worker (end-to-end)', () => {
         this.closed = true;
       },
     };
-    // A client end that "disconnects" immediately: its async iterator ends at
-    // once, which is enough to drive the backfill without a live socket.
-    const clientEnd = {
-      [Symbol.asyncIterator]() {
-        return { next: () => Promise.resolve({ done: true, value: undefined }) };
-      },
-    };
+    // The client end is only handed to the 101 response; the handler never
+    // reads from it, so an empty stand-in is enough.
+    const clientEnd = {};
     const RealPair = (globalThis as Record<string, unknown>).WebSocketPair;
     (globalThis as Record<string, unknown>).WebSocketPair = function () {
       return [clientEnd, serverEnd];

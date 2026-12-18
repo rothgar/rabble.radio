@@ -71,9 +71,15 @@ const SUBSCRIBE_POLL_MS = 2_000;
 const PAGE_LIMIT = 250;
 // How long a single subscribeLabels connection may stay open before the server
 // closes it (the client then reconnects and resumes from its last cursor).
-// Bounds how long one subscription can pin an isolate and keep polling D1,
-// restoring the cost bound the old self-terminating stream had.
-const MAX_SUBSCRIBE_LIFETIME_MS = 10 * 60 * 1000;
+//
+// This is also the DoS bound on concurrent subscriptions: with the per-IP rate
+// limit of RATE_LIMIT_MAX upgrades per RATE_LIMIT_WINDOW_MS, a lifetime of N
+// seconds caps the number of sockets one IP can hold open at roughly
+// RATE_LIMIT_MAX * (N / 60) (e.g. 60/min x 60s => ~60 concurrent), which in
+// turn caps the D1 read load one client can drive. Bounding the lifetime is
+// what keeps the subscription cost bounded rather than letting an attacker
+// accumulate an unbounded number of long-lived, D1-polling sockets.
+const MAX_SUBSCRIBE_LIFETIME_MS = 60 * 1000;
 // Hard cap on how many uriPatterns a single queryLabels request may carry.
 // Each pattern becomes a bound parameter, and D1 caps bound parameters per
 // query, so an unbounded list would both blow that limit and build an
@@ -174,8 +180,8 @@ async function handleQueryLabels(request: Request, env: LabelerEnv): Promise<Res
  * `subscribeLabels` is an XRPC *subscription*: a WebSocket whose messages are
  * DAG-CBOR frames, each a `{op, t}` header followed by a body
  * (`{seq, labels}`). The client sends nothing; we push a frame whenever new
- * labels are issued. The client end of the socket is drained so that its
- * disconnection is detected and the push loop can stop.
+ * labels are issued. The client's disconnect is observed through the server
+ * end's close/error events, which stops the push loop.
  */
 async function handleSubscribeLabels(
   request: Request,
@@ -216,25 +222,20 @@ async function handleSubscribeLabels(
   ).WebSocketPair;
   const [client, server] = new WsPairCtor();
 
+  // Accept the connection on the server end. Without this the socket never
+  // opens: no frames are delivered and the client hangs on the handshake.
+  server.accept();
+
+  // The client sends nothing on a subscription, so its disconnect is the only
+  // signal that the socket is gone. The Workers WebSocket is not async-iterable
+  // (you cannot `for await` it), so the disconnect is observed through the
+  // server end's close/error events rather than by draining a stream.
   let closed = false;
-  // Detect the client going away by draining its end of the socket; when the
-  // stream ends we stop pushing and close our side.
-  void (async () => {
-    try {
-      for await (const _data of client) {
-        // The client sends nothing on a subscription; drain to detect close.
-      }
-    } catch {
-      /* the client disconnected abnormally */
-    } finally {
-      closed = true;
-      try {
-        server.close();
-      } catch {
-        /* already closed */
-      }
-    }
-  })();
+  const onGone = () => {
+    closed = true;
+  };
+  server.addEventListener('close', onGone);
+  server.addEventListener('error', onGone);
 
   // Push the backfill, then keep polling for new labels until the client goes
   // away or the subscription reaches its maximum lifetime. Registered with
@@ -306,8 +307,10 @@ async function handleSubscribeLabels(
     {
       status: 101,
       headers: { connection: 'Upgrade', upgrade: 'websocket' },
-      // Cloudflare Workers extension: attach the server end of the socket.
-      webSocket: server,
+      // Cloudflare Workers extension: attach the *client* end of the socket to
+      // the 101 response. We keep the server end for sending frames and for
+      // observing the client's disconnect.
+      webSocket: client,
     } as ResponseInit,
   );
 }
@@ -315,10 +318,13 @@ async function handleSubscribeLabels(
 // Minimal shapes for the Cloudflare WebSocket-server API, which the DOM lib
 // this project typechecks against does not describe.
 interface WsServerEnd {
+  accept(): void;
   send(data: Uint8Array | string): void;
   close(code?: number, reason?: string): void;
+  addEventListener(type: 'close' | 'error' | 'message', listener: () => void): void;
 }
-type WsClientEnd = AsyncIterable<unknown>;
+/** Opaque client end of the socket pair, handed to the 101 response. */
+type WsClientEnd = object;
 
 /**
  * Create (emit) a new label. Gated by the shared admin token so arbitrary

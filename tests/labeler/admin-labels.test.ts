@@ -165,12 +165,13 @@ describe('POST /admin/labels', () => {
     expect(rowCount()).toBe(before);
   });
 
-  // --- retraction (neg) is not supported --------------------------------------
+  // --- unsupported optional fields (neg, exp) are rejected --------------------
 
   it.each([
-    ['a boolean retraction', { src: AT_URI, val: VALID_VAL, neg: true }],
-    ['a truthy-string retraction', { src: AT_URI, val: VALID_VAL, neg: 'true' }],
-    ['a numeric retraction', { src: AT_URI, val: VALID_VAL, neg: 1 }],
+    ['a boolean retraction (neg: true)', { src: AT_URI, val: VALID_VAL, neg: true }],
+    ['a truthy-string retraction (neg: "true")', { src: AT_URI, val: VALID_VAL, neg: 'true' }],
+    ['a numeric retraction (neg: 1)', { src: AT_URI, val: VALID_VAL, neg: 1 }],
+    ['an expiry (exp) timestamp', { src: AT_URI, val: VALID_VAL, exp: '2030-01-01T00:00:00Z' }],
   ])('rejects %s with 400 and writes no row', async (_name, body) => {
     const before = rowCount();
     const res = await post(body);

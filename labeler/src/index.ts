@@ -385,17 +385,22 @@ function validateCreateLabelBody(body: unknown): string | null {
   if (typeof body !== 'object' || body === null || Array.isArray(body)) {
     return 'Body must be a JSON object with "src" and "val"';
   }
-  const { src, val, cts, neg } = body as {
+  const { src, val, cts, neg, exp } = body as {
     src?: unknown;
     val?: unknown;
     cts?: unknown;
     neg?: unknown;
+    exp?: unknown;
   };
-  // We only ever issue positive labels. A retraction (neg: true) is rejected
-  // outright rather than silently stored as a positive label, which is what
-  // silently ignoring the field would do.
+  // We only ever issue permanent, positive labels. A retraction (neg) or an
+  // expiry (exp) is rejected outright rather than silently stored: silently
+  // ignoring either would persist a label meaning something different from what
+  // the caller asked for, and the store has no delete path to fix it.
   if (neg) {
     return '"neg" (retraction) is not supported: this labeler only issues positive labels';
+  }
+  if (exp) {
+    return '"exp" (expiry) is not supported: this labeler only issues permanent labels';
   }
   if (!isAtUri(src)) return '"src" must be an AT URI (at://…)';
   if (src.length > MAX_SRC_LENGTH) {

@@ -485,7 +485,7 @@ URLs use the S3 API).
 | Google Play | `subscriptionsv2.get` and acknowledge, RTDN at `/api/subscriptions/play/rtdn` | `src/lib/google-play.ts` |
 | Firebase Cloud Messaging | Push to the Android and iOS apps | `src/lib/fcm.ts` |
 | Web Push (VAPID) | Push to browsers | `src/lib/push.ts` |
-| Workers AI | Whisper transcription (binding). The unused topic classifier would call the Cloudflare REST API with `CLOUDFLARE_ACCOUNT_ID` / `CLOUDFLARE_API_TOKEN` | `src/lib/transcription.ts`, `src/lib/show-topics.ts` |
+| Workers AI | Whisper transcription and the (still unwired) topic classifier, both through the `WORKERS_AI` binding | `src/lib/transcription.ts`, `src/lib/show-topics.ts` |
 | ESPN scoreboard API, Google Trends RSS (Japan) | Suggested-show sources, best-effort | `src/lib/suggested-shows.ts` |
 | Cloudflare TURN | Optional ICE relay credentials in the join response, unset with LiveKit Cloud | `src/lib/turn.ts` |
 | Cloudflare Web Analytics | Beacon, off until `NEXT_PUBLIC_CF_BEACON_TOKEN` is set | `wrangler.jsonc` |

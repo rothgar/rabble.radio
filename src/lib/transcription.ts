@@ -94,8 +94,9 @@ export function recordingTranscriptUrl(recordingId: string): string {
 
 /**
  * Run the Whisper model over the given audio bytes. Requires the WORKERS_AI
- * binding, so it only works inside the deployed Worker; outside it (tests,
- * `next dev`) the binding is absent and this throws.
+ * binding, so it only works inside the deployed Worker: in tests the binding
+ * is absent, and in `next dev` it is present but its run() rejects with
+ * "needs to be run remotely" — either way this throws.
  */
 export async function transcribeAudio(audio: Uint8Array): Promise<Transcription> {
   const { env } = getCloudflareContext();
@@ -241,10 +242,11 @@ export async function transcribeRecording(recording: RecordingRow): Promise<void
   try {
     transcription = await transcribeAudio(audio);
   } catch (err) {
-    // In `next dev` the WORKERS_AI binding is a no-op (remote bindings are
-    // disabled in next.config.js), so a missing or failing binding is expected
-    // there — skip rather than record an error. In production a missing or
-    // failing binding is a real fault and is recorded on the row.
+    // In `next dev` remote bindings are disabled (next.config.js), so the
+    // WORKERS_AI binding is present but its run() rejects with "needs to be
+    // run remotely" — a failing call is expected there, so skip rather than
+    // record an error. In production a failing call is a real fault and is
+    // recorded on the row.
     if (process.env.NODE_ENV === 'development') {
       log.info('transcription.skip_no_ai', { err: String(err) });
       return;

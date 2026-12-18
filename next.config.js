@@ -33,8 +33,10 @@ module.exports = withNextIntl(nextConfig);
 // setting it up needs a remote proxy session authenticated with
 // CLOUDFLARE_API_TOKEN, which local/CI dev doesn't have. Without a token that
 // session fails and takes the whole platform context down (D1/R2 included).
-// Disabling remote bindings keeps D1/R2 working and leaves the AI binding as a
-// no-op locally; real deploys are real Workers and are unaffected.
+// Disabling remote bindings keeps D1/R2 working; the AI binding is still
+// handed out but its run() rejects with "needs to be run remotely", so
+// transcription skips it in `next dev` (src/lib/transcription.ts). Real
+// deploys are real Workers and are unaffected.
 import('@opennextjs/cloudflare').then(({ initOpenNextCloudflareForDev }) =>
   initOpenNextCloudflareForDev({ remoteBindings: false })
 );

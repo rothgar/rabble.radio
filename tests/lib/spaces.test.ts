@@ -12,6 +12,7 @@ const {
   mockSpaceFindUnique,
   mockSpaceUpdate,
   mockSpaceUpdateMany,
+  mockRecordingFindMany,
 } = vi.hoisted(() => ({
   mockUserFindUnique: vi.fn(),
   mockSpaceCreate: vi.fn(),
@@ -20,6 +21,7 @@ const {
   mockSpaceFindUnique: vi.fn(),
   mockSpaceUpdate: vi.fn(),
   mockSpaceUpdateMany: vi.fn(),
+  mockRecordingFindMany: vi.fn(async (): Promise<{ spaceId: string; topics: string }[]> => []),
 }));
 
 const { mockEndShowSession } = vi.hoisted(() => ({
@@ -54,6 +56,9 @@ vi.mock('@/lib/db', () => ({
       findUnique: mockSpaceFindUnique,
       update: mockSpaceUpdate,
       updateMany: mockSpaceUpdateMany,
+    },
+    recording: {
+      findMany: mockRecordingFindMany,
     },
   },
 }));
@@ -455,6 +460,34 @@ describe('searchSpaces', () => {
     ]);
     const rows = await searchSpaces('friday', null, { blockedDids: new Set(['did:plc:blocked']) });
     expect(rows.map((r) => r.id)).toEqual(['live-blocked']);
+  });
+
+  it('matches a show through an auto-classified topic label it has no manual tag for', async () => {
+    mockSpaceFindMany.mockResolvedValueOnce([
+      makeSpaceRow({ id: 'topic-only', title: 'Late night rambling', tags: [] }),
+      makeSpaceRow({ id: 'unrelated', title: 'Other show', tags: [] }),
+    ]);
+    mockRecordingFindMany.mockResolvedValueOnce([
+      { spaceId: 'topic-only', topics: JSON.stringify(['gaming']) },
+    ]);
+    const rows = await searchSpaces('gaming', null);
+    expect(rows.map((r) => r.id)).toEqual(['topic-only']);
+  });
+
+  it('does not match a topic label the host removed from the show', async () => {
+    mockSpaceFindMany.mockResolvedValueOnce([
+      makeSpaceRow({
+        id: 'excluded',
+        title: 'Late night rambling',
+        tags: [],
+        excludedTopics: JSON.stringify(['gaming']),
+      }),
+    ]);
+    mockRecordingFindMany.mockResolvedValueOnce([
+      { spaceId: 'excluded', topics: JSON.stringify(['gaming']) },
+    ]);
+    const rows = await searchSpaces('gaming', null);
+    expect(rows).toEqual([]);
   });
 });
 

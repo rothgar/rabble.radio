@@ -8,6 +8,7 @@ import { getRoomParticipantSummary, roomNameForSpace } from '@/lib/livekit';
 import { normalizeTags } from '@/lib/tags';
 import { endShowSession } from '@/lib/metrics';
 import { isSystemHost, SYSTEM_HOST_AVATAR_URL, SYSTEM_HOST_DID } from '@/lib/system-host';
+import { getTopicLabelsBySpace } from '@/lib/space-topics';
 import { SPACE_AUDIENCE, isRestrictedAudience } from '@/lib/audience';
 import { tipsEnabled } from '@/lib/payments';
 import type { Locale } from '@/lib/locale';
@@ -70,6 +71,9 @@ export interface SpaceModel {
   audience: string;
   /** The show's language (a SUPPORTED_LOCALES value); lists filter on it (issue #1004). */
   language: string;
+  /** Topic slugs the host removed from this show (issue #1029): a JSON array
+   *  of slugs, or null when nothing has been removed. */
+  excludedTopics?: string | null;
   /**
    * Non-null only for the automatic suggested placeholders (issue #1006):
    * the source key that produced the show (e.g. "bsky:<topicId>").
@@ -1016,14 +1020,15 @@ export async function getSpacesForHost(
 
 /**
  * Free-text search over the spaces visible to `userDid`: matches a title,
- * description, host handle/display name or tag that contains `query`
- * (case-insensitive), matched in JS rather than a SQL `LIKE` so a `%` or `_`
- * in the query is an ordinary character, not a wildcard. Built on
- * `getSpacesForUser`, and applies the same blocked-host rule the home page's
- * "Popular shows" does (`buildHomeSections` in `@/lib/home`): an off-air show
- * from a host in `blockedDids` is excluded, a live one isn't — so a blocked
- * host can't be found through search where the home page itself would
- * already hide them, without hiding them while they're actually on air.
+ * description, host handle/display name, manual tag or auto-classified topic
+ * label that contains `query` (case-insensitive), matched in JS rather than a
+ * SQL `LIKE` so a `%` or `_` in the query is an ordinary character, not a
+ * wildcard. Built on `getSpacesForUser`, and applies the same blocked-host
+ * rule the home page's "Popular shows" does (`buildHomeSections` in
+ * `@/lib/home`): an off-air show from a host in `blockedDids` is excluded, a
+ * live one isn't — so a blocked host can't be found through search where the
+ * home page itself would already hide them, without hiding them while they're
+ * actually on air.
  */
 export async function searchSpaces(
   query: string,
@@ -1034,20 +1039,26 @@ export async function searchSpaces(
   const needle = query.trim().toLocaleLowerCase();
   if (!needle) return [];
   const rows = await getSpacesForUser(userDid, now, locale);
+  const topicLabels = await getTopicLabelsBySpace(rows);
   return rows.filter(
     (space) =>
-      spaceMatchesSearch(space, needle) &&
+      spaceMatchesSearch(space, needle, topicLabels.get(space.id)) &&
       (space.isLive || !blockedDids?.has(space.hostId))
   );
 }
 
-function spaceMatchesSearch(space: SpaceWithHost, needle: string): boolean {
+function spaceMatchesSearch(
+  space: SpaceWithHost,
+  needle: string,
+  topicLabels: readonly string[] = []
+): boolean {
   const haystacks = [
     space.title,
     space.description ?? '',
     space.host.handle,
     space.host.displayName ?? '',
     ...space.tags,
+    ...topicLabels,
   ];
   return haystacks.some((s) => s.toLocaleLowerCase().includes(needle));
 }

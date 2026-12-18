@@ -22,6 +22,7 @@ const m = vi.hoisted(() => ({
   decoratePublicSpaces: vi.fn(),
   getTopHosts: vi.fn(),
   getBlockedDids: vi.fn(),
+  getTopicLabelsBySpace: vi.fn(),
 }));
 
 vi.mock('@/lib/session', () => ({ getCurrentUser: m.getCurrentUser }));
@@ -29,6 +30,7 @@ vi.mock('@/lib/spaces', () => ({
   getSpacesForUser: m.getSpacesForUser,
   toPublicSpace: (s: PublicSpace) => s,
 }));
+vi.mock('@/lib/space-topics', () => ({ getTopicLabelsBySpace: m.getTopicLabelsBySpace }));
 vi.mock('@/lib/space-extras', () => ({ decoratePublicSpaces: m.decoratePublicSpaces }));
 vi.mock('@/lib/hosts', () => ({ getTopHosts: m.getTopHosts }));
 vi.mock('@/lib/blocks', () => ({ getBlockedDids: m.getBlockedDids }));
@@ -103,6 +105,7 @@ beforeEach(() => {
   m.getSpacesForUser.mockResolvedValue([LIVE]);
   m.decoratePublicSpaces.mockImplementation(async (s: PublicSpace[]) => s);
   m.getBlockedDids.mockResolvedValue(new Set());
+  m.getTopicLabelsBySpace.mockResolvedValue(new Map());
   m.getTopHosts.mockResolvedValue([
     { host: { did: 'did:h', handle: 'host.test', displayName: 'Host', avatarUrl: null }, popularity: 9, upcoming: [] },
   ]);

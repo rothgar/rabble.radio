@@ -225,7 +225,8 @@
     "coHostInviteFrom": "{host} invited you to co-host {show}.",
     "acceptInvite": "Accept",
     "declineInvite": "Decline",
-    "coHostInviteError": "Something went wrong. Please try again."
+    "coHostInviteError": "Something went wrong. Please try again.",
+    "transcriptionNotice": "Your recordings are transcribed to suggest topic labels for your shows."
   },
   "PlansPage": {
     "title": "Plans",
@@ -644,7 +645,9 @@
     "uploadFailed": "Could not upload the cover art.",
     "resetFailed": "Could not reset the cover art.",
     "upgradeToCustomize": "Upgrade to customise your feed's title, description, and cover art.",
-    "seePlans": "See plans"
+    "seePlans": "See plans",
+    "removeTopicAria": "Remove {label} from this show's topics",
+    "removeTopicFailed": "Couldn't remove the topic. Try again."
   },
   "SpeakerCard": {
     "speakerActions": "Speaker actions",

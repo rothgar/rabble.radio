@@ -7,10 +7,12 @@ import { describe, it, expect, vi, beforeEach } from 'vitest';
 import { render, screen } from '@testing-library/react';
 import type { PublicSpace } from '@/types';
 
-const { mockGetSpacesForUser, mockGetCurrentUser } = vi.hoisted(() => ({
-  mockGetSpacesForUser: vi.fn(),
-  mockGetCurrentUser: vi.fn(),
-}));
+const { mockGetSpacesForUser, mockGetCurrentUser, mockGetTopicLabelsBySpace } =
+  vi.hoisted(() => ({
+    mockGetSpacesForUser: vi.fn(),
+    mockGetCurrentUser: vi.fn(),
+    mockGetTopicLabelsBySpace: vi.fn(async () => new Map<string, string[]>()),
+  }));
 
 vi.mock('@/lib/spaces', () => ({
   getSpacesForUser: mockGetSpacesForUser,
@@ -20,6 +22,10 @@ vi.mock('@/lib/spaces', () => ({
 
 vi.mock('@/lib/session', () => ({
   getCurrentUser: mockGetCurrentUser,
+}));
+
+vi.mock('@/lib/space-topics', () => ({
+  getTopicLabelsBySpace: mockGetTopicLabelsBySpace,
 }));
 
 vi.mock('@/components/SiteHeaderServer', () => ({
@@ -110,6 +116,21 @@ describe('/station/[tag] page', () => {
     expect(screen.getByTestId('station-listeners')).toHaveTextContent('6 listening');
     expect(screen.getAllByTestId('station-host-avatar')).toHaveLength(2);
     expect(screen.getByRole('heading', { level: 1 })).toHaveTextContent('Music');
+  });
+
+  it('lists a show that carries the tag only as an auto-classified topic label', async () => {
+    mockGetSpacesForUser.mockResolvedValue([
+      makeShow({ id: 'sp1', title: 'Late night rambling', tags: [] }),
+      makeShow({ id: 'sp2', title: 'Game night', tags: ['Gaming'] }),
+    ]);
+    mockGetTopicLabelsBySpace.mockResolvedValueOnce(
+      new Map([['sp1', ['Music']]])
+    );
+    await renderStation('Music');
+
+    const shows = screen.getAllByTestId('station-show');
+    expect(shows).toHaveLength(1);
+    expect(screen.getByTestId('station-count')).toHaveTextContent('1 show');
   });
 
   it('renders the empty state for a valid station with no shows', async () => {

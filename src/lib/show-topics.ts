@@ -24,6 +24,19 @@ export function categoryToSlug(category: string): string {
 /** Every valid topic slug, derived from the fixed category list. */
 export const TOPIC_SLUGS: readonly string[] = YOUTUBE_CATEGORIES.map(categoryToSlug);
 
+/**
+ * Inverse of {@link categoryToSlug}: every topic slug mapped back to its
+ * category name. The category list has unique slugs, so this is one-to-one.
+ */
+export const SLUG_TO_CATEGORY: ReadonlyMap<string, string> = new Map(
+  YOUTUBE_CATEGORIES.map((category) => [categoryToSlug(category), category])
+);
+
+/** The category name for a topic slug, or null for an unknown slug. */
+export function categoryForSlug(slug: string): string | null {
+  return SLUG_TO_CATEGORY.get(slug) ?? null;
+}
+
 const VALID_SLUGS: ReadonlySet<string> = new Set(TOPIC_SLUGS);
 
 /**

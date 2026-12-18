@@ -225,7 +225,8 @@
     "coHostInviteFrom": "{host} が {show} の共同ホストに招待しました。",
     "acceptInvite": "受け入れる",
     "declineInvite": "辞退する",
-    "coHostInviteError": "問題が発生しました。もう一度お試しください。"
+    "coHostInviteError": "問題が発生しました。もう一度お試しください。",
+    "transcriptionNotice": "録音は文字起こしされ、ショーのトピックラベルの提案に使用されます。"
   },
   "PlansPage": {
     "title": "プラン",
@@ -644,7 +645,9 @@
     "uploadFailed": "カバーをアップロードできませんでした。",
     "resetFailed": "カバーをリセットできませんでした。",
     "upgradeToCustomize": "フィードのタイトル・説明・カバーのカスタマイズにはアップグレードが必要です。",
-    "seePlans": "プランを見る"
+    "seePlans": "プランを見る",
+    "removeTopicAria": "このショーのトピックから「{label}」を削除",
+    "removeTopicFailed": "トピックを削除できませんでした。もう一度お試しください。"
   },
   "SpeakerCard": {
     "speakerActions": "スピーカーの操作",

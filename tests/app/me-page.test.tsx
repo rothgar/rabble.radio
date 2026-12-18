@@ -42,6 +42,9 @@ vi.mock('@/lib/spaces', () => ({
   }),
 }));
 vi.mock('@/lib/space-access', () => ({ canAccessSpace: m.canAccessSpace }));
+vi.mock('@/lib/space-topics', () => ({
+  getTopicLabelsBySpace: vi.fn(async () => new Map<string, string[]>()),
+}));
 vi.mock('@/lib/metrics', () => ({ getJoinedShows: m.getJoinedShows }));
 vi.mock('@/lib/recording', () => ({
   getRecordingsForHost: m.getRecordingsForHost,
@@ -205,6 +208,27 @@ describe('/me', () => {
     expect(plan).toHaveTextContent('6 on stage');
     expect(plan).toHaveTextContent('120 min shows');
     expect(plan).toHaveTextContent('recording');
+  });
+
+  it('tells a recording host their shows are transcribed for topic labels', async () => {
+    m.showLimitsFor.mockResolvedValueOnce({
+      plan: 'pro',
+      source: 'stripe',
+      maxListeners: 500,
+      maxStageSize: 8,
+      maxShowMinutes: 240,
+      canRecord: true,
+      hasPodcastFeed: true,
+    });
+    const { default: MePage } = await import('@/app/me/page');
+    render(await MePage());
+    expect(screen.getByTestId('me-transcription-notice')).toBeInTheDocument();
+  });
+
+  it('omits the transcription notice when the plan cannot record', async () => {
+    const { default: MePage } = await import('@/app/me/page');
+    render(await MePage());
+    expect(screen.queryByTestId('me-transcription-notice')).not.toBeInTheDocument();
   });
 
   it('lists hosted stations with their recordings and joined shows', async () => {

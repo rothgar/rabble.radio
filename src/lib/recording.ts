@@ -692,25 +692,26 @@ export async function deleteRecording(id: string): Promise<RecordingRow | null> 
     where: { id: current.spaceId },
     select: { calendarEventUri: true },
   });
-  // Re-read the row just before deleting it: a topic classification can finish
-  // between the read at the top of this function and now, and those topics must
-  // be retracted too, not just the ones present when the delete began.
-  const latest = (await getRecordingById(id)) ?? current;
-  // Delete the row BEFORE retracting its labels so the retraction's "still
+  // Delete the row and read back the row that was actually removed in the
+  // same statement: a topic classification can finish after any earlier read,
+  // and RETURNING hands back the topics and sidecar URI the row held at the
+  // moment of deletion, so the retraction below covers those too (issue
+  // #1087). A concurrent show delete cascades Space down to this row, so the
+  // row may already be gone; a vanished row is a successful no-op, and the
+  // retraction below still runs on the read at the top of this function.
+  const [deleted] = await prisma.$queryRaw<Record<string, unknown>[]>`
+    DELETE FROM "Recording" WHERE "id" = ${id} RETURNING *
+  `;
+  const source = deleted ? rowToRecording(deleted) : current;
+  // The delete above ran BEFORE the retraction so the retraction's "still
   // carries" checks see the post-delete state: a concurrently-deleted sibling
   // is already gone, so the last delete to run retracts the show record and
   // host-DID rollup instead of both assuming the other will (issue #1057).
-  // deleteMany (not delete): a concurrent show delete cascades Space down to
-  // this row, so the row may already be gone; a vanished row is a successful
-  // no-op, and the retraction below still runs on the captured data.
-  await prisma.recording.deleteMany({ where: { id } });
-  // Retract the recording's topic labels (issue #1057) after its row is gone.
-  // Topics and sidecar URI come from the freshest read above; the calendar
-  // event was captured before the delete, since a concurrent show delete may
-  // have removed the space row by now. Best-effort: a labeler hiccup never
-  // blocks the delete itself.
+  // The calendar event was captured before the delete, since a concurrent
+  // show delete may have removed the space row by now. Best-effort: a labeler
+  // hiccup never blocks the delete itself.
   await retractRecordingLabels({
-    ...latest,
+    ...source,
     calendarEventUri: space?.calendarEventUri ?? null,
   }).catch((err) => {
     logger.warn('recording.delete.retract_failed', { err, id });

@@ -3506,16 +3506,19 @@ to edge.
 - A retraction that runs *after* a delete may not read any row the delete
   removed, or that a concurrent delete may remove in the same window: capture
   everything it needs (topics, sidecar URI, the space row's
-  `calendarEventUri`) *before* the delete and pass it in. This mistake was
-  made twice on this path — #1057 (the "still carries" checks had to run
+  `calendarEventUri`) *at or before* the delete and pass it in. This mistake
+  was made twice on this path — #1057 (the "still carries" checks had to run
   after the delete, not before) and #1068 (the retraction read the space row
   for the calendar event after a concurrent show delete could have cascaded
   it away, stranding the calendar-event label).
-- `deleteRecording` deletes with `deleteMany`, not `delete`: `Space` cascades
-  to `Recording`, so a concurrent show delete can remove the row between the
-  capture and the delete, and a vanished row must be a successful no-op (the
-  retraction still runs on the captured data) rather than a P2025 that the
-  route would answer with a 500 for a delete that effectively succeeded.
+- `deleteRecording` deletes with a raw `DELETE ... RETURNING *`, not a
+  Prisma `delete` or `deleteMany`: `Space` cascades to `Recording`, so a
+  concurrent show delete can remove the row first, and a vanished row must be
+  a successful no-op (the retraction still runs on the data captured at the
+  top of the function) rather than a P2025 that the route would answer with
+  a 500 for a delete that effectively succeeded. The RETURNING row is also
+  the retraction's data source: it is the row exactly as it was at delete
+  time, so topics stored after any earlier read are still retracted.
 
 ## src/lib/show-labels.ts (400 classification mirrors the labeler's validation *logic*, not just its constants)
 

@@ -342,7 +342,16 @@
     "searchButton": "Search",
     "clearSearch": "Clear",
     "searchResultsCount": "{count, plural, one {# result} other {# results}} for \"{query}\"",
-    "noSearchResults": "No users match \"{query}\"."
+    "noSearchResults": "No users match \"{query}\".",
+    "costsHeading": "Costs",
+    "costsItemCol": "Item",
+    "costsMtdCol": "Month to date",
+    "costsProjectedCol": "Projected month-end",
+    "costsLiveKit": "LiveKit",
+    "costsCloudflare": "Cloudflare",
+    "costsRevenue": "Revenue",
+    "costsListenerHours": "Listener hours",
+    "costsDisclaimer": "Estimates from Rabble's own activity, not the providers' bills."
   },
   "AdminUsagePage": {
     "title": "Plan limit usage",

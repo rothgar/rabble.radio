@@ -4,6 +4,7 @@ import { useState } from 'react';
 import type { ReactElement, ReactNode } from 'react';
 import { useTranslations } from 'next-intl';
 import { Button, Card } from '@/components/ui';
+import { formatHours } from '@/lib/format';
 
 export type StatsWindow = '7d' | '30d' | 'all';
 
@@ -39,10 +40,6 @@ export interface WindowedStats {
 
 export interface AdminStatsPanelProps {
   windows: Record<StatsWindow, WindowedStats>;
-}
-
-function Hours({ value }: { value: number }): ReactElement {
-  return <>{value.toLocaleString(undefined, { maximumFractionDigits: 1 })}h</>;
 }
 
 function LeaderboardList({
@@ -84,7 +81,7 @@ function LeaderboardList({
               </div>
               <div className="shrink-0 flex flex-col items-end text-right text-body">
                 <span className="font-semibold">
-                  <Hours value={row.hours} />
+                  {formatHours(row.hours)}
                 </span>
                 <span className="text-caption text-[var(--color-text-secondary)]">
                   {t('showsCount', { count: row.shows })}
@@ -133,14 +130,14 @@ export function AdminStatsPanel({ windows }: AdminStatsPanelProps): ReactElement
       {current.totals.hasParticipationData ? (
         <>
           <div className="grid grid-cols-1 gap-3 sm:grid-cols-3" data-testid="admin-stats-totals">
-            <TotalTile label={t('hoursHosted')} value={<Hours value={current.totals.hoursHosted} />} />
+            <TotalTile label={t('hoursHosted')} value={formatHours(current.totals.hoursHosted)} />
             <TotalTile
               label={t('signedInListening')}
-              value={<Hours value={current.totals.signedInListeningHours} />}
+              value={formatHours(current.totals.signedInListeningHours)}
             />
             <TotalTile
               label={t('anonymousListening')}
-              value={<Hours value={current.totals.anonymousListeningHours} />}
+              value={formatHours(current.totals.anonymousListeningHours)}
             />
           </div>
           <div className="grid grid-cols-1 gap-3 lg:grid-cols-2">

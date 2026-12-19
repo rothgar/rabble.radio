@@ -342,7 +342,16 @@
     "searchButton": "検索",
     "clearSearch": "クリア",
     "searchResultsCount": "「{query}」の検索結果 {count, plural, one {# 件} other {# 件}}",
-    "noSearchResults": "「{query}」に一致するユーザーはいません。"
+    "noSearchResults": "「{query}」に一致するユーザーはいません。",
+    "costsHeading": "コスト",
+    "costsItemCol": "項目",
+    "costsMtdCol": "今月分（累計）",
+    "costsProjectedCol": "月末予測",
+    "costsLiveKit": "LiveKit",
+    "costsCloudflare": "Cloudflare",
+    "costsRevenue": "収益",
+    "costsListenerHours": "リスナー時間",
+    "costsDisclaimer": "Rabble 自身のアクティビティに基づく推定値であり、プロバイダーの請求額ではありません。"
   },
   "AdminUsagePage": {
     "title": "プラン上限の利用状況",

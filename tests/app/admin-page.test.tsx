@@ -19,6 +19,7 @@ const {
   mockIsProtectedTarget,
   mockIsFeedbackAdmin,
   mockIsReportAdmin,
+  mockEstimateMonthlyCosts,
   mockNotFound,
   mockAdminUsersTableProps,
 } = vi.hoisted(() => ({
@@ -37,6 +38,7 @@ const {
   mockIsProtectedTarget: vi.fn(),
   mockIsFeedbackAdmin: vi.fn(),
   mockIsReportAdmin: vi.fn(),
+  mockEstimateMonthlyCosts: vi.fn(),
   mockNotFound: vi.fn(() => {
     throw new Error('NEXT_NOT_FOUND');
   }),
@@ -61,6 +63,13 @@ vi.mock('@/lib/admin', () => ({
 }));
 vi.mock('@/lib/feedback', () => ({ isFeedbackAdmin: mockIsFeedbackAdmin }));
 vi.mock('@/lib/reports', () => ({ isReportAdmin: mockIsReportAdmin }));
+vi.mock('@/lib/cost-estimate', () => ({
+  estimateMonthlyCosts: mockEstimateMonthlyCosts,
+  LIVEKIT_PLANS: {
+    ship: { label: 'Ship' },
+    scale: { label: 'Scale' },
+  },
+}));
 vi.mock('next/navigation', () => ({ notFound: mockNotFound }));
 vi.mock('@/lib/plans', async (importOriginal) => ({
   ...(await importOriginal<typeof import('@/lib/plans')>()),
@@ -140,6 +149,30 @@ beforeEach(() => {
   });
   mockGetUserStatsForAdmin.mockResolvedValue(new Map());
   mockGetLocaleStats.mockResolvedValue([]);
+  mockEstimateMonthlyCosts.mockResolvedValue({
+    monthStart: '2026-12-01T00:00:00.000Z',
+    monthEnd: '2027-01-01T00:00:00.000Z',
+    elapsedFraction: 0.6,
+    participantMinutes: 600,
+    listenerHours: 10,
+    recordingMinutes: 120,
+    transcribedMinutes: 30,
+    liveKit: {
+      shipUsd: 50,
+      scaleUsd: 500,
+      cheapestPlan: 'ship',
+      cheapestUsd: 50,
+      projectedUsd: 83.33,
+    },
+    cloudflare: {
+      requests: 3000,
+      cpuMs: 45000,
+      totalUsd: 5,
+      projectedUsd: 8.33,
+    },
+    revenueUsd: 22.95,
+    activeSubscriptions: { plus: 3, pro: 2 },
+  });
 });
 
 describe('/admin', () => {
@@ -318,6 +351,21 @@ describe('/admin', () => {
     expect(screen.queryByTestId('admin-stats-totals')).toBeNull();
   });
 
+  it('shows the Costs card with the month-to-date figures, projection and disclaimer', async () => {
+    mockIsAdmin.mockReturnValue(true);
+    mockListUsersForAdmin.mockResolvedValue([]);
+    render(await AdminPage(pageProps()));
+    const card = screen.getByTestId('admin-costs-card');
+    expect(within(card).getByTestId('admin-costs-row-livekit').textContent).toContain('Ship');
+    expect(within(card).getByTestId('admin-costs-row-livekit').textContent).toContain('$50.00');
+    expect(within(card).getByTestId('admin-costs-row-cloudflare').textContent).toContain('$5.00');
+    expect(within(card).getByTestId('admin-costs-row-revenue').textContent).toContain('$22.95');
+    expect(within(card).getByTestId('admin-costs-row-listener-hours').textContent).toContain('10h');
+    expect(within(card).getByTestId('admin-costs-disclaimer').textContent).toContain(
+      "Estimates from Rabble's own activity"
+    );
+  });
+
   it('links to the Feedback, Reports, Mentions and Usage pages near the top', async () => {
     mockIsAdmin.mockReturnValue(true);
     mockListUsersForAdmin.mockResolvedValue([]);
@@ -396,6 +444,13 @@ describe('/admin', () => {
       expect(screen.queryByTestId('admin-nav-mentions')).toBeNull();
       expect(screen.queryByTestId('admin-nav-usage')).toBeNull();
       expect(screen.getByTestId('admin-nav-reports')).toBeTruthy();
+    });
+
+    it('hides the Costs card from a moderator (admin-only, like Usage)', async () => {
+      mockListUsersForAdmin.mockResolvedValue([]);
+      render(await AdminPage(pageProps()));
+      expect(screen.queryByTestId('admin-costs')).toBeNull();
+      expect(mockEstimateMonthlyCosts).not.toHaveBeenCalled();
     });
 
     it('shows the user list without the Plan column, and the moderation log', async () => {

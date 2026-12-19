@@ -34,15 +34,20 @@ import {
 } from '@/lib/admin';
 import { isFeedbackAdmin } from '@/lib/feedback';
 import { isReportAdmin } from '@/lib/reports';
+import { LIVEKIT_PLANS, estimateMonthlyCosts } from '@/lib/cost-estimate';
 import { resolvePlan, subscriptionPlanFor, type EffectivePlan, type PlanSource } from '@/lib/plans';
 import { effectiveShowLimits } from '@/lib/show-limits';
-import { formatUtcDateTime } from '@/lib/format';
+import { formatHours, formatUtcDateTime } from '@/lib/format';
 import { SiteHeader } from '@/components/SiteHeaderServer';
 import { AdminStatsPanel, type WindowedStats } from '@/components/AdminStatsPanel';
 import { AdminUsersTable, type AdminUserStatsView } from '@/components/AdminUsersTable';
 import { Button, Card, PageLayout } from '@/components/ui';
 
 export const dynamic = 'force-dynamic';
+
+function usd(n: number): string {
+  return n.toLocaleString(undefined, { style: 'currency', currency: 'USD' });
+}
 
 function OverviewStat({
   id,
@@ -130,7 +135,7 @@ function LocaleStatsTable({ rows }: { rows: LocaleStatsRow[] }): ReactElement {
             >
               <td className="py-2 pr-2 text-[var(--color-text-secondary)]">{LOCALE_LABEL[row.locale] ?? row.locale}</td>
               <td className="py-2 pr-2">{row.users}</td>
-              <td className="py-2">{row.hoursListened.toLocaleString(undefined, { maximumFractionDigits: 1 })}h</td>
+              <td className="py-2">{formatHours(row.hoursListened)}</td>
             </tr>
           ))}
         </tbody>
@@ -227,6 +232,7 @@ export default async function AdminPage({
           })
         ),
         userStatsByDidPromise.then((statsByDid) => getLocaleStats(statsByDid)),
+        estimateMonthlyCosts(now),
       ])
     : Promise.resolve(null);
 
@@ -236,7 +242,7 @@ export default async function AdminPage({
     moderationLogPromise,
     adminDataPromise,
   ]);
-  const [overview, activity, windowStats, localeStats] = adminData ?? [null, null, null, null];
+  const [overview, activity, windowStats, localeStats, costEstimate] = adminData ?? [null, null, null, null, null];
   const statsByWindow = windowStats
     ? (Object.fromEntries(
         windowStats.map(([w, stats]) => [
@@ -377,6 +383,52 @@ export default async function AdminPage({
             <OverviewStat id="live-now" label={t('statLiveNow')} value={overview.liveNow} />
             <OverviewStat id="live-shows-run" label={t('statLiveShowsRun')} value={overview.totalSessions} />
           </div>
+        ) : null}
+        {admin && costEstimate ? (
+          <section className="flex flex-col gap-3" data-testid="admin-costs">
+            <h2 className="text-title font-display font-bold">{t('costsHeading')}</h2>
+            <Card className="overflow-x-auto" data-testid="admin-costs-card">
+              <table className="w-full text-left text-body">
+                <thead>
+                  <tr className="border-b border-[var(--color-divider)] text-caption text-[var(--color-text-secondary)]">
+                    <th className="py-2 pr-2 font-semibold">{t('costsItemCol')}</th>
+                    <th className="py-2 pr-2 font-semibold">{t('costsMtdCol')}</th>
+                    <th className="py-2 font-semibold">{t('costsProjectedCol')}</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  <tr className="border-b border-[var(--color-divider)]" data-testid="admin-costs-row-livekit">
+                    <td className="py-2 pr-2">
+                      {t('costsLiveKit')}{' '}
+                      <span className="text-caption text-[var(--color-text-secondary)]">
+                        ({LIVEKIT_PLANS[costEstimate.liveKit.cheapestPlan].label})
+                      </span>
+                    </td>
+                    <td className="py-2 pr-2">{usd(costEstimate.liveKit.cheapestUsd)}</td>
+                    <td className="py-2">{usd(costEstimate.liveKit.projectedUsd)}</td>
+                  </tr>
+                  <tr className="border-b border-[var(--color-divider)]" data-testid="admin-costs-row-cloudflare">
+                    <td className="py-2 pr-2">{t('costsCloudflare')}</td>
+                    <td className="py-2 pr-2">{usd(costEstimate.cloudflare.totalUsd)}</td>
+                    <td className="py-2">{usd(costEstimate.cloudflare.projectedUsd)}</td>
+                  </tr>
+                  <tr className="border-b border-[var(--color-divider)]" data-testid="admin-costs-row-revenue">
+                    <td className="py-2 pr-2">{t('costsRevenue')}</td>
+                    <td className="py-2 pr-2">{usd(costEstimate.revenueUsd)}</td>
+                    <td className="py-2">—</td>
+                  </tr>
+                  <tr data-testid="admin-costs-row-listener-hours">
+                    <td className="py-2 pr-2">{t('costsListenerHours')}</td>
+                    <td className="py-2 pr-2">{formatHours(costEstimate.listenerHours)}</td>
+                    <td className="py-2">—</td>
+                  </tr>
+                </tbody>
+              </table>
+              <p className="mt-2 text-caption text-[var(--color-text-secondary)]" data-testid="admin-costs-disclaimer">
+                {t('costsDisclaimer')}
+              </p>
+            </Card>
+          </section>
         ) : null}
         {activity ? (
           <section className="flex flex-col gap-3">

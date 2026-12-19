@@ -3516,3 +3516,20 @@ to edge.
   capture and the delete, and a vanished row must be a successful no-op (the
   retraction still runs on the captured data) rather than a P2025 that the
   route would answer with a 500 for a delete that effectively succeeded.
+
+## src/lib/show-labels.ts (400 classification mirrors the labeler's validation *logic*, not just its constants)
+
+- `isLabelerValidSubjectAndValue` decides whether a 400 from the labeler is
+  the labeler's *own* validation refusal (safe to drop the retraction row) or
+  something else (a proxy, a misconfigured LABELER_URL, a tightened labeler —
+  keep the row pending). It must mirror not just the *constants* of the
+  labeler's `validateCreateLabelBody` (the AT-URI/DID regexes and length cap,
+  which `tests/labeler/labeler-drift.test.ts` pins) but its *logic shape*:
+  which checks run, how their results combine, and which value set is
+  accepted. The drift test pins only the constants, not the logic. If the
+  labeler's `validateCreateLabelBody` changes shape (a new rule, a changed
+  combination, a different accepted value set), the app will silently
+  misclassify 400s — in the fail-safe direction (a row that should be dropped
+  stays pending and retries forever) — with no test to catch it. When the
+  labeler's validation logic changes, re-check `isLabelerValidSubjectAndValue`
+  against it and extend the drift test if a new constant appears.

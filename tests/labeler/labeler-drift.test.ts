@@ -7,11 +7,12 @@
 // drop a live label's tracking row or keep retrying a label that can never be
 // issued. This test fails CI if the two copies drift apart.
 //
-// The value list (ALLOWED_LABEL_VALUES) is pinned separately by the slug-list
-// drift test in admin-labels.test.ts.
+// The value list (ALLOWED_LABEL_VALUES) is pinned both here and by the
+// slug-list drift test in admin-labels.test.ts.
 
 import { describe, it, expect } from 'vitest';
 import {
+  ALLOWED_LABEL_VALUES,
   AT_URI_RE as LABELER_AT_URI_RE,
   DID_RE as LABELER_DID_RE,
   MAX_SRC_LENGTH,
@@ -21,6 +22,7 @@ import {
   DID_RE,
   MAX_SUBJECT_LENGTH,
 } from '../../src/lib/show-labels.js';
+import { TOPIC_SLUGS } from '../../src/lib/show-topics.js';
 
 // Two regexes are behaviourally identical iff their source and flags match.
 function expectSameRegex(app: RegExp, labeler: RegExp, what: string) {
@@ -43,5 +45,13 @@ describe('app/labeler subject-validation drift (issue #1089)', () => {
 
   it('app MAX_SUBJECT_LENGTH matches the labeler\'s MAX_SRC_LENGTH', () => {
     expect(MAX_SUBJECT_LENGTH).toBe(MAX_SRC_LENGTH);
+  });
+
+  it('app value set (TOPIC_SLUGS) matches the labeler\'s ALLOWED_LABEL_VALUES', () => {
+    // The app's value gate is VALID_LABEL_SLUGS = new Set(TOPIC_SLUGS); pin it
+    // directly against the labeler's list so a change to how TOPIC_SLUGS is
+    // derived can't silently desync the two (admin-labels.test.ts pins the
+    // labeler's copy to YOUTUBE_CATEGORIES, not TOPIC_SLUGS).
+    expect([...TOPIC_SLUGS].sort()).toEqual([...ALLOWED_LABEL_VALUES].sort());
   });
 });

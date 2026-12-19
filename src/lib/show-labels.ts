@@ -24,10 +24,11 @@ import { showSavesToPds } from '@/lib/spaces';
 
 const VALID_LABEL_SLUGS: ReadonlySet<string> = new Set(TOPIC_SLUGS);
 
-// The labeler's own subject checks (MAX_SRC_LENGTH, AT_URI_RE and DID_RE in
-// labeler/src/index.ts): a subject the labeler would refuse is never tracked or
-// emitted. These are the app's copies of the labeler's constants — the drift
-// test in tests/labeler/labeler-drift.test.ts fails CI if they diverge.
+// The labeler's own subject checks (MAX_SRC_LENGTH, AT_URI_RE and DID_RE, now
+// in labeler/src/validation.ts): a subject the labeler would refuse is never
+// tracked or emitted. These are the app's copies of the labeler's constants —
+// the drift test in tests/labeler/labeler-drift.test.ts fails CI if they
+// diverge.
 export const MAX_SUBJECT_LENGTH = 256;
 export const AT_URI_RE = /^at:\/\/[A-Za-z0-9._~:-]+(?:\/[A-Za-z0-9._~-]+)*\/?$/;
 // A DID (did:<method>:<method-specific-id>), e.g. the host's own `did:plc:…`
@@ -73,7 +74,7 @@ export function isHostRecordUri(src: string, hostDid: string): boolean {
 
 /**
  * Filter a list of topic slugs down to the labeler's own label values
- * (the same slugs as ALLOWED_LABEL_VALUES in labeler/src/index.ts),
+ * (the same slugs as ALLOWED_LABEL_VALUES in labeler/src/validation.ts),
  * de-duplicated. Anything not a real topic slug is dropped.
  */
 function slugsToLabelValues(slugs: readonly string[]): string[] {

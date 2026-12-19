@@ -704,8 +704,8 @@ export interface RecordingStartResult {
 }
 
 /**
- * Start a composite room recording. By default this records audio only,
- * uploads the file to R2 (S3-compatible), and uses an MP4 container.
+ * Start an audio-only room composite recording: every participant's audio
+ * mixed into one MP4, uploaded to R2 (S3-compatible).
  */
 export async function startRecording(
   roomName: string,
@@ -719,8 +719,7 @@ export async function startRecording(
     const secret = process.env.S3_SECRET_KEY?.trim() || cfg.apiSecret;
     const region = process.env.S3_REGION?.trim() || 'us-east-1';
     if (!endpoint) {
-      // Misconfigured storage — fall back to no recording rather than
-      // throwing, so the host's "go live" flow continues to work.
+      logger.warn('livekit.start_recording.no_storage', { roomName });
       return null;
     }
 
@@ -741,16 +740,20 @@ export async function startRecording(
     });
     (output as unknown as { s3: S3Upload }).s3 = s3;
     const egress = getEgressClient();
-    const info = await egress.startTrackCompositeEgress(
-      roomName,
-      output,
-      {}
-    );
+    // Leave layout unset so LiveKit bills the audio-only rate.
+    const info = await egress.startRoomCompositeEgress(roomName, output, {
+      audioOnly: true,
+    });
     if (!info?.egressId) {
+      logger.warn('livekit.start_recording.no_egress_id', { roomName });
       return null;
     }
     return { egressId: info.egressId };
-  } catch {
+  } catch (err) {
+    logger.warn('livekit.start_recording.failed', {
+      roomName,
+      err: serializeError(err),
+    });
     return null;
   }
 }

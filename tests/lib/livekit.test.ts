@@ -33,6 +33,7 @@ interface FakeRoomServiceClient {
 
 interface FakeEgressClient {
   stopEgress: ReturnType<typeof vi.fn>;
+  startRoomCompositeEgress: ReturnType<typeof vi.fn>;
 }
 
 const tokenInstances: FakeAccessToken[] = [];
@@ -79,6 +80,7 @@ vi.mock('livekit-server-sdk', () => {
 
   function EgressClient(this: FakeEgressClient) {
     this.stopEgress = vi.fn().mockResolvedValue(undefined);
+    this.startRoomCompositeEgress = vi.fn().mockResolvedValue({ egressId: 'eg-new' });
     egressClients.push(this);
   }
 
@@ -124,6 +126,7 @@ import {
   getEgressClient,
   LiveKitConfigError,
   roomNameForSpace,
+  startRecording,
   stopRecording,
 } from '@/lib/livekit';
 
@@ -823,5 +826,47 @@ describe('broadcastRoomData', () => {
     getLiveKitClient();
     lastRoomClient().sendData.mockRejectedValue(new Error('nope'));
     expect(await broadcastRoomData('space-x', { type: 'x' })).toBe(false);
+  });
+});
+
+describe('startRecording', () => {
+  const S3_KEYS = ['S3_ENDPOINT'] as const;
+  const saved: Record<string, string | undefined> = {};
+  beforeEach(() => {
+    for (const k of S3_KEYS) saved[k] = process.env[k];
+    process.env.S3_ENDPOINT = 'https://r2.test';
+  });
+  afterEach(() => {
+    for (const k of S3_KEYS) {
+      if (saved[k] === undefined) delete process.env[k];
+      else process.env[k] = saved[k];
+    }
+  });
+
+  it('starts an audio-only room composite with no layout', async () => {
+    await expect(startRecording('space-1', { filepath: 'r/k.mp4' })).resolves.toEqual({
+      egressId: 'eg-new',
+    });
+    expect(getEgressClient().startRoomCompositeEgress).toHaveBeenCalledWith(
+      'space-1',
+      expect.anything(),
+      { audioOnly: true }
+    );
+  });
+
+  it('returns null and logs the reason when LiveKit refuses the egress', async () => {
+    const warn = vi.spyOn(console, 'error').mockImplementation(() => {});
+    (getEgressClient().startRoomCompositeEgress as unknown as ReturnType<typeof vi.fn>).mockRejectedValueOnce(
+      new Error('egress limit reached')
+    );
+    await expect(startRecording('space-1')).resolves.toBeNull();
+    expect(warn.mock.calls.flat().join(' ')).toContain('livekit.start_recording.failed');
+    warn.mockRestore();
+  });
+
+  it('returns null without calling LiveKit when storage is not configured', async () => {
+    delete process.env.S3_ENDPOINT;
+    await expect(startRecording('space-1')).resolves.toBeNull();
+    expect(getEgressClient().startRoomCompositeEgress).not.toHaveBeenCalled();
   });
 });

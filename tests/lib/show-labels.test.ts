@@ -1434,21 +1434,17 @@ describe('retraction survives a D1 failure', () => {
       })
     ).rejects.toThrow('D1 transient error');
 
-    // The retraction never completed, but both rows were already marked pending
-    // before the failure, so they are still tracked.
+    // The pair that threw stays pending; the other is still driven.
     expect(m.store.get(m.keyOf(SHOW_URI, 'music'))).toEqual(
       expect.objectContaining({ pendingRetraction: true })
     );
-    expect(m.store.get(m.keyOf(HOST, 'music'))).toEqual(
-      expect.objectContaining({ pendingRetraction: true })
-    );
+    expect(m.store.get(m.keyOf(HOST, 'music'))).toBeUndefined();
 
-    // The cron sweep re-drives both and clears them.
+    // The cron sweep re-drives the pending pair and clears it.
     m.labelEmissionFindMany.mockResolvedValue([
       { subject: SHOW_URI, value: 'music' },
-      { subject: HOST, value: 'music' },
     ]);
-    await expect(retryPendingRetractions()).resolves.toBe(2);
+    await expect(retryPendingRetractions()).resolves.toBe(1);
     expect(m.store.get(m.keyOf(SHOW_URI, 'music'))).toBeUndefined();
     expect(m.store.get(m.keyOf(HOST, 'music'))).toBeUndefined();
   });
@@ -1474,24 +1470,18 @@ describe('retraction survives a D1 failure', () => {
       })
     ).rejects.toThrow('D1 transient error');
 
-    // All three rows were marked pending before the failure.
+    // The pair that threw stays pending; the others are still driven.
     expect(m.store.get(m.keyOf(SIDECAR_URI, 'music'))).toEqual(
       expect.objectContaining({ pendingRetraction: true })
     );
-    expect(m.store.get(m.keyOf(SHOW_URI, 'music'))).toEqual(
-      expect.objectContaining({ pendingRetraction: true })
-    );
-    expect(m.store.get(m.keyOf(HOST, 'music'))).toEqual(
-      expect.objectContaining({ pendingRetraction: true })
-    );
+    expect(m.store.get(m.keyOf(SHOW_URI, 'music'))).toBeUndefined();
+    expect(m.store.get(m.keyOf(HOST, 'music'))).toBeUndefined();
 
-    // The sweep re-drives all three and clears them.
+    // The sweep re-drives the pending pair and clears it.
     m.labelEmissionFindMany.mockResolvedValue([
       { subject: SIDECAR_URI, value: 'music' },
-      { subject: SHOW_URI, value: 'music' },
-      { subject: HOST, value: 'music' },
     ]);
-    await expect(retryPendingRetractions()).resolves.toBe(3);
+    await expect(retryPendingRetractions()).resolves.toBe(1);
     expect(m.store.get(m.keyOf(SIDECAR_URI, 'music'))).toBeUndefined();
     expect(m.store.get(m.keyOf(SHOW_URI, 'music'))).toBeUndefined();
     expect(m.store.get(m.keyOf(HOST, 'music'))).toBeUndefined();
@@ -1586,5 +1576,63 @@ describe('retraction survives a D1 failure', () => {
     expect(m.emitLabel).toHaveBeenCalledWith(HOST, 'music', true);
     expect(m.store.get(m.keyOf(SHOW_URI, 'music'))).toBeUndefined();
     expect(m.store.get(m.keyOf(HOST, 'music'))).toBeUndefined();
+  });
+
+  // Fail the nth pending-mark write; earlier writes run normally.
+  function failMarkWrite(n: number) {
+    const um = vi.mocked(prisma.labelEmission.updateMany);
+    const impl = um.getMockImplementation();
+    for (let i = 1; i < n; i += 1) um.mockImplementationOnce(impl!);
+    um.mockRejectedValueOnce(new Error('D1 transient error'));
+  }
+
+  it('show delete: a throw on one pair still drives a pair whose mark failed', async () => {
+    seedOutstanding(SHOW_URI, 'music');
+    seedOutstanding(HOST, 'music');
+    m.spaceFindMany.mockResolvedValue([]);
+    failMarkWrite(2);
+    failRetractionRead();
+
+    await expect(
+      applyShowRetractions(HOST, SPACE, {
+        values: ['music'],
+        subjects: [SHOW_URI],
+      })
+    ).rejects.toThrow('D1 transient error');
+
+    expect(m.emitLabel).toHaveBeenCalledWith(HOST, 'music', true);
+    expect(m.store.get(m.keyOf(HOST, 'music'))).toBeUndefined();
+    expect(m.store.get(m.keyOf(SHOW_URI, 'music'))).toEqual(
+      expect.objectContaining({ pendingRetraction: true })
+    );
+  });
+
+  it('recording delete: a throw on one pair still drives a pair whose mark failed', async () => {
+    m.recordingFindMany.mockResolvedValue([]);
+    m.spaceFindMany.mockResolvedValue([]);
+    seedOutstanding(SIDECAR_URI, 'music');
+    seedOutstanding(SHOW_URI, 'music');
+    seedOutstanding(HOST, 'music');
+    failMarkWrite(3);
+    failRetractionRead();
+
+    await expect(
+      retractRecordingLabels({
+        id: 'rec1',
+        spaceId: SPACE,
+        hostDid: HOST,
+        pdsRecordUri: SIDECAR_URI,
+        topics: ['music'],
+        calendarEventUri: null,
+      })
+    ).rejects.toThrow('D1 transient error');
+
+    expect(m.emitLabel).toHaveBeenCalledWith(SHOW_URI, 'music', true);
+    expect(m.emitLabel).toHaveBeenCalledWith(HOST, 'music', true);
+    expect(m.store.get(m.keyOf(SHOW_URI, 'music'))).toBeUndefined();
+    expect(m.store.get(m.keyOf(HOST, 'music'))).toBeUndefined();
+    expect(m.store.get(m.keyOf(SIDECAR_URI, 'music'))).toEqual(
+      expect.objectContaining({ pendingRetraction: true })
+    );
   });
 });

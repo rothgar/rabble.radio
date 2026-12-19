@@ -28,6 +28,8 @@ const {
   mockRetractShowTopicLabels,
   mockCollectShowRetractions,
   mockApplyShowRetractions,
+  mockDeleteShowRecordingsAndCollectRetractions,
+  mockMergeShowRetractions,
   mockLogger,
 } = vi.hoisted(() => ({
   mockResolveSpaceForUser: vi.fn(),
@@ -41,6 +43,10 @@ const {
     async (): Promise<{ values: string[]; subjects: string[] } | null> => null
   ),
   mockApplyShowRetractions: vi.fn(async (): Promise<void> => undefined),
+  mockDeleteShowRecordingsAndCollectRetractions: vi.fn(
+    async (): Promise<{ values: string[]; subjects: string[] } | null> => null
+  ),
+  mockMergeShowRetractions: vi.fn(),
   mockLogger: {
     info: vi.fn(),
     warn: vi.fn(),
@@ -89,6 +95,9 @@ vi.mock('@/lib/show-labels', () => ({
   retractShowTopicLabels: mockRetractShowTopicLabels,
   collectShowRetractions: mockCollectShowRetractions,
   applyShowRetractions: mockApplyShowRetractions,
+  deleteShowRecordingsAndCollectRetractions:
+    mockDeleteShowRecordingsAndCollectRetractions,
+  mergeShowRetractions: mockMergeShowRetractions,
 }));
 
 vi.mock('@/lib/logger', () => ({
@@ -112,6 +121,19 @@ beforeEach(() => {
   mockListRecordingObjectsForSpace.mockResolvedValue([]);
   mockDeleteRecordingObjects.mockResolvedValue(undefined);
   mockFindActiveRecordingForSpace.mockResolvedValue(null);
+  mockDeleteShowRecordingsAndCollectRetractions.mockResolvedValue(null);
+  // Mirror the real union so the route's wiring can be asserted end to end.
+  mockMergeShowRetractions.mockImplementation(
+    (a: { values: string[]; subjects: string[] } | null,
+      b: { values: string[]; subjects: string[] } | null) => {
+      if (!a) return b;
+      if (!b) return a;
+      return {
+        values: [...new Set([...a.values, ...b.values])],
+        subjects: [...new Set([...a.subjects, ...b.subjects])],
+      };
+    }
+  );
 });
 
 function makeRequest(id: string) {
@@ -250,6 +272,169 @@ describe('DELETE /api/spaces/[id]', () => {
       retraction
     );
     expect(callIndex(prisma.space.delete)).toBeLessThan(callIndex(mockApplyShowRetractions));
+  });
+
+  it('deletes the recording rows just before the space row so their delete-time state is captured (issue #1095)', async () => {
+    mockGetCurrentUser.mockResolvedValueOnce(HOST);
+    mockResolveSpaceForUser.mockResolvedValueOnce({
+      space: makeSpace({ isLive: false }),
+      isHost: true,
+    });
+
+    const { DELETE } = await import('@/app/api/spaces/[id]/route');
+    const res = await DELETE(makeRequest('sp1'), {
+      params: Promise.resolve({ id: 'sp1' }),
+    });
+    expect(res.status).toBe(200);
+
+    // The recording rows are deleted (and read back) BEFORE the space row, so
+    // the RETURNING rows reflect what the cascade is about to remove.
+    expect(mockDeleteShowRecordingsAndCollectRetractions).toHaveBeenCalledWith(
+      'did:plc:host123',
+      'sp1'
+    );
+    expect(
+      callIndex(mockDeleteShowRecordingsAndCollectRetractions)
+    ).toBeLessThan(callIndex(prisma.space.delete));
+  });
+
+  it('retracts topics stored after the early read, unioning the delete-time collect (issue #1095)', async () => {
+    mockGetCurrentUser.mockResolvedValueOnce(HOST);
+    mockResolveSpaceForUser.mockResolvedValueOnce({
+      space: makeSpace({ isLive: false }),
+      isHost: true,
+    });
+    // The early collect predates the classification, so it sees nothing...
+    mockCollectShowRetractions.mockResolvedValueOnce(null);
+    // ...but the classification finishes before the delete, so the delete-time
+    // collect (RETURNING) carries the topics.
+    const late = {
+      values: ['music'],
+      subjects: ['at://did:plc:host123/radio.rabble.show.recording/TID1'],
+    };
+    mockDeleteShowRecordingsAndCollectRetractions.mockResolvedValueOnce(late);
+
+    const { DELETE } = await import('@/app/api/spaces/[id]/route');
+    const res = await DELETE(makeRequest('sp1'), {
+      params: Promise.resolve({ id: 'sp1' }),
+    });
+    expect(res.status).toBe(200);
+
+    // The delete-time topics are retracted even though the early read was empty.
+    expect(mockApplyShowRetractions).toHaveBeenCalledWith(
+      'did:plc:host123',
+      'sp1',
+      late
+    );
+  });
+
+  it('unions the early collect with the delete-time collect (issue #1095)', async () => {
+    mockGetCurrentUser.mockResolvedValueOnce(HOST);
+    mockResolveSpaceForUser.mockResolvedValueOnce({
+      space: makeSpace({ isLive: false }),
+      isHost: true,
+    });
+    const early = {
+      values: ['music'],
+      subjects: ['at://did:plc:host123/radio.rabble.show/sp1'],
+    };
+    const late = {
+      values: ['gaming'],
+      subjects: ['at://did:plc:host123/radio.rabble.show.recording/TID1'],
+    };
+    mockCollectShowRetractions.mockResolvedValueOnce(early);
+    mockDeleteShowRecordingsAndCollectRetractions.mockResolvedValueOnce(late);
+
+    const { DELETE } = await import('@/app/api/spaces/[id]/route');
+    const res = await DELETE(makeRequest('sp1'), {
+      params: Promise.resolve({ id: 'sp1' }),
+    });
+    expect(res.status).toBe(200);
+
+    // Both the early and the delete-time collects are retracted.
+    expect(mockApplyShowRetractions).toHaveBeenCalledWith('did:plc:host123', 'sp1', {
+      values: ['music', 'gaming'],
+      subjects: [
+        'at://did:plc:host123/radio.rabble.show/sp1',
+        'at://did:plc:host123/radio.rabble.show.recording/TID1',
+      ],
+    });
+  });
+
+  it('still applies the early retraction when the delete-time collect throws (issue #1095)', async () => {
+    mockGetCurrentUser.mockResolvedValueOnce(HOST);
+    mockResolveSpaceForUser.mockResolvedValueOnce({
+      space: makeSpace({ isLive: false }),
+      isHost: true,
+    });
+    const early = {
+      values: ['music'],
+      subjects: ['at://did:plc:host123/radio.rabble.show/sp1'],
+    };
+    mockCollectShowRetractions.mockResolvedValueOnce(early);
+    // The delete-time collect (DELETE ... RETURNING) rejects, e.g. a transient
+    // D1 error. The early collect must still be retracted and the delete must
+    // still proceed.
+    mockDeleteShowRecordingsAndCollectRetractions.mockRejectedValueOnce(
+      new Error('D1 unavailable')
+    );
+
+    const { DELETE } = await import('@/app/api/spaces/[id]/route');
+    const res = await DELETE(makeRequest('sp1'), {
+      params: Promise.resolve({ id: 'sp1' }),
+    });
+    expect(res.status).toBe(200);
+    // The delete-time failure is logged...
+    expect(mockLogger.warn).toHaveBeenCalledWith(
+      'space.delete.retract_delete_collect_failed',
+      expect.objectContaining({ spaceId: 'sp1' })
+    );
+    // ...but the early retraction is still applied and the space is deleted.
+    expect(mockApplyShowRetractions).toHaveBeenCalledWith(
+      'did:plc:host123',
+      'sp1',
+      early
+    );
+    expect(prisma.space.delete).toHaveBeenCalledWith({ where: { id: 'sp1' } });
+  });
+
+  it('still retracts and cleans up S3 when the space-row delete fails, then 500s (issue #1095)', async () => {
+    mockGetCurrentUser.mockResolvedValueOnce(HOST);
+    mockResolveSpaceForUser.mockResolvedValueOnce({
+      space: makeSpace({ isLive: false }),
+      isHost: true,
+    });
+    const early = {
+      values: ['music'],
+      subjects: ['at://did:plc:host123/radio.rabble.show/sp1'],
+    };
+    mockCollectShowRetractions.mockResolvedValueOnce(early);
+    const refs = [{ s3Key: 'recordings/a.mp4', s3Bucket: 'b' }];
+    mockListRecordingObjectsForSpace.mockResolvedValueOnce(refs);
+    // The space-row delete throws (a documented transient D1 failure). The
+    // recording rows are already gone at this point, so the retraction and S3
+    // cleanup must still run or they would leak / orphan forever.
+    prisma.space.delete.mockRejectedValueOnce(new Error('D1 internal error'));
+
+    const { DELETE } = await import('@/app/api/spaces/[id]/route');
+    const res = await DELETE(makeRequest('sp1'), {
+      params: Promise.resolve({ id: 'sp1' }),
+    });
+    // The delete did not fully complete, so it is a retryable 500...
+    expect(res.status).toBe(500);
+    // ...but the retraction and S3 cleanup still ran, so a retry (which only
+    // has to delete the now-orphaned space row) does not leak labels or orphan
+    // the objects.
+    expect(mockApplyShowRetractions).toHaveBeenCalledWith(
+      'did:plc:host123',
+      'sp1',
+      early
+    );
+    expect(mockDeleteRecordingObjects).toHaveBeenCalledWith(refs);
+    expect(mockLogger.warn).toHaveBeenCalledWith(
+      'space.delete.row_delete_failed',
+      expect.objectContaining({ spaceId: 'sp1' })
+    );
   });
 
   it('skips the retraction apply when there is nothing to retract', async () => {

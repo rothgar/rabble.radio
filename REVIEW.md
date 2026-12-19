@@ -1188,6 +1188,24 @@ to edge.
   `endLiveShow` and refuses (409) if it is still `starting`, rather than
   trusting that `endLiveShow` always clears the egress.
 
+## src/app/api/spaces/[id]/route.ts (DELETE: the recording-row and space-row deletes are not atomic)
+
+- D1 has no real transactions (`src/lib/db.ts`: `$transaction` runs statement
+  by statement), so the recording-row delete
+  (`deleteShowRecordingsAndCollectRetractions`, a `DELETE ... RETURNING`) and
+  the space-row delete (`prisma.space.delete`) are two independent statements,
+  not an atomic unit. If the space-row delete fails *after* the recording rows
+  are gone (a documented transient D1 failure, #327/#709), a retry can no
+  longer re-derive the retraction (topics) or the S3 object refs from the rows.
+  The route therefore applies the retraction and deletes the S3 objects
+  *regardless* of whether the space-row delete succeeded, and returns 500 (not
+  200) so the client retries to finish deleting the now-orphaned space row. Do
+  not "simplify" this into a single atomic delete, and do not move the
+  retraction or the S3 cleanup back inside a success-only branch: doing so
+  reopens a permanent label leak (the retraction is never applied) and permanent
+  S3 orphans (the audio/transcript objects are never deleted) whenever the
+  space-row delete fails after the recording rows are gone.
+
 ## custom-worker.ts, src/lib/downloads.ts and src/lib/music.ts (routes answered before Next.js)
 
 - A route whose shared `serve*` function branches on `method === 'HEAD'`

@@ -174,6 +174,24 @@ async function markPairPendingRetraction(
 }
 
 /**
+ * Drive every pair even when one throws, so a pair whose pending mark failed
+ * still gets its own attempt; the first error is rethrown afterwards.
+ */
+async function driveRetractions(
+  pairs: ReadonlyArray<{ subject: string; value: string }>
+): Promise<void> {
+  let firstError: unknown;
+  for (const { subject, value } of pairs) {
+    try {
+      await retractLabel(subject, value);
+    } catch (err) {
+      firstError ??= err;
+    }
+  }
+  if (firstError !== undefined) throw firstError;
+}
+
+/**
  * Mark (subject, value) as an outstanding positive label so it can later be
  * retracted. Called optimistically *before* the positive is emitted, so a label
  * the labeler accepts stays retractable even if our own timeout fires first. A
@@ -581,9 +599,7 @@ export async function applyShowRetractions(
     }
   }
 
-  for (const { subject, value } of pairs) {
-    await retractLabel(subject, value);
-  }
+  await driveRetractions(pairs);
   log.info('show_labels.retracted', { slugs: values.length });
 }
 
@@ -745,9 +761,7 @@ export async function retractRecordingLabels(recording: {
     }
   }
 
-  for (const { subject, value } of pairs) {
-    await retractLabel(subject, value);
-  }
+  await driveRetractions(pairs);
   log.info('recording_labels.retracted', { slugs: values.length });
 }
 

@@ -17,7 +17,7 @@ import { prisma } from '@/lib/db';
 import { SPACE_AUDIENCE } from '@/lib/audience';
 import { logger } from '@/lib/logger';
 import { emitLabel, isLabelerConfigured } from '@/lib/labeler';
-import { showRecordAtUri } from '@/lib/show-records';
+import { showRecordAtUri, SHOW_RECORD_NSID } from '@/lib/show-records';
 import { getTopicSlugsBySpace, parseSlugList } from '@/lib/space-topics';
 import { TOPIC_SLUGS } from '@/lib/show-topics';
 import { showSavesToPds } from '@/lib/spaces';
@@ -34,6 +34,13 @@ export const AT_URI_RE = /^at:\/\/[A-Za-z0-9._~:-]+(?:\/[A-Za-z0-9._~-]+)*\/?$/;
 // A DID (did:<method>:<method-specific-id>), e.g. the host's own `did:plc:…`
 // account, the subject of the account-level rollup label.
 export const DID_RE = /^did:[a-z][a-z0-9+.-]*:[A-Za-z0-9._~:-]+$/;
+
+// Collections we label, used to recognise a label's subject and work out which
+// row decides whether it is still live. Must stay in sync with
+// RECORDING_SIDECAR_NSID (recording-pds.ts) and CALENDAR_EVENT_COLLECTION
+// (atproto.ts); SHOW_RECORD_NSID is imported from show-records.ts.
+const RECORDING_SIDECAR_NSID = 'radio.rabble.show.recording';
+const CALENDAR_EVENT_NSID = 'community.lexicon.calendar.event';
 
 /**
  * True when `subject` and `value` would pass the labeler's own validation
@@ -351,7 +358,200 @@ export async function retryPendingRetractions(): Promise<number> {
     await retractLabel(subject, value);
     retried += 1;
   }
+  // Second pass: reclaim labels stranded by an outage that hit both the
+  // pending-mark and the retraction itself. Those rows are `outstanding` but
+  // not `pendingRetraction`, so the sweep above never sees them; reclaim the
+  // ones whose subject no longer has a live home.
+  retried += await reclaimStrandedLabels();
   return retried;
+}
+
+/**
+ * Parse a label subject into the kind of row that decides whether the label is
+ * still live, so the sweep can tell a live label apart from the residue of a
+ * failed retraction:
+ *
+ * - a show record or calendar-event AT URI is live while its Space row exists
+ *   and is public (`id` is the space id);
+ * - a recording-sidecar AT URI is live while some Recording row still stores
+ *   it as its `pdsRecordUri` (`id` is the sidecar AT URI, i.e. the subject
+ *   itself — the sidecar's rkey is a TID, not the Recording id);
+ * - a bare DID (the host rollup) is live while some public show of the host
+ *   still carries the topic (`id` is the host DID).
+ *
+ * Returns null for anything not recognised (foreign or malformed subjects),
+ * which the caller must leave alone rather than guess about.
+ */
+function parseLabelSubject(
+  subject: string
+): { kind: 'space' | 'recording' | 'rollup'; id: string } | null {
+  if (subject.startsWith('at://')) {
+    const parts = subject.slice('at://'.length).split('/');
+    if (parts.length < 3) return null;
+    const collection = parts[1];
+    const rkey = parts[parts.length - 1];
+    if (collection === SHOW_RECORD_NSID || collection === CALENDAR_EVENT_NSID) {
+      return { kind: 'space', id: rkey };
+    }
+    if (collection === RECORDING_SIDECAR_NSID) {
+      // The subject *is* the sidecar AT URI, which is what Recording.pdsRecordUri
+      // stores — so the subject itself is the lookup key, not the TID rkey.
+      return { kind: 'recording', id: subject };
+    }
+    return null;
+  }
+  if (DID_RE.test(subject)) {
+    return { kind: 'rollup', id: subject };
+  }
+  return null;
+}
+
+/**
+ * Reclaim the labels a D1 outage stranded: a pair whose pending-mark write and
+ * whose own retraction both failed is left `outstanding: true,
+ * pendingRetraction: false`, so the pending sweep above never sees it and the
+ * label would otherwise stay live on a deleted or restricted show forever.
+ *
+ * Such a label is only legitimate while its subject still has a live home, so
+ * this pass retracts any outstanding, non-pending label whose subject no
+ * longer resolves to one: a show record or calendar event whose Space row is
+ * gone (or is no longer public, or no longer carries the topic), a recording
+ * sidecar whose Recording row is gone, or a host-DID rollup no public show of
+ * the host still carries.
+ *
+ * Fails safe: an unrecognised subject, or an existence check that errors or
+ * comes back inconclusive, is left alone — a label is only retracted on
+ * positive evidence that it is stale.
+ */
+async function reclaimStrandedLabels(): Promise<number> {
+  const rows = await prisma.labelEmission.findMany({
+    where: { outstanding: true, pendingRetraction: false },
+    orderBy: { updatedAt: 'asc' },
+    select: { subject: true, value: true },
+  });
+  if (rows.length === 0) return 0;
+
+  type Classified = {
+    subject: string;
+    value: string;
+    kind: 'space' | 'recording' | 'rollup';
+    id: string;
+  };
+  const classified: Classified[] = [];
+  const spaceIds = new Set<string>();
+  const recordingSubjects = new Set<string>();
+  const rollupHosts = new Set<string>();
+  for (const { subject, value } of rows) {
+    const parsed = parseLabelSubject(subject);
+    if (!parsed) continue; // foreign or unrecognised: never retract on a guess
+    classified.push({ subject, value, ...parsed });
+    if (parsed.kind === 'space') spaceIds.add(parsed.id);
+    else if (parsed.kind === 'recording') recordingSubjects.add(parsed.id);
+    else rollupHosts.add(parsed.id);
+  }
+  if (classified.length === 0) return 0;
+
+  // One batched query per subject kind, instead of one per row.
+  const spaceRows = spaceIds.size
+    ? await prisma.space.findMany({
+        where: { id: { in: [...spaceIds] } },
+        select: { id: true, audience: true, excludedTopics: true },
+      })
+    : [];
+  // A recording sidecar's subject is the AT URI stored in Recording.pdsRecordUri
+  // (its rkey is a TID, not the Recording id), so match on that column.
+  const recordingRows = recordingSubjects.size
+    ? await prisma.recording.findMany({
+        where: { pdsRecordUri: { in: [...recordingSubjects] } },
+        select: { pdsRecordUri: true },
+      })
+    : [];
+  const rollupHostList = [...rollupHosts];
+  const rollupSpaces = rollupHostList.length
+    ? await prisma.space.findMany({
+        where: {
+          hostId: { in: rollupHostList },
+          audience: SPACE_AUDIENCE.PUBLIC,
+        },
+        select: {
+          hostId: true,
+          excludedTopics: true,
+          recordings: { select: { topics: true } },
+        },
+      })
+    : [];
+
+  // The driver always returns arrays; a non-array means the read was
+  // inconclusive, so treat the whole pass as inconclusive and retract nothing.
+  if (
+    !Array.isArray(spaceRows) ||
+    !Array.isArray(recordingRows) ||
+    !Array.isArray(rollupSpaces)
+  ) {
+    return 0;
+  }
+
+  const spaceById = new Map(spaceRows.map((s) => [s.id, s]));
+  const liveRecordingSubjects = new Set(
+    recordingRows
+      .map((r) => r.pdsRecordUri)
+      .filter((uri): uri is string => Boolean(uri))
+  );
+
+  // Which (host, topic) pairs some public show of the host still carries.
+  const carriedByHost = new Map<string, Set<string>>();
+  for (const space of rollupSpaces) {
+    const excluded = new Set(parseSlugList(space.excludedTopics));
+    const topics = new Set<string>();
+    for (const rec of space.recordings) {
+      for (const slug of parseSlugList(rec.topics)) {
+        if (!excluded.has(slug)) topics.add(slug);
+      }
+    }
+    const carried = carriedByHost.get(space.hostId) ?? new Set<string>();
+    for (const slug of topics) carried.add(slug);
+    carriedByHost.set(space.hostId, carried);
+  }
+
+  let reclaimed = 0;
+  for (const { subject, value, kind, id } of classified) {
+    let stale = false;
+    if (kind === 'space') {
+      const space = spaceById.get(id);
+      if (!space) {
+        stale = true; // the show row is gone
+      } else if (space.audience !== SPACE_AUDIENCE.PUBLIC) {
+        stale = true; // no longer public
+      } else {
+        stale = new Set(parseSlugList(space.excludedTopics)).has(value);
+      }
+    } else if (kind === 'recording') {
+      // `id` is the sidecar AT URI; it is live iff a Recording still stores it.
+      stale = !liveRecordingSubjects.has(id);
+    } else {
+      stale = !(carriedByHost.get(id)?.has(value) ?? false);
+    }
+    if (!stale) continue;
+
+    // Re-read before retracting: a concurrent positive may have re-marked the
+    // row outstanding since the SELECT above.
+    const current = await prisma.labelEmission.findUnique({
+      where: { subject_value: { subject, value } },
+    });
+    if (!current || !current.outstanding || current.pendingRetraction) continue;
+
+    try {
+      await retractLabel(subject, value);
+      reclaimed += 1;
+    } catch (err) {
+      logger.warn('show_labels.stranded_reclaim_failed', {
+        err,
+        subject,
+        value,
+      });
+    }
+  }
+  return reclaimed;
 }
 
 /**

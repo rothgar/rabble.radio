@@ -216,6 +216,12 @@ function seedOutstanding(subject: string, value: string): void {
 beforeEach(() => {
   vi.clearAllMocks();
   m.store.clear();
+  // clearAllMocks does not drop a value a previous test set with
+  // mockResolvedValue; reset these so a stray value cannot leak into the next
+  // test and make the reclamation sweep see a space/recording that is not
+  // really there.
+  m.spaceFindMany.mockReset();
+  m.recordingFindMany.mockReset();
   m.emitLabel.mockImplementation(async () => 'accepted');
   m.isLabelerConfigured.mockReturnValue(true);
 });
@@ -1633,6 +1639,201 @@ describe('retraction survives a D1 failure', () => {
     expect(m.store.get(m.keyOf(HOST, 'music'))).toBeUndefined();
     expect(m.store.get(m.keyOf(SIDECAR_URI, 'music'))).toEqual(
       expect.objectContaining({ pendingRetraction: true })
+    );
+  });
+
+  it('show delete: a pair whose mark and retraction read both fail is retracted by a later sweep', async () => {
+    seedOutstanding(SHOW_URI, 'music');
+    seedOutstanding(HOST, 'music');
+    m.spaceFindMany.mockResolvedValue([]);
+    failMarkWrite(1);
+    failRetractionRead();
+
+    await expect(
+      applyShowRetractions(HOST, SPACE, {
+        values: ['music'],
+        subjects: [SHOW_URI],
+      })
+    ).rejects.toThrow('D1 transient error');
+
+    // The pair could be neither marked nor driven, so it is stranded:
+    // outstanding but not pending, so the pending sweep never sees it.
+    expect(m.store.get(m.keyOf(SHOW_URI, 'music'))).toEqual(
+      expect.objectContaining({ outstanding: true, pendingRetraction: false })
+    );
+
+    // A later sweep reclaims it: the show row is gone, so the label is stale.
+    m.labelEmissionFindMany.mockResolvedValue([
+      { subject: SHOW_URI, value: 'music' },
+    ]);
+    await expect(retryPendingRetractions()).resolves.toBe(1);
+    expect(m.store.get(m.keyOf(SHOW_URI, 'music'))).toBeUndefined();
+  });
+
+  it('show delete: when every D1 call fails, a later sweep reclaims the stranded pairs', async () => {
+    seedOutstanding(SHOW_URI, 'music');
+    seedOutstanding(HOST, 'music');
+
+    // Every D1 call during the retraction fails (an outage in progress).
+    vi.mocked(prisma.labelEmission.updateMany).mockRejectedValueOnce(
+      new Error('D1 down')
+    );
+    m.spaceFindMany.mockRejectedValueOnce(new Error('D1 down'));
+    vi.mocked(prisma.labelEmission.updateMany).mockRejectedValueOnce(
+      new Error('D1 down')
+    );
+    vi.mocked(prisma.labelEmission.findUnique).mockRejectedValueOnce(
+      new Error('D1 down')
+    );
+    vi.mocked(prisma.labelEmission.findUnique).mockRejectedValueOnce(
+      new Error('D1 down')
+    );
+
+    await expect(
+      applyShowRetractions(HOST, SPACE, {
+        values: ['music'],
+        subjects: [SHOW_URI],
+      })
+    ).rejects.toThrow('D1 down');
+
+    // Both pairs are stranded: outstanding but not pending.
+    expect(m.store.get(m.keyOf(SHOW_URI, 'music'))).toEqual(
+      expect.objectContaining({ outstanding: true, pendingRetraction: false })
+    );
+    expect(m.store.get(m.keyOf(HOST, 'music'))).toEqual(
+      expect.objectContaining({ outstanding: true, pendingRetraction: false })
+    );
+
+    // The outage is over; a later sweep reclaims both stranded pairs.
+    m.spaceFindMany.mockResolvedValue([]);
+    m.labelEmissionFindMany.mockResolvedValue([
+      { subject: SHOW_URI, value: 'music' },
+      { subject: HOST, value: 'music' },
+    ]);
+    await expect(retryPendingRetractions()).resolves.toBe(2);
+    expect(m.store.get(m.keyOf(SHOW_URI, 'music'))).toBeUndefined();
+    expect(m.store.get(m.keyOf(HOST, 'music'))).toBeUndefined();
+  });
+
+  it('recording delete: a pair whose mark and retraction read both fail is retracted by a later sweep', async () => {
+    m.recordingFindMany.mockResolvedValue([]);
+    m.spaceFindMany.mockResolvedValue([]);
+    seedOutstanding(SIDECAR_URI, 'music');
+    seedOutstanding(SHOW_URI, 'music');
+    seedOutstanding(HOST, 'music');
+
+    failMarkWrite(1);
+    failRetractionRead();
+
+    await expect(
+      retractRecordingLabels({
+        id: 'rec1',
+        spaceId: SPACE,
+        hostDid: HOST,
+        pdsRecordUri: SIDECAR_URI,
+        topics: ['music'],
+        calendarEventUri: null,
+      })
+    ).rejects.toThrow('D1 transient error');
+
+    // The sidecar pair could be neither marked nor driven, so it is stranded.
+    expect(m.store.get(m.keyOf(SIDECAR_URI, 'music'))).toEqual(
+      expect.objectContaining({ outstanding: true, pendingRetraction: false })
+    );
+
+    // A later sweep reclaims it: the recording row is gone, so the label is stale.
+    m.labelEmissionFindMany.mockResolvedValue([
+      { subject: SIDECAR_URI, value: 'music' },
+    ]);
+    await expect(retryPendingRetractions()).resolves.toBe(1);
+    expect(m.store.get(m.keyOf(SIDECAR_URI, 'music'))).toBeUndefined();
+  });
+
+  it('recording delete: when every D1 call fails, a later sweep reclaims the stranded pairs', async () => {
+    seedOutstanding(SIDECAR_URI, 'music');
+    seedOutstanding(SHOW_URI, 'music');
+    seedOutstanding(HOST, 'music');
+
+    // Every D1 call during the retraction fails (an outage in progress).
+    vi.mocked(prisma.labelEmission.updateMany).mockRejectedValueOnce(
+      new Error('D1 down')
+    );
+    m.recordingFindMany.mockRejectedValueOnce(new Error('D1 down'));
+    vi.mocked(prisma.labelEmission.updateMany).mockRejectedValueOnce(
+      new Error('D1 down')
+    );
+    m.spaceFindMany.mockRejectedValueOnce(new Error('D1 down'));
+    vi.mocked(prisma.labelEmission.updateMany).mockRejectedValueOnce(
+      new Error('D1 down')
+    );
+    vi.mocked(prisma.labelEmission.findUnique).mockRejectedValueOnce(
+      new Error('D1 down')
+    );
+    vi.mocked(prisma.labelEmission.findUnique).mockRejectedValueOnce(
+      new Error('D1 down')
+    );
+    vi.mocked(prisma.labelEmission.findUnique).mockRejectedValueOnce(
+      new Error('D1 down')
+    );
+
+    await expect(
+      retractRecordingLabels({
+        id: 'rec1',
+        spaceId: SPACE,
+        hostDid: HOST,
+        pdsRecordUri: SIDECAR_URI,
+        topics: ['music'],
+        calendarEventUri: null,
+      })
+    ).rejects.toThrow('D1 down');
+
+    // All three pairs are stranded: outstanding but not pending.
+    expect(m.store.get(m.keyOf(SIDECAR_URI, 'music'))).toEqual(
+      expect.objectContaining({ outstanding: true, pendingRetraction: false })
+    );
+    expect(m.store.get(m.keyOf(SHOW_URI, 'music'))).toEqual(
+      expect.objectContaining({ outstanding: true, pendingRetraction: false })
+    );
+    expect(m.store.get(m.keyOf(HOST, 'music'))).toEqual(
+      expect.objectContaining({ outstanding: true, pendingRetraction: false })
+    );
+
+    // The outage is over; a later sweep reclaims all three stranded pairs.
+    m.recordingFindMany.mockResolvedValue([]);
+    m.spaceFindMany.mockResolvedValue([]);
+    m.labelEmissionFindMany.mockResolvedValue([
+      { subject: SIDECAR_URI, value: 'music' },
+      { subject: SHOW_URI, value: 'music' },
+      { subject: HOST, value: 'music' },
+    ]);
+    await expect(retryPendingRetractions()).resolves.toBe(3);
+    expect(m.store.get(m.keyOf(SIDECAR_URI, 'music'))).toBeUndefined();
+    expect(m.store.get(m.keyOf(SHOW_URI, 'music'))).toBeUndefined();
+    expect(m.store.get(m.keyOf(HOST, 'music'))).toBeUndefined();
+  });
+
+  it('leaves a live recording sidecar label alone (its recording still exists)', async () => {
+    // The recording row still stores this sidecar URI, so its label is live and
+    // must survive the sweep — the reclaim must not over-retract.
+    m.recordingFindMany.mockResolvedValue([{ pdsRecordUri: SIDECAR_URI }]);
+    m.spaceFindMany.mockResolvedValue([]);
+    seedOutstanding(SIDECAR_URI, 'music');
+
+    m.labelEmissionFindMany.mockResolvedValue([
+      { subject: SIDECAR_URI, value: 'music' },
+    ]);
+    await expect(retryPendingRetractions()).resolves.toBe(0);
+
+    // The reclaim looked the recording up by its stored sidecar URI (not by a
+    // TID or the Recording id), and found it live, so it left the label alone.
+    expect(m.recordingFindMany).toHaveBeenCalledWith(
+      expect.objectContaining({
+        where: { pdsRecordUri: { in: [SIDECAR_URI] } },
+      })
+    );
+    expect(m.emitLabel).not.toHaveBeenCalledWith(SIDECAR_URI, 'music', true);
+    expect(m.store.get(m.keyOf(SIDECAR_URI, 'music'))).toEqual(
+      expect.objectContaining({ outstanding: true, pendingRetraction: false })
     );
   });
 });

@@ -15,13 +15,21 @@ import { describe, it, expect, vi, beforeEach } from 'vitest';
 
 const m = vi.hoisted(() => {
   // In-memory stand-in for the LabelEmission table, keyed by subject\u0000value.
-  // Each row carries an updatedAt so a retraction can tell a row it read apart
-  // from one that was re-marked outstanding in the meantime.
+  // Each row carries an id (as in the database) and an updatedAt so a
+  // retraction can tell a row it read apart from one that was re-marked
+  // outstanding in the meantime.
   const store = new Map<
     string,
-    { outstanding: boolean; pendingRetraction: boolean; updatedAt: Date; markGen?: number }
+    {
+      outstanding: boolean;
+      pendingRetraction: boolean;
+      updatedAt: Date;
+      markGen?: number;
+      id?: string;
+    }
   >();
   const keyOf = (subject: string, value: string) => `${subject}\u0000${value}`;
+  let rowSeq = 0;
   return {
     emitLabel: vi.fn(
       async (
@@ -37,6 +45,7 @@ const m = vi.hoisted(() => {
     labelEmissionFindMany: vi.fn(),
     store,
     keyOf,
+    nextRowId: () => `row-${++rowSeq}`,
   };
 });
 
@@ -44,7 +53,12 @@ vi.mock('@/lib/labeler', () => ({
   emitLabel: m.emitLabel,
   isLabelerConfigured: m.isLabelerConfigured,
 }));
-type LabelEmissionState = { outstanding: boolean; pendingRetraction: boolean; markGen?: number };
+type LabelEmissionState = {
+  outstanding: boolean;
+  pendingRetraction: boolean;
+  markGen?: number;
+  id?: string;
+};
 type SubjectValueWhere = { subject_value: { subject: string; value: string } };
 
 vi.mock('@/lib/db', () => ({
@@ -57,7 +71,11 @@ vi.mock('@/lib/db', () => ({
         async (args: { where: SubjectValueWhere }): Promise<LabelEmissionState | null> => {
           const k = m.keyOf(args.where.subject_value.subject, args.where.subject_value.value);
           const row = m.store.get(k);
-          return row ? { ...row, markGen: row.markGen ?? 0 } : null;
+          if (!row) return null;
+          // Rows always have an id in the database; give directly-seeded rows
+          // one on first read.
+          if (row.id === undefined) row.id = m.nextRowId();
+          return { ...row, markGen: row.markGen ?? 0 };
         }
       ),
       upsert: vi.fn(
@@ -84,6 +102,7 @@ vi.mock('@/lib/db', () => ({
             return updated;
           }
           const created = {
+            id: m.nextRowId(),
             outstanding: args.create.outstanding,
             pendingRetraction: args.create.pendingRetraction,
             updatedAt: now,
@@ -97,6 +116,7 @@ vi.mock('@/lib/db', () => ({
           const k = m.keyOf(args.data.subject, args.data.value);
           if (m.store.has(k)) throw new Error('Unique constraint failed');
           const row = {
+            id: m.nextRowId(),
             outstanding: args.data.outstanding,
             pendingRetraction: args.data.pendingRetraction,
             updatedAt: new Date(),
@@ -107,20 +127,34 @@ vi.mock('@/lib/db', () => ({
       ),
       updateMany: vi.fn(
         async (args: {
-          where: { subject: string; value: string; updatedAt?: Date; markGen?: number };
+          where:
+            | { subject: string; value: string; updatedAt?: Date; markGen?: number }
+            | { id: string; markGen?: number };
           data: Partial<LabelEmissionState> & { updatedAt?: Date };
         }) => {
-          const k = m.keyOf(args.where.subject, args.where.value);
+          const { where, data } = args;
+          if ('id' in where) {
+            for (const [k, row] of m.store) {
+              if (row.id !== where.id) continue;
+              if (where.markGen !== undefined && (row.markGen ?? 0) !== where.markGen) {
+                return { count: 0 };
+              }
+              m.store.set(k, { ...row, ...data, updatedAt: data.updatedAt ?? new Date() });
+              return { count: 1 };
+            }
+            return { count: 0 };
+          }
+          const k = m.keyOf(where.subject, where.value);
           const row = m.store.get(k);
           if (
             !row ||
-            (args.where.updatedAt !== undefined &&
-              row.updatedAt.getTime() !== args.where.updatedAt.getTime()) ||
-            (args.where.markGen !== undefined && (row.markGen ?? 0) !== args.where.markGen)
+            (where.updatedAt !== undefined &&
+              row.updatedAt.getTime() !== where.updatedAt.getTime()) ||
+            (where.markGen !== undefined && (row.markGen ?? 0) !== where.markGen)
           ) {
             return { count: 0 };
           }
-          m.store.set(k, { ...row, ...args.data, updatedAt: args.data.updatedAt ?? new Date() });
+          m.store.set(k, { ...row, ...data, updatedAt: data.updatedAt ?? new Date() });
           return { count: 1 };
         }
       ),
@@ -815,11 +849,13 @@ describe('retractLabel (issue #1067)', () => {
 
     // The row was re-marked after we read it, so the delete must have skipped
     // it: the (re-emitted) label stays tracked and retractable.
-    expect(m.store.get(m.keyOf(SHOW_URI, 'music'))).toEqual({
-      outstanding: true,
-      pendingRetraction: false,
-      updatedAt: new Date('2024-01-01T00:00:01.000Z'),
-    });
+    expect(m.store.get(m.keyOf(SHOW_URI, 'music'))).toEqual(
+      expect.objectContaining({
+        outstanding: true,
+        pendingRetraction: false,
+        updatedAt: new Date('2024-01-01T00:00:01.000Z'),
+      })
+    );
 
     // A later retraction can still retract the re-emitted label.
     await expect(retractLabel(SHOW_URI, 'music')).resolves.toBe(true);
@@ -851,12 +887,14 @@ describe('retractLabel when the negation fails', () => {
 
     await expect(retractLabel(SHOW_URI, 'music')).resolves.toBe(false);
 
-    expect(m.store.get(m.keyOf(SHOW_URI, 'music'))).toEqual({
-      outstanding: true,
-      pendingRetraction: false,
-      updatedAt: reMarkedAt,
-      markGen: 1,
-    });
+    expect(m.store.get(m.keyOf(SHOW_URI, 'music'))).toEqual(
+      expect.objectContaining({
+        outstanding: true,
+        pendingRetraction: false,
+        updatedAt: reMarkedAt,
+        markGen: 1,
+      })
+    );
 
     m.emitLabel.mockClear();
     m.emitLabel.mockImplementation(async () => 'accepted');
@@ -939,6 +977,59 @@ describe('retractLabel when the negation fails', () => {
     await expect(retractLabel(SHOW_URI, 'music')).resolves.toBe(false);
 
     expect(m.store.get(m.keyOf(SHOW_URI, 'music'))).toBeUndefined();
+  });
+
+  it('does not mark a recreated row pending when the retraction read the old row', async () => {
+    seedOutstanding(SHOW_URI, 'music');
+    let negCalls = 0;
+    let resolveFirstNegation!: (
+      result: 'accepted' | 'rejected' | 'not_created' | 'unknown'
+    ) => void;
+    m.emitLabel.mockImplementation(async (_src, _val, neg) => {
+      if (!neg) return 'accepted';
+      negCalls += 1;
+      if (negCalls === 1) {
+        // The first retraction's negation hangs on the labeler.
+        return new Promise<'accepted' | 'rejected' | 'not_created' | 'unknown'>(
+          (resolve) => {
+            resolveFirstNegation = resolve;
+          }
+        );
+      }
+      if (negCalls === 2) return 'accepted'; // the second retraction's negation
+      return 'unknown'; // the first retraction's retry fails
+    });
+
+    const firstRetraction = retractLabel(SHOW_URI, 'music');
+    await vi.waitFor(() =>
+      expect(m.emitLabel).toHaveBeenCalledWith(SHOW_URI, 'music', true)
+    );
+
+    // A second retraction of the same label is accepted and deletes the row.
+    await expect(retractLabel(SHOW_URI, 'music')).resolves.toBe(true);
+    expect(m.store.get(m.keyOf(SHOW_URI, 'music'))).toBeUndefined();
+
+    // A new positive is emitted, recreating the row.
+    await emitTopicLabelsFor(SHOW_URI, ['music'], HOST);
+
+    // The first retraction's negation now fails.
+    resolveFirstNegation('unknown');
+    await expect(firstRetraction).resolves.toBe(false);
+
+    // The recreated row is a different row from the one the retraction read:
+    // it must not be marked pending.
+    expect(m.store.get(m.keyOf(SHOW_URI, 'music'))).toEqual(
+      expect.objectContaining({ outstanding: true, pendingRetraction: false })
+    );
+
+    // And the sweep issues no negation for it.
+    m.emitLabel.mockClear();
+    m.labelEmissionFindMany.mockResolvedValue([]);
+    await expect(retryPendingRetractions()).resolves.toBe(0);
+    expect(m.emitLabel).not.toHaveBeenCalled();
+    expect(m.store.get(m.keyOf(SHOW_URI, 'music'))).toEqual(
+      expect.objectContaining({ outstanding: true, pendingRetraction: false })
+    );
   });
 });
 

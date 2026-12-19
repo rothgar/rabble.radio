@@ -58,7 +58,7 @@ final class Navigator: ObservableObject {
 
     private func pushShow(id: String, autoJoin: Bool, replacingTop: Bool) {
         if replacingTop { path.removeLast() }
-        path.append(.show(id: id, autoJoin: autoJoin))
+        path.append(Route.show(id: id, autoJoin: autoJoin))
     }
 
     /// "Stay": the attempted join never happened.

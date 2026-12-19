@@ -154,6 +154,27 @@ async function markRetractionPending(
 }
 
 /**
+ * Mark a set of (subject, value) pairs as pending retraction up front, before
+ * the retraction that retracts them is driven (issue #1097). The retraction
+ * reads each row back with a plain `findUnique` that throws on a D1 error; if
+ * that throws mid-loop the loop aborts and the not-yet-visited rows would
+ * otherwise be lost, because the recording rows that described them are already
+ * gone and a client retry cannot re-derive them. Marking them pending first lets
+ * the cron sweep (retryPendingRetractions) finish the job. Only rows that exist
+ * are affected; a pair with no row (a label that was never emitted) is a no-op.
+ */
+async function markPairsPendingRetraction(
+  pairs: ReadonlyArray<{ subject: string; value: string }>
+): Promise<void> {
+  for (const { subject, value } of pairs) {
+    await prisma.labelEmission.updateMany({
+      where: { subject, value },
+      data: { pendingRetraction: true },
+    });
+  }
+}
+
+/**
  * Mark (subject, value) as an outstanding positive label so it can later be
  * retracted. Called optimistically *before* the positive is emitted, so a label
  * the labeler accepts stays retractable even if our own timeout fires first. A
@@ -535,19 +556,31 @@ export async function applyShowRetractions(
   { values, subjects }: ShowRetractions
 ): Promise<void> {
   const log = logger.child({ spaceId, hostDid, slugs: values.join(',') });
+
+  // Work out every (subject, value) pair that will be retracted, then mark them
+  // all pending *before* retracting (issue #1097): if a database failure
+  // interrupts the retraction below, the rows are already pending, so the cron
+  // sweep finishes the job instead of the retraction being lost with the
+  // recording rows that described it.
+  const pairs: Array<{ subject: string; value: string }> = [];
   for (const val of values) {
     for (const src of subjects) {
       if (!isHostRecordUri(src, hostDid)) {
         log.warn('show_labels.skip_foreign_subject', { src, hostDid });
         continue;
       }
-      await retractLabel(src, val);
+      pairs.push({ subject: src, value: val });
     }
     // Retract the host's DID rollup only when no other show of the host still
     // carries the topic; otherwise the label must stay up (issue #1057).
     if (!(await hostStillCarriesTopic(hostDid, val, spaceId))) {
-      await retractLabel(hostDid, val);
+      pairs.push({ subject: hostDid, value: val });
     }
+  }
+  await markPairsPendingRetraction(pairs);
+
+  for (const { subject, value } of pairs) {
+    await retractLabel(subject, value);
   }
   log.info('show_labels.retracted', { slugs: values.length });
 }
@@ -671,11 +704,17 @@ export async function retractRecordingLabels(recording: {
     ...(calendarEventUri ? [calendarEventUri] : []),
   ];
 
+  // Collect every (subject, value) pair that will be retracted, then mark them
+  // all pending *before* retracting (issue #1097): if a database failure
+  // interrupts the retraction below, the rows are already pending, so the cron
+  // sweep finishes the job instead of the retraction being lost with the
+  // recording row that described it.
+  const pairs: Array<{ subject: string; value: string }> = [];
   for (const val of values) {
     // The recording's own sidecar is always retracted: it is this recording's
     // own label, independent of any other recording.
     if (pdsRecordUri && isHostRecordUri(pdsRecordUri, hostDid)) {
-      await retractLabel(pdsRecordUri, val);
+      pairs.push({ subject: pdsRecordUri, value: val });
     }
     // The show-level subjects (show record, calendar event) and the host-DID
     // rollup are retracted only when no other recording of the show still
@@ -685,12 +724,17 @@ export async function retractRecordingLabels(recording: {
     }
     for (const src of showSubjects) {
       if (isHostRecordUri(src, hostDid)) {
-        await retractLabel(src, val);
+        pairs.push({ subject: src, value: val });
       }
     }
     if (!(await hostStillCarriesTopic(hostDid, val, spaceId))) {
-      await retractLabel(hostDid, val);
+      pairs.push({ subject: hostDid, value: val });
     }
+  }
+  await markPairsPendingRetraction(pairs);
+
+  for (const { subject, value } of pairs) {
+    await retractLabel(subject, value);
   }
   log.info('recording_labels.retracted', { slugs: values.length });
 }

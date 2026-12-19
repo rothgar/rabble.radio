@@ -183,6 +183,7 @@ vi.mock('@/lib/db', () => ({
 }));
 
 import {
+  applyShowRetractions,
   emitShowTopicLabels,
   emitTopicLabelsFor,
   isHostRecordUri,
@@ -1405,5 +1406,125 @@ describe('mergeShowRetractions', () => {
 
   it('returns null when both are null', () => {
     expect(mergeShowRetractions(null, null)).toBeNull();
+  });
+});
+
+// A D1 error during a retraction used to be lost: the loop aborted, nothing
+// marked the remaining rows pending, and a client retry could not re-derive the
+// retraction because the recording rows were already gone (issue #1097). The
+// retraction now marks its rows pending *before* it drives them, so the cron
+// sweep finishes the job no matter where the failure lands.
+describe('retraction survives a D1 failure (issue #1097)', () => {
+  // Make the next row read fail the way a transient D1 error would; the
+  // following reads fall back to the store-backed reader.
+  function failNextRowRead() {
+    vi
+      .mocked(prisma.labelEmission.findUnique)
+      .mockRejectedValueOnce(new Error('D1 transient error'));
+  }
+
+  it('show delete: a D1 error mid-retraction is recovered by the sweep', async () => {
+    // Two outstanding labels the show delete is about to retract.
+    seedOutstanding(SHOW_URI, 'music');
+    seedOutstanding(HOST, 'music');
+    // No other show of the host carries the topic, so the host-DID rollup is
+    // retracted too.
+    m.spaceFindMany.mockResolvedValue([]);
+
+    // The retraction's first getLabelState hits the D1 error and aborts.
+    failNextRowRead();
+    await expect(
+      applyShowRetractions(HOST, SPACE, {
+        values: ['music'],
+        subjects: [SHOW_URI],
+      })
+    ).rejects.toThrow('D1 transient error');
+
+    // The retraction never completed, but both rows were already marked pending
+    // before the failure, so they are still tracked.
+    expect(m.store.get(m.keyOf(SHOW_URI, 'music'))).toEqual(
+      expect.objectContaining({ pendingRetraction: true })
+    );
+    expect(m.store.get(m.keyOf(HOST, 'music'))).toEqual(
+      expect.objectContaining({ pendingRetraction: true })
+    );
+
+    // The cron sweep re-drives both and clears them.
+    m.labelEmissionFindMany.mockResolvedValue([
+      { subject: SHOW_URI, value: 'music' },
+      { subject: HOST, value: 'music' },
+    ]);
+    await expect(retryPendingRetractions()).resolves.toBe(2);
+    expect(m.store.get(m.keyOf(SHOW_URI, 'music'))).toBeUndefined();
+    expect(m.store.get(m.keyOf(HOST, 'music'))).toBeUndefined();
+  });
+
+  it('recording delete: a D1 error mid-retraction is recovered by the sweep', async () => {
+    // No other recording or show carries the topic, so the sidecar, the show
+    // record and the host-DID rollup are all retracted.
+    m.recordingFindMany.mockResolvedValue([]);
+    m.spaceFindMany.mockResolvedValue([]);
+    seedOutstanding(SIDECAR_URI, 'music');
+    seedOutstanding(SHOW_URI, 'music');
+    seedOutstanding(HOST, 'music');
+
+    failNextRowRead();
+    await expect(
+      retractRecordingLabels({
+        id: 'rec1',
+        spaceId: SPACE,
+        hostDid: HOST,
+        pdsRecordUri: SIDECAR_URI,
+        topics: ['music'],
+        calendarEventUri: null,
+      })
+    ).rejects.toThrow('D1 transient error');
+
+    // All three rows were marked pending before the failure.
+    expect(m.store.get(m.keyOf(SIDECAR_URI, 'music'))).toEqual(
+      expect.objectContaining({ pendingRetraction: true })
+    );
+    expect(m.store.get(m.keyOf(SHOW_URI, 'music'))).toEqual(
+      expect.objectContaining({ pendingRetraction: true })
+    );
+    expect(m.store.get(m.keyOf(HOST, 'music'))).toEqual(
+      expect.objectContaining({ pendingRetraction: true })
+    );
+
+    // The sweep re-drives all three and clears them.
+    m.labelEmissionFindMany.mockResolvedValue([
+      { subject: SIDECAR_URI, value: 'music' },
+      { subject: SHOW_URI, value: 'music' },
+      { subject: HOST, value: 'music' },
+    ]);
+    await expect(retryPendingRetractions()).resolves.toBe(3);
+    expect(m.store.get(m.keyOf(SIDECAR_URI, 'music'))).toBeUndefined();
+    expect(m.store.get(m.keyOf(SHOW_URI, 'music'))).toBeUndefined();
+    expect(m.store.get(m.keyOf(HOST, 'music'))).toBeUndefined();
+  });
+
+  it('a failed space-row delete still leaves the retraction recoverable', async () => {
+    // The space-row delete failing does not change the retraction: the route
+    // still applies it, so the same pending-mark-then-recover path holds.
+    seedOutstanding(SHOW_URI, 'music');
+    m.spaceFindMany.mockResolvedValue([]);
+
+    failNextRowRead();
+    await expect(
+      applyShowRetractions(HOST, SPACE, {
+        values: ['music'],
+        subjects: [SHOW_URI],
+      })
+    ).rejects.toThrow('D1 transient error');
+
+    // The row is pending, so a later sweep (or a retried delete) retracts it.
+    expect(m.store.get(m.keyOf(SHOW_URI, 'music'))).toEqual(
+      expect.objectContaining({ pendingRetraction: true })
+    );
+    m.labelEmissionFindMany.mockResolvedValue([
+      { subject: SHOW_URI, value: 'music' },
+    ]);
+    await expect(retryPendingRetractions()).resolves.toBe(1);
+    expect(m.store.get(m.keyOf(SHOW_URI, 'music'))).toBeUndefined();
   });
 });

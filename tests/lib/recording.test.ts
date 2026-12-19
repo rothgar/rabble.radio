@@ -14,6 +14,7 @@ const m = vi.hoisted(() => ({
   updateMany: vi.fn(),
   delete: vi.fn(),
   deleteMany: vi.fn(),
+  queryRaw: vi.fn(),
   spaceFindMany: vi.fn(),
   spaceFindUnique: vi.fn(),
   speakerCreate: vi.fn(),
@@ -26,6 +27,7 @@ const m = vi.hoisted(() => ({
 
 vi.mock('@/lib/db', () => ({
   prisma: {
+    $queryRaw: m.queryRaw,
     recording: {
       create: m.create,
       findFirst: m.findFirst,
@@ -469,23 +471,30 @@ describe('expireOldRecordings', () => {
 describe('deleteRecording', () => {
   it('deletes the S3 object and the row', async () => {
     m.findUnique.mockResolvedValueOnce(row());
+    m.queryRaw.mockResolvedValueOnce([row()]);
     const deleted = await deleteRecording('rec1');
     expect(deleted?.id).toBe('rec1');
     expect(m.deleteObject).toHaveBeenCalledWith('recordings/space-sp1-1.mp4', 'rabble-dev-recordings');
-    expect(m.deleteMany).toHaveBeenCalledWith({ where: { id: 'rec1' } });
+    // The row is removed by a DELETE ... RETURNING so the retraction can use
+    // the row exactly as it was at delete time (issue #1087).
+    const [sql, ...bound] = m.queryRaw.mock.calls[0] as [TemplateStringsArray, ...unknown[]];
+    expect(sql.join('')).toContain('DELETE FROM "Recording"');
+    expect(sql.join('')).toContain('RETURNING');
+    expect(bound).toEqual(['rec1']);
   });
 
   it('still deletes the row when the S3 object is already gone', async () => {
     m.findUnique.mockResolvedValueOnce(row());
     m.deleteObject.mockResolvedValueOnce(false);
+    m.queryRaw.mockResolvedValueOnce([row()]);
     await deleteRecording('rec1');
-    expect(m.deleteMany).toHaveBeenCalledWith({ where: { id: 'rec1' } });
+    expect(m.queryRaw).toHaveBeenCalledTimes(1);
   });
 
   it('returns null for an unknown recording', async () => {
     m.findUnique.mockResolvedValueOnce(null);
     expect(await deleteRecording('nope')).toBeNull();
-    expect(m.deleteMany).not.toHaveBeenCalled();
+    expect(m.queryRaw).not.toHaveBeenCalled();
   });
 
   it('refuses a recording whose egress is still running', async () => {
@@ -499,7 +508,7 @@ describe('deleteRecording', () => {
     expect(caught).toBeInstanceOf(RecordingStateError);
     expect((caught as RecordingStateError).code).toBe('in_progress');
     expect(m.deleteObject).not.toHaveBeenCalled();
-    expect(m.deleteMany).not.toHaveBeenCalled();
+    expect(m.queryRaw).not.toHaveBeenCalled();
   });
 
   it('deletes each row before retracting its labels, so overlapping deletes cannot strand a label (issue #1057)', async () => {
@@ -509,6 +518,7 @@ describe('deleteRecording', () => {
     m.findUnique.mockImplementation(({ where }) =>
       Promise.resolve(row({ id: where.id }))
     );
+    m.queryRaw.mockImplementation(async () => [row()]);
 
     await deleteRecording('recA');
     await deleteRecording('recB');
@@ -517,7 +527,7 @@ describe('deleteRecording', () => {
     // "still carries" checks see the post-delete state and a concurrently
     // deleted sibling is already gone. Take the last two calls of each so the
     // assertion holds even if the global call counter was not reset.
-    const dels = m.deleteMany.mock.invocationCallOrder;
+    const dels = m.queryRaw.mock.invocationCallOrder;
     const rets = m.retractRecordingLabels.mock.invocationCallOrder;
     const [delA, delB] = [dels[dels.length - 2], dels[dels.length - 1]];
     const [retA, retB] = [rets[rets.length - 2], rets[rets.length - 1]];
@@ -532,12 +542,13 @@ describe('deleteRecording', () => {
     const calendarUri = 'at://did:plc:host/community.lexicon.calendar.event/sp1';
     m.findUnique.mockResolvedValueOnce(row());
     m.spaceFindUnique.mockResolvedValueOnce({ calendarEventUri: calendarUri });
+    m.queryRaw.mockResolvedValueOnce([row()]);
 
     await deleteRecording('rec1');
 
     // The space row is read BEFORE the recording row is deleted...
     const spaceRead = m.spaceFindUnique.mock.invocationCallOrder[0];
-    const del = m.deleteMany.mock.invocationCallOrder[0];
+    const del = m.queryRaw.mock.invocationCallOrder[0];
     const retract = m.retractRecordingLabels.mock.invocationCallOrder[0];
     expect(spaceRead).toBeLessThan(del);
     expect(del).toBeLessThan(retract);
@@ -549,6 +560,39 @@ describe('deleteRecording', () => {
         id: 'rec1',
         calendarEventUri: calendarUri,
       })
+    );
+  });
+
+  it('retracts the topics the row held when it was removed, even if they were stored after the initial read (issue #1087)', async () => {
+    // The read at the top of deleteRecording predates the classification...
+    m.findUnique.mockResolvedValueOnce(row());
+    // ...which stores its topics before the delete runs. The DELETE ...
+    // RETURNING hands back the row as it was at delete time, topics included.
+    m.queryRaw.mockResolvedValueOnce([row({ topics: '["music","gaming"]' })]);
+
+    await deleteRecording('rec1');
+
+    expect(m.retractRecordingLabels).toHaveBeenCalledWith(
+      expect.objectContaining({
+        id: 'rec1',
+        topics: ['music', 'gaming'],
+      })
+    );
+  });
+
+  it('still retracts from the top-of-function read when a concurrent cascade removed the row first (issue #1087)', async () => {
+    // A concurrent show delete can cascade this row away before our DELETE runs,
+    // so RETURNING comes back empty. The delete is still a successful no-op and
+    // the retraction runs on the row captured at the top of the function.
+    m.findUnique.mockResolvedValueOnce(row());
+    m.queryRaw.mockResolvedValueOnce([]);
+
+    const deleted = await deleteRecording('rec1');
+
+    expect(deleted?.id).toBe('rec1');
+    expect(m.retractRecordingLabels).toHaveBeenCalledTimes(1);
+    expect(m.retractRecordingLabels).toHaveBeenCalledWith(
+      expect.objectContaining({ id: 'rec1' })
     );
   });
 });

@@ -451,19 +451,33 @@ async function reclaimStrandedLabels(): Promise<number> {
   }
   if (classified.length === 0) return 0;
 
-  // One batched query per subject kind, instead of one per row.
+  // One batched query per subject kind, instead of one per row. The space rows
+  // also carry their recordings' topics: a show-level label is only live while
+  // some recording of the show still carries the topic (the same rule
+  // retractRecordingLabels applies via anotherRecordingInSpaceCarriesTopic).
   const spaceRows = spaceIds.size
     ? await prisma.space.findMany({
         where: { id: { in: [...spaceIds] } },
-        select: { id: true, audience: true, excludedTopics: true },
+        select: {
+          id: true,
+          audience: true,
+          excludedTopics: true,
+          recordings: { select: { topics: true } },
+        },
       })
     : [];
   // A recording sidecar's subject is the AT URI stored in Recording.pdsRecordUri
-  // (its rkey is a TID, not the Recording id), so match on that column.
+  // (its rkey is a TID, not the Recording id), so match on that column. The
+  // recording's own topics and its show's audience/exclusions are selected too,
+  // because a sidecar label is only live while all of them still allow it.
   const recordingRows = recordingSubjects.size
     ? await prisma.recording.findMany({
         where: { pdsRecordUri: { in: [...recordingSubjects] } },
-        select: { pdsRecordUri: true },
+        select: {
+          pdsRecordUri: true,
+          topics: true,
+          space: { select: { audience: true, excludedTopics: true } },
+        },
       })
     : [];
   const rollupHostList = [...rollupHosts];
@@ -492,11 +506,15 @@ async function reclaimStrandedLabels(): Promise<number> {
   }
 
   const spaceById = new Map(spaceRows.map((s) => [s.id, s]));
-  const liveRecordingSubjects = new Set(
-    recordingRows
-      .map((r) => r.pdsRecordUri)
-      .filter((uri): uri is string => Boolean(uri))
-  );
+  // Group the recording rows by the sidecar URI they store, so a sidecar
+  // label's liveness can be judged from the recording(s) that store it.
+  const recordingsByUri = new Map<string, (typeof recordingRows)[number][]>();
+  for (const rec of recordingRows) {
+    if (!rec.pdsRecordUri) continue;
+    const list = recordingsByUri.get(rec.pdsRecordUri) ?? [];
+    list.push(rec);
+    recordingsByUri.set(rec.pdsRecordUri, list);
+  }
 
   // Which (host, topic) pairs some public show of the host still carries.
   const carriedByHost = new Map<string, Set<string>>();
@@ -522,12 +540,25 @@ async function reclaimStrandedLabels(): Promise<number> {
         stale = true; // the show row is gone
       } else if (space.audience !== SPACE_AUDIENCE.PUBLIC) {
         stale = true; // no longer public
+      } else if (new Set(parseSlugList(space.excludedTopics)).has(value)) {
+        stale = true; // the show now excludes this topic
       } else {
-        stale = new Set(parseSlugList(space.excludedTopics)).has(value);
+        // A show-level label is live only while some recording of the show
+        // still carries the topic — the same rule a recording delete uses.
+        stale = !space.recordings.some((rec) =>
+          parseSlugList(rec.topics).includes(value)
+        );
       }
     } else if (kind === 'recording') {
-      // `id` is the sidecar AT URI; it is live iff a Recording still stores it.
-      stale = !liveRecordingSubjects.has(id);
+      // `id` is the sidecar AT URI. It is live only while some recording still
+      // stores it AND that recording's show is public, does not exclude the
+      // topic, and the recording is still classified with it.
+      stale = !(recordingsByUri.get(id) ?? []).some(
+        (rec) =>
+          rec.space.audience === SPACE_AUDIENCE.PUBLIC &&
+          !new Set(parseSlugList(rec.space.excludedTopics)).has(value) &&
+          parseSlugList(rec.topics).includes(value)
+      );
     } else {
       stale = !(carriedByHost.get(id)?.has(value) ?? false);
     }

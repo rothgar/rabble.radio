@@ -1716,8 +1716,19 @@ describe('retraction survives a D1 failure', () => {
   });
 
   it('recording delete: a pair whose mark and retraction read both fail is retracted by a later sweep', async () => {
+    // A recording delete leaves the show itself in place, so the space row is
+    // still present (public, not excluding the topic) — only the recording is
+    // gone. The sweep must reclaim the sidecar label on that basis.
     m.recordingFindMany.mockResolvedValue([]);
-    m.spaceFindMany.mockResolvedValue([]);
+    m.spaceFindMany.mockResolvedValue([
+      {
+        id: SPACE,
+        hostId: HOST,
+        audience: 'public',
+        excludedTopics: null,
+        recordings: [],
+      },
+    ]);
     seedOutstanding(SIDECAR_URI, 'music');
     seedOutstanding(SHOW_URI, 'music');
     seedOutstanding(HOST, 'music');
@@ -1798,9 +1809,19 @@ describe('retraction survives a D1 failure', () => {
       expect.objectContaining({ outstanding: true, pendingRetraction: false })
     );
 
-    // The outage is over; a later sweep reclaims all three stranded pairs.
+    // The outage is over. The show itself still exists (deleting a recording
+    // does not delete the show), but no recording of it carries the topic any
+    // more, so the sidecar, the show-level label and the rollup are all stale.
     m.recordingFindMany.mockResolvedValue([]);
-    m.spaceFindMany.mockResolvedValue([]);
+    m.spaceFindMany.mockResolvedValue([
+      {
+        id: SPACE,
+        hostId: HOST,
+        audience: 'public',
+        excludedTopics: null,
+        recordings: [],
+      },
+    ]);
     m.labelEmissionFindMany.mockResolvedValue([
       { subject: SIDECAR_URI, value: 'music' },
       { subject: SHOW_URI, value: 'music' },
@@ -1813,9 +1834,16 @@ describe('retraction survives a D1 failure', () => {
   });
 
   it('leaves a live recording sidecar label alone (its recording still exists)', async () => {
-    // The recording row still stores this sidecar URI, so its label is live and
-    // must survive the sweep — the reclaim must not over-retract.
-    m.recordingFindMany.mockResolvedValue([{ pdsRecordUri: SIDECAR_URI }]);
+    // The recording row still stores this sidecar URI, its show is still public
+    // and not excluding the topic, and the recording is still classified with
+    // it — so the label is live and must survive the sweep (no over-retraction).
+    m.recordingFindMany.mockResolvedValue([
+      {
+        pdsRecordUri: SIDECAR_URI,
+        topics: '["music"]',
+        space: { audience: 'public', excludedTopics: null },
+      },
+    ]);
     m.spaceFindMany.mockResolvedValue([]);
     seedOutstanding(SIDECAR_URI, 'music');
 
@@ -1833,6 +1861,81 @@ describe('retraction survives a D1 failure', () => {
     );
     expect(m.emitLabel).not.toHaveBeenCalledWith(SIDECAR_URI, 'music', true);
     expect(m.store.get(m.keyOf(SIDECAR_URI, 'music'))).toEqual(
+      expect.objectContaining({ outstanding: true, pendingRetraction: false })
+    );
+  });
+
+  it('reclaims a sidecar label when its show is no longer public', async () => {
+    // The recording still stores the sidecar URI and still carries the topic,
+    // but its show is no longer public, so the label must be retracted.
+    m.recordingFindMany.mockResolvedValue([
+      {
+        pdsRecordUri: SIDECAR_URI,
+        topics: '["music"]',
+        space: { audience: 'followers', excludedTopics: null },
+      },
+    ]);
+    seedOutstanding(SIDECAR_URI, 'music');
+    m.labelEmissionFindMany.mockResolvedValue([
+      { subject: SIDECAR_URI, value: 'music' },
+    ]);
+    await expect(retryPendingRetractions()).resolves.toBe(1);
+    expect(m.store.get(m.keyOf(SIDECAR_URI, 'music'))).toBeUndefined();
+  });
+
+  it('reclaims a sidecar label when the recording no longer carries the topic', async () => {
+    // The recording still exists and its show is public, but it was reclassified
+    // away from the topic, so the label is stale and must be retracted.
+    m.recordingFindMany.mockResolvedValue([
+      {
+        pdsRecordUri: SIDECAR_URI,
+        topics: '["gaming"]',
+        space: { audience: 'public', excludedTopics: null },
+      },
+    ]);
+    seedOutstanding(SIDECAR_URI, 'music');
+    m.labelEmissionFindMany.mockResolvedValue([
+      { subject: SIDECAR_URI, value: 'music' },
+    ]);
+    await expect(retryPendingRetractions()).resolves.toBe(1);
+    expect(m.store.get(m.keyOf(SIDECAR_URI, 'music'))).toBeUndefined();
+  });
+
+  it('reclaims a sidecar label when its show now excludes the topic', async () => {
+    // The recording still carries the topic and its show is public, but the
+    // show has since excluded the topic, so the label is stale.
+    m.recordingFindMany.mockResolvedValue([
+      {
+        pdsRecordUri: SIDECAR_URI,
+        topics: '["music"]',
+        space: { audience: 'public', excludedTopics: '["music"]' },
+      },
+    ]);
+    seedOutstanding(SIDECAR_URI, 'music');
+    m.labelEmissionFindMany.mockResolvedValue([
+      { subject: SIDECAR_URI, value: 'music' },
+    ]);
+    await expect(retryPendingRetractions()).resolves.toBe(1);
+    expect(m.store.get(m.keyOf(SIDECAR_URI, 'music'))).toBeUndefined();
+  });
+
+  it('keeps a show-record label alive while a recording still carries the topic', async () => {
+    // The show is public and a recording of it still carries the topic, so the
+    // show-level label is live and must survive the sweep (no over-retraction).
+    m.spaceFindMany.mockResolvedValue([
+      {
+        id: SPACE,
+        audience: 'public',
+        excludedTopics: null,
+        recordings: [{ topics: '["music"]' }],
+      },
+    ]);
+    seedOutstanding(SHOW_URI, 'music');
+    m.labelEmissionFindMany.mockResolvedValue([
+      { subject: SHOW_URI, value: 'music' },
+    ]);
+    await expect(retryPendingRetractions()).resolves.toBe(0);
+    expect(m.store.get(m.keyOf(SHOW_URI, 'music'))).toEqual(
       expect.objectContaining({ outstanding: true, pendingRetraction: false })
     );
   });

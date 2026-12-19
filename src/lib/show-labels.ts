@@ -154,23 +154,53 @@ async function markRetractionPending(
 }
 
 /**
- * Mark a set of (subject, value) pairs as pending retraction up front, before
- * the retraction that retracts them is driven (issue #1097). The retraction
- * reads each row back with a plain `findUnique` that throws on a D1 error; if
- * that throws mid-loop the loop aborts and the not-yet-visited rows would
- * otherwise be lost, because the recording rows that described them are already
- * gone and a client retry cannot re-derive them. Marking them pending first lets
- * the cron sweep (retryPendingRetractions) finish the job. Only rows that exist
- * are affected; a pair with no row (a label that was never emitted) is a no-op.
+ * Mark one (subject, value) pair as pending retraction, best-effort.
+ *
+ * This is a durability backstop, not the retraction itself: it lets the cron
+ * sweep (retryPendingRetractions) finish a retraction that the in-request path
+ * could not complete. It is called the moment a pair is known to need
+ * retracting — *before* any further "still carries" read — so that a D1 error
+ * in a later read cannot strand the retraction (issue #1097).
+ *
+ * The mark is pinned to the row's (id, markGen), exactly like
+ * {@link markRetractionPending}: a concurrent positive re-emit bumps markGen,
+ * so a stale decision can never flag the fresh row it superseded. We read the
+ * row first to learn that identity; the read still happens before any "still
+ * carries" read, so the #1097 guarantee holds. If the read (or the pinned
+ * write) hits a D1 error we fall back to an unguarded (subject, value) mark so
+ * the retraction is not stranded — the sweep re-validates the row before it
+ * retracts, so the fallback can at worst over-mark, never strand.
  */
-async function markPairsPendingRetraction(
-  pairs: ReadonlyArray<{ subject: string; value: string }>
+async function markPairPendingRetraction(
+  subject: string,
+  value: string
 ): Promise<void> {
-  for (const { subject, value } of pairs) {
+  try {
+    const row = await prisma.labelEmission.findUnique({
+      where: { subject_value: { subject, value } },
+      select: { id: true, markGen: true },
+    });
+    if (!row) return; // no row: the label was never emitted, nothing to mark
     await prisma.labelEmission.updateMany({
-      where: { subject, value },
+      where: { id: row.id, markGen: row.markGen },
       data: { pendingRetraction: true },
     });
+  } catch (err) {
+    // The read (or the pinned write) hit a D1 error. Fall back to an
+    // unguarded (subject, value) mark so the retraction is not stranded; the
+    // sweep re-reads and re-validates the row before it retracts.
+    try {
+      await prisma.labelEmission.updateMany({
+        where: { subject, value },
+        data: { pendingRetraction: true },
+      });
+    } catch (err2) {
+      logger.warn('show_labels.mark_pending_failed', {
+        err: err2,
+        subject,
+        value,
+      });
+    }
   }
 }
 
@@ -557,11 +587,11 @@ export async function applyShowRetractions(
 ): Promise<void> {
   const log = logger.child({ spaceId, hostDid, slugs: values.join(',') });
 
-  // Work out every (subject, value) pair that will be retracted, then mark them
-  // all pending *before* retracting (issue #1097): if a database failure
-  // interrupts the retraction below, the rows are already pending, so the cron
-  // sweep finishes the job instead of the retraction being lost with the
-  // recording rows that described it.
+  // Mark each pair pending the moment it is known, before any further D1 read
+  // (issue #1097): a D1 error in a later read must not strand an already-decided
+  // retraction. The record subjects need no read to decide, so they are marked
+  // first; the host-DID rollup is marked as soon as its "still carries" check
+  // resolves.
   const pairs: Array<{ subject: string; value: string }> = [];
   for (const val of values) {
     for (const src of subjects) {
@@ -569,15 +599,24 @@ export async function applyShowRetractions(
         log.warn('show_labels.skip_foreign_subject', { src, hostDid });
         continue;
       }
+      await markPairPendingRetraction(src, val);
       pairs.push({ subject: src, value: val });
     }
     // Retract the host's DID rollup only when no other show of the host still
-    // carries the topic; otherwise the label must stay up (issue #1057).
-    if (!(await hostStillCarriesTopic(hostDid, val, spaceId))) {
+    // carries the topic (issue #1057). A failed "still carries" read must not
+    // drop the retraction: fail safe to retracting rather than stranding it.
+    let stillCarries = true;
+    try {
+      stillCarries = await hostStillCarriesTopic(hostDid, val, spaceId);
+    } catch (err) {
+      log.warn('show_labels.rollup_check_failed', { err, value: val });
+      stillCarries = false;
+    }
+    if (!stillCarries) {
+      await markPairPendingRetraction(hostDid, val);
       pairs.push({ subject: hostDid, value: val });
     }
   }
-  await markPairsPendingRetraction(pairs);
 
   for (const { subject, value } of pairs) {
     await retractLabel(subject, value);
@@ -704,34 +743,53 @@ export async function retractRecordingLabels(recording: {
     ...(calendarEventUri ? [calendarEventUri] : []),
   ];
 
-  // Collect every (subject, value) pair that will be retracted, then mark them
-  // all pending *before* retracting (issue #1097): if a database failure
-  // interrupts the retraction below, the rows are already pending, so the cron
-  // sweep finishes the job instead of the retraction being lost with the
-  // recording row that described it.
+  // Mark each pair pending the moment it is known, before any further D1 read
+  // (issue #1097): a D1 error in a later read must not strand an already-decided
+  // retraction. The sidecar needs no read to decide, so it is marked first; the
+  // show-level subjects and the host-DID rollup are marked as soon as their
+  // "still carries" checks resolve (or fail).
   const pairs: Array<{ subject: string; value: string }> = [];
   for (const val of values) {
     // The recording's own sidecar is always retracted: it is this recording's
-    // own label, independent of any other recording.
+    // own label, independent of any other recording, and needs no read to
+    // decide, so it is marked first.
     if (pdsRecordUri && isHostRecordUri(pdsRecordUri, hostDid)) {
+      await markPairPendingRetraction(pdsRecordUri, val);
       pairs.push({ subject: pdsRecordUri, value: val });
     }
-    // The show-level subjects (show record, calendar event) and the host-DID
-    // rollup are retracted only when no other recording of the show still
-    // carries the topic.
-    if (await anotherRecordingInSpaceCarriesTopic(spaceId, recordingId, val)) {
-      continue;
+    // The show-level subjects and the host-DID rollup are retracted only when
+    // no other recording of the show still carries the topic. A failed "still
+    // carries" read must not drop the retraction: fail safe to retracting
+    // rather than stranding it.
+    let anotherCarries = false;
+    try {
+      anotherCarries = await anotherRecordingInSpaceCarriesTopic(
+        spaceId,
+        recordingId,
+        val
+      );
+    } catch (err) {
+      log.warn('recording_labels.carries_check_failed', { err, value: val });
     }
+    if (anotherCarries) continue;
     for (const src of showSubjects) {
       if (isHostRecordUri(src, hostDid)) {
+        await markPairPendingRetraction(src, val);
         pairs.push({ subject: src, value: val });
       }
     }
-    if (!(await hostStillCarriesTopic(hostDid, val, spaceId))) {
+    let stillCarries = true;
+    try {
+      stillCarries = await hostStillCarriesTopic(hostDid, val, spaceId);
+    } catch (err) {
+      log.warn('recording_labels.rollup_check_failed', { err, value: val });
+      stillCarries = false;
+    }
+    if (!stillCarries) {
+      await markPairPendingRetraction(hostDid, val);
       pairs.push({ subject: hostDid, value: val });
     }
   }
-  await markPairsPendingRetraction(pairs);
 
   for (const { subject, value } of pairs) {
     await retractLabel(subject, value);

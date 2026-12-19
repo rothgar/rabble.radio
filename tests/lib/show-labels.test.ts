@@ -1415,12 +1415,29 @@ describe('mergeShowRetractions', () => {
 // retraction now marks its rows pending *before* it drives them, so the cron
 // sweep finishes the job no matter where the failure lands.
 describe('retraction survives a D1 failure (issue #1097)', () => {
-  // Make the next row read fail the way a transient D1 error would; the
-  // following reads fall back to the store-backed reader.
-  function failNextRowRead() {
-    vi
-      .mocked(prisma.labelEmission.findUnique)
-      .mockRejectedValueOnce(new Error('D1 transient error'));
+  // Queue the mark-phase reads (which succeed) and then a D1 error on the
+  // first retraction-phase read, so the failure lands in the retraction rather
+  // than the (best-effort, self-healing) pending-mark read.
+  function failRetractionRead(numMarkReads: number) {
+    const readRow = (
+      args: Parameters<typeof prisma.labelEmission.findUnique>[0]
+    ) => {
+      const sv = args.where.subject_value;
+      if (!sv) return null;
+      const row = m.store.get(m.keyOf(sv.subject, sv.value));
+      if (!row) return null;
+      if (row.id === undefined) row.id = m.nextRowId();
+      return { ...row, markGen: row.markGen ?? 0 };
+    };
+    const fu = vi.mocked(prisma.labelEmission.findUnique);
+    // The mock's declared return type is the Prisma client type; our stand-in
+    // returns a plain row, so cast to the implementation signature the mock
+    // actually expects.
+    const impl = readRow as unknown as Parameters<
+      typeof fu.mockImplementationOnce
+    >[0];
+    for (let i = 0; i < numMarkReads; i += 1) fu.mockImplementationOnce(impl);
+    fu.mockRejectedValueOnce(new Error('D1 transient error'));
   }
 
   it('show delete: a D1 error mid-retraction is recovered by the sweep', async () => {
@@ -1431,8 +1448,9 @@ describe('retraction survives a D1 failure (issue #1097)', () => {
     // retracted too.
     m.spaceFindMany.mockResolvedValue([]);
 
-    // The retraction's first getLabelState hits the D1 error and aborts.
-    failNextRowRead();
+    // The mark-phase reads succeed; the retraction's first getLabelState hits
+    // the D1 error and aborts.
+    failRetractionRead(2);
     await expect(
       applyShowRetractions(HOST, SPACE, {
         values: ['music'],
@@ -1468,7 +1486,9 @@ describe('retraction survives a D1 failure (issue #1097)', () => {
     seedOutstanding(SHOW_URI, 'music');
     seedOutstanding(HOST, 'music');
 
-    failNextRowRead();
+    // Three marks (sidecar, show record, host DID) succeed, then the
+    // retraction's first getLabelState hits the D1 error.
+    failRetractionRead(3);
     await expect(
       retractRecordingLabels({
         id: 'rec1',
@@ -1509,7 +1529,9 @@ describe('retraction survives a D1 failure (issue #1097)', () => {
     seedOutstanding(SHOW_URI, 'music');
     m.spaceFindMany.mockResolvedValue([]);
 
-    failNextRowRead();
+    // Two marks (show record, host DID) succeed, then the retraction's
+    // getLabelState hits the D1 error.
+    failRetractionRead(2);
     await expect(
       applyShowRetractions(HOST, SPACE, {
         values: ['music'],
@@ -1526,5 +1548,73 @@ describe('retraction survives a D1 failure (issue #1097)', () => {
     ]);
     await expect(retryPendingRetractions()).resolves.toBe(1);
     expect(m.store.get(m.keyOf(SHOW_URI, 'music'))).toBeUndefined();
+  });
+
+  it('a failed "still carries" read (space.findMany) still retracts every pair', async () => {
+    // The rollup "still carries" read (space.findMany) fails. The record
+    // subjects were already marked before that read, and the rollup fails safe
+    // to retracting, so nothing is stranded (issue #1097).
+    seedOutstanding(SHOW_URI, 'music');
+    seedOutstanding(HOST, 'music');
+    m.spaceFindMany.mockRejectedValueOnce(new Error('D1 transient error'));
+
+    await applyShowRetractions(HOST, SPACE, {
+      values: ['music'],
+      subjects: [SHOW_URI],
+    });
+
+    // Both the show record and the host-DID rollup are retracted, not stranded.
+    expect(m.emitLabel).toHaveBeenCalledWith(SHOW_URI, 'music', true);
+    expect(m.emitLabel).toHaveBeenCalledWith(HOST, 'music', true);
+    expect(m.store.get(m.keyOf(SHOW_URI, 'music'))).toBeUndefined();
+    expect(m.store.get(m.keyOf(HOST, 'music'))).toBeUndefined();
+  });
+
+  it('a failed "another recording carries" read (recording.findMany) still retracts', async () => {
+    // The "another recording carries" read (recording.findMany) fails. The
+    // sidecar was marked before that read, and the show-level subjects and
+    // rollup fail safe to retracting, so nothing is stranded.
+    m.recordingFindMany.mockRejectedValueOnce(new Error('D1 transient error'));
+    m.spaceFindMany.mockResolvedValue([]);
+    seedOutstanding(SIDECAR_URI, 'music');
+    seedOutstanding(SHOW_URI, 'music');
+    seedOutstanding(HOST, 'music');
+
+    await retractRecordingLabels({
+      id: 'rec1',
+      spaceId: SPACE,
+      hostDid: HOST,
+      pdsRecordUri: SIDECAR_URI,
+      topics: ['music'],
+      calendarEventUri: null,
+    });
+
+    expect(m.emitLabel).toHaveBeenCalledWith(SIDECAR_URI, 'music', true);
+    expect(m.emitLabel).toHaveBeenCalledWith(SHOW_URI, 'music', true);
+    expect(m.emitLabel).toHaveBeenCalledWith(HOST, 'music', true);
+    expect(m.store.get(m.keyOf(SIDECAR_URI, 'music'))).toBeUndefined();
+    expect(m.store.get(m.keyOf(SHOW_URI, 'music'))).toBeUndefined();
+    expect(m.store.get(m.keyOf(HOST, 'music'))).toBeUndefined();
+  });
+
+  it('still retracts when the pending-mark write (updateMany) fails', async () => {
+    // The pending-mark write fails; the retraction itself must still run, since
+    // the mark is only a backstop for the cron sweep.
+    seedOutstanding(SHOW_URI, 'music');
+    seedOutstanding(HOST, 'music');
+    m.spaceFindMany.mockResolvedValue([]);
+    vi.mocked(prisma.labelEmission.updateMany).mockRejectedValueOnce(
+      new Error('D1 transient error')
+    );
+
+    await applyShowRetractions(HOST, SPACE, {
+      values: ['music'],
+      subjects: [SHOW_URI],
+    });
+
+    expect(m.emitLabel).toHaveBeenCalledWith(SHOW_URI, 'music', true);
+    expect(m.emitLabel).toHaveBeenCalledWith(HOST, 'music', true);
+    expect(m.store.get(m.keyOf(SHOW_URI, 'music'))).toBeUndefined();
+    expect(m.store.get(m.keyOf(HOST, 'music'))).toBeUndefined();
   });
 });

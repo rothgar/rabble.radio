@@ -26,6 +26,12 @@ import {
   toAtprotoLabel,
   toLabelJson,
 } from './xrpc.js';
+import {
+  ALLOWED_LABEL_VALUES,
+  AT_URI_RE,
+  DID_RE,
+  MAX_SRC_LENGTH,
+} from './validation.js';
 
 interface LabelerEnv {
   DB: D1Like;
@@ -519,43 +525,6 @@ function sleep(ms: number): Promise<void> {
 
 /** atproto's limit on a label value's length, in UTF-8 bytes. */
 const MAX_LABEL_VALUE_BYTES = 128;
-
-// Real AT URIs (at://<did>/<collection>/<rkey>) are well under this; the cap
-// stops a mistyped or maliciously long src from persisting a row no consumer
-// will ever accept, which the store cannot later delete.
-const MAX_SRC_LENGTH = 256;
-
-// The only label values this labeler may issue: the slugs of
-// YOUTUBE_CATEGORIES in src/lib/tags.ts (categoryToSlug in
-// src/lib/show-topics.ts), which scripts/labeler-publish-service.mjs publishes
-// as the labeler's labelValues. atproto label values are lowercase ASCII with
-// hyphens. tests/labeler/admin-labels.test.ts fails CI if the lists drift.
-export const ALLOWED_LABEL_VALUES: readonly string[] = [
-  'autos-vehicles',
-  'comedy',
-  'education',
-  'entertainment',
-  'film-animation',
-  'gaming',
-  'howto-style',
-  'music',
-  'news-politics',
-  'nonprofits-activism',
-  'people-blogs',
-  'pets-animals',
-  'science-technology',
-  'sports',
-  'travel-events',
-];
-
-// AT URIs look like `at://did:plc:…/app.bsky.feed.post/3abc`. The DID part
-// contains colons, so the WHATWG URL parser cannot parse them; this check
-// keeps the Worker free of the full @atproto/api client.
-const AT_URI_RE = /^at:\/\/[A-Za-z0-9._~:-]+(?:\/[A-Za-z0-9._~-]+)*\/?$/;
-
-// A DID (did:<method>:<method-specific-id>), e.g. the host's own `did:plc:…`
-// account, which is the subject of the account-level rollup label.
-const DID_RE = /^did:[a-z][a-z0-9+.-]*:[A-Za-z0-9._~:-]+$/;
 
 const RFC3339_RE =
   /^(\d{4})-(\d{2})-(\d{2})T(\d{2}):(\d{2}):(\d{2})(?:\.\d+)?(Z|[+-]\d{2}:\d{2})$/;

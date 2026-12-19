@@ -579,6 +579,22 @@ describe('deleteRecording', () => {
       })
     );
   });
+
+  it('still retracts from the top-of-function read when a concurrent cascade removed the row first (issue #1087)', async () => {
+    // A concurrent show delete can cascade this row away before our DELETE runs,
+    // so RETURNING comes back empty. The delete is still a successful no-op and
+    // the retraction runs on the row captured at the top of the function.
+    m.findUnique.mockResolvedValueOnce(row());
+    m.queryRaw.mockResolvedValueOnce([]);
+
+    const deleted = await deleteRecording('rec1');
+
+    expect(deleted?.id).toBe('rec1');
+    expect(m.retractRecordingLabels).toHaveBeenCalledTimes(1);
+    expect(m.retractRecordingLabels).toHaveBeenCalledWith(
+      expect.objectContaining({ id: 'rec1' })
+    );
+  });
 });
 
 describe('listRecordingObjectsForSpace', () => {

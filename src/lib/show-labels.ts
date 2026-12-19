@@ -154,53 +154,22 @@ async function markRetractionPending(
 }
 
 /**
- * Mark one (subject, value) pair as pending retraction, best-effort.
- *
- * This is a durability backstop, not the retraction itself: it lets the cron
- * sweep (retryPendingRetractions) finish a retraction that the in-request path
- * could not complete. It is called the moment a pair is known to need
- * retracting — *before* any further "still carries" read — so that a D1 error
- * in a later read cannot strand the retraction (issue #1097).
- *
- * The mark is pinned to the row's (id, markGen), exactly like
- * {@link markRetractionPending}: a concurrent positive re-emit bumps markGen,
- * so a stale decision can never flag the fresh row it superseded. We read the
- * row first to learn that identity; the read still happens before any "still
- * carries" read, so the #1097 guarantee holds. If the read (or the pinned
- * write) hits a D1 error we fall back to an unguarded (subject, value) mark so
- * the retraction is not stranded — the sweep re-validates the row before it
- * retracts, so the fallback can at worst over-mark, never strand.
+ * Mark (subject, value) pending before any further D1 read, so the cron sweep
+ * finishes the retraction if a later read or the labeler fails. Unguarded: a
+ * positive marked after this clears the flag, and at worst the label is
+ * over-retracted, never left live.
  */
 async function markPairPendingRetraction(
   subject: string,
   value: string
 ): Promise<void> {
   try {
-    const row = await prisma.labelEmission.findUnique({
-      where: { subject_value: { subject, value } },
-      select: { id: true, markGen: true },
-    });
-    if (!row) return; // no row: the label was never emitted, nothing to mark
     await prisma.labelEmission.updateMany({
-      where: { id: row.id, markGen: row.markGen },
+      where: { subject, value },
       data: { pendingRetraction: true },
     });
   } catch (err) {
-    // The read (or the pinned write) hit a D1 error. Fall back to an
-    // unguarded (subject, value) mark so the retraction is not stranded; the
-    // sweep re-reads and re-validates the row before it retracts.
-    try {
-      await prisma.labelEmission.updateMany({
-        where: { subject, value },
-        data: { pendingRetraction: true },
-      });
-    } catch (err2) {
-      logger.warn('show_labels.mark_pending_failed', {
-        err: err2,
-        subject,
-        value,
-      });
-    }
+    logger.warn('show_labels.mark_pending_failed', { err, subject, value });
   }
 }
 
@@ -587,11 +556,6 @@ export async function applyShowRetractions(
 ): Promise<void> {
   const log = logger.child({ spaceId, hostDid, slugs: values.join(',') });
 
-  // Mark each pair pending the moment it is known, before any further D1 read
-  // (issue #1097): a D1 error in a later read must not strand an already-decided
-  // retraction. The record subjects need no read to decide, so they are marked
-  // first; the host-DID rollup is marked as soon as its "still carries" check
-  // resolves.
   const pairs: Array<{ subject: string; value: string }> = [];
   for (const val of values) {
     for (const src of subjects) {
@@ -602,9 +566,8 @@ export async function applyShowRetractions(
       await markPairPendingRetraction(src, val);
       pairs.push({ subject: src, value: val });
     }
-    // Retract the host's DID rollup only when no other show of the host still
-    // carries the topic (issue #1057). A failed "still carries" read must not
-    // drop the retraction: fail safe to retracting rather than stranding it.
+    // The host's DID rollup stays while another show still carries the topic.
+    // A failed check retracts rather than leaving the label live.
     let stillCarries = true;
     try {
       stillCarries = await hostStillCarriesTopic(hostDid, val, spaceId);
@@ -743,24 +706,15 @@ export async function retractRecordingLabels(recording: {
     ...(calendarEventUri ? [calendarEventUri] : []),
   ];
 
-  // Mark each pair pending the moment it is known, before any further D1 read
-  // (issue #1097): a D1 error in a later read must not strand an already-decided
-  // retraction. The sidecar needs no read to decide, so it is marked first; the
-  // show-level subjects and the host-DID rollup are marked as soon as their
-  // "still carries" checks resolve (or fail).
   const pairs: Array<{ subject: string; value: string }> = [];
   for (const val of values) {
-    // The recording's own sidecar is always retracted: it is this recording's
-    // own label, independent of any other recording, and needs no read to
-    // decide, so it is marked first.
+    // The recording's own sidecar is always retracted.
     if (pdsRecordUri && isHostRecordUri(pdsRecordUri, hostDid)) {
       await markPairPendingRetraction(pdsRecordUri, val);
       pairs.push({ subject: pdsRecordUri, value: val });
     }
-    // The show-level subjects and the host-DID rollup are retracted only when
-    // no other recording of the show still carries the topic. A failed "still
-    // carries" read must not drop the retraction: fail safe to retracting
-    // rather than stranding it.
+    // The show-level subjects and the host-DID rollup stay while another
+    // recording of the show carries the topic. A failed check retracts.
     let anotherCarries = false;
     try {
       anotherCarries = await anotherRecordingInSpaceCarriesTopic(

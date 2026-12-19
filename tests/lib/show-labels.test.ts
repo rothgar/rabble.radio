@@ -1409,35 +1409,13 @@ describe('mergeShowRetractions', () => {
   });
 });
 
-// A D1 error during a retraction used to be lost: the loop aborted, nothing
-// marked the remaining rows pending, and a client retry could not re-derive the
-// retraction because the recording rows were already gone (issue #1097). The
-// retraction now marks its rows pending *before* it drives them, so the cron
-// sweep finishes the job no matter where the failure lands.
-describe('retraction survives a D1 failure (issue #1097)', () => {
-  // Queue the mark-phase reads (which succeed) and then a D1 error on the
-  // first retraction-phase read, so the failure lands in the retraction rather
-  // than the (best-effort, self-healing) pending-mark read.
-  function failRetractionRead(numMarkReads: number) {
-    const readRow = (
-      args: Parameters<typeof prisma.labelEmission.findUnique>[0]
-    ) => {
-      const sv = args.where.subject_value;
-      if (!sv) return null;
-      const row = m.store.get(m.keyOf(sv.subject, sv.value));
-      if (!row) return null;
-      if (row.id === undefined) row.id = m.nextRowId();
-      return { ...row, markGen: row.markGen ?? 0 };
-    };
-    const fu = vi.mocked(prisma.labelEmission.findUnique);
-    // The mock's declared return type is the Prisma client type; our stand-in
-    // returns a plain row, so cast to the implementation signature the mock
-    // actually expects.
-    const impl = readRow as unknown as Parameters<
-      typeof fu.mockImplementationOnce
-    >[0];
-    for (let i = 0; i < numMarkReads; i += 1) fu.mockImplementationOnce(impl);
-    fu.mockRejectedValueOnce(new Error('D1 transient error'));
+// The retraction marks each pair pending before it drives it, so the cron sweep
+// finishes the job wherever a D1 failure lands.
+describe('retraction survives a D1 failure', () => {
+  function failRetractionRead() {
+    vi.mocked(prisma.labelEmission.findUnique).mockRejectedValueOnce(
+      new Error('D1 transient error')
+    );
   }
 
   it('show delete: a D1 error mid-retraction is recovered by the sweep', async () => {
@@ -1448,9 +1426,7 @@ describe('retraction survives a D1 failure (issue #1097)', () => {
     // retracted too.
     m.spaceFindMany.mockResolvedValue([]);
 
-    // The mark-phase reads succeed; the retraction's first getLabelState hits
-    // the D1 error and aborts.
-    failRetractionRead(2);
+    failRetractionRead();
     await expect(
       applyShowRetractions(HOST, SPACE, {
         values: ['music'],
@@ -1486,9 +1462,7 @@ describe('retraction survives a D1 failure (issue #1097)', () => {
     seedOutstanding(SHOW_URI, 'music');
     seedOutstanding(HOST, 'music');
 
-    // Three marks (sidecar, show record, host DID) succeed, then the
-    // retraction's first getLabelState hits the D1 error.
-    failRetractionRead(3);
+    failRetractionRead();
     await expect(
       retractRecordingLabels({
         id: 'rec1',
@@ -1529,9 +1503,7 @@ describe('retraction survives a D1 failure (issue #1097)', () => {
     seedOutstanding(SHOW_URI, 'music');
     m.spaceFindMany.mockResolvedValue([]);
 
-    // Two marks (show record, host DID) succeed, then the retraction's
-    // getLabelState hits the D1 error.
-    failRetractionRead(2);
+    failRetractionRead();
     await expect(
       applyShowRetractions(HOST, SPACE, {
         values: ['music'],
@@ -1551,9 +1523,8 @@ describe('retraction survives a D1 failure (issue #1097)', () => {
   });
 
   it('a failed "still carries" read (space.findMany) still retracts every pair', async () => {
-    // The rollup "still carries" read (space.findMany) fails. The record
-    // subjects were already marked before that read, and the rollup fails safe
-    // to retracting, so nothing is stranded (issue #1097).
+    // The record subjects are marked before the rollup read fails, and the
+    // rollup fails safe to retracting.
     seedOutstanding(SHOW_URI, 'music');
     seedOutstanding(HOST, 'music');
     m.spaceFindMany.mockRejectedValueOnce(new Error('D1 transient error'));
@@ -1571,9 +1542,8 @@ describe('retraction survives a D1 failure (issue #1097)', () => {
   });
 
   it('a failed "another recording carries" read (recording.findMany) still retracts', async () => {
-    // The "another recording carries" read (recording.findMany) fails. The
-    // sidecar was marked before that read, and the show-level subjects and
-    // rollup fail safe to retracting, so nothing is stranded.
+    // The sidecar is marked before the read fails, and the show-level
+    // subjects and rollup fail safe to retracting.
     m.recordingFindMany.mockRejectedValueOnce(new Error('D1 transient error'));
     m.spaceFindMany.mockResolvedValue([]);
     seedOutstanding(SIDECAR_URI, 'music');

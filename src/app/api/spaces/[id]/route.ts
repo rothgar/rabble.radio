@@ -56,6 +56,8 @@ import {
   retractShowTopicLabels,
   collectShowRetractions,
   applyShowRetractions,
+  deleteShowRecordingsAndCollectRetractions,
+  mergeShowRetractions,
   type ShowRetractions,
 } from '@/lib/show-labels';
 import { prisma } from '@/lib/db';
@@ -615,15 +617,17 @@ export async function DELETE(
     // (issue #978). Best-effort: a PDS hiccup never blocks the space delete.
     await deleteShowRecord(space.hostId, space.id);
 
-    // Read the show's topic labels *before* the row delete (recordings cascade
-    // with the space, so their topics must be read first); the retraction
-    // itself is applied *after* the delete below, so the host-DID rollup check
-    // sees the post-delete state and a concurrently-deleted sibling show is
-    // already gone (issue #1057). Best-effort: a labeler hiccup never blocks
-    // the space delete.
-    let retraction: ShowRetractions | null = null;
+    // Read the show's topic labels *before* the recording rows are deleted
+    // below: the delete-time RETURNING (below) only sees each row's *final*
+    // state, so this early read is the only copy of a topic a row held before
+    // a reclassification replaced it. The union with the delete-time read
+    // covers topics added in between. The retraction is applied *after* the
+    // space-row delete so the host-DID rollup check sees the post-delete state
+    // and a concurrently-deleted sibling show is already gone (issue #1057).
+    // Best-effort: a labeler hiccup never blocks the delete.
+    let earlyRetraction: ShowRetractions | null = null;
     try {
-      retraction = await collectShowRetractions(space.hostId, space.id);
+      earlyRetraction = await collectShowRetractions(space.hostId, space.id);
     } catch (err) {
       logger.warn('space.delete.retract_collect_failed', {
         err,
@@ -631,10 +635,10 @@ export async function DELETE(
       });
     }
 
-    // Read the recordings' S3 locations before the space row (and so its
-    // Recording rows, which cascade) is gone: deleting the objects first
-    // would leave them gone even if the row delete below then fails,
-    // turning a retryable DB error into a broken, unplayable recording.
+    // Read the recordings' S3 locations before the rows are deleted below:
+    // deleting the objects first would leave them gone even if the row delete
+    // then fails, turning a retryable DB error into a broken, unplayable
+    // recording.
     let objectRefs: Awaited<ReturnType<typeof listRecordingObjectsForSpace>> = [];
     try {
       objectRefs = await listRecordingObjectsForSpace(space.id);
@@ -642,8 +646,38 @@ export async function DELETE(
       logger.warn('space.delete.recordings_list_failed', { err, spaceId: space.id });
     }
 
-    await prisma.space.delete({ where: { id: space.id } });
+    // Delete the recording rows and read back the topics and sidecar URIs they
+    // held at that moment (issue #1095): a topic classification can finish
+    // after the read above, so only the rows' state at deletion time reflects
+    // what is being removed.
+    let deleteRetraction: ShowRetractions | null = null;
+    try {
+      deleteRetraction = await deleteShowRecordingsAndCollectRetractions(
+        space.hostId,
+        space.id
+      );
+    } catch (err) {
+      logger.warn('space.delete.retract_delete_collect_failed', {
+        err,
+        spaceId: space.id,
+      });
+    }
 
+    // D1 has no transactions, so the recording-row delete above and this
+    // space-row delete are not atomic. If the space-row delete fails, the
+    // recording rows are already gone, so the retraction and S3 cleanup below
+    // still run (a retry then only has to delete the orphaned space row) —
+    // otherwise the retraction would leak and the S3 objects would be orphaned
+    // forever, since a retry could no longer re-derive either from the rows.
+    let spaceDeleteFailed = false;
+    try {
+      await prisma.space.delete({ where: { id: space.id } });
+    } catch (err) {
+      spaceDeleteFailed = true;
+      logger.warn('space.delete.row_delete_failed', { err, spaceId: space.id });
+    }
+
+    const retraction = mergeShowRetractions(earlyRetraction, deleteRetraction);
     if (retraction) {
       await applyShowRetractions(space.hostId, space.id, retraction).catch(
         (err) => {
@@ -658,6 +692,9 @@ export async function DELETE(
       });
     }
 
+    if (spaceDeleteFailed) {
+      return jsonError(500, 'internal_error', 'Failed to delete space.', { ok: false });
+    }
     return NextResponse.json({ ok: true }, { status: 200 });
   } catch (err) {
     logger.error('space.delete.failed', { err, spaceId: space.id });

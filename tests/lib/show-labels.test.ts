@@ -42,6 +42,7 @@ const m = vi.hoisted(() => {
     spaceFindUnique: vi.fn(),
     spaceFindMany: vi.fn(),
     recordingFindMany: vi.fn(),
+    queryRaw: vi.fn(),
     labelEmissionFindMany: vi.fn(),
     store,
     keyOf,
@@ -63,6 +64,7 @@ type SubjectValueWhere = { subject_value: { subject: string; value: string } };
 
 vi.mock('@/lib/db', () => ({
   prisma: {
+    $queryRaw: m.queryRaw,
     space: { findUnique: m.spaceFindUnique, findMany: m.spaceFindMany },
     recording: { findMany: m.recordingFindMany },
     labelEmission: {
@@ -189,6 +191,8 @@ import {
   retractRecordingLabels,
   retractStaleTopicLabels,
   retryPendingRetractions,
+  deleteShowRecordingsAndCollectRetractions,
+  mergeShowRetractions,
 } from '@/lib/show-labels';
 import { prisma } from '@/lib/db';
 
@@ -1317,5 +1321,89 @@ describe('retractStaleTopicLabels (issue #1079)', () => {
     // No re-read is even needed when there is nothing that could be stale.
     expect(m.spaceFindUnique).not.toHaveBeenCalled();
     expect(m.emitLabel).not.toHaveBeenCalled();
+  });
+});
+
+describe('deleteShowRecordingsAndCollectRetractions (issue #1095)', () => {
+  it('deletes the rows and builds the retraction from the rows as they were at delete time', async () => {
+    m.spaceFindUnique.mockResolvedValue({
+      id: SPACE,
+      calendarEventUri: CALENDAR_URI,
+    });
+    // The RETURNING rows carry the topics and sidecar URI the rows held at the
+    // moment of deletion — including a classification that finished after any
+    // earlier read.
+    m.queryRaw.mockResolvedValueOnce([
+      { topics: '["music","gaming"]', pdsRecordUri: SIDECAR_URI },
+    ]);
+
+    const retraction =
+      await deleteShowRecordingsAndCollectRetractions(HOST, SPACE);
+
+    // The rows are removed with a DELETE ... RETURNING, not a plain cascade.
+    const [sql, ...bound] = m.queryRaw.mock
+      .calls[0] as [TemplateStringsArray, ...unknown[]];
+    expect(sql.join('')).toContain('DELETE FROM "Recording"');
+    expect(sql.join('')).toContain('RETURNING');
+    expect(bound).toEqual([SPACE]);
+
+    // The retraction is built from what the rows held at delete time: the
+    // topics become the values; the show record, calendar event and sidecar
+    // URIs become the subjects.
+    expect(retraction).toEqual({
+      values: ['music', 'gaming'],
+      subjects: [SHOW_URI, CALENDAR_URI, SIDECAR_URI],
+    });
+  });
+
+  it('returns null when the deleted rows carried no topics', async () => {
+    m.spaceFindUnique.mockResolvedValue({
+      id: SPACE,
+      calendarEventUri: CALENDAR_URI,
+    });
+    m.queryRaw.mockResolvedValueOnce([
+      { topics: null, pdsRecordUri: SIDECAR_URI },
+    ]);
+
+    const retraction = await deleteShowRecordingsAndCollectRetractions(
+      HOST,
+      SPACE
+    );
+    expect(retraction).toBeNull();
+  });
+
+  it('returns null when the show has no recordings', async () => {
+    m.spaceFindUnique.mockResolvedValue({
+      id: SPACE,
+      calendarEventUri: null,
+    });
+    m.queryRaw.mockResolvedValueOnce([]);
+
+    const retraction = await deleteShowRecordingsAndCollectRetractions(
+      HOST,
+      SPACE
+    );
+    expect(retraction).toBeNull();
+  });
+});
+
+describe('mergeShowRetractions', () => {
+  it('unions values and subjects, de-duplicated', () => {
+    const a = { values: ['music'], subjects: [SHOW_URI] };
+    const b = { values: ['music', 'gaming'], subjects: [SIDECAR_URI] };
+    expect(mergeShowRetractions(a, b)).toEqual({
+      values: ['music', 'gaming'],
+      subjects: [SHOW_URI, SIDECAR_URI],
+    });
+  });
+
+  it('returns the non-null operand when the other is null', () => {
+    const a = { values: ['music'], subjects: [SHOW_URI] };
+    expect(mergeShowRetractions(a, null)).toBe(a);
+    expect(mergeShowRetractions(null, a)).toBe(a);
+  });
+
+  it('returns null when both are null', () => {
+    expect(mergeShowRetractions(null, null)).toBeNull();
   });
 });

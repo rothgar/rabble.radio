@@ -466,6 +466,61 @@ export async function collectShowRetractions(
 }
 
 /**
+ * Union two collected retractions, de-duplicating values and subjects. Either
+ * may be null (a no-op collect); the result is null only when both are.
+ */
+export function mergeShowRetractions(
+  a: ShowRetractions | null,
+  b: ShowRetractions | null
+): ShowRetractions | null {
+  if (!a) return b;
+  if (!b) return a;
+  return {
+    values: [...new Set([...a.values, ...b.values])],
+    subjects: [...new Set([...a.subjects, ...b.subjects])],
+  };
+}
+
+/**
+ * Delete the show's recording rows and return a retraction built from the
+ * topics and sidecar URIs the rows held at the moment of deletion (issue
+ * #1095). A topic classification can finish between any earlier read and the
+ * space-row delete, so only the rows' state at deletion time — read back in
+ * the same statement via RETURNING — reflects what the cascade is about to
+ * remove.
+ *
+ * Must be called *before* the space row is deleted: the calendar-event URI is
+ * read from the space row here, and the recording rows are removed by this
+ * call, so the caller's subsequent space-row delete finds nothing left to
+ * cascade. Returns null when there is nothing to retract.
+ */
+export async function deleteShowRecordingsAndCollectRetractions(
+  hostDid: string,
+  spaceId: string
+): Promise<ShowRetractions | null> {
+  // Read the calendar-event URI before the caller deletes the space row.
+  const space = await prisma.space.findUnique({
+    where: { id: spaceId },
+    select: { calendarEventUri: true },
+  });
+
+  const rows = await prisma.$queryRaw<
+    { topics: string | null; pdsRecordUri: string | null }[]
+  >`DELETE FROM "Recording" WHERE "spaceId" = ${spaceId} RETURNING "topics", "pdsRecordUri"`;
+
+  const subjects = new Set<string>([showRecordAtUri(hostDid, spaceId)]);
+  if (space?.calendarEventUri) subjects.add(space.calendarEventUri);
+  const values = new Set<string>();
+  for (const row of rows) {
+    for (const slug of parseSlugList(row.topics)) values.add(slug);
+    if (row.pdsRecordUri) subjects.add(row.pdsRecordUri);
+  }
+  const labelValues = slugsToLabelValues([...values]);
+  if (labelValues.length === 0) return null;
+  return { values: labelValues, subjects: [...subjects] };
+}
+
+/**
  * Issue the negation labels for a collected retraction, retracting the host's
  * DID rollup only when no other show of the host still carries the topic.
  *

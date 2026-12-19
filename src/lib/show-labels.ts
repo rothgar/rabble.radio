@@ -162,30 +162,39 @@ async function markRetractionPending(
 async function markPairPendingRetraction(
   subject: string,
   value: string
-): Promise<void> {
+): Promise<boolean> {
   try {
     await prisma.labelEmission.updateMany({
       where: { subject, value },
       data: { pendingRetraction: true },
     });
+    return true;
   } catch (err) {
     logger.warn('show_labels.mark_pending_failed', { err, subject, value });
+    return false;
   }
 }
 
+type RetractionPair = { subject: string; value: string; marked: boolean };
+
 /**
  * Drive every pair even when one throws, so a pair whose pending mark failed
- * still gets its own attempt; the first error is rethrown afterwards.
+ * still gets its own attempt; the first error is rethrown afterwards. A pair
+ * that is neither marked nor retracted is beyond the sweep's reach, so it is
+ * logged at error level for log triage to surface.
  */
 async function driveRetractions(
-  pairs: ReadonlyArray<{ subject: string; value: string }>
+  pairs: ReadonlyArray<RetractionPair>
 ): Promise<void> {
   let firstError: unknown;
-  for (const { subject, value } of pairs) {
+  for (const { subject, value, marked } of pairs) {
     try {
       await retractLabel(subject, value);
     } catch (err) {
       firstError ??= err;
+      if (!marked) {
+        logger.error('show_labels.retraction_stranded', { err, subject, value });
+      }
     }
   }
   if (firstError !== undefined) throw firstError;
@@ -574,15 +583,18 @@ export async function applyShowRetractions(
 ): Promise<void> {
   const log = logger.child({ spaceId, hostDid, slugs: values.join(',') });
 
-  const pairs: Array<{ subject: string; value: string }> = [];
+  const pairs: RetractionPair[] = [];
   for (const val of values) {
     for (const src of subjects) {
       if (!isHostRecordUri(src, hostDid)) {
         log.warn('show_labels.skip_foreign_subject', { src, hostDid });
         continue;
       }
-      await markPairPendingRetraction(src, val);
-      pairs.push({ subject: src, value: val });
+      pairs.push({
+        subject: src,
+        value: val,
+        marked: await markPairPendingRetraction(src, val),
+      });
     }
     // The host's DID rollup stays while another show still carries the topic.
     // A failed check retracts rather than leaving the label live.
@@ -594,8 +606,11 @@ export async function applyShowRetractions(
       stillCarries = false;
     }
     if (!stillCarries) {
-      await markPairPendingRetraction(hostDid, val);
-      pairs.push({ subject: hostDid, value: val });
+      pairs.push({
+        subject: hostDid,
+        value: val,
+        marked: await markPairPendingRetraction(hostDid, val),
+      });
     }
   }
 
@@ -722,12 +737,15 @@ export async function retractRecordingLabels(recording: {
     ...(calendarEventUri ? [calendarEventUri] : []),
   ];
 
-  const pairs: Array<{ subject: string; value: string }> = [];
+  const pairs: RetractionPair[] = [];
   for (const val of values) {
     // The recording's own sidecar is always retracted.
     if (pdsRecordUri && isHostRecordUri(pdsRecordUri, hostDid)) {
-      await markPairPendingRetraction(pdsRecordUri, val);
-      pairs.push({ subject: pdsRecordUri, value: val });
+      pairs.push({
+        subject: pdsRecordUri,
+        value: val,
+        marked: await markPairPendingRetraction(pdsRecordUri, val),
+      });
     }
     // The show-level subjects and the host-DID rollup stay while another
     // recording of the show carries the topic. A failed check retracts.
@@ -744,8 +762,11 @@ export async function retractRecordingLabels(recording: {
     if (anotherCarries) continue;
     for (const src of showSubjects) {
       if (isHostRecordUri(src, hostDid)) {
-        await markPairPendingRetraction(src, val);
-        pairs.push({ subject: src, value: val });
+        pairs.push({
+          subject: src,
+          value: val,
+          marked: await markPairPendingRetraction(src, val),
+        });
       }
     }
     let stillCarries = true;
@@ -756,8 +777,11 @@ export async function retractRecordingLabels(recording: {
       stillCarries = false;
     }
     if (!stillCarries) {
-      await markPairPendingRetraction(hostDid, val);
-      pairs.push({ subject: hostDid, value: val });
+      pairs.push({
+        subject: hostDid,
+        value: val,
+        marked: await markPairPendingRetraction(hostDid, val),
+      });
     }
   }
 

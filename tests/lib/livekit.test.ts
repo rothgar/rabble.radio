@@ -99,7 +99,11 @@ vi.mock('livekit-server-sdk', () => {
       apiKey?: string,
       apiSecret?: string
     ) => FakeEgressClient,
-    EncodedFileOutput: class {},
+    EncodedFileOutput: class {
+      constructor(init: Record<string, unknown>) {
+        Object.assign(this, init);
+      }
+    },
     EncodedFileType: { MP4: 0 },
     S3Upload: class {},
     DataPacket_Kind: { RELIABLE: 0, LOSSY: 1 },
@@ -849,7 +853,10 @@ describe('startRecording', () => {
     });
     expect(getEgressClient().startRoomCompositeEgress).toHaveBeenCalledWith(
       'space-1',
-      expect.anything(),
+      expect.objectContaining({
+        filepath: 'r/k.mp4',
+        output: expect.objectContaining({ case: 's3' }),
+      }),
       { audioOnly: true }
     );
   });

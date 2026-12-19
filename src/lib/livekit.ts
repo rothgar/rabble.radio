@@ -737,8 +737,8 @@ export async function startRecording(
       fileType: options.fileType ?? EncodedFileType.MP4,
       filepath,
       disableManifest: true,
+      output: { case: 's3', value: s3 },
     });
-    (output as unknown as { s3: S3Upload }).s3 = s3;
     const egress = getEgressClient();
     // Leave layout unset so LiveKit bills the audio-only rate.
     const info = await egress.startRoomCompositeEgress(roomName, output, {

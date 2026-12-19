@@ -65,6 +65,18 @@ jobs:
           pnpm typecheck
           pnpm lint
           pnpm test
+      # rabble-prod signs nothing itself but asks the labeler to, so it needs
+      # the labeler's admin token. Set before recording the rollback target so
+      # a rollback never lands on a version without it.
+      - name: Set the labeler admin token on rabble-prod
+        env:
+          LABELER_ADMIN_TOKEN: ${{ secrets.LABELER_ADMIN_TOKEN }}
+        run: |
+          if [ -z "$LABELER_ADMIN_TOKEN" ]; then
+            echo "::warning::LABELER_ADMIN_TOKEN is not set as a repository secret; rabble.radio will not emit topic labels."
+            exit 0
+          fi
+          printf '%s' "$LABELER_ADMIN_TOKEN" | pnpm exec wrangler secret put LABELER_ADMIN_TOKEN --env production
       - name: Record the live version (rollback target)
         id: live
         run: |

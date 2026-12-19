@@ -146,6 +146,8 @@ The labeler signs as Rabble's **production** identity, so only the production
 app deployment may drive it. `rabble-prod` (rabble.radio) is the only
 deployment that carries both `LABELER_URL` and the `LABELER_ADMIN_TOKEN`
 secret, and is therefore the only one that can emit labels or retractions.
+`deploy-production.yml` sets that secret on `rabble-prod` from the repository
+secret of the same name on every production deploy.
 
 The development deployment (`rabble-dev`, rabble.rodeo) carries **neither**:
 its `wrangler.jsonc` sets no `LABELER_URL` and it is never given

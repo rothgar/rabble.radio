@@ -3533,3 +3533,13 @@ to edge.
   stays pending and retries forever) — with no test to catch it. When the
   labeler's validation logic changes, re-check `isLabelerValidSubjectAndValue`
   against it and extend the drift test if a new constant appears.
+
+## src/lib/show-labels.ts (guarded retraction writes pin the row by id, not (subject, value))
+
+- Guarded writes in this file must pin the row by `id` (plus `markGen`),
+  never by `(subject, value)` alone: a deleted-and-recreated row restarts at
+  `markGen` 0, so a subject/value-keyed guard can land on a *different* row
+  than the one the retraction read, marking a fresh positive's row pending
+  and having the sweep negate a live label. `markRetractionPending` is the
+  current instance; if you add another guarded write here, or "simplify" its
+  where-clause back to subject/value, the delete-and-recreate race returns.

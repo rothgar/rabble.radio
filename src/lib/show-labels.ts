@@ -138,16 +138,17 @@ async function clearLabelState(
 }
 
 async function markRetractionPending(
-  subject: string,
-  value: string,
+  rowId: string,
   markGen: number
 ): Promise<void> {
-  // Guarded on markGen, not updatedAt: a new positive marked since the read
-  // keeps pendingRetraction false, while the post-emit touch of a positive
-  // already in flight (which only bumps updatedAt) does not undo the mark. A
-  // row another retraction deleted stays gone.
+  // Guarded on the row's id as well as markGen: a deleted-and-recreated row
+  // starts at markGen 0 again, so markGen alone would let a retraction that
+  // read the old row mark the new one pending. The id pins the mark to the
+  // exact row read; a new positive marked since the read bumps markGen and
+  // stays unmarked, while the post-emit touch of a positive already in flight
+  // (which only bumps updatedAt) does not undo the mark.
   await prisma.labelEmission.updateMany({
-    where: { subject, value, markGen },
+    where: { id: rowId, markGen },
     data: { outstanding: true, pendingRetraction: true },
   });
 }
@@ -260,7 +261,7 @@ export async function retractLabel(subject: string, value: string): Promise<bool
     // exists, so only then is the row safe to drop.
     if (isLabelerValidSubjectAndValue(subject, value)) {
       logger.error('show_labels.rejection_unexpected', { subject, value });
-      await markRetractionPending(subject, value, state.markGen);
+      await markRetractionPending(state.id, state.markGen);
       return false;
     }
     logger.warn('show_labels.retraction_rejected', { subject, value });
@@ -273,7 +274,7 @@ export async function retractLabel(subject: string, value: string): Promise<bool
     await clearLabelState(subject, value, state.updatedAt);
     return true;
   }
-  await markRetractionPending(subject, value, state.markGen);
+  await markRetractionPending(state.id, state.markGen);
   return false;
 }
 

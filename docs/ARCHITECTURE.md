@@ -28,7 +28,9 @@ flowchart LR
     QPush[["Queue: push-notifications"]]
     D1[("D1<br/>Prisma schema")]
     R2[("R2 bucket<br/>recordings, transcripts,<br/>artwork, music, builds")]
-    AI["Workers AI<br/>Whisper"]
+    AI["Workers AI<br/>Whisper + topic classifier"]
+    Labeler["Worker rabble-labeler<br/>labeler.rabble.radio"]
+    LD1[("D1 rabble-labeler<br/>signed labels")]
   end
 
   subgraph LK["LiveKit Cloud project"]
@@ -41,6 +43,7 @@ flowchart LR
     AppView["public.api.bsky.app<br/>AppView"]
     Ident["bsky.social resolveHandle<br/>plc.directory"]
     RabbleAcct["rabble.radio account<br/>app password"]
+    LabelerAcct["labeler.rabble.radio account<br/>DID doc + labeler service record"]
   end
 
   subgraph Pay["Payments"]
@@ -73,7 +76,11 @@ flowchart LR
   Worker -->|"send"| QPush
   QCopy -->|"queue()"| Worker
   QPush -->|"queue()"| Worker
-  Worker -->|"Whisper run"| AI
+  Worker -->|"Whisper, classify topics"| AI
+  Worker -->|"POST /admin/labels<br/>(rabble-prod only)"| Labeler
+  Labeler --> LD1
+  AppView -->|"subscribeLabels, queryLabels"| Labeler
+  LabelerAcct -.->|"DID doc names the endpoint<br/>and signing key"| Labeler
 
   Worker -->|"OAuth, putRecord, uploadBlob"| PDS
   Worker -->|"getFollows, getProfile,<br/>typeahead, getTrends"| AppView
@@ -105,6 +112,7 @@ sequenceDiagram
   participant Q as pds-copy queue
   participant AI as Workers AI
   participant L as Listener client
+  participant LB as Labeler
 
   H->>W: POST /api/spaces (create, start now)
   W->>DB: insert Space
@@ -137,6 +145,8 @@ sequenceDiagram
   W->>AI: whisper-large-v3-turbo
   W->>R2: put transcript JSON next to the audio
   W->>P: putRecord shared record with transcripts
+  W->>AI: classify transcript into up to 3 topic slugs
+  W->>LB: POST /admin/labels per topic (public shows, production only)
   H->>W: POST /api/recordings/ID/publish
   W->>P: putRecord shared record with audioUrl
   Note over W: Episode appears in /podcast/handle/feed.xml
@@ -207,13 +217,15 @@ reads the database renders per request.
 | cron | `/api/spaces/end-overlong` | Ends shows past their plan's duration cap. |
 | cron | `/api/spaces/remove-listen-limited` | Removes Free listeners past their weekly listening limit from LiveKit rooms. |
 | cron | `/api/spaces/suggest` | Keeps three hostless suggested shows open per language (`src/lib/suggested-shows.ts`). |
+| cron | `/api/recordings/transcription-retry` | Re-drives a bounded batch of recordings whose transcription failed. |
+| cron | `/api/labels/retry-retractions` | Re-sends label retractions the labeler has not accepted yet (`retryPendingRetractions` in `src/lib/show-labels.ts`). |
 | cron | `/api/users/resync-follows` | Re-syncs imported Bluesky follows and bell flags for the most overdue users. |
 | cron | `/api/mentions/collect` | Stores mentions/replies/quotes of rabble.radio and posts linking the sites (`BlueskyMention`). No-op without the app password. |
 | cron | `/api/plan-limit-events/prune` | Retention sweep for `PlanLimitEvent`. |
 | cron | `/api/subscriptions/play/verify/prune` | Retention sweep for `PlayVerifyCall` / `PlayVerifyFailure`. |
 | cron | `/api/episode-downloads/prune` | Drops 24-hour download dedup markers. |
 | pds-copy queue, `{ recordingId }` | `/api/recordings/pds-copy` | Streams the recording to the owner's PDS and writes the recording records. |
-| pds-copy queue, `{ kind: 'transcribe', recordingId }` | `/api/recordings/transcribe` | Runs Whisper and stores the transcript. |
+| pds-copy queue, `{ kind: 'transcribe', recordingId }` | `/api/recordings/transcribe` | Runs Whisper, stores the transcript with speakers, classifies the topics and emits them as labels. |
 | push queue, `{ kind, spaceId, ... }` | `/api/push/fanout` | Pages through reminder and follower recipients for `on_air` or `scheduled` events and sends Web Push and FCM. |
 
 `custom-worker.ts` also re-exports `DOQueueHandler` and `DOShardedTagCache`
@@ -343,7 +355,14 @@ R2, and two messages go to the pds-copy queue:
    `<s3Key>.transcript.json` (plus a `.transcript.vtt`) in R2, a `transcripts`
    array is set on the row (served by
    `GET /api/recordings/[id]/transcript`), and the entries are added to the
-   shared PDS record.
+   shared PDS record. Each segment carries the DID of the speaker who was on
+   air for most of it, from the active-speaker timeline the room clients
+   report during the show (`POST /api/spaces/[id]/active-speakers`,
+   `SpeakerTimelineEvent`).
+3. **Topics and labels**: the transcript, title and description are
+   classified into up to three topic slugs (`classifyShowTopics` in
+   `src/lib/show-topics.ts`, `@cf/meta/llama-3.2-3b-instruct`), stored in
+   `Recording.topics`, and emitted as labels (see Topic labels below).
 
 Afterwards:
 
@@ -356,9 +375,8 @@ Afterwards:
   `/podcast/following/[token]/feed.xml` (a listener's private feed)
   (`src/lib/podcast-feed.ts`). Downloads are counted in
   `EpisodeDownloadDaily`.
-- `src/lib/show-topics.ts` can classify a transcript into up to three topic
-  slugs from `src/lib/tags.ts`, and `setRecordingTopics` stores them in
-  `Recording.topics`. Nothing calls either one yet.
+- `Recording.topics` (minus the host's exclusions) also drives the topic
+  stations and topic search, which read D1, not labels.
 
 ## 3. atproto and Bluesky
 
@@ -411,6 +429,54 @@ recorded on the row and never block the action that triggered them.
 of `community.lexicon.media.audio.recording` used by tests. The app does not
 publish the `community.lexicon.*` lexicons itself.
 
+### Topic labels
+
+Rabble runs its own atproto labeler so a show's topics are visible across
+the network, not only in Rabble. The labeler is the `labeler/` Worker on
+`labeler.rabble.radio`, with its own D1 database (`rabble-labeler`) and the
+`labeler.rabble.radio` Bluesky account
+(`did:plc:zwgoyedb6ciomgjut2anmd4t`). That account's DID document names the
+labeler endpoint and its secp256k1 signing key, and its
+`app.bsky.labeler.service` record publishes the 15 topic slugs as label
+values with English and Japanese names (`scripts/labeler-plc-setup.mjs`,
+`scripts/labeler-publish-service.mjs`, `docs/LABELER.md`).
+
+| Endpoint | Caller | Does |
+|---|---|---|
+| `POST /admin/labels` | rabble-prod (bearer `LABELER_ADMIN_TOKEN`) | Validates, signs and stores one label or negation |
+| `GET /xrpc/com.atproto.label.queryLabels` | Anyone, rate-limited per IP by the `RateLimiterDO` Durable Object | Labels by subject URI pattern |
+| `GET /xrpc/com.atproto.label.subscribeLabels` | The Bluesky AppView and other consumers | WebSocket stream of signed labels (DAG-CBOR), resumable by cursor |
+| `GET /healthz` | Deploy checks | Whether the key material is provisioned |
+
+How labels flow:
+
+- **Emit** (`emitShowTopicLabels` in `src/lib/show-labels.ts`, called from
+  transcription): only for shows that save to a PDS (public audience).
+  Private shows get no transcript and no labels. Each active topic is
+  labelled on the show record, the calendar event and the recording sidecar
+  record, all in the host's own repo, and on the host's DID as an
+  account-level rollup. A subject must be an AT URI in the host's repo that
+  the labeler would accept.
+- **Retract**: a negation label is sent when the host excludes a topic
+  (`DELETE /api/spaces/[id]/topics/[slug]`), restricts or deletes the show
+  (`src/app/api/spaces/[id]/route.ts`), or deletes a recording
+  (`src/lib/recording.ts`). The host-DID rollup is kept while another of the
+  host's shows still carries the topic. After an emit, the show is re-read
+  and anything that went stale meanwhile is retracted.
+- **Tracking**: `LabelEmission` holds one row per (subject, value), so a
+  retraction is sent only for a label that is outstanding. A retraction the
+  labeler did not accept stays `pendingRetraction` and is retried by the cron
+  sweep; one it refuses as invalid is dropped. `markGen` and the row's
+  `updatedAt` keep concurrent emits and retractions from undoing each other.
+- **Where**: only production emits, and only while rabble-prod holds the
+  `LABELER_ADMIN_TOKEN` secret (the same value as the labeler Worker's).
+  rabble.rodeo has neither `LABELER_URL` nor the token, so labelling is a
+  logged no-op there. The labeler is deployed
+  only by `deploy-production.yml`.
+
+Hosts still set topics by hand before or after a show (`SpaceTag`), and those
+stay alongside the labels.
+
 ### Reads from Bluesky services
 
 | Read | Service | Used for | Code |
@@ -423,9 +489,9 @@ publish the `community.lexicon.*` lexicons itself.
 | `app.bsky.notification.listActivitySubscriptions` | User's session | Keeps imported follows' `notify` flag in step with the Bluesky bell | `src/lib/atproto.ts`, `src/lib/follow-import.ts` |
 | `listNotifications`, `feed.searchPosts` | rabble.radio account | Mentions and site-link watcher | `src/lib/bluesky-mentions.ts` |
 
-The app does not use Jetstream or the firehose. Rabble's own labeler
-(`labeler.rabble.radio`, see `docs/LABELER.md`) is a separate Worker
-deployed only by `deploy-production.yml`.
+The app does not use Jetstream or the firehose, and it does not read labels
+back: Rabble's own surfaces use `Recording.topics` in D1. Labels are for the
+rest of the network, which reads them from the labeler (Topic labels above).
 
 ### What breaks when a service is down
 
@@ -435,6 +501,7 @@ deployed only by `deploy-production.yml`.
 | Public AppView | Follow lists fall back to the stale cache; with no cache, followers/following-restricted shows refuse viewers. Show creation is refused when eligibility can't be read and isn't cached; going on air fails open. Typeahead and English trend suggestions return nothing. |
 | `bsky.social` resolver or `plc.directory` | Sign-in by handle fails, and restoring a session for a DID that needs resolving fails. |
 | rabble.radio account | No announcements and no mention collection. Nothing else depends on it. |
+| Rabble labeler | New topic labels are not issued, and a failed emit is not retried (the show's next recording emits again). Retractions stay pending and the cron sweep re-sends them once it is back. Rabble's own topic stations and search are unaffected. |
 
 ## 4. Data
 
@@ -450,7 +517,8 @@ column, so JSON is stored as text.
 | Shows | `Space` (a station: title, audience, schedule, live flag, music, podcast settings, calendar URI), `SpaceTag` (up to 3 categories), `ShowSession` (one on-air run), `ShowAiring` (weekly allowance, no cascade), `ShowSessionTag` |
 | Stage | `StageInvite`, `StageSpeaker`, `StageBlock`, `ShowHost` (co-hosts), `ShowInvite` (invited-audience allowlist) |
 | Metrics | `ShowParticipation`, `ShowReaction`, `ShowShare`, `ShowLike`, `HostTopicStats`, `TopicStats` |
-| Recordings | `Recording` (egress id, R2 key, status, published, PDS copy status and URIs, transcript URL, topics), `EpisodeDownloadDedup`, `EpisodeDownloadDaily` |
+| Recordings | `Recording` (egress id, R2 key, status, published, PDS copy status and URIs, transcripts, topics), `SpeakerTimelineEvent` (active speakers over time), `EpisodeDownloadDedup`, `EpisodeDownloadDaily` |
+| Labels | `LabelEmission` (per subject and value: outstanding, pending retraction) |
 | Follows and notifications | `HostFollow`, `ShowFollow`, `ShowReminder`, `PushSubscription` (Web Push), `DeviceToken` (FCM) |
 | Bluesky caches | `FollowCache`, `BlockCache`, `ProfileCountCache`, `BlueskyMention` |
 | Auth | `OAuthSession`, `OAuthState` |
@@ -490,7 +558,7 @@ URLs use the S3 API).
 | Google Play | `subscriptionsv2.get` and acknowledge, RTDN at `/api/subscriptions/play/rtdn` | `src/lib/google-play.ts` |
 | Firebase Cloud Messaging | Push to the Android and iOS apps | `src/lib/fcm.ts` |
 | Web Push (VAPID) | Push to browsers | `src/lib/push.ts` |
-| Workers AI | Whisper transcription and the (still unwired) topic classifier, both through the `WORKERS_AI` binding | `src/lib/transcription.ts`, `src/lib/show-topics.ts` |
+| Workers AI | Whisper transcription and the topic classifier, both through the `WORKERS_AI` binding | `src/lib/transcription.ts`, `src/lib/show-topics.ts` |
 | ESPN scoreboard API, Google Trends RSS (Japan) | Suggested-show sources, best-effort | `src/lib/suggested-shows.ts` |
 | Cloudflare TURN | Optional ICE relay credentials in the join response, unset with LiveKit Cloud | `src/lib/turn.ts` |
 | Cloudflare Web Analytics | Beacon, off until `NEXT_PUBLIC_CF_BEACON_TOKEN` is set | `wrangler.jsonc` |

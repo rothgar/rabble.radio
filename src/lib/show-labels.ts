@@ -154,6 +154,26 @@ async function markRetractionPending(
 }
 
 /**
+ * Mark (subject, value) pending before any further D1 read, so the cron sweep
+ * finishes the retraction if a later read or the labeler fails. Unguarded: a
+ * positive marked after this clears the flag, and at worst the label is
+ * over-retracted, never left live.
+ */
+async function markPairPendingRetraction(
+  subject: string,
+  value: string
+): Promise<void> {
+  try {
+    await prisma.labelEmission.updateMany({
+      where: { subject, value },
+      data: { pendingRetraction: true },
+    });
+  } catch (err) {
+    logger.warn('show_labels.mark_pending_failed', { err, subject, value });
+  }
+}
+
+/**
  * Mark (subject, value) as an outstanding positive label so it can later be
  * retracted. Called optimistically *before* the positive is emitted, so a label
  * the labeler accepts stays retractable even if our own timeout fires first. A
@@ -535,19 +555,34 @@ export async function applyShowRetractions(
   { values, subjects }: ShowRetractions
 ): Promise<void> {
   const log = logger.child({ spaceId, hostDid, slugs: values.join(',') });
+
+  const pairs: Array<{ subject: string; value: string }> = [];
   for (const val of values) {
     for (const src of subjects) {
       if (!isHostRecordUri(src, hostDid)) {
         log.warn('show_labels.skip_foreign_subject', { src, hostDid });
         continue;
       }
-      await retractLabel(src, val);
+      await markPairPendingRetraction(src, val);
+      pairs.push({ subject: src, value: val });
     }
-    // Retract the host's DID rollup only when no other show of the host still
-    // carries the topic; otherwise the label must stay up (issue #1057).
-    if (!(await hostStillCarriesTopic(hostDid, val, spaceId))) {
-      await retractLabel(hostDid, val);
+    // The host's DID rollup stays while another show still carries the topic.
+    // A failed check retracts rather than leaving the label live.
+    let stillCarries = true;
+    try {
+      stillCarries = await hostStillCarriesTopic(hostDid, val, spaceId);
+    } catch (err) {
+      log.warn('show_labels.rollup_check_failed', { err, value: val });
+      stillCarries = false;
     }
+    if (!stillCarries) {
+      await markPairPendingRetraction(hostDid, val);
+      pairs.push({ subject: hostDid, value: val });
+    }
+  }
+
+  for (const { subject, value } of pairs) {
+    await retractLabel(subject, value);
   }
   log.info('show_labels.retracted', { slugs: values.length });
 }
@@ -671,26 +706,47 @@ export async function retractRecordingLabels(recording: {
     ...(calendarEventUri ? [calendarEventUri] : []),
   ];
 
+  const pairs: Array<{ subject: string; value: string }> = [];
   for (const val of values) {
-    // The recording's own sidecar is always retracted: it is this recording's
-    // own label, independent of any other recording.
+    // The recording's own sidecar is always retracted.
     if (pdsRecordUri && isHostRecordUri(pdsRecordUri, hostDid)) {
-      await retractLabel(pdsRecordUri, val);
+      await markPairPendingRetraction(pdsRecordUri, val);
+      pairs.push({ subject: pdsRecordUri, value: val });
     }
-    // The show-level subjects (show record, calendar event) and the host-DID
-    // rollup are retracted only when no other recording of the show still
-    // carries the topic.
-    if (await anotherRecordingInSpaceCarriesTopic(spaceId, recordingId, val)) {
-      continue;
+    // The show-level subjects and the host-DID rollup stay while another
+    // recording of the show carries the topic. A failed check retracts.
+    let anotherCarries = false;
+    try {
+      anotherCarries = await anotherRecordingInSpaceCarriesTopic(
+        spaceId,
+        recordingId,
+        val
+      );
+    } catch (err) {
+      log.warn('recording_labels.carries_check_failed', { err, value: val });
     }
+    if (anotherCarries) continue;
     for (const src of showSubjects) {
       if (isHostRecordUri(src, hostDid)) {
-        await retractLabel(src, val);
+        await markPairPendingRetraction(src, val);
+        pairs.push({ subject: src, value: val });
       }
     }
-    if (!(await hostStillCarriesTopic(hostDid, val, spaceId))) {
-      await retractLabel(hostDid, val);
+    let stillCarries = true;
+    try {
+      stillCarries = await hostStillCarriesTopic(hostDid, val, spaceId);
+    } catch (err) {
+      log.warn('recording_labels.rollup_check_failed', { err, value: val });
+      stillCarries = false;
     }
+    if (!stillCarries) {
+      await markPairPendingRetraction(hostDid, val);
+      pairs.push({ subject: hostDid, value: val });
+    }
+  }
+
+  for (const { subject, value } of pairs) {
+    await retractLabel(subject, value);
   }
   log.info('recording_labels.retracted', { slugs: values.length });
 }

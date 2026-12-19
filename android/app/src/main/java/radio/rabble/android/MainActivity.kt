@@ -117,7 +117,13 @@ fun RabbleNav(
         composable(Routes.CREATE) {
             CreateShowScreen(
                 api = app.api,
-                onStarted = { nav.navigate(Routes.show(it, autoJoin = true)) },
+                // The show replaces the create screen, so leaving it (or
+                // pressing back) lands where the create flow was opened from.
+                onStarted = {
+                    nav.navigate(Routes.show(it, autoJoin = true)) {
+                        popUpTo(Routes.CREATE) { inclusive = true }
+                    }
+                },
                 onScheduled = { nav.popBackStack() },
                 onBack = { nav.popBackStack() },
                 onOpenPlans = { nav.navigate(Routes.PLANS) },
@@ -128,7 +134,14 @@ fun RabbleNav(
                 api = app.api,
                 sessionVersion = sessionVersion,
                 onOpenShow = { nav.navigate(Routes.show(it)) },
-                onStartedShow = { nav.navigate(Routes.show(it, autoJoin = true)) },
+                // Same as the create flow above: the show replaces the Me
+                // screen, so leaving it lands where the Me screen was opened
+                // from.
+                onStartedShow = {
+                    nav.navigate(Routes.show(it, autoJoin = true)) {
+                        popUpTo(Routes.ME) { inclusive = true }
+                    }
+                },
                 onOpenAdmin = { nav.navigate(Routes.ADMIN) },
                 onOpenAbout = { nav.navigate(Routes.ABOUT) },
                 onOpenPlans = { nav.navigate(Routes.PLANS) },

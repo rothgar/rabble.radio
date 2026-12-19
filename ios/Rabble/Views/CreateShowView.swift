@@ -294,10 +294,13 @@ struct CreateShowView: View {
                     inviteDids: Audience.hasMode("invited", in: audience) ? invitees : [],
                     coHostDids: coHosts
                 )
+                // replacingTop: the show replaces this form, so leaving it
+                // returns to the screen the form was opened from.
                 nav.goToShow(
                     id: show.id,
                     title: show.title,
                     autoJoin: true,
+                    replacingTop: true,
                     hostingShow: env.hostingShow
                 )
             } catch {

@@ -136,7 +136,9 @@ struct MeView: View {
         Task {
             do {
                 let show = try await env.api.startShow(showId: showId)
-                nav.goToShow(id: show.id, title: show.title, autoJoin: true, hostingShow: env.hostingShow)
+                // replacingTop: the show replaces this screen, so leaving it
+                // returns to the screen the Me screen was opened from.
+                nav.goToShow(id: show.id, title: show.title, autoJoin: true, replacingTop: true, hostingShow: env.hostingShow)
             } catch {
                 startError = error.localizedDescription
             }

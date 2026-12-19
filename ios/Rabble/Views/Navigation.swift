@@ -21,7 +21,7 @@ final class Navigator: ObservableObject {
     /// hosting one, awaiting the host's answer to the "leave this show?"
     /// alert (mirroring `ActiveRoomProvider.join()`'s gate on web and
     /// `RoomHolder.joinShow()` on Android).
-    @Published var pendingShowSwitch: (hostingTitle: String, lastOnStage: Bool, targetId: String, targetTitle: String, autoJoin: Bool, leaveHosting: () -> Void)?
+    @Published var pendingShowSwitch: (hostingTitle: String, lastOnStage: Bool, targetId: String, targetTitle: String, autoJoin: Bool, replacingTop: Bool, leaveHosting: () -> Void)?
 
     func push(_ route: Route) { path.append(route) }
 
@@ -35,12 +35,16 @@ final class Navigator: ObservableObject {
     /// "Back to the room", a tapped reminder notification) calls this
     /// instead of `push(.show(...))` directly, so a host connected to a
     /// different show is asked before it's swapped out silently.
-    func goToShow(id: String, title: String, autoJoin: Bool = false, hostingShow: (id: String, title: String, lastOnStage: Bool, leave: () -> Void)?) {
+    ///
+    /// With `replacingTop`, the current top view is popped first, so the
+    /// show replaces the screen that started it and leaving the show
+    /// returns to the screen below it.
+    func goToShow(id: String, title: String, autoJoin: Bool = false, replacingTop: Bool = false, hostingShow: (id: String, title: String, lastOnStage: Bool, leave: () -> Void)?) {
         if let hostingShow, hostingShow.id != id {
-            pendingShowSwitch = (hostingShow.title, hostingShow.lastOnStage, id, title, autoJoin, hostingShow.leave)
+            pendingShowSwitch = (hostingShow.title, hostingShow.lastOnStage, id, title, autoJoin, replacingTop, hostingShow.leave)
             return
         }
-        push(.show(id: id, autoJoin: autoJoin))
+        pushShow(id: id, autoJoin: autoJoin, replacingTop: replacingTop)
     }
 
     /// "Join": disconnect the show in `pendingShowSwitch` (a pushed show
@@ -49,7 +53,12 @@ final class Navigator: ObservableObject {
         guard let pending = pendingShowSwitch else { return }
         pendingShowSwitch = nil
         pending.leaveHosting()
-        push(.show(id: pending.targetId, autoJoin: pending.autoJoin))
+        pushShow(id: pending.targetId, autoJoin: pending.autoJoin, replacingTop: pending.replacingTop)
+    }
+
+    private func pushShow(id: String, autoJoin: Bool, replacingTop: Bool) {
+        if replacingTop { path.removeLast() }
+        path.append(.show(id: id, autoJoin: autoJoin))
     }
 
     /// "Stay": the attempted join never happened.

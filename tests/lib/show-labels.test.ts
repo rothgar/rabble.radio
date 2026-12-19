@@ -182,6 +182,7 @@ vi.mock('@/lib/db', () => ({
   },
 }));
 
+import { logger } from '@/lib/logger';
 import {
   applyShowRetractions,
   emitShowTopicLabels,
@@ -1634,5 +1635,53 @@ describe('retraction survives a D1 failure', () => {
     expect(m.store.get(m.keyOf(SIDECAR_URI, 'music'))).toEqual(
       expect.objectContaining({ pendingRetraction: true })
     );
+  });
+
+  it('logs an error when a pair is neither marked nor retracted', async () => {
+    const errorSpy = vi.spyOn(logger, 'error');
+    seedOutstanding(SHOW_URI, 'music');
+    seedOutstanding(HOST, 'music');
+    m.spaceFindMany.mockResolvedValue([]);
+    failMarkWrite(2);
+    const fu = vi.mocked(prisma.labelEmission.findUnique);
+    fu.mockImplementationOnce(fu.getMockImplementation()!);
+    fu.mockRejectedValueOnce(new Error('D1 transient error'));
+
+    await expect(
+      applyShowRetractions(HOST, SPACE, {
+        values: ['music'],
+        subjects: [SHOW_URI],
+      })
+    ).rejects.toThrow('D1 transient error');
+
+    expect(m.store.get(m.keyOf(SHOW_URI, 'music'))).toBeUndefined();
+    expect(errorSpy).toHaveBeenCalledTimes(1);
+    expect(errorSpy).toHaveBeenCalledWith(
+      'show_labels.retraction_stranded',
+      expect.objectContaining({ subject: HOST, value: 'music' })
+    );
+    errorSpy.mockRestore();
+  });
+
+  it('logs no error when the unmarked pair is still retracted', async () => {
+    const errorSpy = vi.spyOn(logger, 'error');
+    seedOutstanding(SHOW_URI, 'music');
+    seedOutstanding(HOST, 'music');
+    m.spaceFindMany.mockResolvedValue([]);
+    failMarkWrite(2);
+    failRetractionRead();
+
+    await expect(
+      applyShowRetractions(HOST, SPACE, {
+        values: ['music'],
+        subjects: [SHOW_URI],
+      })
+    ).rejects.toThrow('D1 transient error');
+
+    expect(errorSpy).not.toHaveBeenCalledWith(
+      'show_labels.retraction_stranded',
+      expect.anything()
+    );
+    errorSpy.mockRestore();
   });
 });

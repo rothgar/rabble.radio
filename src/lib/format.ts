@@ -43,6 +43,11 @@ export function formatLocalDate(iso: string | null, locale?: string): string {
   }).format(d);
 }
 
+/** `1,234.5h` — hours with at most one decimal, for admin tables. */
+export function formatHours(hours: number): string {
+  return `${hours.toLocaleString(undefined, { maximumFractionDigits: 1 })}h`;
+}
+
 /** `512 KB` under a megabyte, `1.5 MB` above; empty for null, zero or non-finite. */
 export function formatSize(bytes: number | null): string {
   if (bytes === null || !Number.isFinite(bytes) || bytes <= 0) return '';

@@ -3564,3 +3564,13 @@ to edge.
   and having the sweep negate a live label. `markRetractionPending` is the
   current instance; if you add another guarded write here, or "simplify" its
   where-clause back to subject/value, the delete-and-recreate race returns.
+
+## src/lib/cost-estimate.ts (month-end projection scales only the variable part)
+
+- When projecting a month-to-date cost to month end, divide only the
+  *variable* part (overages, usage) by the elapsed fraction and add the
+  fixed base fee back in whole: `base + (mtd - base) / elapsed`. Dividing
+  the whole total — base fee included — by the elapsed fraction inflates
+  the projection the earlier in the month you look (on day 1 of a 31-day
+  month a $50 base reads as ~$1,550). Any new fixed-fee line in this file
+  must be projected the same way: base never divided, only its overage.

@@ -5,7 +5,7 @@ import type { ReactElement } from 'react';
 import { useTranslations } from 'next-intl';
 import { Card } from '@/components/ui';
 import { AdminUserActions } from '@/components/AdminUserActions';
-import { formatUtcDateTime } from '@/lib/format';
+import { formatHours, formatUtcDateTime } from '@/lib/format';
 import { PLAN_DISPLAY_NAMES, type EffectivePlan, type PlanSource } from '@/lib/plans';
 
 export interface AdminUserStatsView {
@@ -51,10 +51,6 @@ const COLUMNS: { key: SortKey; labelKey: string }[] = [
   { key: 'lastActiveAt', labelKey: 'lastActiveCol' },
   { key: 'createdAt', labelKey: 'joinedCol' },
 ];
-
-function hours(n: number): string {
-  return `${n.toLocaleString(undefined, { maximumFractionDigits: 1 })}h`;
-}
 
 function planLabel(plan: EffectivePlan, source: PlanSource): string {
   const name = PLAN_DISPLAY_NAMES[plan];
@@ -150,9 +146,9 @@ export function AdminUsersTable({ users, isAdminView = true }: AdminUsersTablePr
                     {planLabel(u.plan, u.planSource)}
                   </td>
                 ) : null}
-                <td className="py-2 pr-2">{hours(u.hoursHosted)}</td>
-                <td className="py-2 pr-2">{hours(u.hoursGuested)}</td>
-                <td className="py-2 pr-2">{hours(u.hoursListened)}</td>
+                <td className="py-2 pr-2">{formatHours(u.hoursHosted)}</td>
+                <td className="py-2 pr-2">{formatHours(u.hoursGuested)}</td>
+                <td className="py-2 pr-2">{formatHours(u.hoursListened)}</td>
                 <td className="py-2 pr-2">{u.showsHosted}</td>
                 <td className="py-2 pr-2">{u.lastActiveAt ? formatUtcDateTime(new Date(u.lastActiveAt)) : t('never')}</td>
                 <td className="py-2 pr-2">{formatUtcDateTime(new Date(u.createdAt))}</td>
@@ -212,15 +208,15 @@ export function AdminUsersTable({ users, isAdminView = true }: AdminUsersTablePr
                 <dl className="grid grid-cols-2 gap-x-3 gap-y-0.5 text-caption text-[var(--color-text-secondary)]">
                   <div className="flex justify-between gap-2">
                     <dt>{t('hosted')}</dt>
-                    <dd>{hours(u.hoursHosted)}</dd>
+                    <dd>{formatHours(u.hoursHosted)}</dd>
                   </div>
                   <div className="flex justify-between gap-2">
                     <dt>{t('onStage')}</dt>
-                    <dd>{hours(u.hoursGuested)}</dd>
+                    <dd>{formatHours(u.hoursGuested)}</dd>
                   </div>
                   <div className="flex justify-between gap-2">
                     <dt>{t('listened')}</dt>
-                    <dd>{hours(u.hoursListened)}</dd>
+                    <dd>{formatHours(u.hoursListened)}</dd>
                   </div>
                   <div className="flex justify-between gap-2">
                     <dt>{t('showsHosted')}</dt>

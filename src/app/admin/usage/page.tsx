@@ -27,6 +27,7 @@ import {
 } from '@/lib/plan-limit-events';
 import { planFor, PLAN_DISPLAY_NAMES, type EffectivePlan } from '@/lib/plans';
 import { isAnonymousIdentity } from '@/lib/anonymous';
+import { formatHours } from '@/lib/format';
 import { weeklyShowUsage } from '@/lib/weekly-show-limit';
 import { listenLimitStatusFor } from '@/lib/listen-limit';
 import { prisma } from '@/lib/db';
@@ -56,10 +57,6 @@ interface UsageRow {
   stageCapCount: number;
   showLengthCount: number;
   refusedCount: number;
-}
-
-function hours(seconds: number): string {
-  return `${(seconds / 3600).toLocaleString(undefined, { maximumFractionDigits: 1 })}h`;
 }
 
 async function buildRows(now: Date): Promise<UsageRow[]> {
@@ -189,7 +186,7 @@ export default async function AdminUsagePage({
                       <td className="py-2 pr-2">
                         {row.listenLimitSeconds === null
                           ? t('unlimited')
-                          : `${hours(row.listenUsedSeconds)} / ${hours(row.listenLimitSeconds)}`}
+                          : `${formatHours(row.listenUsedSeconds / 3600)} / ${formatHours(row.listenLimitSeconds / 3600)}`}
                       </td>
                       <td className="py-2 pr-2">{row.listenerCapCount}</td>
                       <td className="py-2 pr-2">{row.stageCapCount}</td>
